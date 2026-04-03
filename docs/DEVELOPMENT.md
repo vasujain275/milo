@@ -532,18 +532,27 @@ dart run build_runner watch --delete-conflicting-outputs
 
 ### 7.3 Run the App
 
+The app requires the **Web Client ID** (from section 3.3A) to be passed at build time:
+
 ```bash
 # List connected devices
 flutter devices
 
-# Run on default device
-flutter run
+# Run on default device (replace with your Web Client ID)
+flutter run --dart-define=GOOGLE_WEB_CLIENT_ID=your-web-client-id.apps.googleusercontent.com
 
 # Run on specific device
-flutter run -d emulator-5554
+flutter run -d emulator-5554 --dart-define=GOOGLE_WEB_CLIENT_ID=your-web-client-id.apps.googleusercontent.com
 
 # Run in release mode (optimized, no debugging)
-flutter run --release
+flutter run --release --dart-define=GOOGLE_WEB_CLIENT_ID=your-web-client-id.apps.googleusercontent.com
+```
+
+**Tip**: Create a shell alias or script to avoid typing the long command:
+
+```bash
+# Add to ~/.bashrc or ~/.zshrc
+alias milo-run='cd /path/to/milo/app && flutter run --dart-define=GOOGLE_WEB_CLIENT_ID=your-web-client-id.apps.googleusercontent.com'
 ```
 
 **Expected**: App builds successfully and launches on emulator.
@@ -603,6 +612,7 @@ Verify:
 - [ ] Package name is `me.vasujain.milo` (matches OAuth Android client)
 - [ ] Emulator uses **Google APIs** system image (not AOSP)
 - [ ] `GOOGLE_CLIENT_ID` in `api/.env` is the **Web client ID**
+- [ ] App launched with `--dart-define=GOOGLE_WEB_CLIENT_ID=...` (same Web client ID)
 
 ### Step 5: Test Sign-In
 
@@ -692,8 +702,8 @@ flutter pub get
 # Regenerate code
 dart run build_runner build --delete-conflicting-outputs
 
-# Try building again
-flutter run
+# Try building again (with your Web Client ID)
+flutter run --dart-define=GOOGLE_WEB_CLIENT_ID=...
 ```
 
 ### Database Connection Failed
@@ -831,7 +841,7 @@ task docker:up            # Start PostgreSQL + Redis
 task test                 # Run tests
 
 # Flutter (from app/)
-flutter run               # Run app on emulator
+flutter run --dart-define=GOOGLE_WEB_CLIENT_ID=...  # Run app (see section 7.3)
 flutter clean             # Clean build cache
 dart run build_runner build  # Generate code
 flutter pub get           # Install dependencies
@@ -873,8 +883,8 @@ flutter emulators --launch Pixel_7_API_34
 # Verify emulator
 flutter devices
 
-# Run app
-cd app && flutter run
+# Run app (see section 7.3 for full command with --dart-define)
+cd app && flutter run --dart-define=GOOGLE_WEB_CLIENT_ID=your-web-client-id.apps.googleusercontent.com
 ```
 
 ---
@@ -913,9 +923,9 @@ task dev
 # Terminal 3: Launch emulator
 flutter emulators --launch Pixel_7_API_34
 
-# Terminal 4: Run Flutter app
+# Terminal 4: Run Flutter app (replace with your Web Client ID)
 cd app
-flutter run
+flutter run --dart-define=GOOGLE_WEB_CLIENT_ID=your-web-client-id.apps.googleusercontent.com
 ```
 
 **Tips**:
