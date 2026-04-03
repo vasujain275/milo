@@ -38,10 +38,8 @@ final routerProvider = Provider<GoRouter>((ref) {
         return hasBothConnections ? '/dashboard' : '/integrations';
       }
 
-      // If authenticated but missing providers and on dashboard, redirect to integrations
-      if (isAuthenticated && isOnDashboard && !hasBothConnections) {
-        return '/integrations';
-      }
+      // Allow dashboard access even without all providers connected (Skip button support)
+      // Users can connect providers later from settings
 
       return null; // No redirect
     },

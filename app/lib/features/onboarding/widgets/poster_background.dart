@@ -38,7 +38,7 @@ const List<String> _curatedPosters = [
   'https://image.tmdb.org/t/p/w342/ogAWwbh3frWtiTyyXrZaVFtqCgp.jpg', // JoJo's Bizarre Adventure
 ];
 
-/// 3-column grid of grayscale movie posters as background
+/// 3-column grid of movie posters as background
 class PosterBackground extends StatelessWidget {
   const PosterBackground({super.key});
 
@@ -46,30 +46,27 @@ class PosterBackground extends StatelessWidget {
   Widget build(BuildContext context) {
     return Opacity(
       opacity: 0.3,
-      child: ColorFiltered(
-        colorFilter: const ColorFilter.mode(Colors.grey, BlendMode.saturation),
-        child: GridView.builder(
-          physics: const NeverScrollableScrollPhysics(),
-          padding: EdgeInsets.zero,
-          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: 3,
-            childAspectRatio: 2 / 3, // Movie poster aspect ratio
-            crossAxisSpacing: 4,
-            mainAxisSpacing: 4,
-          ),
-          itemCount: _curatedPosters.length * 2, // Repeat for full coverage
-          itemBuilder: (context, index) {
-            final posterUrl = _curatedPosters[index % _curatedPosters.length];
-            return CachedNetworkImage(
-              imageUrl: posterUrl,
-              fit: BoxFit.cover,
-              placeholder: (context, url) =>
-                  Container(color: MiloColors.surfaceContainerHighest),
-              errorWidget: (context, url, error) =>
-                  Container(color: MiloColors.surfaceContainerHigh),
-            );
-          },
+      child: GridView.builder(
+        physics: const NeverScrollableScrollPhysics(),
+        padding: EdgeInsets.zero,
+        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+          crossAxisCount: 3,
+          childAspectRatio: 2 / 3, // Movie poster aspect ratio
+          crossAxisSpacing: 4,
+          mainAxisSpacing: 4,
         ),
+        itemCount: _curatedPosters.length * 2, // Repeat for full coverage
+        itemBuilder: (context, index) {
+          final posterUrl = _curatedPosters[index % _curatedPosters.length];
+          return CachedNetworkImage(
+            imageUrl: posterUrl,
+            fit: BoxFit.cover,
+            placeholder: (context, url) =>
+                Container(color: MiloColors.surfaceContainerHighest),
+            errorWidget: (context, url, error) =>
+                Container(color: MiloColors.surfaceContainerHigh),
+          );
+        },
       ),
     );
   }
