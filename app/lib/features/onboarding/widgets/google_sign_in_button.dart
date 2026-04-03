@@ -20,8 +20,13 @@ class GoogleSignInButton extends ConsumerWidget {
       // Get connection state
       final connectionsState = ref.read(providerConnectionsProvider).value;
 
-      // Navigate based on connections
-      if (connectionsState?.hasAnyConnection == true) {
+      // Navigate based on connections - require BOTH providers to skip integrations
+      final hasBothConnections =
+          connectionsState != null &&
+          connectionsState.isConnected('trakt') &&
+          connectionsState.isConnected('anilist');
+
+      if (hasBothConnections) {
         context.go('/dashboard');
       } else {
         context.go('/integrations');

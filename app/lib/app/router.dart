@@ -9,6 +9,7 @@ import 'providers.dart';
 /// Router provider
 final routerProvider = Provider<GoRouter>((ref) {
   final authState = ref.watch(authProvider);
+  final connectionsState = ref.watch(providerConnectionsProvider);
 
   return GoRouter(
     initialLocation: '/',
@@ -17,10 +18,29 @@ final routerProvider = Provider<GoRouter>((ref) {
           authState.whenOrNull(data: (auth) => auth is Authenticated) ?? false;
 
       final isOnStartScreen = state.matchedLocation == '/';
+      final isOnIntegrations = state.matchedLocation == '/integrations';
+      final isOnDashboard = state.matchedLocation == '/dashboard';
 
-      // If authenticated and on start screen, redirect to dashboard
+      // Check if both providers are connected
+      final connections = connectionsState.valueOrNull;
+      final hasBothConnections =
+          connections != null &&
+          connections.isConnected('trakt') &&
+          connections.isConnected('anilist');
+
+      // If not authenticated and trying to access protected routes, go to start
+      if (!isAuthenticated && (isOnIntegrations || isOnDashboard)) {
+        return '/';
+      }
+
+      // If authenticated and on start screen, redirect based on provider connections
       if (isAuthenticated && isOnStartScreen) {
-        return '/dashboard';
+        return hasBothConnections ? '/dashboard' : '/integrations';
+      }
+
+      // If authenticated but missing providers and on dashboard, redirect to integrations
+      if (isAuthenticated && isOnDashboard && !hasBothConnections) {
+        return '/integrations';
       }
 
       return null; // No redirect

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_web_auth_2/flutter_web_auth_2.dart';
 import 'package:go_router/go_router.dart';
 import '../../../app/providers.dart';
@@ -125,8 +126,8 @@ class _IntegrationsScreenState extends ConsumerState<IntegrationsScreen> {
                         // Trakt button
                         _ProviderButton(
                           label: 'Connect Trakt',
-                          icon: Icons.movie_filter,
-                          backgroundColor: const Color(0xFFED1C24),
+                          svgAsset: 'assets/icons/trakt.svg',
+                          backgroundColor: const Color(0xFFA855F7),
                           isConnected: isTraktConnected,
                           isConnecting: connectingProvider == 'trakt',
                           onTap: () => _connectProvider('trakt'),
@@ -135,8 +136,8 @@ class _IntegrationsScreenState extends ConsumerState<IntegrationsScreen> {
                         // AniList button
                         _ProviderButton(
                           label: 'Connect AniList',
-                          icon: Icons.animation,
-                          backgroundColor: const Color(0xFF02A9FF),
+                          svgAsset: 'assets/icons/anilist.svg',
+                          backgroundColor: const Color(0xFF3DB4F2),
                           isConnected: isAnilistConnected,
                           isConnecting: connectingProvider == 'anilist',
                           onTap: () => _connectProvider('anilist'),
@@ -222,7 +223,7 @@ class _MiloWordmark extends StatelessWidget {
 /// Branded provider button with press animation
 class _ProviderButton extends StatefulWidget {
   final String label;
-  final IconData icon;
+  final String svgAsset;
   final Color backgroundColor;
   final bool isConnected;
   final bool isConnecting;
@@ -230,7 +231,7 @@ class _ProviderButton extends StatefulWidget {
 
   const _ProviderButton({
     required this.label,
-    required this.icon,
+    required this.svgAsset,
     required this.backgroundColor,
     required this.isConnected,
     required this.isConnecting,
@@ -376,7 +377,15 @@ class _ProviderButtonState extends State<_ProviderButton>
           child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(widget.icon, color: Colors.white, size: 24),
+              SvgPicture.asset(
+                widget.svgAsset,
+                width: 20,
+                height: 20,
+                colorFilter: const ColorFilter.mode(
+                  Colors.white,
+                  BlendMode.srcIn,
+                ),
+              ),
               const SizedBox(width: 12),
               Text(
                 widget.label,
