@@ -32,7 +32,7 @@ dependencies:
   # Auth & Security
   google_sign_in: ^6.2.0
   flutter_secure_storage: ^9.0.0
-  # flutter_web_auth_2: ^3.1.0  # TODO: Add back for AniList/Trakt OAuth
+  flutter_web_auth_2: ^5.0.1  # AniList/Trakt OAuth WebView
 
   # UI
   google_fonts: ^6.1.0

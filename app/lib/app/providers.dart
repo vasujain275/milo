@@ -1,6 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/api/api_client.dart';
 import '../core/api/auth_api.dart';
+import '../core/api/provider_api.dart';
+import '../core/api/provider_models.dart';
 import '../core/auth/auth_service.dart';
 import '../core/auth/auth_state.dart';
 import '../core/auth/token_storage.dart';
@@ -119,3 +121,202 @@ class AuthNotifier extends AsyncNotifier<AuthState> {
 final authProvider = AsyncNotifierProvider<AuthNotifier, AuthState>(() {
   return AuthNotifier();
 });
+
+/// Provider API provider
+final providerApiProvider = Provider<ProviderApi>((ref) {
+  final client = ref.watch(apiClientProvider);
+  return ProviderApi(client);
+});
+
+/// Provider connections state
+class ProviderConnectionsState {
+  final List<ProviderConnection> connections;
+  final bool isLoading;
+  final String? error;
+  final String?
+  connectingProvider; // which provider is currently being connected
+
+  const ProviderConnectionsState({
+    this.connections = const [],
+    this.isLoading = false,
+    this.error,
+    this.connectingProvider,
+  });
+
+  ProviderConnectionsState copyWith({
+    List<ProviderConnection>? connections,
+    bool? isLoading,
+    String? error,
+    String? connectingProvider,
+  }) {
+    return ProviderConnectionsState(
+      connections: connections ?? this.connections,
+      isLoading: isLoading ?? this.isLoading,
+      error: error ?? this.error,
+      connectingProvider: connectingProvider ?? this.connectingProvider,
+    );
+  }
+
+  bool isConnected(String provider) =>
+      connections.any((c) => c.provider == provider);
+
+  bool get hasAnyConnection => connections.isNotEmpty;
+}
+
+/// Provider connections notifier
+class ProviderConnectionsNotifier
+    extends AsyncNotifier<ProviderConnectionsState> {
+  String? _pendingState;
+
+  @override
+  Future<ProviderConnectionsState> build() async {
+    // Load existing connections from API
+    try {
+      final api = ref.read(providerApiProvider);
+      final connections = await api.listConnections();
+      return ProviderConnectionsState(connections: connections);
+    } catch (e) {
+      return ProviderConnectionsState(error: e.toString());
+    }
+  }
+
+  /// Start OAuth flow and get auth URL
+  /// Returns the auth URL to open in WebView
+  /// Stores state for verification
+  Future<String?> startOAuthFlow(String provider) async {
+    try {
+      state = AsyncValue.data(
+        state.value!.copyWith(
+          isLoading: true,
+          connectingProvider: provider,
+          error: null,
+        ),
+      );
+
+      final api = ref.read(providerApiProvider);
+      final response = await api.getAuthUrl(provider);
+
+      // Store state for verification in callback
+      _pendingState = response.state;
+
+      state = AsyncValue.data(state.value!.copyWith(isLoading: false));
+
+      return response.authUrl;
+    } catch (e) {
+      state = AsyncValue.data(
+        state.value!.copyWith(
+          isLoading: false,
+          connectingProvider: null,
+          error: 'Failed to start OAuth flow: ${e.toString()}',
+        ),
+      );
+      return null;
+    }
+  }
+
+  /// Complete OAuth flow after callback
+  /// Exchanges code for tokens via API
+  /// Updates connections state
+  Future<void> completeOAuthFlow(
+    String provider,
+    String code,
+    String receivedState,
+  ) async {
+    try {
+      // Verify state matches
+      if (_pendingState != receivedState) {
+        throw Exception('Invalid OAuth state');
+      }
+
+      state = AsyncValue.data(
+        state.value!.copyWith(isLoading: true, error: null),
+      );
+
+      final api = ref.read(providerApiProvider);
+      await api.exchangeCode(provider, code, receivedState);
+
+      // Clear pending state
+      _pendingState = null;
+
+      // Refresh connections list
+      final connections = await api.listConnections();
+
+      state = AsyncValue.data(
+        ProviderConnectionsState(
+          connections: connections,
+          isLoading: false,
+          connectingProvider: null,
+        ),
+      );
+    } catch (e) {
+      state = AsyncValue.data(
+        state.value!.copyWith(
+          isLoading: false,
+          connectingProvider: null,
+          error: 'Failed to complete OAuth flow: ${e.toString()}',
+        ),
+      );
+      rethrow;
+    }
+  }
+
+  /// Disconnect a provider
+  /// Calls API to disconnect and updates connections state
+  Future<void> disconnect(String provider) async {
+    try {
+      state = AsyncValue.data(
+        state.value!.copyWith(isLoading: true, error: null),
+      );
+
+      final api = ref.read(providerApiProvider);
+      await api.disconnect(provider);
+
+      // Refresh connections list
+      final connections = await api.listConnections();
+
+      state = AsyncValue.data(
+        ProviderConnectionsState(connections: connections, isLoading: false),
+      );
+    } catch (e) {
+      state = AsyncValue.data(
+        state.value!.copyWith(
+          isLoading: false,
+          error: 'Failed to disconnect provider: ${e.toString()}',
+        ),
+      );
+      rethrow;
+    }
+  }
+
+  /// Refresh connections list from API
+  Future<void> refresh() async {
+    try {
+      state = AsyncValue.data(
+        state.value!.copyWith(isLoading: true, error: null),
+      );
+
+      final api = ref.read(providerApiProvider);
+      final connections = await api.listConnections();
+
+      state = AsyncValue.data(
+        ProviderConnectionsState(connections: connections, isLoading: false),
+      );
+    } catch (e) {
+      state = AsyncValue.data(
+        state.value!.copyWith(
+          isLoading: false,
+          error: 'Failed to refresh connections: ${e.toString()}',
+        ),
+      );
+    }
+  }
+}
+
+/// Provider connections state provider
+final providerConnectionsProvider =
+    AsyncNotifierProvider<
+      ProviderConnectionsNotifier,
+      ProviderConnectionsState
+    >(() {
+      return ProviderConnectionsNotifier();
+    });

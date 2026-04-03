@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import '../../../app/providers.dart';
 import '../../../app/theme/colors.dart';
 
@@ -8,8 +9,24 @@ import '../../../app/theme/colors.dart';
 class GoogleSignInButton extends ConsumerWidget {
   const GoogleSignInButton({super.key});
 
-  Future<void> _handleSignIn(WidgetRef ref) async {
+  Future<void> _handleSignIn(BuildContext context, WidgetRef ref) async {
     await ref.read(authProvider.notifier).signInWithGoogle();
+
+    // After successful sign-in, check provider connections and navigate
+    if (context.mounted) {
+      // Refresh provider connections
+      await ref.read(providerConnectionsProvider.notifier).refresh();
+
+      // Get connection state
+      final connectionsState = ref.read(providerConnectionsProvider).value;
+
+      // Navigate based on connections
+      if (connectionsState?.hasAnyConnection == true) {
+        context.go('/dashboard');
+      } else {
+        context.go('/integrations');
+      }
+    }
   }
 
   Widget _buildButton(
@@ -32,7 +49,7 @@ class GoogleSignInButton extends ConsumerWidget {
         color: Colors.white,
         borderRadius: BorderRadius.circular(100),
         child: InkWell(
-          onTap: isLoading ? null : () => _handleSignIn(ref),
+          onTap: isLoading ? null : () => _handleSignIn(context, ref),
           borderRadius: BorderRadius.circular(100),
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
