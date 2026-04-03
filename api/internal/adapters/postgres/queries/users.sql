@@ -1,0 +1,25 @@
+-- name: GetUserByID :one
+SELECT * FROM users WHERE id = $1 AND deleted_at IS NULL;
+
+-- name: GetUserByGoogleID :one
+SELECT * FROM users 
+WHERE google_id = $1 AND deleted_at IS NULL;
+
+-- name: GetUserByEmail :one
+SELECT * FROM users 
+WHERE email = $1 AND deleted_at IS NULL;
+
+-- name: CreateUser :one
+INSERT INTO users (
+    google_id, email, name, picture_url
+) VALUES (
+    $1, $2, $3, $4
+) RETURNING *;
+
+-- name: UpdateUser :one
+UPDATE users SET
+    name = COALESCE($2, name),
+    picture_url = COALESCE($3, picture_url),
+    updated_at = NOW()
+WHERE id = $1 AND deleted_at IS NULL
+RETURNING *;
