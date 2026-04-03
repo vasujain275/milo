@@ -19,8 +19,11 @@ import (
 
 	"github.com/vasujain275/milo/internal/adapters/postgres"
 	"github.com/vasujain275/milo/internal/adapters/postgres/migrations"
+	"github.com/vasujain275/milo/internal/auth"
+	"github.com/vasujain275/milo/internal/crypto"
 	"github.com/vasujain275/milo/internal/env"
 	"github.com/vasujain275/milo/internal/logging"
+	"github.com/vasujain275/milo/internal/providers"
 )
 
 func main() {
@@ -73,8 +76,61 @@ func main() {
 	// Initialize SQLC queries
 	queries := postgres.New(dbPool)
 
+	// Initialize Google OAuth verifier
+	googleClientID := env.GetString("GOOGLE_CLIENT_ID", "")
+	if googleClientID == "" {
+		logger.Fatal("GOOGLE_CLIENT_ID is required")
+	}
+	googleVerifier, err := auth.NewGoogleVerifier(ctx, googleClientID)
+	if err != nil {
+		logger.Fatal("Failed to create Google verifier", "error", err)
+	}
+	logger.Info("Google OAuth verifier initialized")
+
+	// Initialize JWT manager
+	jwtSecret := env.GetString("JWT_SECRET", "")
+	if jwtSecret == "" || len(jwtSecret) < 32 {
+		logger.Fatal("JWT_SECRET must be at least 32 characters")
+	}
+	jwtManager := auth.NewJWTManager(jwtSecret)
+
+	// Initialize auth service and handler
+	authService := auth.NewService(queries, jwtManager, googleVerifier)
+	authHandler := auth.NewHandler(authService)
+	authMiddleware := auth.NewMiddleware(jwtManager, queries)
+
+	// Initialize token encryptor for provider tokens
+	tokenEncryptKey := env.GetString("TOKEN_ENCRYPT_KEY", "")
+	if tokenEncryptKey == "" || len(tokenEncryptKey) < 32 {
+		logger.Fatal("TOKEN_ENCRYPT_KEY must be at least 32 characters")
+	}
+	tokenEncryptor, err := crypto.NewTokenEncryptor(tokenEncryptKey)
+	if err != nil {
+		logger.Fatal("Failed to create token encryptor", "error", err)
+	}
+
+	// Initialize provider OAuth configs
+	providerConfigs := map[string]providers.ProviderConfig{
+		providers.ProviderAniList: {
+			ClientID:     env.GetString("ANILIST_CLIENT_ID", ""),
+			ClientSecret: env.GetString("ANILIST_CLIENT_SECRET", ""),
+			RedirectURI:  env.GetString("ANILIST_REDIRECT_URI", ""),
+			Scopes:       []string{},
+		},
+		providers.ProviderTrakt: {
+			ClientID:     env.GetString("TRAKT_CLIENT_ID", ""),
+			ClientSecret: env.GetString("TRAKT_CLIENT_SECRET", ""),
+			RedirectURI:  env.GetString("TRAKT_REDIRECT_URI", ""),
+			Scopes:       []string{},
+		},
+	}
+
+	// Initialize provider service and handler
+	providerService := providers.NewService(queries, tokenEncryptor, providerConfigs)
+	providerHandler := providers.NewHandler(providerService)
+
 	// Create API
-	api := NewAPI(logger, queries, redisClient)
+	api := NewAPI(logger, queries, redisClient, authHandler, authMiddleware, providerHandler)
 
 	// Create HTTP server
 	port := env.GetString("PORT", "8080")

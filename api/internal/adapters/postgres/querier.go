@@ -11,11 +11,42 @@ import (
 )
 
 type Querier interface {
+	CleanupExpiredOAuthStates(ctx context.Context) error
+	CleanupExpiredTokens(ctx context.Context) error
+	CountActiveSessions(ctx context.Context, userID pgtype.UUID) (int64, error)
+	CreateOAuthState(ctx context.Context, arg CreateOAuthStateParams) (OauthState, error)
+	CreateRefreshToken(ctx context.Context, arg CreateRefreshTokenParams) (RefreshToken, error)
+	CreateSession(ctx context.Context, arg CreateSessionParams) (Session, error)
 	CreateUser(ctx context.Context, arg CreateUserParams) (User, error)
+	DeleteOAuthState(ctx context.Context, id pgtype.UUID) error
+	DeleteProviderToken(ctx context.Context, arg DeleteProviderTokenParams) error
+	GetActiveRefreshTokensBySession(ctx context.Context, sessionID pgtype.UUID) ([]RefreshToken, error)
+	GetActiveSession(ctx context.Context, id pgtype.UUID) (Session, error)
+	GetActiveSessions(ctx context.Context, userID pgtype.UUID) ([]Session, error)
+	// Used for token refresh - finds matching token by bcrypt hash verification
+	// Returns all non-revoked, non-expired tokens (limited for safety)
+	GetAllActiveRefreshTokens(ctx context.Context) ([]RefreshToken, error)
+	GetAndDeleteOAuthState(ctx context.Context, arg GetAndDeleteOAuthStateParams) (OauthState, error)
+	GetLatestTokenInFamily(ctx context.Context, familyID pgtype.UUID) (RefreshToken, error)
+	GetOAuthStateByState(ctx context.Context, state string) (OauthState, error)
+	GetOldestActiveSession(ctx context.Context, userID pgtype.UUID) (Session, error)
+	GetProviderToken(ctx context.Context, arg GetProviderTokenParams) (ProviderToken, error)
+	GetRefreshTokenByHash(ctx context.Context, tokenHash string) (RefreshToken, error)
+	GetSession(ctx context.Context, id pgtype.UUID) (Session, error)
 	GetUserByEmail(ctx context.Context, email string) (User, error)
 	GetUserByGoogleID(ctx context.Context, googleID string) (User, error)
 	GetUserByID(ctx context.Context, id pgtype.UUID) (User, error)
+	GetUserProviders(ctx context.Context, userID pgtype.UUID) ([]ProviderToken, error)
+	RevokeAllUserSessions(ctx context.Context, userID pgtype.UUID) error
+	RevokeRefreshToken(ctx context.Context, id pgtype.UUID) error
+	RevokeSession(ctx context.Context, id pgtype.UUID) error
+	RevokeSessionTokens(ctx context.Context, sessionID pgtype.UUID) error
+	RevokeTokenFamily(ctx context.Context, familyID pgtype.UUID) error
+	UpdateProviderTokens(ctx context.Context, arg UpdateProviderTokensParams) error
+	UpdateSessionLastUsed(ctx context.Context, arg UpdateSessionLastUsedParams) error
 	UpdateUser(ctx context.Context, arg UpdateUserParams) (User, error)
+	UpsertProviderToken(ctx context.Context, arg UpsertProviderTokenParams) (ProviderToken, error)
+	UpsertUserFromGoogle(ctx context.Context, arg UpsertUserFromGoogleParams) (User, error)
 }
 
 var _ Querier = (*Queries)(nil)

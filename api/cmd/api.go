@@ -9,24 +9,39 @@ import (
 	"github.com/redis/go-redis/v9"
 
 	"github.com/vasujain275/milo/internal/adapters/postgres"
+	"github.com/vasujain275/milo/internal/auth"
 	"github.com/vasujain275/milo/internal/logging"
+	"github.com/vasujain275/milo/internal/providers"
 	"github.com/vasujain275/milo/internal/utils"
 )
 
 // API holds all dependencies for the HTTP server
 type API struct {
-	logger *logging.Logger
-	db     *postgres.Queries
-	redis  *redis.Client
-	router *chi.Mux
+	logger          *logging.Logger
+	db              *postgres.Queries
+	redis           *redis.Client
+	authHandler     *auth.Handler
+	authMiddleware  *auth.Middleware
+	providerHandler *providers.Handler
+	router          *chi.Mux
 }
 
 // NewAPI creates a new API instance with all dependencies
-func NewAPI(logger *logging.Logger, db *postgres.Queries, redis *redis.Client) *API {
+func NewAPI(
+	logger *logging.Logger,
+	db *postgres.Queries,
+	redis *redis.Client,
+	authHandler *auth.Handler,
+	authMiddleware *auth.Middleware,
+	providerHandler *providers.Handler,
+) *API {
 	api := &API{
-		logger: logger,
-		db:     db,
-		redis:  redis,
+		logger:          logger,
+		db:              db,
+		redis:           redis,
+		authHandler:     authHandler,
+		authMiddleware:  authMiddleware,
+		providerHandler: providerHandler,
 	}
 	api.setupRouter()
 	return api
@@ -67,19 +82,35 @@ func (a *API) setupRouter() {
 		// Public routes
 		r.Get("/health", a.handleHealth)
 
-		// Auth routes (to be implemented)
-		// r.Route("/auth", func(r chi.Router) {
-		// 	r.Get("/anilist", a.handleAniListAuth)
-		// 	r.Get("/anilist/callback", a.handleAniListCallback)
-		// 	r.Get("/trakt", a.handleTraktAuth)
-		// 	r.Get("/trakt/callback", a.handleTraktCallback)
-		// 	r.Post("/refresh", a.handleRefreshToken)
-		// 	r.Post("/logout", a.handleLogout)
-		// })
+		// Auth routes (public)
+		r.Route("/auth", func(r chi.Router) {
+			r.Post("/google", a.authHandler.GoogleAuth)
+			r.Post("/refresh", a.authHandler.Refresh)
+
+			// Protected auth routes
+			r.Group(func(r chi.Router) {
+				r.Use(a.authMiddleware.RequireAuth)
+				r.Post("/logout", a.authHandler.Logout)
+				r.Post("/logout-all", a.authHandler.LogoutAll)
+				r.Get("/sessions", a.authHandler.GetSessions)
+				r.Post("/sessions/{id}/revoke", a.authHandler.RevokeSession)
+			})
+		})
+
+		// Provider OAuth routes (all protected)
+		r.Route("/providers", func(r chi.Router) {
+			r.Use(a.authMiddleware.RequireAuth)
+			r.Get("/", a.providerHandler.ListConnections)
+			r.Get("/{provider}/auth", a.providerHandler.GetAuthURL)
+			r.Post("/{provider}/callback", a.providerHandler.Callback)
+			r.Delete("/{provider}", a.providerHandler.Disconnect)
+			r.Get("/{provider}/token", a.providerHandler.GetToken)
+			r.Post("/{provider}/refresh", a.providerHandler.RefreshToken)
+		})
 
 		// Protected routes (to be implemented)
 		// r.Group(func(r chi.Router) {
-		// 	r.Use(a.authMiddleware)
+		// 	r.Use(a.authMiddleware.RequireAuth)
 		//
 		// 	// Chat routes
 		// 	r.Route("/chat", func(r chi.Router) {

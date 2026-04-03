@@ -139,3 +139,42 @@ func (q *Queries) UpdateUser(ctx context.Context, arg UpdateUserParams) (User, e
 	)
 	return i, err
 }
+
+const upsertUserFromGoogle = `-- name: UpsertUserFromGoogle :one
+INSERT INTO users (google_id, email, name, picture_url)
+VALUES ($1, $2, $3, $4)
+ON CONFLICT (google_id) DO UPDATE SET
+    email = EXCLUDED.email,
+    name = EXCLUDED.name,
+    picture_url = EXCLUDED.picture_url,
+    updated_at = NOW()
+RETURNING id, google_id, email, name, picture_url, created_at, updated_at, deleted_at
+`
+
+type UpsertUserFromGoogleParams struct {
+	GoogleID   string      `json:"google_id"`
+	Email      string      `json:"email"`
+	Name       string      `json:"name"`
+	PictureUrl pgtype.Text `json:"picture_url"`
+}
+
+func (q *Queries) UpsertUserFromGoogle(ctx context.Context, arg UpsertUserFromGoogleParams) (User, error) {
+	row := q.db.QueryRow(ctx, upsertUserFromGoogle,
+		arg.GoogleID,
+		arg.Email,
+		arg.Name,
+		arg.PictureUrl,
+	)
+	var i User
+	err := row.Scan(
+		&i.ID,
+		&i.GoogleID,
+		&i.Email,
+		&i.Name,
+		&i.PictureUrl,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.DeletedAt,
+	)
+	return i, err
+}

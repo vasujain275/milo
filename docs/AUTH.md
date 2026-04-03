@@ -1890,7 +1890,7 @@ func LoadProviderConfigs() map[string]ProviderConfig {
             TokenURL:     "https://api.trakt.tv/oauth/token",
             RedirectURI:  "milo://oauth/trakt",
             Scopes:       []string{},
-            UsesJSON:     false, // Trakt uses form-encoded
+            UsesJSON:     true, // Trakt accepts JSON body
         },
     }
 }
@@ -2200,7 +2200,7 @@ class ProviderConnection {
 |--------|-------|
 | **Auth URL** | `https://trakt.tv/oauth/authorize` |
 | **Token URL** | `https://api.trakt.tv/oauth/token` |
-| **Token format** | Form-encoded request, JSON response |
+| **Token format** | JSON request/response |
 | **Access token lifetime** | ~90 days |
 | **Refresh tokens** | Supported |
 | **Scopes** | None required |
@@ -2213,12 +2213,11 @@ class ProviderConnection {
 package providers
 
 import (
+    "bytes"
     "context"
     "encoding/json"
     "fmt"
     "net/http"
-    "net/url"
-    "strings"
     "time"
 )
 
@@ -2235,20 +2234,25 @@ type traktTokenResponse struct {
 func (s *providerService) exchangeTraktCode(ctx context.Context, code string) (*TokenData, error) {
     cfg := s.configs["trakt"]
 
-    // Trakt uses form-encoded body
-    data := url.Values{
-        "code":          {code},
-        "client_id":     {cfg.ClientID},
-        "client_secret": {cfg.ClientSecret},
-        "redirect_uri":  {cfg.RedirectURI},
-        "grant_type":    {"authorization_code"},
+    // Trakt accepts JSON body
+    payload := map[string]string{
+        "code":          code,
+        "client_id":     cfg.ClientID,
+        "client_secret": cfg.ClientSecret,
+        "redirect_uri":  cfg.RedirectURI,
+        "grant_type":    "authorization_code",
     }
 
-    req, err := http.NewRequestWithContext(ctx, "POST", cfg.TokenURL, strings.NewReader(data.Encode()))
+    body, err := json.Marshal(payload)
     if err != nil {
         return nil, err
     }
-    req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+
+    req, err := http.NewRequestWithContext(ctx, "POST", cfg.TokenURL, bytes.NewReader(body))
+    if err != nil {
+        return nil, err
+    }
+    req.Header.Set("Content-Type", "application/json")
     req.Header.Set("Accept", "application/json")
 
     resp, err := s.httpClient.Do(req)
@@ -2278,19 +2282,24 @@ func (s *providerService) exchangeTraktCode(ctx context.Context, code string) (*
 func (s *providerService) refreshTraktToken(ctx context.Context, refreshToken string) (*TokenData, error) {
     cfg := s.configs["trakt"]
 
-    data := url.Values{
-        "refresh_token": {refreshToken},
-        "client_id":     {cfg.ClientID},
-        "client_secret": {cfg.ClientSecret},
-        "redirect_uri":  {cfg.RedirectURI},
-        "grant_type":    {"refresh_token"},
+    payload := map[string]string{
+        "refresh_token": refreshToken,
+        "client_id":     cfg.ClientID,
+        "client_secret": cfg.ClientSecret,
+        "redirect_uri":  cfg.RedirectURI,
+        "grant_type":    "refresh_token",
     }
 
-    req, err := http.NewRequestWithContext(ctx, "POST", cfg.TokenURL, strings.NewReader(data.Encode()))
+    body, err := json.Marshal(payload)
     if err != nil {
         return nil, err
     }
-    req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+
+    req, err := http.NewRequestWithContext(ctx, "POST", cfg.TokenURL, bytes.NewReader(body))
+    if err != nil {
+        return nil, err
+    }
+    req.Header.Set("Content-Type", "application/json")
     req.Header.Set("Accept", "application/json")
 
     resp, err := s.httpClient.Do(req)
