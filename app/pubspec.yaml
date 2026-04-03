@@ -1,0 +1,71 @@
+name: milo
+description: Your cinematic companion - AI-powered movie and anime recommendations
+publish_to: 'none'
+
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.11.3
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+  # State Management
+  flutter_riverpod: ^2.5.0
+  riverpod_annotation: ^2.3.0
+
+  # Database
+  drift: ^2.15.0
+  drift_flutter: ^0.1.0
+
+  # Networking
+  dio: ^5.4.0
+
+  # JSON & Code Generation
+  json_annotation: ^4.8.0
+  freezed_annotation: ^2.4.0
+
+  # Navigation
+  go_router: ^13.0.0
+
+  # Auth & Security
+  google_sign_in: ^6.2.0
+  flutter_secure_storage: ^9.0.0
+  # flutter_web_auth_2: ^3.1.0  # TODO: Add back for AniList/Trakt OAuth
+
+  # UI
+  google_fonts: ^6.1.0
+  cached_network_image: ^3.3.0
+  shimmer: ^3.0.0
+  flutter_svg: ^2.0.0
+
+  # Icons
+  cupertino_icons: ^1.0.8
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+
+  # Lints
+  flutter_lints: ^6.0.0
+
+  # Code Generation
+  build_runner: ^2.4.0
+  freezed: ^2.4.0
+  json_serializable: ^6.7.0
+  riverpod_generator: ^2.3.0
+  drift_dev: ^2.15.0
+
+  # Testing
+  mocktail: ^1.0.0
+
+flutter:
+  uses-material-design: true
+
+  assets:
+    - assets/images/
+    - assets/icons/
+
+  # Note: Using google_fonts package for Manrope and Inter fonts
+  # No local font files needed - fonts are fetched at runtime
