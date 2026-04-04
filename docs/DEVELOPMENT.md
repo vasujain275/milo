@@ -864,6 +864,12 @@ Before running the backend, verify:
 - [ ] `DATABASE_URL` — Postgres connection string (default: `postgres://milo:milo@localhost:5432/milo?sslmode=disable`)
 - [ ] `REDIS_URL` — Redis connection string (default: `redis://localhost:6379`)
 
+**Optional (for provider integrations):**
+- [ ] `ANILIST_CLIENT_ID` — From [anilist.co/settings/developer](https://anilist.co/settings/developer) (section 14.1)
+- [ ] `ANILIST_CLIENT_SECRET` — From AniList developer settings
+- [ ] `TRAKT_CLIENT_ID` — From [trakt.tv/oauth/applications](https://trakt.tv/oauth/applications) (section 14.2)
+- [ ] `TRAKT_CLIENT_SECRET` — From Trakt developer settings
+
 ### Key URLs
 
 | Service | URL | Description |
@@ -873,6 +879,8 @@ Before running the backend, verify:
 | Postgres | `localhost:5432` | PostgreSQL database |
 | Redis | `localhost:6379` | Redis cache/sessions |
 | Google Cloud Console | [console.cloud.google.com](https://console.cloud.google.com) | OAuth setup |
+| AniList Developer | [anilist.co/settings/developer](https://anilist.co/settings/developer) | AniList API credentials |
+| Trakt Developer | [trakt.tv/oauth/applications](https://trakt.tv/oauth/applications) | Trakt API credentials |
 
 ### Emulator Quick Start
 
@@ -996,11 +1004,126 @@ flutter test integration_test
 
 ---
 
-## 14. Additional Resources
+## 14. Provider OAuth Setup (AniList & Trakt)
+
+Milo integrates with AniList (anime tracking) and Trakt (TV/movie tracking). Both require OAuth credentials.
+
+### 14.1 AniList OAuth Setup
+
+AniList is used for syncing anime watch history and lists.
+
+#### Step 1: Create an AniList API Client
+
+1. Go to **[anilist.co/settings/developer](https://anilist.co/settings/developer)**
+2. Sign in to your AniList account (create one if needed)
+3. Click **Create New Client**
+4. Fill in the form:
+   - **Name**: `Milo` (or any name for your app)
+   - **Redirect URL**: `http://localhost:8080/auth/anilist/callback`
+5. Click **Save**
+
+#### Step 2: Copy Your Credentials
+
+After saving, AniList displays:
+- **Client ID** — Copy this
+- **Client Secret** — Copy this (keep secret, server-side only)
+
+#### Step 3: Add to Environment
+
+Add to your `api/.env` file:
+
+```env
+ANILIST_CLIENT_ID=your-client-id
+ANILIST_CLIENT_SECRET=your-client-secret
+ANILIST_REDIRECT_URI=http://localhost:8080/auth/anilist/callback
+```
+
+#### AniList OAuth Notes
+
+- **No scopes**: AniList doesn't support OAuth scopes — tokens provide full access to user data
+- **Redirect URI must match exactly**: The URI in your `.env` must match what you registered
+- **Token URL**: `https://anilist.co/api/v2/oauth/token`
+- **Auth URL**: `https://anilist.co/api/v2/oauth/authorize`
+
+---
+
+### 14.2 Trakt OAuth Setup
+
+Trakt is used for syncing TV shows and movies watch history.
+
+#### Step 1: Create a Trakt API Application
+
+1. Go to **[trakt.tv/oauth/applications/new](https://trakt.tv/oauth/applications/new)**
+2. Sign in to your Trakt account (create one if needed)
+3. Fill in the form:
+   - **Name**: `Milo` (or any name for your app)
+   - **Description**: Brief description (e.g., "Personal media tracking app")
+   - **Redirect URI**: `http://localhost:8080/auth/trakt/callback`
+   - **Javascript (CORS) origins**: `http://localhost:8080` (if calling from browser)
+   - **Permissions**: Check **`/scrobble`** (required for watch history sync)
+     - Optional: Check `/checkin` if you need real-time check-in support
+
+4. Click **Save App**
+
+#### Step 2: Copy Your Credentials
+
+After saving, Trakt displays:
+- **Client ID** — Copy this
+- **Client Secret** — Copy this (keep secret, server-side only)
+
+#### Step 3: Add to Environment
+
+Add to your `api/.env` file:
+
+```env
+TRAKT_CLIENT_ID=your-client-id
+TRAKT_CLIENT_SECRET=your-client-secret
+TRAKT_REDIRECT_URI=http://localhost:8080/auth/trakt/callback
+```
+
+#### Trakt OAuth Notes
+
+- **Redirect URI**: Must be an exact match (including trailing slashes)
+- **Permissions**: `/scrobble` is required for pushing watch history
+- **CORS origins**: Only needed if making API calls from browser JavaScript
+- **Device auth**: Trakt also supports `urn:ietf:wg:oauth:2.0:oob` for device/CLI flows
+
+---
+
+### 14.3 Provider Credentials Summary
+
+| Provider | Developer Portal | Redirect URI (Local Dev) | Required Permissions |
+|----------|------------------|--------------------------|---------------------|
+| AniList | [anilist.co/settings/developer](https://anilist.co/settings/developer) | `http://localhost:8080/auth/anilist/callback` | None (no scopes) |
+| Trakt | [trakt.tv/oauth/applications](https://trakt.tv/oauth/applications) | `http://localhost:8080/auth/trakt/callback` | `/scrobble` |
+
+### 14.4 Environment Variables Reference
+
+Complete provider OAuth section for `api/.env`:
+
+```env
+# OAuth (AniList) - Optional
+ANILIST_CLIENT_ID=your-anilist-client-id
+ANILIST_CLIENT_SECRET=your-anilist-client-secret
+ANILIST_REDIRECT_URI=http://localhost:8080/auth/anilist/callback
+
+# OAuth (Trakt) - Optional
+TRAKT_CLIENT_ID=your-trakt-client-id
+TRAKT_CLIENT_SECRET=your-trakt-client-secret
+TRAKT_REDIRECT_URI=http://localhost:8080/auth/trakt/callback
+```
+
+**Important**: These providers are optional. The app works without them, but provider-specific features (anime/TV sync) will be unavailable.
+
+---
+
+## 15. Additional Resources
 
 - **Flutter Documentation**: [flutter.dev/docs](https://flutter.dev/docs)
 - **Go Documentation**: [go.dev/doc](https://go.dev/doc)
 - **Google Sign-In Setup**: [developers.google.com/identity](https://developers.google.com/identity)
+- **AniList API Documentation**: [anilist.gitbook.io/anilist-apiv2-docs](https://anilist.gitbook.io/anilist-apiv2-docs)
+- **Trakt API Documentation**: [trakt.docs.apiary.io](https://trakt.docs.apiary.io)
 - **Android Emulator**: [developer.android.com/studio/run/emulator](https://developer.android.com/studio/run/emulator)
 - **Task**: [taskfile.dev](https://taskfile.dev)
 - **Docker Compose**: [docs.docker.com/compose](https://docs.docker.com/compose)
