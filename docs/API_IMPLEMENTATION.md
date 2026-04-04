@@ -103,7 +103,8 @@ api/
 │   ├── providers/           # External provider OAuth (AniList, Trakt, MAL)
 │   ├── discover/            # Discovery/recommendation endpoints
 │   ├── entities/            # Media entity management
-│   │
+│   ├── watchhistory/        # Watch history management (local-first)
+│
 │   ├── cache/               # Redis cache abstraction
 │   ├── env/                 # Environment variable helpers
 │   ├── logging/             # Structured logging (slog wrapper)
@@ -1264,7 +1265,9 @@ internal/auth/
 
 > **Comprehensive Documentation:** See **[AUTH.md](./AUTH.md)** sections on AniList and Trakt OAuth for complete implementation details.
 
-External providers use a server-mediated OAuth flow since mobile apps can't securely store client secrets:
+External providers use a server-mediated OAuth flow since mobile apps can't securely store client secrets.
+
+> **MVP Scope:** Providers are **import-only** for MVP. Users can import existing watch history from Trakt/AniList into their local `watch_history`. Write-back (syncing local changes to providers) is planned POST-MVP.
 
 | Provider | Token Lifetime | Refresh Support | Notes |
 |----------|---------------|-----------------|-------|
@@ -1290,6 +1293,303 @@ internal/providers/
 ├── trakt.go        # Trakt-specific flow with refresh token support
 ├── crypto.go       # AES-256-GCM encryption for stored tokens
 └── types.go        # Request/response DTOs, provider errors
+```
+
+---
+
+## 8.5. Watch History & Title Resolution
+
+> **Related Schema:** See **[SCHEMA.md](./SCHEMA.md)** Section 5.3 for `watch_history` table definition.
+
+Milo uses a **local-first watch tracking** architecture where PostgreSQL is the source of truth for user watch history. Entries can be created via:
+
+1. **Chat** — User says "I watched Attack on Titan" → AI extracts intent → creates watch entry
+2. **UI** — User manually logs via app interface
+3. **Import** — User imports existing history from Trakt/AniList (optional)
+
+### Key Endpoints
+
+| Method | Path | Description |
+|--------|------|-------------|
+| `POST` | `/watch/log` | Log a watch (from UI) |
+| `GET` | `/watch/history` | Get user's watch history (paginated) |
+| `GET` | `/watch/history/:title_id` | Get specific title's watch status |
+| `PUT` | `/watch/history/:title_id` | Update watch status/progress/rating |
+| `DELETE` | `/watch/history/:title_id` | Remove entry from history |
+| `POST` | `/watch/import/:provider` | Trigger import from provider |
+
+### Implementation Files
+
+```
+internal/watchhistory/
+├── handler.go      # HTTP handlers for watch endpoints
+├── service.go      # Business logic, entity resolution coordination
+└── types.go        # Request/response DTOs, domain errors
+
+internal/entities/
+├── handler.go      # Title search/lookup endpoints
+├── service.go      # Entity resolution, unified title management
+├── resolver.go     # Cross-provider ID resolution
+└── types.go        # Title DTOs
+```
+
+### Service Interface
+
+```go
+package watchhistory
+
+type Service interface {
+    // LogWatch creates or updates a watch history entry
+    LogWatch(ctx context.Context, userID uuid.UUID, body LogWatchBody) (*WatchEntry, error)
+    
+    // GetHistory returns paginated watch history
+    GetHistory(ctx context.Context, userID uuid.UUID, filters HistoryFilters) ([]WatchEntry, error)
+    
+    // GetTitleStatus returns watch status for a specific title
+    GetTitleStatus(ctx context.Context, userID uuid.UUID, titleID uuid.UUID) (*WatchEntry, error)
+    
+    // UpdateProgress updates watch progress/status
+    UpdateProgress(ctx context.Context, userID uuid.UUID, titleID uuid.UUID, body UpdateProgressBody) (*WatchEntry, error)
+    
+    // UpdateRating sets user rating for a title
+    UpdateRating(ctx context.Context, userID uuid.UUID, titleID uuid.UUID, rating int) (*WatchEntry, error)
+    
+    // RemoveFromHistory deletes a watch entry
+    RemoveFromHistory(ctx context.Context, userID uuid.UUID, titleID uuid.UUID) error
+    
+    // ImportFromProvider imports watch history from external provider
+    ImportFromProvider(ctx context.Context, userID uuid.UUID, provider string) (*ImportResult, error)
+}
+
+type watchHistoryService struct {
+    repo     repo.Querier
+    entities entities.Service  // For title resolution
+    stream   stream.Producer   // For async import jobs
+}
+
+func NewService(repo repo.Querier, entities entities.Service, stream stream.Producer) Service {
+    return &watchHistoryService{
+        repo:     repo,
+        entities: entities,
+        stream:   stream,
+    }
+}
+```
+
+### Request/Response Types
+
+```go
+package watchhistory
+
+// LogWatchBody - request to log a watch
+type LogWatchBody struct {
+    TitleID       string `json:"title_id" validate:"required,uuid"`
+    Status        string `json:"status" validate:"omitempty,oneof=watching completed on_hold dropped plan_to_watch"`
+    Progress      *int   `json:"progress" validate:"omitempty,min=0"`
+    TotalEpisodes *int   `json:"total_episodes" validate:"omitempty,min=1"`
+    Rating        *int   `json:"rating" validate:"omitempty,min=0,max=100"`
+}
+
+// UpdateProgressBody - request to update progress
+type UpdateProgressBody struct {
+    Progress int     `json:"progress" validate:"min=0"`
+    Status   *string `json:"status" validate:"omitempty,oneof=watching completed on_hold dropped"`
+}
+
+// HistoryFilters - query filters for history
+type HistoryFilters struct {
+    Status  *string `json:"status"`
+    Type    *string `json:"type"`    // anime, movie, tv_show
+    Limit   int32   `json:"limit"`
+    Offset  int32   `json:"offset"`
+}
+
+// WatchEntry - response DTO
+type WatchEntry struct {
+    ID            string  `json:"id"`
+    TitleID       string  `json:"title_id"`
+    TitleName     string  `json:"title_name"`
+    TitleType     string  `json:"title_type"`
+    PosterURL     *string `json:"poster_url,omitempty"`
+    Status        string  `json:"status"`
+    Progress      int     `json:"progress"`
+    TotalEpisodes *int    `json:"total_episodes,omitempty"`
+    Rating        *int    `json:"rating,omitempty"`
+    Source        string  `json:"source"`
+    LastWatchedAt *string `json:"last_watched_at,omitempty"`
+    CreatedAt     string  `json:"created_at"`
+    UpdatedAt     string  `json:"updated_at"`
+}
+
+// ImportResult - result of provider import
+type ImportResult struct {
+    Provider      string `json:"provider"`
+    TotalFound    int    `json:"total_found"`
+    NewEntries    int    `json:"new_entries"`
+    UpdatedEntries int   `json:"updated_entries"`
+    Errors        int    `json:"errors"`
+}
+
+// Domain errors
+var (
+    ErrTitleNotFound     = errors.New("title not found")
+    ErrEntryNotFound     = errors.New("watch entry not found")
+    ErrInvalidProgress   = errors.New("progress cannot exceed total episodes")
+    ErrProviderNotLinked = errors.New("provider not linked to account")
+)
+```
+
+### Entity Resolution Flow
+
+When a user logs a watch (especially via chat), the system must resolve the title:
+
+```
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                        Entity Resolution Flow                                │
+│                                                                             │
+│  User Input: "I just finished watching Attack on Titan"                     │
+│                                                                             │
+│  1. AI Service extracts: title="Attack on Titan", status="completed"       │
+│                                                                             │
+│  2. Entity Resolution:                                                       │
+│     ┌─────────────────────────────────────────────────────────────────┐     │
+│     │  a. Search unified_titles (full-text)                           │     │
+│     │     → Found? Use existing unified_title_id                      │     │
+│     │                                                                 │     │
+│     │  b. Not found? Search external APIs (AniList, TMDB)             │     │
+│     │     → Create new unified_titles entry                           │     │
+│     │     → Create title_provider_ids mappings                        │     │
+│     │                                                                 │     │
+│     │  c. Return unified_title_id                                     │     │
+│     └─────────────────────────────────────────────────────────────────┘     │
+│                                                                             │
+│  3. Create/Update watch_history entry with unified_title_id                 │
+│     source = 'manual_chat'                                                  │
+│                                                                             │
+│  4. Return confirmation to user with title details                          │
+│                                                                             │
+└─────────────────────────────────────────────────────────────────────────────┘
+```
+
+### Handler Implementation
+
+```go
+package watchhistory
+
+func (h *handler) LogWatch(w http.ResponseWriter, r *http.Request) {
+    defer r.Body.Close()
+
+    userID, ok := r.Context().Value(auth.UserKey).(uuid.UUID)
+    if !ok {
+        utils.InternalServerError(w, "User ID missing from context")
+        return
+    }
+
+    var body LogWatchBody
+    if err := utils.Read(r, &body); err != nil {
+        utils.BadRequest(w, "Invalid request body", nil)
+        return
+    }
+
+    if err := utils.Validate(body); err != nil {
+        utils.ValidationError(w, "Validation failed", err.Error())
+        return
+    }
+
+    result, err := h.service.LogWatch(r.Context(), userID, body)
+    if err != nil {
+        h.handleError(w, r, err)
+        return
+    }
+
+    utils.WriteSuccess(w, http.StatusCreated, result)
+}
+
+func (h *handler) GetHistory(w http.ResponseWriter, r *http.Request) {
+    userID, _ := r.Context().Value(auth.UserKey).(uuid.UUID)
+
+    filters := HistoryFilters{
+        Status: utils.QueryParamPtr(r, "status"),
+        Type:   utils.QueryParamPtr(r, "type"),
+        Limit:  utils.QueryParamInt32(r, "limit", 50),
+        Offset: utils.QueryParamInt32(r, "offset", 0),
+    }
+
+    results, err := h.service.GetHistory(r.Context(), userID, filters)
+    if err != nil {
+        h.handleError(w, r, err)
+        return
+    }
+
+    utils.WriteSuccess(w, http.StatusOK, results)
+}
+
+func (h *handler) handleError(w http.ResponseWriter, r *http.Request, err error) {
+    switch {
+    case errors.Is(err, ErrTitleNotFound):
+        utils.NotFound(w, "Title not found")
+    case errors.Is(err, ErrEntryNotFound):
+        utils.NotFound(w, "Watch entry not found")
+    case errors.Is(err, ErrProviderNotLinked):
+        utils.BadRequest(w, "Provider not linked to your account", nil)
+    default:
+        slog.ErrorContext(r.Context(), "Unhandled error", "error", err)
+        utils.InternalServerError(w, "Internal server error")
+    }
+}
+```
+
+### Provider Import Flow
+
+Import is **one-way** (provider → local) for MVP:
+
+```go
+func (s *watchHistoryService) ImportFromProvider(ctx context.Context, userID uuid.UUID, provider string) (*ImportResult, error) {
+    // 1. Verify provider is linked
+    token, err := s.repo.GetProviderToken(ctx, repo.GetProviderTokenParams{
+        UserID:   userID,
+        Provider: provider,
+    })
+    if err != nil {
+        if errors.Is(err, pgx.ErrNoRows) {
+            return nil, ErrProviderNotLinked
+        }
+        return nil, fmt.Errorf("get provider token: %w", err)
+    }
+
+    // 2. Enqueue async import job (can be long-running)
+    err = s.stream.Enqueue(ctx, stream.Job{
+        Type: stream.JobTypeProviderImport,
+        Data: map[string]any{
+            "user_id":  userID.String(),
+            "provider": provider,
+        },
+    })
+    if err != nil {
+        return nil, fmt.Errorf("enqueue import job: %w", err)
+    }
+
+    // 3. Return immediately - import runs in background
+    return &ImportResult{
+        Provider: provider,
+        // Actual counts populated via webhook/polling
+    }, nil
+}
+```
+
+### Route Mounting
+
+```go
+// In app.go mount() function
+r.Route("/watch", func(r chi.Router) {
+    r.Use(app.AuthMiddleware)
+    r.Post("/log", watchHistoryHandler.LogWatch)
+    r.Get("/history", watchHistoryHandler.GetHistory)
+    r.Get("/history/{title_id}", watchHistoryHandler.GetTitleStatus)
+    r.Put("/history/{title_id}", watchHistoryHandler.UpdateProgress)
+    r.Delete("/history/{title_id}", watchHistoryHandler.RemoveFromHistory)
+    r.Post("/import/{provider}", watchHistoryHandler.ImportFromProvider)
+})
 ```
 
 ---
@@ -1638,7 +1938,8 @@ const (
     JobTypeChatRespond       = "chat.respond"
     JobTypeExtractMemory     = "memory.extract"
     JobTypeGenerateEmbedding = "embedding.generate"
-    JobTypeSyncProvider      = "provider.sync"
+    JobTypeProviderImport    = "provider.import"   // Import watch history FROM provider
+    JobTypeWatchLog          = "watch.log"         // Log watch entry (from AI chat extraction)
 )
 
 // Usage in service
@@ -1934,6 +2235,24 @@ When starting the Milo API from scratch:
 9. **Create main.go and app.go**
 
 10. **Wire first feature** (users)
+
+### Watch History Implementation
+
+Core watch tracking module (local-first architecture):
+
+- [ ] Create `internal/watchhistory/` module
+  - [ ] `types.go` — LogWatchBody, WatchEntry, HistoryFilters, ImportResult
+  - [ ] `service.go` — WatchHistoryService interface and implementation
+  - [ ] `handler.go` — HTTP handlers for `/watch/*` routes
+- [ ] Create `internal/entities/` module (if not exists)
+  - [ ] `resolver.go` — Title resolution across providers
+  - [ ] Full-text search integration with `unified_titles`
+- [ ] Add SQLC queries in `queries/watch_history.sql`
+  - [ ] LogWatch, ImportFromProvider, GetWatchHistoryForUser, etc.
+- [ ] Add `watch.log` job type for AI-triggered watch logging
+- [ ] Add `provider.import` job type for async provider imports
+- [ ] Mount `/watch/*` routes in `app.go`
+- [ ] Update provider service to use import-only flow
 
 ### Adding a New Feature Module
 

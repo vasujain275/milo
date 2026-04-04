@@ -25,7 +25,7 @@ People who consume both anime and western content live across multiple platforms
 - Anime metadata and ratings live on AniList
 - Cast references and general ratings live on IMDb or TMDb
 
-There is no single place that understands a user's full watch identity.
+There is no single place that understands a user's full watch identity. Milo solves this whether or not users have external tracking accounts.
 
 ### 2.2 Broken Recommendation Systems
 
@@ -89,21 +89,13 @@ The primary interface. Users ask Milo anything about movies, TV, and anime in na
 A preference seeding flow that establishes initial taste signal before a user has linked any providers. Conversational in format — Milo asks questions, user responds, Milo builds an initial taste profile. Ends with a provider connection prompt.
 
 **Provider Linking**
-Users can link AniList and Trakt accounts. AniList is the source of truth for anime watch history and ratings. Trakt is the source of truth for western movies and TV history and ratings. Milo reads from both providers and performs a narrow, explicit write-back when a user confirms they are watching or have watched a Milo recommendation.
+Users can optionally link AniList and Trakt accounts to import existing watch history. This is not required — users can use Milo without linking any providers. When linked, AniList provides anime watch history and metadata. Trakt provides western movies and TV watch history. Milo reads from these providers to seed the user's local database.
 
 **Watch History Ingestion**
-On account link, Milo performs a full historical ingest from the linked provider. AniList history covers anime. Trakt history covers western films and TV. Together they form the cold-start signal that makes Milo immediately useful. Without at least one linked provider, Milo operates from onboarding signal alone with degraded but present recommendation quality.
+Watch history is stored locally in Milo's database as the primary source of truth. Users can log watches manually via chat ("I just watched X") or through the UI. Users can optionally import existing watch history from AniList (anime) or Trakt (western content) on account link. Without any linked providers, Milo operates from manual entries and onboarding signal with degraded but present recommendation quality.
 
 **Confirmation-Triggered Write-Back**
-When Milo recommends a title, it may follow up by asking the user if they watched it. If the user confirms in chat, Milo writes the watch event back to the appropriate provider — Trakt for western content, AniList for anime. This write-back is always explicit: it only happens when the user has clearly confirmed, never inferred or triggered silently in the background.
-
-Write-back scope is deliberately narrow:
-- Sets watch status (watched / currently watching) on the provider
-- Does not write ratings, episode progress, or list membership
-- Does not retroactively sync anything from Milo's internal tracking layer
-- User is informed in chat when a write-back occurs ("I've marked this as watched on Trakt")
-
-If a provider link is not present for the relevant content type, Milo records the confirmation in its internal tracking layer only and informs the user they can link an account to sync it externally.
+**POST-MVP.** For MVP, Milo only reads from and imports data from providers. Write-back functionality (syncing watch status back to AniList or Trakt) is planned for post-MVP. All watch confirmations are recorded in Milo's local database only.
 
 **Recommendation Cards**
 Structured cards embedded inside chat responses — not a separate browse surface. Each card includes title, short rationale, confidence signal, and the preference or source that drove the suggestion. Cards are conversational artifacts, not UI chrome.
@@ -122,8 +114,9 @@ Every recommendation includes a short rationale — source of suggestion, which 
 
 ### 5.2 Out of Scope — MVP
 
-- Full write-back to AniList or Trakt (ratings, episode progress, list mutation) — only confirmation-triggered watch status is written
-- Proactive or background sync to external providers without explicit user confirmation
+- Provider write-back/export (bidirectional sync planned post-MVP)
+- Automatic background sync to providers
+- Full write-back to AniList or Trakt (ratings, episode progress, list mutation)
 - Desktop or web clients, and iOS (iOS is planned post-v1)
 - Non-Google authentication providers
 - Broad under-18 support and content moderation modes
@@ -136,14 +129,17 @@ Every recommendation includes a short rationale — source of suggestion, which 
 
 | Provider | Role | Access |
 |---|---|---|
-| AniList | Anime metadata (primary) + anime watch history and ratings | Read + confirmation-triggered watch status write |
+| Local Storage | User watch history, ratings, progress (primary) | Read + Write |
+| AniList | Anime metadata (primary) + anime watch history and ratings | Read-only (import + metadata) |
 | TMDb | Western movie and TV metadata (primary) | Read-only REST |
-| Trakt | Western movie and TV watch history and ratings | Read + confirmation-triggered watch status write |
+| Trakt | Western movie and TV watch history and ratings | Read-only (import) |
 
 **Responsibility split:**
-- AniList owns anime end-to-end — metadata and history both come from AniList
-- TMDb owns western metadata — titles, cast, crew, posters, descriptions
-- Trakt owns western history — what the user has watched, when, and how they rated it
+- Local storage owns the user's watch history as the source of truth
+- Providers (AniList, Trakt) are optional import sources for seeding watch history
+- AniList provides anime metadata
+- TMDb provides western metadata — titles, cast, crew, posters, descriptions
+- Trakt provides western watch history (import only)
 - Milo's internal layer owns in-app interaction signals — recommendation feedback, card interactions, conversational confirmations
 
 **Entity resolution:** Trakt history entries are enriched with TMDb metadata using the TMDb ID Trakt exposes natively. AniList entries use AniList metadata directly. Milo maintains an internal unified title ID bridging AniList ID, TMDb ID, and Trakt slug to deduplicate titles that may appear across sources (e.g. a Studio Ghibli film on both AniList and Trakt). AniList metadata wins for any title with an AniList ID.
@@ -157,10 +153,12 @@ Every recommendation includes a short rationale — source of suggestion, which 
 1. Milo greets the user — conversational, not a form
 2. Milo asks a sequence of taste-seeding questions through natural dialogue
 3. User is prompted to sign in with Google
-4. User is prompted to link AniList and/or Trakt
-5. On link, Milo begins ingesting watch history in the background
-6. Milo confirms ingestion and surfaces an initial recommendation to demonstrate value immediately
+4. User is optionally offered to import from AniList and/or Trakt (can skip)
+5. If user links a provider, Milo begins ingesting watch history in the background
+6. Milo confirms ingestion (if applicable) and surfaces an initial recommendation to demonstrate value immediately
 7. User lands in the Chat screen with Milo having already said something
+
+Users can proceed without any providers and begin tracking watches manually.
 
 ### 6.2 Returning User — Chat Recommendation
 
@@ -180,6 +178,8 @@ Every recommendation includes a short rationale — source of suggestion, which 
 4. No infinite scroll, no algorithmic feed aesthetic — deliberately finite and considered
 
 ### 6.4 Provider Linking (post-onboarding)
+
+This is an optional feature. Users can track everything locally without ever linking a provider.
 
 1. User navigates to Profile
 2. Taps "Connect a provider"
@@ -298,6 +298,7 @@ Milo never starts a new conversation as if the previous ones did not happen. The
 - Must communicate Milo's value proposition before asking for provider access
 - Must handle the case where a user declines to link any provider — Milo still works from onboarding signal alone, with degraded but present quality
 - Must not gate the experience behind provider linking — linking is prompted, not required
+- Users can begin tracking watches manually from day one without any external accounts
 
 ---
 
@@ -316,7 +317,7 @@ Milo never starts a new conversation as if the previous ones did not happen. The
 
 ## 14. Privacy and Data Principles
 
-- Provider access is read-only — Milo never mutates data on a linked platform
+- Provider access is read-only for MVP — write-back to providers planned post-MVP
 - OAuth tokens are stored securely and never exposed to the client after initial exchange
 - Taste memory is user-owned — visible in Profile, deletable on account deletion
 - No data is sold or used for advertising

@@ -249,7 +249,7 @@ CONSTRAINT chk_sessions_device_type CHECK (device_type IN ('android', 'ios', 'we
 │  │ id (PK)         │   │   │ id (PK)         │       │ id (PK)         │   │
 │  │ user_id (FK) ───│───┘   │ canonical_name  │       │ unified_title_id│   │
 │  │ unified_title_id│───────│ title_type      │       │ provider        │   │
-│  │ provider        │       │ year            │       │ provider_id     │   │
+│  │ source          │       │ year            │       │ provider_id     │   │
 │  │ status          │       │ poster_url      │       │ created_at      │   │
 │  │ progress        │       │ created_at      │       └─────────────────┘   │
 │  │ rating          │       │ updated_at      │                             │
@@ -1098,22 +1098,22 @@ UPDATE messages SET deleted_at = NOW(), updated_at = NOW() WHERE id = $1;
 
 ### 5.3 watch_history
 
-User's watch history ingested from providers, with title-level progress tracking.
+User's local watch history (source of truth). Entries created via chat, UI, or provider import.
 
 #### DDL
 
 ```sql
 -- Table: watch_history
--- Purpose: User's watch history from providers (title-level tracking)
--- Soft Delete: No (hard delete when user disconnects provider)
+-- Purpose: User's local watch history (source of truth)
+-- Soft Delete: No (hard delete when user removes entry)
 
 CREATE TABLE watch_history (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     user_id UUID NOT NULL,
     unified_title_id UUID NOT NULL,
     
-    -- Provider attribution
-    source_provider TEXT NOT NULL,
+    -- Source attribution (how this entry was created)
+    source TEXT NOT NULL DEFAULT 'manual_ui',
     provider_entry_id TEXT,
     
     -- Watch status
@@ -1129,8 +1129,11 @@ CREATE TABLE watch_history (
     completed_at TIMESTAMPTZ,
     last_watched_at TIMESTAMPTZ,
     
-    -- Sync metadata
-    synced_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    -- Provider sync timestamps (for future write-back, POST-MVP)
+    provider_trakt_synced_at TIMESTAMPTZ,
+    provider_anilist_synced_at TIMESTAMPTZ,
+    
+    -- Audit timestamps
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     
@@ -1139,15 +1142,15 @@ CREATE TABLE watch_history (
         REFERENCES users(id) ON DELETE CASCADE,
     CONSTRAINT fk_watch_history_titles FOREIGN KEY (unified_title_id) 
         REFERENCES unified_titles(id) ON DELETE RESTRICT,
-    CONSTRAINT uq_watch_history_user_title_provider UNIQUE (user_id, unified_title_id, source_provider),
+    CONSTRAINT uq_watch_history_user_title UNIQUE (user_id, unified_title_id),
     CONSTRAINT chk_watch_history_status 
         CHECK (status IN ('watching', 'completed', 'on_hold', 'dropped', 'plan_to_watch', 'unknown')),
     CONSTRAINT chk_watch_history_rating 
         CHECK (rating IS NULL OR (rating >= 0 AND rating <= 100)),
     CONSTRAINT chk_watch_history_progress 
         CHECK (progress >= 0),
-    CONSTRAINT chk_watch_history_provider 
-        CHECK (source_provider IN ('anilist', 'trakt', 'mal', 'manual'))
+    CONSTRAINT chk_watch_history_source 
+        CHECK (source IN ('manual_chat', 'manual_ui', 'import_trakt', 'import_anilist', 'import_mal'))
 );
 
 -- Indexes
@@ -1159,13 +1162,14 @@ CREATE INDEX idx_watch_history_user_rating ON watch_history (user_id, rating DES
     WHERE rating IS NOT NULL;
 
 -- Comments
-COMMENT ON TABLE watch_history IS 'User watch history from providers (title-level tracking)';
-COMMENT ON COLUMN watch_history.source_provider IS 'Provider that sourced this entry: anilist, trakt, mal, manual';
-COMMENT ON COLUMN watch_history.provider_entry_id IS 'Provider-specific entry ID for sync';
+COMMENT ON TABLE watch_history IS 'User local watch history (source of truth)';
+COMMENT ON COLUMN watch_history.source IS 'How entry was created: manual_chat, manual_ui, import_trakt, import_anilist, import_mal';
+COMMENT ON COLUMN watch_history.provider_entry_id IS 'Original provider entry ID (for import deduplication)';
 COMMENT ON COLUMN watch_history.status IS 'Watch status enum';
 COMMENT ON COLUMN watch_history.progress IS 'Number of episodes watched';
 COMMENT ON COLUMN watch_history.rating IS 'User rating normalized to 0-100 scale';
-COMMENT ON COLUMN watch_history.synced_at IS 'Last successful sync from provider';
+COMMENT ON COLUMN watch_history.provider_trakt_synced_at IS 'Last successful sync TO Trakt (POST-MVP)';
+COMMENT ON COLUMN watch_history.provider_anilist_synced_at IS 'Last successful sync TO AniList (POST-MVP)';
 ```
 
 #### Column Details
@@ -1175,8 +1179,8 @@ COMMENT ON COLUMN watch_history.synced_at IS 'Last successful sync from provider
 | `id` | UUID | No | `gen_random_uuid()` | Watch history entry ID |
 | `user_id` | UUID | No | — | FK to users |
 | `unified_title_id` | UUID | No | — | FK to unified_titles |
-| `source_provider` | TEXT | No | — | Provider source of this data |
-| `provider_entry_id` | TEXT | Yes | NULL | Entry ID on provider for sync |
+| `source` | TEXT | No | `'manual_ui'` | How entry was created: manual_chat, manual_ui, import_trakt, import_anilist, import_mal |
+| `provider_entry_id` | TEXT | Yes | NULL | Original provider entry ID (for import deduplication) |
 | `status` | TEXT | No | `'unknown'` | Watch status enum |
 | `progress` | INT | No | `0` | Episodes watched |
 | `total_episodes` | INT | Yes | NULL | Total episodes (if known) |
@@ -1184,28 +1188,52 @@ COMMENT ON COLUMN watch_history.synced_at IS 'Last successful sync from provider
 | `started_at` | TIMESTAMPTZ | Yes | NULL | When user started watching |
 | `completed_at` | TIMESTAMPTZ | Yes | NULL | When user finished |
 | `last_watched_at` | TIMESTAMPTZ | Yes | NULL | Last watch activity |
-| `synced_at` | TIMESTAMPTZ | No | `NOW()` | Last sync from provider |
+| `provider_trakt_synced_at` | TIMESTAMPTZ | Yes | NULL | Last sync TO Trakt (POST-MVP) |
+| `provider_anilist_synced_at` | TIMESTAMPTZ | Yes | NULL | Last sync TO AniList (POST-MVP) |
 | `created_at` | TIMESTAMPTZ | No | `NOW()` | Record creation |
 | `updated_at` | TIMESTAMPTZ | No | `NOW()` | Last update |
 
 #### Example SQLC Queries
 
 ```sql
--- name: UpsertWatchHistory :one
+-- name: LogWatch :one
+-- Log a new watch entry (from chat or UI)
 INSERT INTO watch_history (
-    user_id, unified_title_id, source_provider, provider_entry_id,
+    user_id, unified_title_id, source, status, progress, total_episodes, 
+    rating, started_at, completed_at, last_watched_at
+)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+ON CONFLICT (user_id, unified_title_id) DO UPDATE SET
+    status = COALESCE(EXCLUDED.status, watch_history.status),
+    progress = GREATEST(watch_history.progress, EXCLUDED.progress),
+    total_episodes = COALESCE(EXCLUDED.total_episodes, watch_history.total_episodes),
+    rating = COALESCE(EXCLUDED.rating, watch_history.rating),
+    started_at = COALESCE(watch_history.started_at, EXCLUDED.started_at),
+    completed_at = COALESCE(EXCLUDED.completed_at, watch_history.completed_at),
+    last_watched_at = COALESCE(EXCLUDED.last_watched_at, watch_history.last_watched_at),
+    updated_at = NOW()
+RETURNING *;
+
+-- name: ImportFromProvider :one
+-- Import watch entry from external provider (preserves provider_entry_id)
+INSERT INTO watch_history (
+    user_id, unified_title_id, source, provider_entry_id,
     status, progress, total_episodes, rating, started_at, completed_at, last_watched_at
 )
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
-ON CONFLICT (user_id, unified_title_id, source_provider) DO UPDATE SET
-    status = EXCLUDED.status,
-    progress = EXCLUDED.progress,
-    total_episodes = EXCLUDED.total_episodes,
-    rating = EXCLUDED.rating,
-    started_at = COALESCE(EXCLUDED.started_at, watch_history.started_at),
-    completed_at = EXCLUDED.completed_at,
-    last_watched_at = EXCLUDED.last_watched_at,
-    synced_at = NOW(),
+ON CONFLICT (user_id, unified_title_id) DO UPDATE SET
+    -- Only update if imported data is more complete
+    status = CASE 
+        WHEN watch_history.status = 'unknown' THEN EXCLUDED.status 
+        ELSE watch_history.status 
+    END,
+    progress = GREATEST(watch_history.progress, EXCLUDED.progress),
+    total_episodes = COALESCE(watch_history.total_episodes, EXCLUDED.total_episodes),
+    rating = COALESCE(watch_history.rating, EXCLUDED.rating),
+    started_at = COALESCE(watch_history.started_at, EXCLUDED.started_at),
+    completed_at = COALESCE(watch_history.completed_at, EXCLUDED.completed_at),
+    last_watched_at = GREATEST(watch_history.last_watched_at, EXCLUDED.last_watched_at),
+    provider_entry_id = COALESCE(watch_history.provider_entry_id, EXCLUDED.provider_entry_id),
     updated_at = NOW()
 RETURNING *;
 
@@ -1233,8 +1261,20 @@ ORDER BY wh.rating DESC;
 
 -- name: GetWatchHistoryForTitle :one
 SELECT * FROM watch_history 
-WHERE user_id = $1 AND unified_title_id = $2
-LIMIT 1;
+WHERE user_id = $1 AND unified_title_id = $2;
+
+-- name: UpdateWatchProgress :exec
+UPDATE watch_history 
+SET progress = $3, 
+    status = CASE WHEN $3 >= total_episodes AND total_episodes IS NOT NULL THEN 'completed' ELSE status END,
+    completed_at = CASE WHEN $3 >= total_episodes AND total_episodes IS NOT NULL THEN NOW() ELSE completed_at END,
+    last_watched_at = NOW(),
+    updated_at = NOW()
+WHERE user_id = $1 AND unified_title_id = $2;
+
+-- name: UpdateWatchRating :exec
+UPDATE watch_history SET rating = $3, updated_at = NOW()
+WHERE user_id = $1 AND unified_title_id = $2;
 
 -- name: CountWatchedByStatus :many
 SELECT status, COUNT(*) as count
@@ -1242,8 +1282,8 @@ FROM watch_history
 WHERE user_id = $1
 GROUP BY status;
 
--- name: DeleteWatchHistoryForProvider :execrows
-DELETE FROM watch_history WHERE user_id = $1 AND source_provider = $2;
+-- name: DeleteWatchEntry :exec
+DELETE FROM watch_history WHERE user_id = $1 AND unified_title_id = $2;
 ```
 
 ---
@@ -2905,6 +2945,100 @@ DROP TABLE IF EXISTS sessions;
 DROP TABLE IF EXISTS users;
 -- +goose StatementEnd
 ```
+
+---
+
+### Migration 00002: Local-First Watch History
+
+This migration updates the `watch_history` table for local-first architecture:
+
+```sql
+-- 00002_local_first_watch_history.sql
+
+-- +goose Up
+-- +goose StatementBegin
+
+-- 1. Add provider-specific sync columns (for future write-back, POST-MVP)
+ALTER TABLE watch_history ADD COLUMN provider_trakt_synced_at TIMESTAMPTZ;
+ALTER TABLE watch_history ADD COLUMN provider_anilist_synced_at TIMESTAMPTZ;
+
+-- 2. Rename source_provider to source
+ALTER TABLE watch_history RENAME COLUMN source_provider TO source;
+
+-- 3. Drop old unique constraint (allowed multiple entries per title from different providers)
+ALTER TABLE watch_history DROP CONSTRAINT uq_watch_history_user_title_provider;
+
+-- 4. Add new unique constraint (one entry per user per title - local-first)
+ALTER TABLE watch_history ADD CONSTRAINT uq_watch_history_user_title 
+    UNIQUE (user_id, unified_title_id);
+
+-- 5. Update source CHECK constraint for new values
+ALTER TABLE watch_history DROP CONSTRAINT chk_watch_history_provider;
+ALTER TABLE watch_history ADD CONSTRAINT chk_watch_history_source
+    CHECK (source IN ('manual_chat', 'manual_ui', 'import_trakt', 'import_anilist', 'import_mal'));
+
+-- 6. Migrate existing data: convert old source values to new format
+UPDATE watch_history SET source = CASE
+    WHEN source = 'anilist' THEN 'import_anilist'
+    WHEN source = 'trakt' THEN 'import_trakt'
+    WHEN source = 'mal' THEN 'import_mal'
+    WHEN source = 'manual' THEN 'manual_ui'
+    ELSE 'manual_ui'
+END;
+
+-- 7. Drop old synced_at column (replaced by provider-specific columns)
+ALTER TABLE watch_history DROP COLUMN synced_at;
+
+-- 8. Update table comment
+COMMENT ON TABLE watch_history IS 'User local watch history (source of truth)';
+COMMENT ON COLUMN watch_history.source IS 'How entry was created: manual_chat, manual_ui, import_trakt, import_anilist, import_mal';
+COMMENT ON COLUMN watch_history.provider_trakt_synced_at IS 'Last successful sync TO Trakt (POST-MVP)';
+COMMENT ON COLUMN watch_history.provider_anilist_synced_at IS 'Last successful sync TO AniList (POST-MVP)';
+
+-- +goose StatementEnd
+
+-- +goose Down
+-- +goose StatementBegin
+
+-- Reverse the changes
+ALTER TABLE watch_history ADD COLUMN synced_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
+
+ALTER TABLE watch_history DROP CONSTRAINT chk_watch_history_source;
+ALTER TABLE watch_history ADD CONSTRAINT chk_watch_history_provider
+    CHECK (source IN ('anilist', 'trakt', 'mal', 'manual'));
+
+UPDATE watch_history SET source = CASE
+    WHEN source = 'import_anilist' THEN 'anilist'
+    WHEN source = 'import_trakt' THEN 'trakt'
+    WHEN source = 'import_mal' THEN 'mal'
+    WHEN source IN ('manual_chat', 'manual_ui') THEN 'manual'
+    ELSE 'manual'
+END;
+
+ALTER TABLE watch_history DROP CONSTRAINT uq_watch_history_user_title;
+ALTER TABLE watch_history ADD CONSTRAINT uq_watch_history_user_title_provider 
+    UNIQUE (user_id, unified_title_id, source);
+
+ALTER TABLE watch_history RENAME COLUMN source TO source_provider;
+
+ALTER TABLE watch_history DROP COLUMN provider_trakt_synced_at;
+ALTER TABLE watch_history DROP COLUMN provider_anilist_synced_at;
+
+COMMENT ON TABLE watch_history IS 'User watch history from providers (title-level tracking)';
+COMMENT ON COLUMN watch_history.source_provider IS 'Provider that sourced this entry: anilist, trakt, mal, manual';
+
+-- +goose StatementEnd
+```
+
+**Key Changes Explained:**
+
+| Change | Rationale |
+|--------|-----------|
+| `source_provider` → `source` | Reflects that data originates locally, not from providers |
+| New source values | `manual_chat`, `manual_ui` for local entries; `import_*` prefix for provider imports |
+| Single entry per title | Users have ONE watch history entry per title (not per provider) |
+| Provider sync timestamps | Nullable columns for future write-back feature (POST-MVP) |
+| Remove `synced_at` | Replaced by provider-specific timestamps |
 
 ---
 

@@ -44,6 +44,7 @@ Milo is not a tracking app with an AI feature bolted on. The conversational agen
 | Vendor Abstraction | LLM provider, embedding model, and vector store are swappable |
 | Mobile-First Resilience | Streaming, reconnect, and offline patterns are first-class concerns |
 | Explicit Over Implicit | Write-backs to providers only happen with user confirmation |
+| Local-First Data | User watch history is owned locally, providers are optional import/export channels |
 
 ---
 
@@ -206,6 +207,7 @@ internal/
 │   ├── conversation/
 │   ├── message/
 │   ├── provider/
+│   ├── watchhistory/
 │   └── entity/
 ├── ports/            # Interfaces (what the domain needs)
 │   ├── repositories/ # Data access interfaces
@@ -311,9 +313,32 @@ Core entities stored in PostgreSQL:
 | `conversations` | Chat sessions |
 | `messages` | Individual messages (user + assistant) |
 | `provider_connections` | OAuth tokens for AniList, Trakt |
-| `watch_history` | Ingested history from providers |
+| `watch_history` | User's watch tracking (local-first, source of truth) |
 | `unified_titles` | Entity resolution mapping (AniList ID ↔ TMDb ID ↔ Trakt slug) |
 | `user_preferences` | Extracted preferences (visible in Profile) |
+
+#### **Watch History Schema (Local-First)**
+
+```
+watch_history:
+  - id: UUID primary key
+  - user_id: FK to users
+  - unified_title_id: FK to unified_titles
+  - status: enum (watching, completed, dropped, plan_to_watch, on_hold)
+  - rating: 0-100 (nullable)
+  - progress: int (episodes/chapters watched)
+  - watch_date: timestamptz (when completed or last watched)
+  - source: enum (manual_chat, manual_ui, import_trakt, import_anilist)
+  - provider_trakt_synced_at: timestamptz (nullable, for future export)
+  - provider_anilist_synced_at: timestamptz (nullable, for future export)
+  - created_at, updated_at: timestamptz
+```
+
+**Design Notes:**
+- Local storage is the source of truth for user watch data
+- `source` tracks how the entry was created
+- `provider_*_synced_at` fields are schema-ready for post-MVP bidirectional sync
+- Provider import creates entries with source `import_trakt` or `import_anilist`
 
 **Design Decisions:**
 - UUID primary keys for all entities
@@ -428,6 +453,7 @@ data: {"message_id": "...", "tokens_used": 450}
 - Chat requests: `POST /ai/chat`
 - Recommendation requests: `POST /ai/recommend`
 - Memory queries: `GET /ai/memory/{user_id}`
+- Watch logging: `POST /ai/log-watch` (for chat-based watch detection)
 
 **Asynchronous (Redis Streams):**
 
@@ -558,6 +584,15 @@ Message: {
 
 ## 8. External Provider Integrations
 
+**Provider Integration Philosophy**
+
+External providers (AniList, Trakt) are OPTIONAL in Milo's architecture. Users can track their watch history entirely within Milo without ever connecting an external account. When providers are connected:
+
+- **MVP**: Milo imports watch history FROM providers (read-only)
+- **Post-MVP**: Bidirectional sync will allow exporting local changes back to providers
+
+This local-first approach reduces onboarding friction while preserving the option for power users to sync with their existing tracking tools.
+
 ### 8.1 AniList (GraphQL)
 
 | Capability | Endpoint | Rate Limit |
@@ -613,6 +648,66 @@ Milo maintains a `unified_titles` table bridging provider IDs:
 1. If `anilist_id` exists → AniList metadata wins (anime-first)
 2. For western content → TMDb metadata primary, Trakt for history
 3. Duplicates (e.g., Ghibli films on both) → prefer AniList, suppress duplicate
+
+**Note:** Entity resolution works for BOTH provider-imported entries AND manually-entered titles (via TMDb/AniList metadata search).
+
+### 8.5 Local Watch Tracking
+
+Milo's local watch tracking is the primary source of truth for user watch data.
+
+**Entry Methods:**
+
+| Method | Flow | Source Value |
+|--------|------|--------------|
+| Chat | User says "I watched X" → Intent detection → Entity resolution → Insert | `manual_chat` |
+| UI | User taps "Mark as watched" on title → Insert | `manual_ui` |
+| Provider Import | Background job fetches from Trakt/AniList → Diff → Insert missing | `import_trakt` / `import_anilist` |
+
+**Chat-Based Watch Logging:**
+
+The Chat Agent includes a watch-logging action node in the PocketFlow graph:
+
+```
+User: "I just finished Frieren"
+         ↓
+DecideAction → detects watch-log intent
+         ↓
+LogWatchNode:
+  1. Entity resolution: "Frieren" → unified_title_id
+  2. Insert/update watch_history (status: completed)
+  3. Update Knowledge Graph (User-WATCHED relationship)
+  4. Generate confirmation response
+         ↓
+Milo: "Got it, I've logged Frieren as completed. How would you rate it?"
+```
+
+**Provider Import Flow (MVP):**
+
+```
+┌─────────────────┐     ┌─────────────────┐     ┌─────────────────┐
+│  Provider API   │────>│   Import Job    │────>│  watch_history  │
+│ (Trakt/AniList) │     │ (Redis Stream)  │     │  (PostgreSQL)   │
+└─────────────────┘     └─────────────────┘     └─────────────────┘
+                               │
+                               ▼
+                        ┌─────────────────┐
+                        │ Diff & Merge    │
+                        │ (last-write-wins│
+                        │  on conflicts)  │
+                        └─────────────────┘
+```
+
+Import jobs run:
+- On initial provider link (full history import)
+- Daily background sync (delta import)
+- On user-triggered refresh
+
+**Provider Export (Post-MVP):**
+
+The schema includes `provider_*_synced_at` timestamps to track sync state. Post-MVP implementation will:
+- Queue write-back jobs when local entries change
+- Use last-write-wins for conflict resolution
+- Update sync timestamps on successful export
 
 ---
 
@@ -859,9 +954,10 @@ Output: *"Directed by Shuhei Yabuta, who also directed [titles you rated highly]
 
 | Job | Trigger | Actions |
 |-----|---------|---------|
-| `ingestion.full` | Provider linked | Fetch all history, populate graph, generate embeddings |
+| `ingestion.full` | Provider linked (optional) | Import all history from provider, populate graph, generate embeddings |
 | `ingestion.delta` | Nightly / on-demand | Fetch new history since last sync |
-| `sync.writeback` | User confirms watch | Write status to provider |
+| `sync.writeback` | User confirms watch (Post-MVP) | Write status to provider |
+| `watch.log` | User logs watch via chat/UI | Update local DB, update knowledge graph, queue embedding |
 | `embedding.title` | New title indexed | Generate and store title embedding |
 | `embedding.preference` | New preference extracted | Generate and store preference embedding |
 | `embedding.conversation` | Conversation ends | Chunk and embed conversation |

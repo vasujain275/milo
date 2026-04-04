@@ -1008,7 +1008,22 @@ flutter test integration_test
 
 Milo integrates with AniList (anime tracking) and Trakt (TV/movie tracking). Both require OAuth credentials.
 
-### 14.1 AniList OAuth Setup
+### 14.1 Understanding Mobile OAuth Flow
+
+On mobile (including Android emulator), OAuth uses **custom URL schemes** instead of `localhost` callbacks:
+
+1. App opens browser to provider's auth page
+2. User logs in and approves the app
+3. Provider redirects to `milo://auth/callback?code=xxx&state=yyy`
+4. App intercepts the custom URL scheme redirect
+5. App sends the code/state to backend API for token exchange
+6. Backend exchanges code for access token and stores it
+
+**Key**: The redirect URI registered with providers must be `milo://auth/callback`, NOT `localhost:8080`.
+
+---
+
+### 14.2 AniList OAuth Setup
 
 AniList is used for syncing anime watch history and lists.
 
@@ -1019,8 +1034,10 @@ AniList is used for syncing anime watch history and lists.
 3. Click **Create New Client**
 4. Fill in the form:
    - **Name**: `Milo` (or any name for your app)
-   - **Redirect URL**: `http://localhost:8080/auth/anilist/callback`
+   - **Redirect URL**: `milo://auth/callback`
 5. Click **Save**
+
+> **Note**: AniList supports custom URL schemes for mobile apps. The redirect URL must match exactly what the app sends.
 
 #### Step 2: Copy Your Credentials
 
@@ -1035,7 +1052,7 @@ Add to your `api/.env` file:
 ```env
 ANILIST_CLIENT_ID=your-client-id
 ANILIST_CLIENT_SECRET=your-client-secret
-ANILIST_REDIRECT_URI=http://localhost:8080/auth/anilist/callback
+ANILIST_REDIRECT_URI=milo://auth/callback
 ```
 
 #### AniList OAuth Notes
@@ -1044,10 +1061,11 @@ ANILIST_REDIRECT_URI=http://localhost:8080/auth/anilist/callback
 - **Redirect URI must match exactly**: The URI in your `.env` must match what you registered
 - **Token URL**: `https://anilist.co/api/v2/oauth/token`
 - **Auth URL**: `https://anilist.co/api/v2/oauth/authorize`
+- **Alternative PIN Flow**: If custom schemes don't work, AniList supports a manual PIN flow at `https://anilist.co/api/v2/oauth/pin`
 
 ---
 
-### 14.2 Trakt OAuth Setup
+### 14.3 Trakt OAuth Setup
 
 Trakt is used for syncing TV shows and movies watch history.
 
@@ -1058,12 +1076,14 @@ Trakt is used for syncing TV shows and movies watch history.
 3. Fill in the form:
    - **Name**: `Milo` (or any name for your app)
    - **Description**: Brief description (e.g., "Personal media tracking app")
-   - **Redirect URI**: `http://localhost:8080/auth/trakt/callback`
-   - **Javascript (CORS) origins**: `http://localhost:8080` (if calling from browser)
+   - **Redirect URI**: `milo://auth/callback`
+   - **Javascript (CORS) origins**: Leave empty (not needed for mobile)
    - **Permissions**: Check **`/scrobble`** (required for watch history sync)
      - Optional: Check `/checkin` if you need real-time check-in support
 
 4. Click **Save App**
+
+> **Note**: Trakt accepts custom URL schemes. One URI per line if you need multiple.
 
 #### Step 2: Copy Your Credentials
 
@@ -1078,26 +1098,25 @@ Add to your `api/.env` file:
 ```env
 TRAKT_CLIENT_ID=your-client-id
 TRAKT_CLIENT_SECRET=your-client-secret
-TRAKT_REDIRECT_URI=http://localhost:8080/auth/trakt/callback
+TRAKT_REDIRECT_URI=milo://auth/callback
 ```
 
 #### Trakt OAuth Notes
 
-- **Redirect URI**: Must be an exact match (including trailing slashes)
+- **Redirect URI**: Must be an exact match (including scheme)
 - **Permissions**: `/scrobble` is required for pushing watch history
-- **CORS origins**: Only needed if making API calls from browser JavaScript
-- **Device auth**: Trakt also supports `urn:ietf:wg:oauth:2.0:oob` for device/CLI flows
+- **Alternative Device Flow**: For CLI/device auth, use `urn:ietf:wg:oauth:2.0:oob` with device code flow at `https://trakt.tv/activate`
 
 ---
 
-### 14.3 Provider Credentials Summary
+### 14.4 Provider Credentials Summary
 
-| Provider | Developer Portal | Redirect URI (Local Dev) | Required Permissions |
-|----------|------------------|--------------------------|---------------------|
-| AniList | [anilist.co/settings/developer](https://anilist.co/settings/developer) | `http://localhost:8080/auth/anilist/callback` | None (no scopes) |
-| Trakt | [trakt.tv/oauth/applications](https://trakt.tv/oauth/applications) | `http://localhost:8080/auth/trakt/callback` | `/scrobble` |
+| Provider | Developer Portal | Redirect URI | Required Permissions |
+|----------|------------------|--------------|---------------------|
+| AniList | [anilist.co/settings/developer](https://anilist.co/settings/developer) | `milo://auth/callback` | None (no scopes) |
+| Trakt | [trakt.tv/oauth/applications](https://trakt.tv/oauth/applications) | `milo://auth/callback` | `/scrobble` |
 
-### 14.4 Environment Variables Reference
+### 14.5 Environment Variables Reference
 
 Complete provider OAuth section for `api/.env`:
 
@@ -1105,15 +1124,45 @@ Complete provider OAuth section for `api/.env`:
 # OAuth (AniList) - Optional
 ANILIST_CLIENT_ID=your-anilist-client-id
 ANILIST_CLIENT_SECRET=your-anilist-client-secret
-ANILIST_REDIRECT_URI=http://localhost:8080/auth/anilist/callback
+ANILIST_REDIRECT_URI=milo://auth/callback
 
 # OAuth (Trakt) - Optional
 TRAKT_CLIENT_ID=your-trakt-client-id
 TRAKT_CLIENT_SECRET=your-trakt-client-secret
-TRAKT_REDIRECT_URI=http://localhost:8080/auth/trakt/callback
+TRAKT_REDIRECT_URI=milo://auth/callback
 ```
 
 **Important**: These providers are optional. The app works without them, but provider-specific features (anime/TV sync) will be unavailable.
+
+### 14.6 Troubleshooting Provider OAuth
+
+#### OAuth redirect not working on emulator
+
+**Symptom**: Browser shows "page not found" or hangs after login.
+
+**Cause**: Redirect URI mismatch. The provider is trying to redirect to a URI that doesn't match what's registered.
+
+**Fix**:
+1. Verify the redirect URI in your provider's developer settings is exactly `milo://auth/callback`
+2. Verify `ANILIST_REDIRECT_URI` / `TRAKT_REDIRECT_URI` in `.env` matches exactly
+3. The app uses `flutter_web_auth_2` which intercepts `milo://` scheme redirects
+
+#### "Invalid redirect URI" error from provider
+
+**Cause**: The redirect URI sent by the app doesn't match what's registered.
+
+**Fix**: Check that `.env` redirect URIs match the registered URIs exactly (case-sensitive, no trailing slashes).
+
+#### Token exchange fails
+
+**Symptom**: App receives code but connection fails.
+
+**Cause**: Backend can't exchange the code for tokens.
+
+**Fix**:
+1. Verify `CLIENT_ID` and `CLIENT_SECRET` are correct
+2. Check backend logs for specific error messages
+3. Ensure the redirect URI in token exchange matches exactly
 
 ---
 
