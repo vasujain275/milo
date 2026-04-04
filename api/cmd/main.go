@@ -11,6 +11,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 	_ "github.com/jackc/pgx/v5/stdlib"
 	"github.com/joho/godotenv"
@@ -21,10 +22,37 @@ import (
 	"github.com/vasujain275/milo/internal/adapters/postgres/migrations"
 	"github.com/vasujain275/milo/internal/auth"
 	"github.com/vasujain275/milo/internal/crypto"
+	"github.com/vasujain275/milo/internal/entities"
 	"github.com/vasujain275/milo/internal/env"
 	"github.com/vasujain275/milo/internal/logging"
 	"github.com/vasujain275/milo/internal/providers"
+	"github.com/vasujain275/milo/internal/stream"
+	"github.com/vasujain275/milo/internal/watchhistory"
 )
+
+// entitiesAdapter adapts the entities.Service to watchhistory.EntitiesService
+type entitiesAdapter struct {
+	svc entities.Service
+}
+
+func (a *entitiesAdapter) GetTitleByID(ctx context.Context, titleID uuid.UUID) (*watchhistory.TitleInfo, error) {
+	title, err := a.svc.GetTitleByID(ctx, titleID)
+	if err != nil {
+		return nil, err
+	}
+
+	id, err := uuid.Parse(title.ID)
+	if err != nil {
+		return nil, fmt.Errorf("invalid title ID: %w", err)
+	}
+
+	return &watchhistory.TitleInfo{
+		ID:            id,
+		CanonicalName: title.CanonicalName,
+		TitleType:     title.TitleType,
+		PosterURL:     title.PosterURL,
+	}, nil
+}
 
 func main() {
 	// Load .env file
@@ -129,8 +157,20 @@ func main() {
 	providerService := providers.NewService(queries, tokenEncryptor, providerConfigs)
 	providerHandler := providers.NewHandler(providerService)
 
+	// Stream producer (NoOp for now - real Redis Streams implementation is POST-MVP)
+	streamProducer := stream.NewNoopProducer()
+
+	// Entities service (title management)
+	entitiesService := entities.NewService(queries)
+	entitiesHandler := entities.NewHandler(entitiesService)
+
+	// Watch history service (with entities adapter)
+	entitiesAdapter := &entitiesAdapter{svc: entitiesService}
+	watchHistoryService := watchhistory.NewService(queries, entitiesAdapter, streamProducer)
+	watchHistoryHandler := watchhistory.NewHandler(watchHistoryService)
+
 	// Create API
-	api := NewAPI(logger, queries, redisClient, authHandler, authMiddleware, providerHandler)
+	api := NewAPI(logger, queries, redisClient, authHandler, authMiddleware, providerHandler, entitiesHandler, watchHistoryHandler)
 
 	// Create HTTP server
 	port := env.GetString("PORT", "8080")

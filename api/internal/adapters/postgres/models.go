@@ -166,21 +166,22 @@ type UserPreference struct {
 }
 
 type WatchHistory struct {
-	ID              pgtype.UUID        `json:"id"`
-	UserID          pgtype.UUID        `json:"user_id"`
-	UnifiedTitleID  pgtype.UUID        `json:"unified_title_id"`
-	SourceProvider  string             `json:"source_provider"`
-	ProviderEntryID pgtype.Text        `json:"provider_entry_id"`
-	Status          string             `json:"status"`
-	Progress        int32              `json:"progress"`
-	TotalEpisodes   pgtype.Int4        `json:"total_episodes"`
-	Rating          pgtype.Int4        `json:"rating"`
-	StartedAt       pgtype.Timestamptz `json:"started_at"`
-	CompletedAt     pgtype.Timestamptz `json:"completed_at"`
-	LastWatchedAt   pgtype.Timestamptz `json:"last_watched_at"`
-	SyncedAt        pgtype.Timestamptz `json:"synced_at"`
-	CreatedAt       pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
+	ID                      pgtype.UUID        `json:"id"`
+	UserID                  pgtype.UUID        `json:"user_id"`
+	UnifiedTitleID          pgtype.UUID        `json:"unified_title_id"`
+	Source                  string             `json:"source"`
+	ProviderEntryID         pgtype.Text        `json:"provider_entry_id"`
+	Status                  string             `json:"status"`
+	Progress                int32              `json:"progress"`
+	TotalEpisodes           pgtype.Int4        `json:"total_episodes"`
+	Rating                  pgtype.Int4        `json:"rating"`
+	StartedAt               pgtype.Timestamptz `json:"started_at"`
+	CompletedAt             pgtype.Timestamptz `json:"completed_at"`
+	LastWatchedAt           pgtype.Timestamptz `json:"last_watched_at"`
+	CreatedAt               pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt               pgtype.Timestamptz `json:"updated_at"`
+	ProviderTraktSyncedAt   pgtype.Timestamptz `json:"provider_trakt_synced_at"`
+	ProviderAnilistSyncedAt pgtype.Timestamptz `json:"provider_anilist_synced_at"`
 }
 
 type Watchlist struct {

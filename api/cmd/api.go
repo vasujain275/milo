@@ -10,20 +10,24 @@ import (
 
 	"github.com/vasujain275/milo/internal/adapters/postgres"
 	"github.com/vasujain275/milo/internal/auth"
+	"github.com/vasujain275/milo/internal/entities"
 	"github.com/vasujain275/milo/internal/logging"
 	"github.com/vasujain275/milo/internal/providers"
 	"github.com/vasujain275/milo/internal/utils"
+	"github.com/vasujain275/milo/internal/watchhistory"
 )
 
 // API holds all dependencies for the HTTP server
 type API struct {
-	logger          *logging.Logger
-	db              *postgres.Queries
-	redis           *redis.Client
-	authHandler     *auth.Handler
-	authMiddleware  *auth.Middleware
-	providerHandler *providers.Handler
-	router          *chi.Mux
+	logger              *logging.Logger
+	db                  *postgres.Queries
+	redis               *redis.Client
+	authHandler         *auth.Handler
+	authMiddleware      *auth.Middleware
+	providerHandler     *providers.Handler
+	entitiesHandler     *entities.Handler
+	watchHistoryHandler *watchhistory.Handler
+	router              *chi.Mux
 }
 
 // NewAPI creates a new API instance with all dependencies
@@ -34,14 +38,18 @@ func NewAPI(
 	authHandler *auth.Handler,
 	authMiddleware *auth.Middleware,
 	providerHandler *providers.Handler,
+	entitiesHandler *entities.Handler,
+	watchHistoryHandler *watchhistory.Handler,
 ) *API {
 	api := &API{
-		logger:          logger,
-		db:              db,
-		redis:           redis,
-		authHandler:     authHandler,
-		authMiddleware:  authMiddleware,
-		providerHandler: providerHandler,
+		logger:              logger,
+		db:                  db,
+		redis:               redis,
+		authHandler:         authHandler,
+		authMiddleware:      authMiddleware,
+		providerHandler:     providerHandler,
+		entitiesHandler:     entitiesHandler,
+		watchHistoryHandler: watchHistoryHandler,
 	}
 	api.setupRouter()
 	return api
@@ -106,6 +114,26 @@ func (a *API) setupRouter() {
 			r.Delete("/{provider}", a.providerHandler.Disconnect)
 			r.Get("/{provider}/token", a.providerHandler.GetToken)
 			r.Post("/{provider}/refresh", a.providerHandler.RefreshToken)
+		})
+
+		// Entities routes (title management)
+		r.Route("/titles", func(r chi.Router) {
+			r.Use(a.authMiddleware.RequireAuth)
+			r.Get("/search", a.entitiesHandler.SearchTitles)
+			r.Get("/{id}", a.entitiesHandler.GetTitleByID)
+			r.Post("/", a.entitiesHandler.CreateTitle)
+			r.Get("/provider/{provider}/{provider_id}", a.entitiesHandler.GetOrCreateByProviderID)
+		})
+
+		// Watch history routes
+		r.Route("/watch", func(r chi.Router) {
+			r.Use(a.authMiddleware.RequireAuth)
+			r.Post("/log", a.watchHistoryHandler.LogWatch)
+			r.Get("/history", a.watchHistoryHandler.GetHistory)
+			r.Get("/history/{title_id}", a.watchHistoryHandler.GetTitleStatus)
+			r.Put("/history/{title_id}", a.watchHistoryHandler.UpdateProgress)
+			r.Delete("/history/{title_id}", a.watchHistoryHandler.RemoveFromHistory)
+			r.Post("/import/{provider}", a.watchHistoryHandler.ImportFromProvider)
 		})
 
 		// Protected routes (to be implemented)

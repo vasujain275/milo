@@ -14,12 +14,19 @@ type Querier interface {
 	CleanupExpiredOAuthStates(ctx context.Context) error
 	CleanupExpiredTokens(ctx context.Context) error
 	CountActiveSessions(ctx context.Context, userID pgtype.UUID) (int64, error)
+	CountWatchHistory(ctx context.Context, userID pgtype.UUID) (int64, error)
+	CountWatchHistoryByStatus(ctx context.Context, arg CountWatchHistoryByStatusParams) (int64, error)
 	CreateOAuthState(ctx context.Context, arg CreateOAuthStateParams) (OauthState, error)
 	CreateRefreshToken(ctx context.Context, arg CreateRefreshTokenParams) (RefreshToken, error)
 	CreateSession(ctx context.Context, arg CreateSessionParams) (Session, error)
+	CreateTitleProviderID(ctx context.Context, arg CreateTitleProviderIDParams) (TitleProviderID, error)
+	CreateUnifiedTitle(ctx context.Context, arg CreateUnifiedTitleParams) (UnifiedTitle, error)
 	CreateUser(ctx context.Context, arg CreateUserParams) (User, error)
+	CreateWatchEntry(ctx context.Context, arg CreateWatchEntryParams) (WatchHistory, error)
 	DeleteOAuthState(ctx context.Context, id pgtype.UUID) error
 	DeleteProviderToken(ctx context.Context, arg DeleteProviderTokenParams) error
+	DeleteTitleProviderID(ctx context.Context, arg DeleteTitleProviderIDParams) error
+	DeleteWatchEntry(ctx context.Context, arg DeleteWatchEntryParams) error
 	GetActiveRefreshTokensBySession(ctx context.Context, sessionID pgtype.UUID) ([]RefreshToken, error)
 	GetActiveSession(ctx context.Context, id pgtype.UUID) (Session, error)
 	GetActiveSessions(ctx context.Context, userID pgtype.UUID) ([]Session, error)
@@ -33,20 +40,35 @@ type Querier interface {
 	GetProviderToken(ctx context.Context, arg GetProviderTokenParams) (ProviderToken, error)
 	GetRefreshTokenByHash(ctx context.Context, tokenHash string) (RefreshToken, error)
 	GetSession(ctx context.Context, id pgtype.UUID) (Session, error)
+	GetTitleProviderIDs(ctx context.Context, unifiedTitleID pgtype.UUID) ([]TitleProviderID, error)
+	GetUnifiedTitleByID(ctx context.Context, id pgtype.UUID) (UnifiedTitle, error)
+	GetUnifiedTitleByProviderID(ctx context.Context, arg GetUnifiedTitleByProviderIDParams) (UnifiedTitle, error)
 	GetUserByEmail(ctx context.Context, email string) (User, error)
 	GetUserByGoogleID(ctx context.Context, googleID string) (User, error)
 	GetUserByID(ctx context.Context, id pgtype.UUID) (User, error)
 	GetUserProviders(ctx context.Context, userID pgtype.UUID) ([]ProviderToken, error)
+	GetWatchEntry(ctx context.Context, arg GetWatchEntryParams) (WatchHistory, error)
+	GetWatchEntryByID(ctx context.Context, id pgtype.UUID) (WatchHistory, error)
+	ListRecentTitles(ctx context.Context, arg ListRecentTitlesParams) ([]UnifiedTitle, error)
+	ListWatchHistory(ctx context.Context, arg ListWatchHistoryParams) ([]WatchHistory, error)
+	ListWatchHistoryByStatus(ctx context.Context, arg ListWatchHistoryByStatusParams) ([]WatchHistory, error)
 	RevokeAllUserSessions(ctx context.Context, userID pgtype.UUID) error
 	RevokeRefreshToken(ctx context.Context, id pgtype.UUID) error
 	RevokeSession(ctx context.Context, id pgtype.UUID) error
 	RevokeSessionTokens(ctx context.Context, sessionID pgtype.UUID) error
 	RevokeTokenFamily(ctx context.Context, familyID pgtype.UUID) error
+	SearchUnifiedTitles(ctx context.Context, arg SearchUnifiedTitlesParams) ([]UnifiedTitle, error)
+	SearchUnifiedTitlesByType(ctx context.Context, arg SearchUnifiedTitlesByTypeParams) ([]UnifiedTitle, error)
 	UpdateProviderTokens(ctx context.Context, arg UpdateProviderTokensParams) error
 	UpdateSessionLastUsed(ctx context.Context, arg UpdateSessionLastUsedParams) error
+	UpdateUnifiedTitle(ctx context.Context, arg UpdateUnifiedTitleParams) (UnifiedTitle, error)
 	UpdateUser(ctx context.Context, arg UpdateUserParams) (User, error)
+	UpdateWatchProgress(ctx context.Context, arg UpdateWatchProgressParams) (WatchHistory, error)
+	UpdateWatchRating(ctx context.Context, arg UpdateWatchRatingParams) (WatchHistory, error)
 	UpsertProviderToken(ctx context.Context, arg UpsertProviderTokenParams) (ProviderToken, error)
+	UpsertTitleProviderID(ctx context.Context, arg UpsertTitleProviderIDParams) (TitleProviderID, error)
 	UpsertUserFromGoogle(ctx context.Context, arg UpsertUserFromGoogleParams) (User, error)
+	UpsertWatchEntry(ctx context.Context, arg UpsertWatchEntryParams) (WatchHistory, error)
 }
 
 var _ Querier = (*Queries)(nil)
