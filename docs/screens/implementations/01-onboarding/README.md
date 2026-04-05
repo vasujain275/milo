@@ -1,0 +1,427 @@
+# 01-Onboarding: User Onboarding Flow Implementation
+
+**Version:** 0.1 (MVP)  
+**Status:** Partial Implementation  
+**Last Updated:** April 2026
+
+---
+
+## Overview
+
+The onboarding flow guides new users from first launch through authentication, taste profiling, and optional streaming provider connection. This linear experience establishes the user's identity and initial taste profile before entering the main app.
+
+**Flow Stages:**
+1. **Splash Screen** — Brand display and authentication check
+2. **Auth Screen** — Google Sign-In authentication
+3. **Taste Quiz** — 7-10 question conversational quiz to build initial taste profile
+4. **Provider Connect** — Optional streaming service integration (skippable)
+
+Upon completion, users land on the **Chat Tab** as their home screen.
+
+---
+
+## Flow Diagram
+
+```
+┌─────────────────┐
+│  App Launch     │
+│  (New User)     │
+└────────┬────────┘
+         │
+         ▼
+┌─────────────────┐
+│ Splash Screen   │──────┐
+│  - Show branding│      │ Check auth state
+│  - Check auth   │      │ & onboarding status
+└────────┬────────┘      │
+         │               │
+         │ Not authenticated
+         ▼               │
+┌─────────────────┐      │
+│  Auth Screen    │      │
+│  - Google SSO   │      │
+│  - Terms link   │      │
+└────────┬────────┘      │
+         │               │
+         │ Authenticated │
+         ▼               │
+┌─────────────────┐      │
+│  Taste Quiz     │      │
+│  - 7-10 Qs      │      │
+│  - No skip      │      │
+│  - Progress bar │      │
+└────────┬────────┘      │
+         │               │
+         │ Quiz complete │
+         ▼               │
+┌─────────────────┐      │
+│ Provider Connect│      │
+│  - Link services│      │
+│  - OAuth flow   │      │
+│  - Skippable ───┼──────┘
+└────────┬────────┘
+         │
+         │ Complete/Skip
+         ▼
+┌─────────────────┐
+│   Chat Tab      │
+│  (Main App)     │
+└─────────────────┘
+```
+
+**Decision Points:**
+- **Splash** → Auth check determines next screen
+- **Provider Connect** → "Skip for now" bypasses OAuth and proceeds to main app
+- **Returning users** → Skip directly to Chat Tab
+
+---
+
+## Implementation Status
+
+| Screen | Status | File Path | Notes |
+|--------|--------|-----------|-------|
+| **Splash Screen** | ❌ Not Implemented | `presentation/splash_screen.dart` | Needs creation |
+| **Auth Screen** | ✅ Implemented | `presentation/start_screen.dart` | Uses `StartScreen` widget |
+| **Taste Quiz** | ❌ Not Implemented | `presentation/taste_quiz_screen.dart` | Multi-screen flow needed |
+| **Quiz Complete** | ❌ Not Implemented | `presentation/quiz_complete_screen.dart` | Transition to provider connect |
+| **Provider Connect** | ✅ Implemented | `../providers/presentation/integrations_screen.dart` | Located in providers feature |
+
+**Supporting Widgets:**
+| Widget | Status | File Path | Purpose |
+|--------|--------|-----------|---------|
+| `PosterBackground` | ✅ Exists | `widgets/poster_background.dart` | Cinematic background treatment |
+| `GoogleSignInButton` | ✅ Exists | `widgets/google_sign_in_button.dart` | Branded auth button |
+| `QuizQuestionCard` | ❌ Needed | `widgets/quiz_question_card.dart` | Question display container |
+| `MovieChoiceGrid` | ❌ Needed | `widgets/movie_choice_grid.dart` | Multi-select title picker |
+| `MiloReaction` | ❌ Needed | `widgets/milo_reaction.dart` | Animated feedback on answers |
+
+---
+
+## File Structure
+
+**Target directory layout:**
+
+```
+app/lib/features/onboarding/
+├── presentation/
+│   ├── splash_screen.dart          # NEW - Initial brand screen
+│   ├── start_screen.dart           # EXISTS - Google Sign-In
+│   ├── taste_quiz_screen.dart      # NEW - Main quiz flow
+│   └── quiz_complete_screen.dart   # NEW - Celebration & transition
+├── widgets/
+│   ├── poster_background.dart      # EXISTS - Background treatment
+│   ├── google_sign_in_button.dart  # EXISTS - Branded auth button
+│   ├── quiz_question_card.dart     # NEW - Question container
+│   ├── movie_choice_grid.dart      # NEW - Title selection grid
+│   └── milo_reaction.dart          # NEW - Feedback animation
+├── domain/
+│   └── quiz_models.dart            # NEW - Question/Answer models
+└── data/
+    └── quiz_repository.dart        # NEW - Question data source
+```
+
+**Related files outside this feature:**
+```
+app/lib/features/providers/
+└── presentation/
+    └── integrations_screen.dart    # EXISTS - Provider OAuth flow
+```
+
+---
+
+## Design Tokens
+
+All onboarding screens follow the **Cinematic Noir** design system with these key tokens:
+
+### Colors (from `MiloColors`)
+
+| Token | Hex | Usage |
+|-------|-----|-------|
+| `surface` | `#0E0E0E` | Background (The Void) |
+| `surfaceContainerLow` | `#131313` | Card backgrounds |
+| `surfaceContainerHigh` | `#262626` | Interactive elements (buttons, cards) |
+| `primary` | `#84ADFF` | Progress indicators, CTAs |
+| `primaryDim` | `#0070EA` | Gradient accents |
+| `onSurface` | `#FFFFFF` | Primary text |
+| `onSurfaceVariant` | `#ADAAAA` | Secondary text, metadata |
+| `outlineVariant` | `#2A2A2A` | Subtle borders (at 15% opacity) |
+
+### Typography
+
+| Element | Font | Weight | Size | Tracking |
+|---------|------|--------|------|----------|
+| Wordmark (Splash) | Manrope | Bold (700) | 48px | +0.5px |
+| Tagline (Auth) | Inter | Regular (400) | 16px | 0 |
+| Quiz Questions | Inter | Medium (500) | 20px | 0 |
+| Button Labels | Inter | Medium (500) | 16px | +0.02em |
+| Terms Text | Inter | Regular (400) | 12px | 0 |
+
+### Spacing & Layout
+
+| Element | Value | Purpose |
+|---------|-------|---------|
+| Screen Padding (Horizontal) | 16px | Standard content inset |
+| Section Spacing | 32px - 48px | Vertical breathing room |
+| Button Height | 56px | Standard touch target |
+| Button Corner Radius | 28px | Pill shape for primary CTAs |
+| Card Corner Radius | 4px | Poster/card corners (0.25rem) |
+| Quiz Progress Bar Height | 3px | Top indicator |
+
+### Animation Timings
+
+| Context | Duration | Easing |
+|---------|----------|--------|
+| Standard Transition | 300ms | `ease-out` |
+| Emphasis (Quiz Answer) | 600ms | `ease-in-out` |
+| Stagger Delay (Options) | 100ms | Per item |
+| Splash → Next Screen | 300ms | Fade cross-dissolve |
+
+### Special Effects
+
+**Glassmorphism (Provider Connect)**
+- Background: `surfaceContainerLow` at 60% opacity
+- Backdrop Blur: 20px
+- Border: `outlineVariant` at 12% opacity
+
+**Button Glow (Primary CTA)**
+- Outer Glow: 12px blur, `primaryDim` at 30% opacity
+- Applied on hover/active state
+
+**Scrims (Over Imagery)**
+- Gradient: Black to transparent, 60% → 0%
+- Height: 40% from bottom of image
+
+---
+
+## State Management
+
+All onboarding flows use **Riverpod** for state management:
+
+### Auth State
+
+```dart
+// Providers needed:
+final authStateProvider = StateNotifierProvider<AuthNotifier, AuthState>(...);
+final isAuthenticatedProvider = Provider<bool>(...);
+```
+
+**States:**
+- `AuthState.initial` → Splash screen
+- `AuthState.unauthenticated` → Show Auth screen
+- `AuthState.authenticated` → Check onboarding status
+- `AuthState.error(message)` → Show error snackbar
+
+### Quiz Progress
+
+```dart
+// Providers needed:
+final quizProgressProvider = StateNotifierProvider<QuizProgressNotifier, QuizProgress>(...);
+final currentQuestionProvider = Provider<QuizQuestion?>(...);
+final quizAnswersProvider = StateProvider<Map<String, dynamic>>(...);
+```
+
+**States:**
+- `QuizProgress(current: 1, total: 10)` → Progress bar display
+- `QuizProgress.complete()` → Transition to provider connect
+
+### Provider Connection Status
+
+```dart
+// Providers (in providers feature):
+final connectedProvidersProvider = StateNotifierProvider<ConnectedProvidersNotifier, List<Provider>>(...);
+final onboardingCompleteProvider = Provider<bool>(...);
+```
+
+**States:**
+- `[]` → No providers connected
+- `[Provider(...)]` → One or more providers connected
+- Used to determine if user can skip provider connect
+
+---
+
+## Navigation
+
+Onboarding screens use **go_router** for navigation. Routes are isolated from main app navigation.
+
+### Route Definitions
+
+```dart
+// In app/lib/app/router/routes.dart
+GoRoute(
+  path: '/splash',
+  name: 'splash',
+  builder: (context, state) => const SplashScreen(),
+),
+GoRoute(
+  path: '/auth',
+  name: 'auth',
+  builder: (context, state) => const StartScreen(),
+),
+GoRoute(
+  path: '/quiz',
+  name: 'quiz',
+  builder: (context, state) => const TasteQuizScreen(),
+),
+GoRoute(
+  path: '/quiz-complete',
+  name: 'quiz-complete',
+  builder: (context, state) => const QuizCompleteScreen(),
+),
+GoRoute(
+  path: '/provider-connect',
+  name: 'provider-connect',
+  builder: (context, state) => const IntegrationsScreen(
+    fromOnboarding: true,
+  ),
+),
+```
+
+### Navigation Flow
+
+| From | To | Trigger | Method |
+|------|-----|---------|--------|
+| Splash | Auth | Not authenticated | `context.go('/auth')` |
+| Splash | Quiz | Authenticated, not onboarded | `context.go('/quiz')` |
+| Splash | Chat | Authenticated, onboarded | `context.go('/chat')` |
+| Auth | Quiz | Sign-in success | `context.go('/quiz')` |
+| Quiz | Quiz Complete | All questions answered | `context.go('/quiz-complete')` |
+| Quiz Complete | Provider Connect | Auto-transition (1s delay) | `context.go('/provider-connect')` |
+| Provider Connect | Chat | Connected or skipped | `context.go('/chat')` |
+
+**Special Cases:**
+- **Back button disabled** → All onboarding screens prevent back navigation via `WillPopScope`
+- **Deep links** → Redirected to splash if user not authenticated/onboarded
+- **Error states** → Stay on current screen, show retry option
+
+---
+
+## Design References
+
+- **SCREENS.md** Section 2: Onboarding Flow (lines 1-400 cover detailed specs)
+- **DESIGN.md**: Cinematic Noir design system principles
+- **MOBILE.md** Section 5: Onboarding implementation patterns
+
+---
+
+## Implementation Notes
+
+### Splash Screen
+
+**Requirements:**
+- 800ms minimum display time (brand impression)
+- 3s maximum before showing error state
+- Fade transition to next screen (300ms)
+- Check auth + onboarding status in parallel
+
+**Technical approach:**
+```dart
+// Use Future.delayed + FutureBuilder
+// Check authState and onboardingComplete providers
+// Route based on combined state
+```
+
+### Taste Quiz
+
+**Requirements:**
+- Linear flow, no back button
+- Progress bar updates on each answer
+- Staggered animation for options (100ms delay)
+- Support 3 question types:
+  1. Single choice (buttons)
+  2. Multi-select grid (title cards)
+  3. Slider (preference intensity)
+
+**Data model:**
+```dart
+class QuizQuestion {
+  final String id;
+  final String text;
+  final QuestionType type;
+  final List<QuizOption> options;
+  final bool required;
+}
+```
+
+### Provider Connect
+
+**Requirements:**
+- Reuse existing `IntegrationsScreen`
+- Pass `fromOnboarding: true` flag
+- Show "Skip for now" button instead of back button
+- On skip or completion, mark onboarding as complete
+
+**Integration:**
+```dart
+// In IntegrationsScreen:
+final bool fromOnboarding;
+
+// Show skip button if fromOnboarding == true
+// On skip: set onboarding complete, go to /chat
+```
+
+---
+
+## Testing Strategy
+
+### Unit Tests
+- Quiz state management (question progression)
+- Answer validation
+- Onboarding completion logic
+
+### Widget Tests
+- Each screen renders correctly
+- Navigation triggers on button taps
+- Error states display properly
+
+### Integration Tests
+- Full onboarding flow from splash → chat
+- Skip provider connect flow
+- Auth error handling
+
+**Test files location:**
+```
+test/features/onboarding/
+├── presentation/
+│   ├── splash_screen_test.dart
+│   ├── start_screen_test.dart
+│   ├── taste_quiz_screen_test.dart
+│   └── quiz_complete_screen_test.dart
+├── widgets/
+│   ├── quiz_question_card_test.dart
+│   └── movie_choice_grid_test.dart
+└── data/
+    └── quiz_repository_test.dart
+```
+
+---
+
+## Future Enhancements
+
+**Post-MVP:**
+- Skip quiz option (use default taste profile)
+- Quiz answers as conversational messages (chat-like UI)
+- Provider connection progress indicator
+- Onboarding re-entry for taste profile updates
+- A/B test different quiz question sets
+- Analytics tracking for drop-off points
+
+---
+
+## Related Documentation
+
+| Document | Section | Purpose |
+|----------|---------|---------|
+| `SCREENS.md` | Section 2 | Full onboarding specifications |
+| `DESIGN.md` | All | Cinematic Noir design system |
+| `MOBILE.md` | Section 5 | Implementation patterns |
+| `00-layout/README.md` | All | Global chrome (hidden during onboarding) |
+
+---
+
+**Next Steps:**
+1. Implement `SplashScreen` with auth check logic
+2. Create quiz data models and repository
+3. Build `TasteQuizScreen` with question flow
+4. Add `fromOnboarding` flag to `IntegrationsScreen`
+5. Wire up navigation flow in `go_router`
+6. Add tests for each component
