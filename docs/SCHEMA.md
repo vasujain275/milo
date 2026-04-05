@@ -23,7 +23,9 @@
    - [watch_history](#53-watch_history)
    - [unified_titles](#54-unified_titles)
    - [title_provider_ids](#55-title_provider_ids)
-   - [user_preferences](#56-user_preferences)
+   - [title_metadata_cache](#56-title_metadata_cache)
+   - [user_preferences](#57-user_preferences)
+   - [taste_quiz_responses](#58-taste_quiz_responses)
 6. [User Features Domain](#6-user-features-domain)
    - [feedback](#61-feedback)
    - [blocked_titles](#62-blocked_titles)
@@ -259,14 +261,24 @@ CONSTRAINT chk_sessions_device_type CHECK (device_type IN ('android', 'ios', 'we
 │  └─────────────────┘   │ user_preferences│                                 │
 │                        ├─────────────────┤                                 │
 │                        │ id (PK)         │                                 │
-│                        │ user_id (FK) ───│─────────────────────────────────┘
-│                        │ preference_type │
-│                        │ value           │
-│                        │ confidence      │
-│                        │ source          │
-│                        │ created_at      │
-│                        │ updated_at      │
-│                        └─────────────────┘
+│                        │ user_id (FK) ───│─────────────────────────────┐   │
+│                        │ preference_type │                             │   │
+│                        │ value           │                             │   │
+│                        │ confidence      │                             │   │
+│                        │ source          │                             │   │
+│                        │ created_at      │                             │   │
+│                        │ updated_at      │                             │   │
+│                        └─────────────────┘                             │   │
+│                                                                         │   │
+│                        ┌─────────────────┐                             │   │
+│                        │taste_quiz_resp. │                             │   │
+│                        ├─────────────────┤                             │   │
+│                        │ id (PK)         │                             │   │
+│                        │ user_id (FK) ───│─────────────────────────────┘   │
+│                        │ question_id     │                                 │
+│                        │ answer_value    │                                 │
+│                        │ created_at      │                                 │
+│                        └─────────────────┘                                 │
 │                                                                             │
 ├─────────────────────────────────────────────────────────────────────────────┤
 │                                                                             │
@@ -303,9 +315,9 @@ CONSTRAINT chk_sessions_device_type CHECK (device_type IN ('android', 'ios', 'we
 | Domain | Tables | Purpose |
 |--------|--------|---------|
 | **Auth** | 5 | User accounts, sessions, tokens, OAuth |
-| **Core** | 6 | Conversations, messages, media entities, preferences |
+| **Core** | 7 | Conversations, messages, media entities, preferences, quiz responses |
 | **User Features** | 4 | Feedback, watchlist, blocked titles, notifications |
-| **Total** | 15 | |
+| **Total** | 16 | |
 
 ---
 
@@ -333,6 +345,16 @@ CREATE TABLE users (
     name TEXT NOT NULL,
     picture_url TEXT,
     
+    -- Profile customization
+    nickname TEXT,
+    
+    -- Onboarding tracking
+    onboarding_completed_at TIMESTAMPTZ NULL,
+    provider_connections_shown BOOLEAN DEFAULT FALSE,
+    
+    -- Feature flags
+    anime_enabled BOOLEAN DEFAULT FALSE,
+    
     -- Audit timestamps
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -355,6 +377,10 @@ COMMENT ON COLUMN users.google_id IS 'Google OAuth subject claim (sub), stable u
 COMMENT ON COLUMN users.email IS 'User email from Google profile, used for display and notifications';
 COMMENT ON COLUMN users.name IS 'Display name from Google profile';
 COMMENT ON COLUMN users.picture_url IS 'Profile picture URL from Google, may expire';
+COMMENT ON COLUMN users.nickname IS 'User chosen display name for Milo';
+COMMENT ON COLUMN users.onboarding_completed_at IS 'When user completed onboarding quiz';
+COMMENT ON COLUMN users.provider_connections_shown IS 'Whether user has seen provider connection screen';
+COMMENT ON COLUMN users.anime_enabled IS 'Whether user has connected AniList (unlocks anime features)';
 COMMENT ON COLUMN users.deleted_at IS 'Soft delete timestamp, NULL if active';
 ```
 
@@ -367,6 +393,10 @@ COMMENT ON COLUMN users.deleted_at IS 'Soft delete timestamp, NULL if active';
 | `email` | TEXT | No | — | Email from Google profile |
 | `name` | TEXT | No | — | Display name from Google |
 | `picture_url` | TEXT | Yes | NULL | Google profile picture URL |
+| `nickname` | TEXT | Yes | NULL | User's chosen display name for Milo |
+| `onboarding_completed_at` | TIMESTAMPTZ | Yes | NULL | When user completed onboarding quiz |
+| `provider_connections_shown` | BOOLEAN | No | FALSE | Whether user has seen provider connection screen |
+| `anime_enabled` | BOOLEAN | No | FALSE | Whether user connected AniList (unlocks anime features) |
 | `created_at` | TIMESTAMPTZ | No | `NOW()` | Account creation time |
 | `updated_at` | TIMESTAMPTZ | No | `NOW()` | Last profile sync from Google |
 | `deleted_at` | TIMESTAMPTZ | Yes | NULL | Soft delete timestamp |
@@ -415,6 +445,14 @@ UPDATE users SET deleted_at = NOW(), updated_at = NOW() WHERE id = $1;
 
 -- name: RestoreUser :exec
 UPDATE users SET deleted_at = NULL, updated_at = NOW() WHERE id = $1;
+
+-- name: UpdateUserNickname :exec
+UPDATE users SET nickname = $2, updated_at = NOW()
+WHERE id = $1 AND deleted_at IS NULL;
+
+-- name: CompleteOnboarding :exec  
+UPDATE users SET onboarding_completed_at = $2, updated_at = NOW()
+WHERE id = $1 AND deleted_at IS NULL;
 ```
 
 ---
@@ -1503,7 +1541,184 @@ LIMIT 1;
 
 ---
 
-### 5.6 user_preferences
+### 5.6 title_metadata_cache
+
+Three-tier metadata caching table for storing provider responses (TMDb, AniList).
+
+#### DDL
+
+```sql
+-- Table: title_metadata_cache
+-- Purpose: Cached title metadata from external providers (TMDb, AniList)
+-- Soft Delete: No (cache data)
+
+CREATE TABLE title_metadata_cache (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    
+    -- Provider identification
+    provider TEXT NOT NULL CHECK (provider IN ('tmdb', 'anilist')),
+    provider_id TEXT NOT NULL,
+    title_type TEXT NOT NULL CHECK (title_type IN ('movie', 'tv', 'anime')),
+    
+    -- Cached data
+    payload JSONB NOT NULL,
+    
+    -- Status for refresh logic
+    status TEXT NOT NULL DEFAULT 'unknown' CHECK (status IN ('released', 'completed', 'airing', 'upcoming', 'unknown')),
+    next_airing_at TIMESTAMPTZ,
+    
+    -- Cache metadata
+    fetched_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    
+    -- Timestamps
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    
+    -- Unique constraint
+    UNIQUE (provider, provider_id)
+);
+
+-- Indexes
+CREATE INDEX idx_metadata_cache_lookup ON title_metadata_cache (provider, provider_id);
+CREATE INDEX idx_metadata_cache_status ON title_metadata_cache (status) WHERE status IN ('airing', 'upcoming');
+CREATE INDEX idx_metadata_cache_next_airing ON title_metadata_cache (next_airing_at) WHERE next_airing_at IS NOT NULL;
+
+-- Comments
+COMMENT ON TABLE title_metadata_cache IS 'Cached title metadata from external providers (three-tier caching)';
+COMMENT ON COLUMN title_metadata_cache.provider IS 'Provider: tmdb (western) or anilist (anime)';
+COMMENT ON COLUMN title_metadata_cache.provider_id IS 'ID on the provider';
+COMMENT ON COLUMN title_metadata_cache.title_type IS 'Media type: movie, tv, anime';
+COMMENT ON COLUMN title_metadata_cache.payload IS 'Full metadata JSON response from provider';
+COMMENT ON COLUMN title_metadata_cache.status IS 'Content status for refresh logic';
+COMMENT ON COLUMN title_metadata_cache.next_airing_at IS 'Next episode air time (for airing content)';
+COMMENT ON COLUMN title_metadata_cache.fetched_at IS 'When metadata was fetched from provider';
+```
+
+#### Column Details
+
+| Column | Type | Nullable | Default | Description |
+|--------|------|----------|---------|-------------|
+| `id` | UUID | No | `gen_random_uuid()` | Cache record ID |
+| `provider` | TEXT | No | — | Provider enum: tmdb, anilist |
+| `provider_id` | TEXT | No | — | ID on the provider |
+| `title_type` | TEXT | No | — | Media type: movie, tv, anime |
+| `payload` | JSONB | No | — | Full metadata JSON |
+| `status` | TEXT | No | `'unknown'` | Content status: released, completed, airing, upcoming, unknown |
+| `next_airing_at` | TIMESTAMPTZ | Yes | NULL | Next episode air time |
+| `fetched_at` | TIMESTAMPTZ | No | `NOW()` | Provider fetch timestamp |
+| `created_at` | TIMESTAMPTZ | No | `NOW()` | Record creation |
+| `updated_at` | TIMESTAMPTZ | No | `NOW()` | Last update |
+
+#### Caching Strategy
+
+**Three-Tier Architecture:**
+1. **Redis (Layer 1)**: 24-hour TTL, hot cache for frequently accessed titles
+2. **PostgreSQL (Layer 2)**: Indefinite storage, serves as fallback when Redis misses
+3. **Provider API (Layer 3)**: Fetched only on cache miss
+
+**Refresh Logic:**
+- **Completed content**: Never refreshes (metadata stable)
+- **Airing content**: Refreshes after `next_airing_at` passes
+- **Upcoming content**: Refreshes weekly
+- **Unknown status**: Refreshes on every request (rare edge case)
+
+**Provider Routing:**
+- `title_type = 'anime'` → AniList
+- `title_type = 'movie'` or `'tv'` → TMDb
+
+#### Payload Structure
+
+Example for anime (AniList):
+```json
+{
+  "id": "21",
+  "provider_id": "21",
+  "provider": "anilist",
+  "title": "ONE PUNCH MAN",
+  "original_title": "ワンパンマン",
+  "synopsis": "Saitama is a hero who...",
+  "title_type": "anime",
+  "poster_url": "https://...",
+  "backdrop_url": "https://...",
+  "genres": ["Action", "Comedy", "Sci-Fi"],
+  "themes": ["Parody", "Super Power"],
+  "year": 2015,
+  "status": "completed",
+  "episode_count": 12,
+  "rating": 8.6,
+  "popularity": 150000,
+  "next_airing": null,
+  "fetched_at": "2026-04-05T12:34:56Z"
+}
+```
+
+Example for movie (TMDb):
+```json
+{
+  "id": "550",
+  "provider_id": "550",
+  "provider": "tmdb",
+  "title": "Fight Club",
+  "original_title": "Fight Club",
+  "synopsis": "A ticking-time-bomb insomniac...",
+  "title_type": "movie",
+  "poster_url": "https://...",
+  "backdrop_url": "https://...",
+  "genres": ["Drama"],
+  "themes": [],
+  "year": 1999,
+  "status": "released",
+  "runtime": 139,
+  "rating": 8.4,
+  "popularity": 50000,
+  "fetched_at": "2026-04-05T12:34:56Z"
+}
+```
+
+#### Example SQLC Queries
+
+```sql
+-- name: GetCachedMetadata :one
+SELECT * FROM title_metadata_cache
+WHERE provider = $1 AND provider_id = $2;
+
+-- name: UpsertCachedMetadata :one
+INSERT INTO title_metadata_cache (
+    provider, provider_id, title_type, payload, status, next_airing_at, fetched_at
+) VALUES (
+    $1, $2, $3, $4, $5, $6, NOW()
+)
+ON CONFLICT (provider, provider_id) DO UPDATE SET
+    payload = EXCLUDED.payload,
+    status = EXCLUDED.status,
+    next_airing_at = EXCLUDED.next_airing_at,
+    fetched_at = NOW(),
+    updated_at = NOW()
+RETURNING *;
+
+-- name: GetStaleAiringMetadata :many
+SELECT * FROM title_metadata_cache
+WHERE status IN ('airing', 'upcoming')
+  AND (next_airing_at IS NULL OR next_airing_at < NOW())
+LIMIT $1;
+
+-- name: DeleteCachedMetadata :exec
+DELETE FROM title_metadata_cache
+WHERE provider = $1 AND provider_id = $2;
+
+-- name: GetCacheStats :one
+SELECT 
+    provider,
+    COUNT(*) as total_cached,
+    COUNT(*) FILTER (WHERE status = 'airing') as airing_count,
+    AVG(EXTRACT(EPOCH FROM (NOW() - fetched_at))) as avg_age_seconds
+FROM title_metadata_cache
+GROUP BY provider;
+```
+
+---
+
+### 5.7 user_preferences
 
 Structured storage for user taste preferences extracted from conversations and watch history.
 
@@ -1633,6 +1848,64 @@ FROM user_preferences
 WHERE user_id = $1
 GROUP BY preference_type
 ORDER BY count DESC;
+```
+
+---
+
+### 5.8 taste_quiz_responses
+
+Stores raw quiz answers from the onboarding taste quiz.
+
+#### DDL
+
+```sql
+-- Table: taste_quiz_responses
+-- Purpose: Store onboarding taste quiz answers for analysis and potential re-processing
+-- Soft Delete: No (part of onboarding data)
+
+CREATE TABLE taste_quiz_responses (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    question_id TEXT NOT NULL,
+    answer_value TEXT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT uq_taste_quiz_user_question UNIQUE (user_id, question_id)
+);
+
+CREATE INDEX idx_taste_quiz_responses_user_id ON taste_quiz_responses (user_id);
+
+COMMENT ON TABLE taste_quiz_responses IS 'Raw onboarding taste quiz responses';
+COMMENT ON COLUMN taste_quiz_responses.question_id IS 'Quiz question identifier (e.g., mood, genres, themes)';
+COMMENT ON COLUMN taste_quiz_responses.answer_value IS 'JSON-encoded answer value(s)';
+```
+
+#### Column Details
+
+| Column | Type | Nullable | Default | Description |
+|--------|------|----------|---------|-------------|
+| `id` | UUID | No | `gen_random_uuid()` | Response record ID |
+| `user_id` | UUID | No | — | FK to users |
+| `question_id` | TEXT | No | — | Quiz question identifier |
+| `answer_value` | TEXT | No | — | JSON-encoded answer(s) |
+| `created_at` | TIMESTAMPTZ | No | `NOW()` | When answer was recorded |
+
+#### Example SQLC Queries
+
+```sql
+-- name: UpsertTasteQuizResponse :exec
+INSERT INTO taste_quiz_responses (user_id, question_id, answer_value)
+VALUES ($1, $2, $3)
+ON CONFLICT (user_id, question_id) DO UPDATE SET
+    answer_value = EXCLUDED.answer_value,
+    created_at = NOW();
+
+-- name: GetTasteQuizResponses :many
+SELECT * FROM taste_quiz_responses
+WHERE user_id = $1
+ORDER BY created_at ASC;
+
+-- name: DeleteTasteQuizResponses :exec
+DELETE FROM taste_quiz_responses WHERE user_id = $1;
 ```
 
 ---
@@ -2608,7 +2881,12 @@ UNION ALL
 SELECT 
     'user_preferences',
     to_jsonb(up.*)
-FROM user_preferences up WHERE up.user_id = $1;
+FROM user_preferences up WHERE up.user_id = $1
+UNION ALL
+SELECT 
+    'taste_quiz_responses',
+    to_jsonb(tqr.*)
+FROM taste_quiz_responses tqr WHERE tqr.user_id = $1;
 
 -- User data deletion (right to erasure)
 -- Handled by soft delete + retention policy + CASCADE
@@ -2623,8 +2901,8 @@ WHERE id = $1;
 
 -- Hard delete after retention period (via cleanup job)
 -- CASCADE handles: sessions, refresh_tokens, provider_tokens, oauth_states,
---                  conversations, watch_history, user_preferences, feedback,
---                  blocked_titles, watchlist, notification_preferences
+--                  conversations, watch_history, user_preferences, taste_quiz_responses,
+--                  feedback, blocked_titles, watchlist, notification_preferences
 DELETE FROM users WHERE id = $1;
 ```
 
@@ -2632,7 +2910,7 @@ DELETE FROM users WHERE id = $1;
 
 | Parent Table | Child Tables | On Delete |
 |--------------|--------------|-----------|
-| `users` | sessions, provider_tokens, oauth_states, conversations, watch_history, user_preferences, feedback, blocked_titles, watchlist, notification_preferences | CASCADE |
+| `users` | sessions, provider_tokens, oauth_states, conversations, watch_history, user_preferences, taste_quiz_responses, feedback, blocked_titles, watchlist, notification_preferences | CASCADE |
 | `sessions` | refresh_tokens | CASCADE |
 | `conversations` | messages | CASCADE |
 | `unified_titles` | title_provider_ids, blocked_titles, watchlist | CASCADE |
@@ -2663,6 +2941,8 @@ CREATE TABLE users (
     email TEXT NOT NULL,
     name TEXT NOT NULL,
     picture_url TEXT,
+    nickname TEXT,
+    onboarding_completed_at TIMESTAMPTZ NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     deleted_at TIMESTAMPTZ NULL,
@@ -2858,6 +3138,17 @@ CREATE TABLE user_preferences (
 CREATE INDEX idx_user_preferences_user_id ON user_preferences (user_id);
 CREATE INDEX idx_user_preferences_user_type ON user_preferences (user_id, preference_type);
 
+CREATE TABLE taste_quiz_responses (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    question_id TEXT NOT NULL,
+    answer_value TEXT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT uq_taste_quiz_user_question UNIQUE (user_id, question_id)
+);
+
+CREATE INDEX idx_taste_quiz_responses_user_id ON taste_quiz_responses (user_id);
+
 ------------------------------------------------------------
 -- USER FEATURES DOMAIN
 ------------------------------------------------------------
@@ -2932,6 +3223,7 @@ DROP TABLE IF EXISTS notification_preferences;
 DROP TABLE IF EXISTS watchlist;
 DROP TABLE IF EXISTS blocked_titles;
 DROP TABLE IF EXISTS feedback;
+DROP TABLE IF EXISTS taste_quiz_responses;
 DROP TABLE IF EXISTS user_preferences;
 DROP TABLE IF EXISTS watch_history;
 DROP TABLE IF EXISTS title_provider_ids;

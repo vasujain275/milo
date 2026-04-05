@@ -15,12 +15,13 @@
 5. [Data Architecture](#5-data-architecture)
 6. [Communication Patterns](#6-communication-patterns)
 7. [Authentication & Security](#7-authentication--security)
-8. [External Provider Integrations](#8-external-provider-integrations)
-9. [Real-Time & Streaming](#9-real-time--streaming)
-10. [Memory Architecture](#10-memory-architecture)
-11. [Knowledge Graph Model](#11-knowledge-graph-model)
-12. [Background Processing](#12-background-processing)
-13. [Deployment Overview](#13-deployment-overview)
+8. [Metadata Caching Architecture](#8-metadata-caching-architecture)
+9. [External Provider Integrations](#9-external-provider-integrations)
+10. [Real-Time & Streaming](#10-real-time--streaming)
+11. [Memory Architecture](#11-memory-architecture)
+12. [Knowledge Graph Model](#12-knowledge-graph-model)
+13. [Background Processing](#13-background-processing)
+14. [Deployment Overview](#14-deployment-overview)
 
 ---
 
@@ -80,7 +81,7 @@ Milo is not a tracking app with an AI feature bolted on. The conversational agen
 │                          Main Backend Services                               │
 │                              (Go Domain)                                     │
 │  ┌────────────┐ ┌────────────┐ ┌────────────┐ ┌────────────┐ ┌────────────┐│
-│  │   Users    │ │   Chat     │ │  Providers │ │  Entity    │ │  Discover  ││
+│  │   Users    │ │   Chat     │ │  Providers │ │  Entity    │ │ Onboarding ││
 │  │  Service   │ │  Service   │ │   Service  │ │ Resolution │ │  Service   ││
 │  └────────────┘ └────────────┘ └────────────┘ └────────────┘ └────────────┘│
 └─────────────────────────────────────────────────────────────────────────────┘
@@ -208,6 +209,7 @@ internal/
 │   ├── message/
 │   ├── provider/
 │   ├── watchhistory/
+│   ├── onboarding/       # Onboarding and taste quiz
 │   └── entity/
 ├── ports/            # Interfaces (what the domain needs)
 │   ├── repositories/ # Data access interfaces
@@ -290,7 +292,30 @@ flow = Flow(start=decide)
 - Graph context injected into `shared["graph_context"]`
 - Vector search results in `shared["similar_titles"]`
 
-### 4.3 Client-Server Boundary
+### 4.3 Onboarding Service
+
+The onboarding module handles user taste profiling during initial setup:
+
+| Endpoint | Method | Description |
+|----------|--------|-------------|
+| `/api/v1/onboarding/status` | GET | Get user's onboarding completion status |
+| `/api/v1/onboarding/nickname` | PUT | Set user's display nickname |
+| `/api/v1/onboarding/quiz/questions` | GET | Get taste quiz questions (static) |
+| `/api/v1/onboarding/quiz/submit` | POST | Submit quiz answers and complete onboarding |
+
+**Quiz Question Types:**
+- `single_choice` — Single selection from options (mood, pacing)
+- `multi_chip` — Multiple selections with min/max limits (genres, themes)  
+- `movie_grid` — Select movies from TMDB (future: proxied via backend)
+
+**Data Flow:**
+1. User signs in → Splash screen checks `onboarding_completed_at`
+2. If not completed → Taste Quiz screen
+3. Quiz collects: nickname, mood preference, genres, themes, pacing
+4. On submit: Answers saved to `taste_quiz_responses`, converted to `user_preferences`
+5. `onboarding_completed_at` timestamp set → User proceeds to main app
+
+### 4.4 Client-Server Boundary
 
 | Operation | Protocol | Handler |
 |-----------|----------|---------|
@@ -582,18 +607,200 @@ Message: {
 
 ---
 
-## 8. External Provider Integrations
+## 8. Metadata Caching Architecture
+
+### 8.1 Three-Tier Cache-Aside Pattern
+
+Milo implements a three-tier metadata caching system for title metadata from both TMDb (western content) and AniList (anime). This architecture provides fast access while minimizing provider API calls.
+
+```
+┌─────────────────────────────────────────────────────────────────┐
+│                        API Request                               │
+│                    GET /titles/{id}/metadata                     │
+└─────────────────────────────────────────────────────────────────┘
+                                │
+                                ▼
+┌─────────────────────────────────────────────────────────────────┐
+│                     1. Check Redis                               │
+│                     Key: metadata:{provider}:{id}                │
+│                     TTL: 24 hours                                │
+└─────────────────────────────────────────────────────────────────┘
+                    │                       │
+                  HIT                     MISS
+                    │                       │
+                    ▼                       ▼
+              Return JSON      ┌──────────────────────────────────┐
+                               │      2. Check PostgreSQL          │
+                               │      Table: title_metadata_cache  │
+                               │      TTL: Indefinite              │
+                               └──────────────────────────────────┘
+                                       │                │
+                                     HIT              MISS
+                                       │                │
+                                       ▼                ▼
+                              ┌────────────────┐  ┌─────────────────────┐
+                              │ Warm Redis     │  │ 3. Fetch Provider   │
+                              │ (async)        │  │    TMDB or AniList  │
+                              │ Return JSON    │  └─────────────────────┘
+                              └────────────────┘            │
+                                                            ▼
+                                                 ┌─────────────────────┐
+                                                 │ 4. Store PostgreSQL │
+                                                 │    (sync)           │
+                                                 └─────────────────────┘
+                                                            │
+                                                            ▼
+                                                 ┌─────────────────────┐
+                                                 │ 5. Cache Redis      │
+                                                 │    (async)          │
+                                                 └─────────────────────┘
+                                                            │
+                                                            ▼
+                                                      Return JSON
+```
+
+### 8.2 Cache Key Structure
+
+```
+# Redis keys
+metadata:tmdb:movie:{tmdb_id}
+metadata:tmdb:tv:{tmdb_id}
+metadata:anilist:anime:{anilist_id}
+
+# Examples
+metadata:tmdb:movie:550        # Fight Club
+metadata:anilist:anime:21      # ONE PUNCH MAN
+```
+
+### 8.3 Provider Routing
+
+| Content Type | Provider | Cache Key Format |
+|--------------|----------|------------------|
+| Movie | TMDb | `metadata:tmdb:movie:{id}` |
+| TV Show | TMDb | `metadata:tmdb:tv:{id}` |
+| Anime | AniList | `metadata:anilist:anime:{id}` |
+
+**Routing Logic:**
+- All anime metadata requests → AniList
+- All western content (movies, TV) → TMDb
+- Provider determined by `title_type` field
+
+### 8.4 Stale Data Handling
+
+For ongoing/airing content, Milo tracks freshness and refreshes intelligently:
+
+| Content Status | Refresh Strategy |
+|----------------|------------------|
+| Completed | Never refresh (metadata stable) |
+| Airing | Refresh after next episode airs |
+| Upcoming | Refresh weekly |
+
+**Implementation:**
+- `title_metadata_cache.status` field tracks content state
+- `title_metadata_cache.next_airing_at` triggers background refresh
+- Background refresher job scans for stale airing content
+
+### 8.5 Graceful Degradation
+
+| Scenario | Behavior |
+|----------|----------|
+| Redis down | Skip Redis, query PostgreSQL directly |
+| PostgreSQL down | Serve Redis if available, else error |
+| Provider API down | Serve stale data from cache |
+| Provider rate limited | Queue retry, serve stale data |
+
+**Failure Handling:**
+```go
+func GetWithFallback(ctx, key) (*Metadata, error) {
+    // Try Redis
+    if data, err := redis.Get(ctx, key); err == nil {
+        return data, nil
+    }
+    
+    // Try PostgreSQL
+    if data, err := db.GetCachedMetadata(ctx, key); err == nil {
+        go warmRedis(key, data)  // Async
+        return data, nil
+    }
+    
+    // Fetch from provider
+    data, err := provider.Fetch(ctx, key)
+    if err != nil {
+        return nil, err
+    }
+    
+    // Persist
+    db.UpsertCachedMetadata(ctx, key, data)      // Sync
+    go warmRedis(key, data)                      // Async
+    
+    return data, nil
+}
+```
+
+### 8.6 AniList Integration
+
+**API Overview:**
+- Endpoint: `https://graphql.anilist.co`
+- Auth for metadata: Not required (public GraphQL API)
+- Auth for user data: OAuth2 (user token required)
+- Rate limit: 90 requests/minute
+
+**Metadata vs User Data:**
+- **Metadata queries** (no auth): Title details, search, seasonal anime
+- **User queries** (requires token): User's anime list, ratings, watch status
+
+**GraphQL Query Example:**
+```graphql
+query ($id: Int!) {
+  Media(id: $id, type: ANIME) {
+    id
+    title {
+      romaji
+      english
+      native
+    }
+    description
+    coverImage { large extraLarge }
+    bannerImage
+    genres
+    episodes
+    status
+    nextAiringEpisode {
+      airingAt
+      episode
+    }
+  }
+}
+```
+
+### 8.7 Cache Warming Strategy
+
+| Trigger | Action |
+|---------|--------|
+| User connects provider | Queue full import of their watch history metadata |
+| New title added | Fetch and cache metadata immediately |
+| Seasonal anime releases | Pre-warm popular titles weekly |
+| User search | Cache-miss triggers background cache population |
+
+## 9. External Provider Integrations
 
 **Provider Integration Philosophy**
 
-External providers (AniList, Trakt) are OPTIONAL in Milo's architecture. Users can track their watch history entirely within Milo without ever connecting an external account. When providers are connected:
+External providers (AniList, Trakt) are OPTIONAL in Milo's architecture. Users can track their watch history entirely within Milo without ever connecting an external account. 
 
+**Anime Feature Gating:**
+- Anime features are completely hidden unless user connects AniList
+- Provider connection screen appears BEFORE taste quiz during onboarding
+- Users who skip AniList see western-only content flow
+- Can connect AniList later in settings to unlock anime features
+
+When providers are connected:
 - **MVP**: Milo imports watch history FROM providers (read-only)
 - **Post-MVP**: Bidirectional sync will allow exporting local changes back to providers
 
 This local-first approach reduces onboarding friction while preserving the option for power users to sync with their existing tracking tools.
 
-### 8.1 AniList (GraphQL)
+### 9.1 AniList (GraphQL)
 
 | Capability | Endpoint | Rate Limit |
 |------------|----------|------------|
@@ -607,7 +814,7 @@ This local-first approach reduces onboarding friction while preserving the optio
 - `status` (COMPLETED, WATCHING, etc.) → internal status enum
 - `score` (1-10 or 1-100) → normalized 0-100
 
-### 8.2 TMDb (REST)
+### 9.2 TMDb (REST)
 
 | Capability | Endpoint | Rate Limit |
 |------------|----------|------------|
@@ -621,7 +828,7 @@ This local-first approach reduces onboarding friction while preserving the optio
 - `title` / `name` → unified title name
 - `poster_path` → CDN URL construction
 
-### 8.3 Trakt (REST)
+### 9.3 Trakt (REST)
 
 | Capability | Endpoint | Rate Limit |
 |------------|----------|------------|
@@ -634,7 +841,7 @@ This local-first approach reduces onboarding friction while preserving the optio
 - `ids.slug` → `trakt_slug` in unified_titles
 - `watched_at` → watch event timestamp
 
-### 8.4 Entity Resolution
+### 9.4 Entity Resolution
 
 Milo maintains a `unified_titles` table bridging provider IDs:
 
@@ -651,7 +858,7 @@ Milo maintains a `unified_titles` table bridging provider IDs:
 
 **Note:** Entity resolution works for BOTH provider-imported entries AND manually-entered titles (via TMDb/AniList metadata search).
 
-### 8.5 Local Watch Tracking
+### 9.5 Local Watch Tracking
 
 Milo's local watch tracking is the primary source of truth for user watch data.
 
@@ -711,9 +918,9 @@ The schema includes `provider_*_synced_at` timestamps to track sync state. Post-
 
 ---
 
-## 9. Real-Time & Streaming
+## 10. Real-Time & Streaming
 
-### 9.1 SSE Implementation
+### 10.1 SSE Implementation
 
 **Server-Side (Go):**
 ```
@@ -744,7 +951,7 @@ id: {sequence_number}
 | `message_end` | `{message_id, tokens}` | Message complete |
 | `error` | `{code, message}` | Error occurred |
 
-### 9.2 Reconnect Handling
+### 10.2 Reconnect Handling
 
 **Client Responsibilities:**
 - Store `last_event_id` from SSE
@@ -756,7 +963,7 @@ id: {sequence_number}
 - On reconnect, replay events after `Last-Event-ID`
 - If buffer expired, send `error: session_expired`
 
-### 9.3 Mobile Resilience Patterns
+### 10.3 Mobile Resilience Patterns
 
 | Scenario | Client Behavior | Server Behavior |
 |----------|-----------------|-----------------|
@@ -767,9 +974,9 @@ id: {sequence_number}
 
 ---
 
-## 10. Memory Architecture
+## 11. Memory Architecture
 
-### 10.1 Mem0 Integration
+### 11.1 Mem0 Integration
 
 Mem0 is embedded within the AI Service, configured to use:
 - **Vector Store:** Qdrant (shared instance, `preferences` collection)
@@ -795,7 +1002,7 @@ Memory.from_config({
 })
 ```
 
-### 10.2 Preference Extraction Flow
+### 11.2 Preference Extraction Flow
 
 ```
 User message: "I really love slow-burn revenge stories like Vinland Saga"
@@ -827,7 +1034,7 @@ User message: "I really love slow-burn revenge stories like Vinland Saga"
                     └───────────────────────────────┘
 ```
 
-### 10.3 Confidence Thresholding
+### 11.3 Confidence Thresholding
 
 | Confidence | Behavior |
 |------------|----------|
@@ -839,7 +1046,7 @@ User message: "I really love slow-burn revenge stories like Vinland Saga"
 - Same preference mentioned again → confidence += 0.2 (capped at 1.0)
 - Contradicted → reduce confidence or flip preference
 
-### 10.4 Memory Visibility
+### 11.4 Memory Visibility
 
 Users can view their stored preferences in Profile:
 
@@ -851,9 +1058,9 @@ Users can view their stored preferences in Profile:
 
 ---
 
-## 11. Knowledge Graph Model
+## 12. Knowledge Graph Model
 
-### 11.1 FalkorDB Schema
+### 12.1 FalkorDB Schema
 
 **Node Definitions:**
 
@@ -893,7 +1100,7 @@ CREATE INDEX FOR (p:Person) ON (p.name)
 CREATE INDEX FOR (u:User) ON (u.id)
 ```
 
-### 11.2 Recommendation Query Patterns
+### 12.2 Recommendation Query Patterns
 
 **"Similar to what I watched":**
 ```cypher
@@ -926,9 +1133,9 @@ Output: *"Directed by Shuhei Yabuta, who also directed [titles you rated highly]
 
 ---
 
-## 12. Background Processing
+## 13. Background Processing
 
-### 12.1 Redis Streams Architecture
+### 13.1 Redis Streams Architecture
 
 ```
 ┌─────────────────────────────────────────────────────────────────────┐
@@ -950,7 +1157,7 @@ Output: *"Directed by Shuhei Yabuta, who also directed [titles you rated highly]
 └───────────────────────────────────────────────────────────────────┘
 ```
 
-### 12.2 Job Types
+### 13.2 Job Types
 
 | Job | Trigger | Actions |
 |-----|---------|---------|
@@ -962,7 +1169,7 @@ Output: *"Directed by Shuhei Yabuta, who also directed [titles you rated highly]
 | `embedding.preference` | New preference extracted | Generate and store preference embedding |
 | `embedding.conversation` | Conversation ends | Chunk and embed conversation |
 
-### 12.3 Worker Pattern
+### 13.3 Worker Pattern
 
 ```python
 # Consumer group pattern
@@ -980,7 +1187,7 @@ async def run_worker(stream: str, group: str, consumer: str):
                 await handle_failure(stream, msg_id, e)
 ```
 
-### 12.4 Hybrid Sync Strategy
+### 13.4 Hybrid Sync Strategy
 
 | Sync Type | Trigger | Scope |
 |-----------|---------|-------|
@@ -991,9 +1198,9 @@ async def run_worker(stream: str, group: str, consumer: str):
 
 ---
 
-## 13. Deployment Overview
+## 14. Deployment Overview
 
-### 13.1 Docker Compose (Development)
+### 14.1 Docker Compose (Development)
 
 ```yaml
 services:
@@ -1038,7 +1245,7 @@ services:
     volumes: [falkordb_data:/data]
 ```
 
-### 13.2 Service Dependencies
+### 14.2 Service Dependencies
 
 ```
                     ┌─────────────┐
@@ -1065,7 +1272,7 @@ services:
                     └───────────┘ └───────────┘ └───────────┘
 ```
 
-### 13.3 Environment Configuration
+### 14.3 Environment Configuration
 
 | Service | Key Variables |
 |---------|---------------|

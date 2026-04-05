@@ -137,10 +137,23 @@ Every recommendation includes a short rationale — source of suggestion, which 
 **Responsibility split:**
 - Local storage owns the user's watch history as the source of truth
 - Providers (AniList, Trakt) are optional import sources for seeding watch history
-- AniList provides anime metadata
+- AniList provides anime metadata (both for recommendations and for metadata caching)
 - TMDb provides western metadata — titles, cast, crew, posters, descriptions
 - Trakt provides western watch history (import only)
 - Milo's internal layer owns in-app interaction signals — recommendation feedback, card interactions, conversational confirmations
+
+**Metadata Caching:**
+- Three-tier caching: Redis (24 hours) → PostgreSQL (indefinite) → Provider API
+- AniList handles ALL anime metadata requests
+- TMDb handles ALL western content (movies, TV shows) metadata requests
+- Cache-aside pattern with async Redis warming
+- Graceful degradation when providers unavailable (serve stale data)
+
+**Anime Feature Gating:**
+- Anime features are COMPLETELY HIDDEN unless user connects AniList during onboarding
+- Provider connection screen appears BEFORE taste quiz
+- Users who skip AniList see western-only content throughout the app
+- Can connect AniList later in settings to unlock anime features
 
 **Entity resolution:** Trakt history entries are enriched with TMDb metadata using the TMDb ID Trakt exposes natively. AniList entries use AniList metadata directly. Milo maintains an internal unified title ID bridging AniList ID, TMDb ID, and Trakt slug to deduplicate titles that may appear across sources (e.g. a Studio Ghibli film on both AniList and Trakt). AniList metadata wins for any title with an AniList ID.
 
@@ -151,14 +164,19 @@ Every recommendation includes a short rationale — source of suggestion, which 
 ### 6.1 First Launch
 
 1. Milo greets the user — conversational, not a form
-2. Milo asks a sequence of taste-seeding questions through natural dialogue
-3. User is prompted to sign in with Google
-4. User is optionally offered to import from AniList and/or Trakt (can skip)
-5. If user links a provider, Milo begins ingesting watch history in the background
-6. Milo confirms ingestion (if applicable) and surfaces an initial recommendation to demonstrate value immediately
-7. User lands in the Chat screen with Milo having already said something
+2. User is prompted to sign in with Google
+3. User sees Provider Connection Screen (AniList optional, required for anime features)
+4. User chooses to connect AniList or skip (anime features disabled if skipped)
+5. Milo asks a sequence of taste-seeding questions through natural dialogue (quiz adapts based on anime enablement)
+6. If user linked a provider, Milo begins ingesting watch history in the background
+7. Milo confirms ingestion (if applicable) and surfaces an initial recommendation to demonstrate value immediately
+8. User lands in the Chat screen with Milo having already said something
 
-Users can proceed without any providers and begin tracking watches manually.
+**Key Changes:**
+- Provider connection happens BEFORE the taste quiz
+- AniList connection unlocks anime features (anime options hidden otherwise)
+- Users who skip AniList see western-only content flow
+- Users can proceed without any providers and begin tracking watches manually
 
 ### 6.2 Returning User — Chat Recommendation
 
