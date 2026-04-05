@@ -20,13 +20,17 @@ import (
 
 	"github.com/vasujain275/milo/internal/adapters/postgres"
 	"github.com/vasujain275/milo/internal/adapters/postgres/migrations"
+	"github.com/vasujain275/milo/internal/anilist"
 	"github.com/vasujain275/milo/internal/auth"
 	"github.com/vasujain275/milo/internal/crypto"
 	"github.com/vasujain275/milo/internal/entities"
 	"github.com/vasujain275/milo/internal/env"
 	"github.com/vasujain275/milo/internal/logging"
+	"github.com/vasujain275/milo/internal/metadata"
+	"github.com/vasujain275/milo/internal/onboarding"
 	"github.com/vasujain275/milo/internal/providers"
 	"github.com/vasujain275/milo/internal/stream"
+	"github.com/vasujain275/milo/internal/tmdb"
 	"github.com/vasujain275/milo/internal/watchhistory"
 )
 
@@ -169,8 +173,41 @@ func main() {
 	watchHistoryService := watchhistory.NewService(queries, entitiesAdapter, streamProducer)
 	watchHistoryHandler := watchhistory.NewHandler(watchHistoryService)
 
+	// Initialize TMDB client with caching
+	tmdbAPIKey := env.GetString("TMDB_API_KEY", "")
+	tmdbClient := tmdb.NewClient(tmdbAPIKey, logger)
+	cachedTMDBClient := tmdb.NewCachedClient(tmdbClient, redisClient, logger)
+
+	// Warm TMDB cache in background (don't block startup)
+	go func() {
+		warmCtx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+		defer cancel()
+		if err := cachedTMDBClient.WarmCache(warmCtx); err != nil {
+			logger.Warn("TMDB cache warming failed", "error", err)
+		}
+	}()
+
+	// Start TMDB cache refresher
+	tmdbRefresher := tmdb.NewCacheRefresher(cachedTMDBClient, logger)
+	go tmdbRefresher.Start(ctx)
+
+	// Onboarding service and handler
+	onboardingService := onboarding.NewService(queries, cachedTMDBClient, logger)
+	onboardingHandler := onboarding.NewHandler(onboardingService, logger)
+
+	// Initialize AniList client
+	anilistClient := anilist.NewClient(logger)
+
+	// Initialize metadata service and handler
+	metadataService := metadata.NewService(redisClient, queries, cachedTMDBClient, anilistClient, logger)
+	metadataHandler := metadata.NewHandler(metadataService, logger)
+
+	// Start metadata refresher in background
+	metadataRefresher := metadata.NewRefresher(metadataService, queries, logger)
+	go metadataRefresher.Start(ctx)
+
 	// Create API
-	api := NewAPI(logger, queries, redisClient, authHandler, authMiddleware, providerHandler, entitiesHandler, watchHistoryHandler)
+	api := NewAPI(logger, queries, redisClient, authHandler, authMiddleware, providerHandler, entitiesHandler, watchHistoryHandler, onboardingHandler, metadataHandler)
 
 	// Create HTTP server
 	port := env.GetString("PORT", "8080")

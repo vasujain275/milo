@@ -11,12 +11,29 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const completeOnboarding = `-- name: CompleteOnboarding :exec
+UPDATE users SET
+    onboarding_completed_at = $2,
+    updated_at = NOW()
+WHERE id = $1 AND deleted_at IS NULL
+`
+
+type CompleteOnboardingParams struct {
+	ID                    pgtype.UUID        `json:"id"`
+	OnboardingCompletedAt pgtype.Timestamptz `json:"onboarding_completed_at"`
+}
+
+func (q *Queries) CompleteOnboarding(ctx context.Context, arg CompleteOnboardingParams) error {
+	_, err := q.db.Exec(ctx, completeOnboarding, arg.ID, arg.OnboardingCompletedAt)
+	return err
+}
+
 const createUser = `-- name: CreateUser :one
 INSERT INTO users (
     google_id, email, name, picture_url
 ) VALUES (
     $1, $2, $3, $4
-) RETURNING id, google_id, email, name, picture_url, created_at, updated_at, deleted_at
+) RETURNING id, google_id, email, name, picture_url, created_at, updated_at, deleted_at, nickname, onboarding_completed_at, provider_connections_shown, anime_enabled
 `
 
 type CreateUserParams struct {
@@ -43,12 +60,47 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, e
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
+		&i.Nickname,
+		&i.OnboardingCompletedAt,
+		&i.ProviderConnectionsShown,
+		&i.AnimeEnabled,
 	)
 	return i, err
 }
 
+const getOnboardingStatus = `-- name: GetOnboardingStatus :one
+SELECT id, nickname, onboarding_completed_at
+FROM users 
+WHERE id = $1 AND deleted_at IS NULL
+`
+
+type GetOnboardingStatusRow struct {
+	ID                    pgtype.UUID        `json:"id"`
+	Nickname              pgtype.Text        `json:"nickname"`
+	OnboardingCompletedAt pgtype.Timestamptz `json:"onboarding_completed_at"`
+}
+
+func (q *Queries) GetOnboardingStatus(ctx context.Context, id pgtype.UUID) (GetOnboardingStatusRow, error) {
+	row := q.db.QueryRow(ctx, getOnboardingStatus, id)
+	var i GetOnboardingStatusRow
+	err := row.Scan(&i.ID, &i.Nickname, &i.OnboardingCompletedAt)
+	return i, err
+}
+
+const getUserAnimeEnabled = `-- name: GetUserAnimeEnabled :one
+SELECT anime_enabled FROM users
+WHERE id = $1 AND deleted_at IS NULL
+`
+
+func (q *Queries) GetUserAnimeEnabled(ctx context.Context, id pgtype.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, getUserAnimeEnabled, id)
+	var anime_enabled bool
+	err := row.Scan(&anime_enabled)
+	return anime_enabled, err
+}
+
 const getUserByEmail = `-- name: GetUserByEmail :one
-SELECT id, google_id, email, name, picture_url, created_at, updated_at, deleted_at FROM users 
+SELECT id, google_id, email, name, picture_url, created_at, updated_at, deleted_at, nickname, onboarding_completed_at, provider_connections_shown, anime_enabled FROM users 
 WHERE email = $1 AND deleted_at IS NULL
 `
 
@@ -64,12 +116,16 @@ func (q *Queries) GetUserByEmail(ctx context.Context, email string) (User, error
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
+		&i.Nickname,
+		&i.OnboardingCompletedAt,
+		&i.ProviderConnectionsShown,
+		&i.AnimeEnabled,
 	)
 	return i, err
 }
 
 const getUserByGoogleID = `-- name: GetUserByGoogleID :one
-SELECT id, google_id, email, name, picture_url, created_at, updated_at, deleted_at FROM users 
+SELECT id, google_id, email, name, picture_url, created_at, updated_at, deleted_at, nickname, onboarding_completed_at, provider_connections_shown, anime_enabled FROM users 
 WHERE google_id = $1 AND deleted_at IS NULL
 `
 
@@ -85,12 +141,16 @@ func (q *Queries) GetUserByGoogleID(ctx context.Context, googleID string) (User,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
+		&i.Nickname,
+		&i.OnboardingCompletedAt,
+		&i.ProviderConnectionsShown,
+		&i.AnimeEnabled,
 	)
 	return i, err
 }
 
 const getUserByID = `-- name: GetUserByID :one
-SELECT id, google_id, email, name, picture_url, created_at, updated_at, deleted_at FROM users WHERE id = $1 AND deleted_at IS NULL
+SELECT id, google_id, email, name, picture_url, created_at, updated_at, deleted_at, nickname, onboarding_completed_at, provider_connections_shown, anime_enabled FROM users WHERE id = $1 AND deleted_at IS NULL
 `
 
 func (q *Queries) GetUserByID(ctx context.Context, id pgtype.UUID) (User, error) {
@@ -105,6 +165,10 @@ func (q *Queries) GetUserByID(ctx context.Context, id pgtype.UUID) (User, error)
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
+		&i.Nickname,
+		&i.OnboardingCompletedAt,
+		&i.ProviderConnectionsShown,
+		&i.AnimeEnabled,
 	)
 	return i, err
 }
@@ -115,7 +179,7 @@ UPDATE users SET
     picture_url = COALESCE($3, picture_url),
     updated_at = NOW()
 WHERE id = $1 AND deleted_at IS NULL
-RETURNING id, google_id, email, name, picture_url, created_at, updated_at, deleted_at
+RETURNING id, google_id, email, name, picture_url, created_at, updated_at, deleted_at, nickname, onboarding_completed_at, provider_connections_shown, anime_enabled
 `
 
 type UpdateUserParams struct {
@@ -136,6 +200,93 @@ func (q *Queries) UpdateUser(ctx context.Context, arg UpdateUserParams) (User, e
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
+		&i.Nickname,
+		&i.OnboardingCompletedAt,
+		&i.ProviderConnectionsShown,
+		&i.AnimeEnabled,
+	)
+	return i, err
+}
+
+const updateUserAnimeEnabled = `-- name: UpdateUserAnimeEnabled :one
+UPDATE users SET 
+    anime_enabled = $2,
+    updated_at = NOW()
+WHERE id = $1 AND deleted_at IS NULL
+RETURNING id, google_id, email, name, picture_url, created_at, updated_at, deleted_at, nickname, onboarding_completed_at, provider_connections_shown, anime_enabled
+`
+
+type UpdateUserAnimeEnabledParams struct {
+	ID           pgtype.UUID `json:"id"`
+	AnimeEnabled bool        `json:"anime_enabled"`
+}
+
+func (q *Queries) UpdateUserAnimeEnabled(ctx context.Context, arg UpdateUserAnimeEnabledParams) (User, error) {
+	row := q.db.QueryRow(ctx, updateUserAnimeEnabled, arg.ID, arg.AnimeEnabled)
+	var i User
+	err := row.Scan(
+		&i.ID,
+		&i.GoogleID,
+		&i.Email,
+		&i.Name,
+		&i.PictureUrl,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.DeletedAt,
+		&i.Nickname,
+		&i.OnboardingCompletedAt,
+		&i.ProviderConnectionsShown,
+		&i.AnimeEnabled,
+	)
+	return i, err
+}
+
+const updateUserNickname = `-- name: UpdateUserNickname :exec
+UPDATE users SET
+    nickname = $2,
+    updated_at = NOW()
+WHERE id = $1 AND deleted_at IS NULL
+`
+
+type UpdateUserNicknameParams struct {
+	ID       pgtype.UUID `json:"id"`
+	Nickname pgtype.Text `json:"nickname"`
+}
+
+func (q *Queries) UpdateUserNickname(ctx context.Context, arg UpdateUserNicknameParams) error {
+	_, err := q.db.Exec(ctx, updateUserNickname, arg.ID, arg.Nickname)
+	return err
+}
+
+const updateUserProviderConnectionsShown = `-- name: UpdateUserProviderConnectionsShown :one
+UPDATE users SET 
+    provider_connections_shown = $2,
+    updated_at = NOW()
+WHERE id = $1 AND deleted_at IS NULL
+RETURNING id, google_id, email, name, picture_url, created_at, updated_at, deleted_at, nickname, onboarding_completed_at, provider_connections_shown, anime_enabled
+`
+
+type UpdateUserProviderConnectionsShownParams struct {
+	ID                       pgtype.UUID `json:"id"`
+	ProviderConnectionsShown bool        `json:"provider_connections_shown"`
+}
+
+func (q *Queries) UpdateUserProviderConnectionsShown(ctx context.Context, arg UpdateUserProviderConnectionsShownParams) (User, error) {
+	row := q.db.QueryRow(ctx, updateUserProviderConnectionsShown, arg.ID, arg.ProviderConnectionsShown)
+	var i User
+	err := row.Scan(
+		&i.ID,
+		&i.GoogleID,
+		&i.Email,
+		&i.Name,
+		&i.PictureUrl,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.DeletedAt,
+		&i.Nickname,
+		&i.OnboardingCompletedAt,
+		&i.ProviderConnectionsShown,
+		&i.AnimeEnabled,
 	)
 	return i, err
 }
@@ -148,7 +299,7 @@ ON CONFLICT (google_id) DO UPDATE SET
     name = EXCLUDED.name,
     picture_url = EXCLUDED.picture_url,
     updated_at = NOW()
-RETURNING id, google_id, email, name, picture_url, created_at, updated_at, deleted_at
+RETURNING id, google_id, email, name, picture_url, created_at, updated_at, deleted_at, nickname, onboarding_completed_at, provider_connections_shown, anime_enabled
 `
 
 type UpsertUserFromGoogleParams struct {
@@ -175,6 +326,10 @@ func (q *Queries) UpsertUserFromGoogle(ctx context.Context, arg UpsertUserFromGo
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
+		&i.Nickname,
+		&i.OnboardingCompletedAt,
+		&i.ProviderConnectionsShown,
+		&i.AnimeEnabled,
 	)
 	return i, err
 }

@@ -12,6 +12,8 @@ import (
 	"github.com/vasujain275/milo/internal/auth"
 	"github.com/vasujain275/milo/internal/entities"
 	"github.com/vasujain275/milo/internal/logging"
+	"github.com/vasujain275/milo/internal/metadata"
+	"github.com/vasujain275/milo/internal/onboarding"
 	"github.com/vasujain275/milo/internal/providers"
 	"github.com/vasujain275/milo/internal/utils"
 	"github.com/vasujain275/milo/internal/watchhistory"
@@ -27,6 +29,8 @@ type API struct {
 	providerHandler     *providers.Handler
 	entitiesHandler     *entities.Handler
 	watchHistoryHandler *watchhistory.Handler
+	onboardingHandler   *onboarding.Handler
+	metadataHandler     *metadata.Handler
 	router              *chi.Mux
 }
 
@@ -40,6 +44,8 @@ func NewAPI(
 	providerHandler *providers.Handler,
 	entitiesHandler *entities.Handler,
 	watchHistoryHandler *watchhistory.Handler,
+	onboardingHandler *onboarding.Handler,
+	metadataHandler *metadata.Handler,
 ) *API {
 	api := &API{
 		logger:              logger,
@@ -50,6 +56,8 @@ func NewAPI(
 		providerHandler:     providerHandler,
 		entitiesHandler:     entitiesHandler,
 		watchHistoryHandler: watchHistoryHandler,
+		onboardingHandler:   onboardingHandler,
+		metadataHandler:     metadataHandler,
 	}
 	api.setupRouter()
 	return api
@@ -134,6 +142,27 @@ func (a *API) setupRouter() {
 			r.Put("/history/{title_id}", a.watchHistoryHandler.UpdateProgress)
 			r.Delete("/history/{title_id}", a.watchHistoryHandler.RemoveFromHistory)
 			r.Post("/import/{provider}", a.watchHistoryHandler.ImportFromProvider)
+		})
+
+		// Onboarding routes
+		r.Route("/onboarding", func(r chi.Router) {
+			r.Use(a.authMiddleware.RequireAuth)
+			r.Get("/status", a.onboardingHandler.GetStatus)
+			r.Put("/nickname", a.onboardingHandler.SetNickname)
+			r.Post("/provider-connections-shown", a.onboardingHandler.MarkProviderConnectionsShown)
+
+			// Quiz endpoints
+			r.Route("/quiz", func(r chi.Router) {
+				r.Get("/questions", a.onboardingHandler.GetQuestions)
+				r.Get("/movies/{genre}", a.onboardingHandler.GetMovieOptions)
+				r.Post("/submit", a.onboardingHandler.SubmitQuiz)
+			})
+		})
+
+		// Metadata routes
+		r.Route("/metadata", func(r chi.Router) {
+			r.Use(a.authMiddleware.RequireAuth)
+			r.Get("/{provider}/{id}", a.metadataHandler.GetMetadata)
 		})
 
 		// Protected routes (to be implemented)

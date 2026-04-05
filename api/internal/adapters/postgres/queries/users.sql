@@ -33,3 +33,38 @@ ON CONFLICT (google_id) DO UPDATE SET
     picture_url = EXCLUDED.picture_url,
     updated_at = NOW()
 RETURNING *;
+
+-- name: UpdateUserNickname :exec
+UPDATE users SET
+    nickname = $2,
+    updated_at = NOW()
+WHERE id = $1 AND deleted_at IS NULL;
+
+-- name: CompleteOnboarding :exec
+UPDATE users SET
+    onboarding_completed_at = $2,
+    updated_at = NOW()
+WHERE id = $1 AND deleted_at IS NULL;
+
+-- name: GetOnboardingStatus :one
+SELECT id, nickname, onboarding_completed_at
+FROM users 
+WHERE id = $1 AND deleted_at IS NULL;
+
+-- name: UpdateUserAnimeEnabled :one
+UPDATE users SET 
+    anime_enabled = $2,
+    updated_at = NOW()
+WHERE id = $1 AND deleted_at IS NULL
+RETURNING *;
+
+-- name: UpdateUserProviderConnectionsShown :one
+UPDATE users SET 
+    provider_connections_shown = $2,
+    updated_at = NOW()
+WHERE id = $1 AND deleted_at IS NULL
+RETURNING *;
+
+-- name: GetUserAnimeEnabled :one
+SELECT anime_enabled FROM users
+WHERE id = $1 AND deleted_at IS NULL;

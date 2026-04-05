@@ -13,6 +13,7 @@ import (
 type Querier interface {
 	CleanupExpiredOAuthStates(ctx context.Context) error
 	CleanupExpiredTokens(ctx context.Context) error
+	CompleteOnboarding(ctx context.Context, arg CompleteOnboardingParams) error
 	CountActiveSessions(ctx context.Context, userID pgtype.UUID) (int64, error)
 	CountWatchHistory(ctx context.Context, userID pgtype.UUID) (int64, error)
 	CountWatchHistoryByStatus(ctx context.Context, arg CountWatchHistoryByStatusParams) (int64, error)
@@ -23,8 +24,10 @@ type Querier interface {
 	CreateUnifiedTitle(ctx context.Context, arg CreateUnifiedTitleParams) (UnifiedTitle, error)
 	CreateUser(ctx context.Context, arg CreateUserParams) (User, error)
 	CreateWatchEntry(ctx context.Context, arg CreateWatchEntryParams) (WatchHistory, error)
+	DeleteCachedMetadata(ctx context.Context, arg DeleteCachedMetadataParams) error
 	DeleteOAuthState(ctx context.Context, id pgtype.UUID) error
 	DeleteProviderToken(ctx context.Context, arg DeleteProviderTokenParams) error
+	DeleteTasteQuizResponses(ctx context.Context, userID pgtype.UUID) error
 	DeleteTitleProviderID(ctx context.Context, arg DeleteTitleProviderIDParams) error
 	DeleteWatchEntry(ctx context.Context, arg DeleteWatchEntryParams) error
 	GetActiveRefreshTokensBySession(ctx context.Context, sessionID pgtype.UUID) ([]RefreshToken, error)
@@ -34,15 +37,24 @@ type Querier interface {
 	// Returns all non-revoked, non-expired tokens (limited for safety)
 	GetAllActiveRefreshTokens(ctx context.Context) ([]RefreshToken, error)
 	GetAndDeleteOAuthState(ctx context.Context, arg GetAndDeleteOAuthStateParams) (OauthState, error)
+	GetCachedMetadata(ctx context.Context, arg GetCachedMetadataParams) (TitleMetadataCache, error)
+	GetCachedMetadataBatch(ctx context.Context, arg GetCachedMetadataBatchParams) ([]TitleMetadataCache, error)
 	GetLatestTokenInFamily(ctx context.Context, familyID pgtype.UUID) (RefreshToken, error)
 	GetOAuthStateByState(ctx context.Context, state string) (OauthState, error)
 	GetOldestActiveSession(ctx context.Context, userID pgtype.UUID) (Session, error)
+	GetOnboardingStatus(ctx context.Context, id pgtype.UUID) (GetOnboardingStatusRow, error)
+	GetPreferencesByType(ctx context.Context, arg GetPreferencesByTypeParams) ([]UserPreference, error)
+	GetPreferencesForUser(ctx context.Context, userID pgtype.UUID) ([]UserPreference, error)
 	GetProviderToken(ctx context.Context, arg GetProviderTokenParams) (ProviderToken, error)
 	GetRefreshTokenByHash(ctx context.Context, tokenHash string) (RefreshToken, error)
 	GetSession(ctx context.Context, id pgtype.UUID) (Session, error)
+	GetStaleAiringMetadata(ctx context.Context, limit int32) ([]TitleMetadataCache, error)
+	GetTasteQuizResponse(ctx context.Context, arg GetTasteQuizResponseParams) (TasteQuizResponse, error)
+	GetTasteQuizResponses(ctx context.Context, userID pgtype.UUID) ([]TasteQuizResponse, error)
 	GetTitleProviderIDs(ctx context.Context, unifiedTitleID pgtype.UUID) ([]TitleProviderID, error)
 	GetUnifiedTitleByID(ctx context.Context, id pgtype.UUID) (UnifiedTitle, error)
 	GetUnifiedTitleByProviderID(ctx context.Context, arg GetUnifiedTitleByProviderIDParams) (UnifiedTitle, error)
+	GetUserAnimeEnabled(ctx context.Context, id pgtype.UUID) (bool, error)
 	GetUserByEmail(ctx context.Context, email string) (User, error)
 	GetUserByGoogleID(ctx context.Context, googleID string) (User, error)
 	GetUserByID(ctx context.Context, id pgtype.UUID) (User, error)
@@ -63,9 +75,15 @@ type Querier interface {
 	UpdateSessionLastUsed(ctx context.Context, arg UpdateSessionLastUsedParams) error
 	UpdateUnifiedTitle(ctx context.Context, arg UpdateUnifiedTitleParams) (UnifiedTitle, error)
 	UpdateUser(ctx context.Context, arg UpdateUserParams) (User, error)
+	UpdateUserAnimeEnabled(ctx context.Context, arg UpdateUserAnimeEnabledParams) (User, error)
+	UpdateUserNickname(ctx context.Context, arg UpdateUserNicknameParams) error
+	UpdateUserProviderConnectionsShown(ctx context.Context, arg UpdateUserProviderConnectionsShownParams) (User, error)
 	UpdateWatchProgress(ctx context.Context, arg UpdateWatchProgressParams) (WatchHistory, error)
 	UpdateWatchRating(ctx context.Context, arg UpdateWatchRatingParams) (WatchHistory, error)
+	UpsertCachedMetadata(ctx context.Context, arg UpsertCachedMetadataParams) (TitleMetadataCache, error)
+	UpsertPreference(ctx context.Context, arg UpsertPreferenceParams) error
 	UpsertProviderToken(ctx context.Context, arg UpsertProviderTokenParams) (ProviderToken, error)
+	UpsertTasteQuizResponse(ctx context.Context, arg UpsertTasteQuizResponseParams) error
 	UpsertTitleProviderID(ctx context.Context, arg UpsertTitleProviderIDParams) (TitleProviderID, error)
 	UpsertUserFromGoogle(ctx context.Context, arg UpsertUserFromGoogleParams) (User, error)
 	UpsertWatchEntry(ctx context.Context, arg UpsertWatchEntryParams) (WatchHistory, error)

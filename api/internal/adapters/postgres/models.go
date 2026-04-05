@@ -114,6 +114,27 @@ type Session struct {
 	RevokedAt  pgtype.Timestamptz `json:"revoked_at"`
 }
 
+type TasteQuizResponse struct {
+	ID          pgtype.UUID        `json:"id"`
+	UserID      pgtype.UUID        `json:"user_id"`
+	QuestionID  string             `json:"question_id"`
+	AnswerValue string             `json:"answer_value"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+}
+
+type TitleMetadataCache struct {
+	ID           pgtype.UUID        `json:"id"`
+	Provider     string             `json:"provider"`
+	ProviderID   string             `json:"provider_id"`
+	TitleType    string             `json:"title_type"`
+	Payload      []byte             `json:"payload"`
+	Status       string             `json:"status"`
+	NextAiringAt pgtype.Timestamptz `json:"next_airing_at"`
+	FetchedAt    pgtype.Timestamptz `json:"fetched_at"`
+	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
+}
+
 type TitleProviderID struct {
 	ID             pgtype.UUID        `json:"id"`
 	UnifiedTitleID pgtype.UUID        `json:"unified_title_id"`
@@ -140,14 +161,18 @@ type UnifiedTitle struct {
 }
 
 type User struct {
-	ID         pgtype.UUID        `json:"id"`
-	GoogleID   string             `json:"google_id"`
-	Email      string             `json:"email"`
-	Name       string             `json:"name"`
-	PictureUrl pgtype.Text        `json:"picture_url"`
-	CreatedAt  pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt  pgtype.Timestamptz `json:"updated_at"`
-	DeletedAt  pgtype.Timestamptz `json:"deleted_at"`
+	ID                       pgtype.UUID        `json:"id"`
+	GoogleID                 string             `json:"google_id"`
+	Email                    string             `json:"email"`
+	Name                     string             `json:"name"`
+	PictureUrl               pgtype.Text        `json:"picture_url"`
+	CreatedAt                pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt                pgtype.Timestamptz `json:"updated_at"`
+	DeletedAt                pgtype.Timestamptz `json:"deleted_at"`
+	Nickname                 pgtype.Text        `json:"nickname"`
+	OnboardingCompletedAt    pgtype.Timestamptz `json:"onboarding_completed_at"`
+	ProviderConnectionsShown bool               `json:"provider_connections_shown"`
+	AnimeEnabled             bool               `json:"anime_enabled"`
 }
 
 type UserPreference struct {
