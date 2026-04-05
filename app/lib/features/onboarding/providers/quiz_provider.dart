@@ -1,0 +1,126 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:milo/features/onboarding/data/models/quiz_models.dart';
+import 'package:milo/features/onboarding/data/quiz_repository.dart';
+import 'package:milo/app/providers.dart';
+
+/// Repository provider
+final quizRepositoryProvider = Provider<QuizRepository>((ref) {
+  final apiClient = ref.watch(apiClientProvider);
+  return QuizRepository(apiClient);
+});
+
+/// Onboarding status provider
+final onboardingStatusProvider = FutureProvider<OnboardingStatus>((ref) async {
+  final repository = ref.watch(quizRepositoryProvider);
+  return repository.getOnboardingStatus();
+});
+
+/// Quiz questions provider
+final quizQuestionsProvider = FutureProvider<List<QuizQuestion>>((ref) async {
+  final repository = ref.watch(quizRepositoryProvider);
+  return repository.getQuestions();
+});
+
+/// Movie options provider (for movie grid questions)
+final movieOptionsProvider = FutureProvider.family<List<MovieOption>, String>((
+  ref,
+  genre,
+) async {
+  final repository = ref.watch(quizRepositoryProvider);
+  return repository.getMovieOptions(genre);
+});
+
+/// Content options provider (for content grid questions - movies, series, or anime)
+final contentOptionsProvider =
+    FutureProvider.family<List<MovieOption>, ({String type, String genre})>((
+      ref,
+      params,
+    ) async {
+      final repository = ref.watch(quizRepositoryProvider);
+      return repository.getContentOptions(params.type, params.genre);
+    });
+
+/// Multi-content options provider (fetches from multiple content types in a single API call)
+final multiContentOptionsProvider =
+    FutureProvider.family<
+      List<MovieOption>,
+      ({List<String> types, String genre})
+    >((ref, params) async {
+      final repository = ref.watch(quizRepositoryProvider);
+      return repository.getMixedContentOptions(params.types, params.genre);
+    });
+
+/// Quiz state notifier for managing quiz flow
+class QuizNotifier extends StateNotifier<QuizState> {
+  final QuizRepository _repository;
+
+  QuizNotifier(this._repository) : super(const QuizState());
+
+  Future<void> loadQuestions() async {
+    try {
+      final questions = await _repository.getQuestions();
+      state = state.copyWith(questions: questions, currentIndex: 0);
+    } catch (e) {
+      state = state.copyWith(error: e.toString());
+    }
+  }
+
+  void setNickname(String nickname) {
+    state = state.copyWith(nickname: nickname);
+  }
+
+  void answerQuestion(String questionId, List<String> values) {
+    final newAnswers = Map<String, List<String>>.from(state.answers);
+    newAnswers[questionId] = values;
+    state = state.copyWith(answers: newAnswers);
+  }
+
+  void nextQuestion() {
+    if (state.currentIndex < state.questions.length) {
+      state = state.copyWith(currentIndex: state.currentIndex + 1);
+    }
+  }
+
+  void previousQuestion() {
+    if (state.currentIndex > 0) {
+      state = state.copyWith(currentIndex: state.currentIndex - 1);
+    }
+  }
+
+  Future<bool> submitQuiz() async {
+    if (state.nickname == null || state.nickname!.isEmpty) {
+      state = state.copyWith(error: 'Please enter a nickname');
+      return false;
+    }
+
+    state = state.copyWith(isSubmitting: true, error: null);
+
+    try {
+      final answers = state.answers.entries
+          .map((e) => QuizAnswer(questionId: e.key, values: e.value))
+          .toList();
+
+      await _repository.submitQuiz(
+        SubmitQuizRequest(nickname: state.nickname!, answers: answers),
+      );
+
+      state = state.copyWith(isSubmitting: false);
+      return true;
+    } catch (e) {
+      state = state.copyWith(isSubmitting: false, error: e.toString());
+      return false;
+    }
+  }
+
+  void reset() {
+    state = const QuizState();
+  }
+}
+
+/// Quiz state provider
+final quizNotifierProvider = StateNotifierProvider<QuizNotifier, QuizState>((
+  ref,
+) {
+  final repository = ref.watch(quizRepositoryProvider);
+  return QuizNotifier(repository);
+});

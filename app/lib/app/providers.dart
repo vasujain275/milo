@@ -185,8 +185,11 @@ class ProviderConnectionsNotifier
   /// Stores state for verification
   Future<String?> startOAuthFlow(String provider) async {
     try {
+      // Ensure state is loaded, use empty state as fallback
+      final currentState = state.valueOrNull ?? ProviderConnectionsState();
+
       state = AsyncValue.data(
-        state.value!.copyWith(
+        currentState.copyWith(
           isLoading: true,
           connectingProvider: provider,
           error: null,
@@ -199,12 +202,15 @@ class ProviderConnectionsNotifier
       // Store state for verification in callback
       _pendingState = response.state;
 
-      state = AsyncValue.data(state.value!.copyWith(isLoading: false));
+      state = AsyncValue.data(
+        (state.valueOrNull ?? currentState).copyWith(isLoading: false),
+      );
 
       return response.authUrl;
     } catch (e) {
+      final currentState = state.valueOrNull ?? ProviderConnectionsState();
       state = AsyncValue.data(
-        state.value!.copyWith(
+        currentState.copyWith(
           isLoading: false,
           connectingProvider: null,
           error: 'Failed to start OAuth flow: ${e.toString()}',
@@ -228,8 +234,9 @@ class ProviderConnectionsNotifier
         throw Exception('Invalid OAuth state');
       }
 
+      final currentState = state.valueOrNull ?? ProviderConnectionsState();
       state = AsyncValue.data(
-        state.value!.copyWith(isLoading: true, error: null),
+        currentState.copyWith(isLoading: true, error: null),
       );
 
       final api = ref.read(providerApiProvider);
@@ -249,8 +256,9 @@ class ProviderConnectionsNotifier
         ),
       );
     } catch (e) {
+      final currentState = state.valueOrNull ?? ProviderConnectionsState();
       state = AsyncValue.data(
-        state.value!.copyWith(
+        currentState.copyWith(
           isLoading: false,
           connectingProvider: null,
           error: 'Failed to complete OAuth flow: ${e.toString()}',
@@ -264,8 +272,9 @@ class ProviderConnectionsNotifier
   /// Calls API to disconnect and updates connections state
   Future<void> disconnect(String provider) async {
     try {
+      final currentState = state.valueOrNull ?? ProviderConnectionsState();
       state = AsyncValue.data(
-        state.value!.copyWith(isLoading: true, error: null),
+        currentState.copyWith(isLoading: true, error: null),
       );
 
       final api = ref.read(providerApiProvider);
@@ -278,8 +287,9 @@ class ProviderConnectionsNotifier
         ProviderConnectionsState(connections: connections, isLoading: false),
       );
     } catch (e) {
+      final currentState = state.valueOrNull ?? ProviderConnectionsState();
       state = AsyncValue.data(
-        state.value!.copyWith(
+        currentState.copyWith(
           isLoading: false,
           error: 'Failed to disconnect provider: ${e.toString()}',
         ),
@@ -291,8 +301,9 @@ class ProviderConnectionsNotifier
   /// Refresh connections list from API
   Future<void> refresh() async {
     try {
+      final currentState = state.valueOrNull ?? ProviderConnectionsState();
       state = AsyncValue.data(
-        state.value!.copyWith(isLoading: true, error: null),
+        currentState.copyWith(isLoading: true, error: null),
       );
 
       final api = ref.read(providerApiProvider);
@@ -302,8 +313,9 @@ class ProviderConnectionsNotifier
         ProviderConnectionsState(connections: connections, isLoading: false),
       );
     } catch (e) {
+      final currentState = state.valueOrNull ?? ProviderConnectionsState();
       state = AsyncValue.data(
-        state.value!.copyWith(
+        currentState.copyWith(
           isLoading: false,
           error: 'Failed to refresh connections: ${e.toString()}',
         ),

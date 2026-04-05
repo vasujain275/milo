@@ -12,26 +12,10 @@ class GoogleSignInButton extends ConsumerWidget {
   Future<void> _handleSignIn(BuildContext context, WidgetRef ref) async {
     await ref.read(authProvider.notifier).signInWithGoogle();
 
-    // After successful sign-in, check provider connections and navigate
-    if (context.mounted) {
-      // Refresh provider connections
-      await ref.read(providerConnectionsProvider.notifier).refresh();
+    // After successful sign-in, navigate to AniList connection
+    if (!context.mounted) return;
 
-      // Get connection state
-      final connectionsState = ref.read(providerConnectionsProvider).value;
-
-      // Navigate based on connections - require BOTH providers to skip integrations
-      final hasBothConnections =
-          connectionsState != null &&
-          connectionsState.isConnected('trakt') &&
-          connectionsState.isConnected('anilist');
-
-      if (hasBothConnections) {
-        context.go('/dashboard');
-      } else {
-        context.go('/integrations');
-      }
-    }
+    context.go('/anilist-connect');
   }
 
   Widget _buildButton(

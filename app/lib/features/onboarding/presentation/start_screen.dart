@@ -33,7 +33,7 @@ class StartScreen extends ConsumerWidget {
           // Content
           SafeArea(
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 32),
+              padding: const EdgeInsets.symmetric(horizontal: 24),
               child: Column(
                 children: [
                   const Spacer(flex: 3),
@@ -43,7 +43,7 @@ class StartScreen extends ConsumerWidget {
                     'milo',
                     style: TextStyle(
                       fontFamily: 'Manrope',
-                      fontSize: 80,
+                      fontSize: 56,
                       fontWeight: FontWeight.w700,
                       color: MiloColors.onSurface,
                       letterSpacing: 4,
@@ -51,17 +51,17 @@ class StartScreen extends ConsumerWidget {
                     ),
                   ),
 
-                  const SizedBox(height: 16),
+                  const SizedBox(height: 12),
 
                   // Tagline
                   Text(
                     'YOUR CINEMATIC COMPANION',
                     style: TextStyle(
                       fontFamily: 'Inter',
-                      fontSize: 12,
+                      fontSize: 10,
                       fontWeight: FontWeight.w500,
                       color: MiloColors.onSurfaceVariant,
-                      letterSpacing: 2.4, // 0.2em
+                      letterSpacing: 2.0,
                     ),
                   ),
 
@@ -70,68 +70,15 @@ class StartScreen extends ConsumerWidget {
                   // Google Sign-In button
                   const GoogleSignInButton(),
 
-                  const SizedBox(height: 48),
-
-                  // Bouncing arrow indicator
-                  const _BouncingArrow(),
-
                   const SizedBox(height: 32),
+
+                  const SizedBox(height: 24),
                 ],
               ),
             ),
           ),
         ],
       ),
-    );
-  }
-}
-
-class _BouncingArrow extends StatefulWidget {
-  const _BouncingArrow();
-
-  @override
-  State<_BouncingArrow> createState() => _BouncingArrowState();
-}
-
-class _BouncingArrowState extends State<_BouncingArrow>
-    with SingleTickerProviderStateMixin {
-  late AnimationController _controller;
-  late Animation<double> _animation;
-
-  @override
-  void initState() {
-    super.initState();
-    _controller = AnimationController(
-      duration: const Duration(milliseconds: 1500),
-      vsync: this,
-    )..repeat(reverse: true);
-
-    _animation = Tween<double>(
-      begin: 0,
-      end: 8,
-    ).animate(CurvedAnimation(parent: _controller, curve: Curves.easeInOut));
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: _animation,
-      builder: (context, child) {
-        return Transform.translate(
-          offset: Offset(0, _animation.value),
-          child: Icon(
-            Icons.keyboard_arrow_down_rounded,
-            color: MiloColors.onSurfaceVariant.withValues(alpha: 0.5),
-            size: 32,
-          ),
-        );
-      },
     );
   }
 }
