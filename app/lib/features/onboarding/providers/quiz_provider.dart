@@ -21,34 +21,34 @@ final quizQuestionsProvider = FutureProvider<List<QuizQuestion>>((ref) async {
   return repository.getQuestions();
 });
 
-/// Movie options provider (for movie grid questions)
-final movieOptionsProvider = FutureProvider.family<List<MovieOption>, String>((
-  ref,
-  genre,
-) async {
-  final repository = ref.watch(quizRepositoryProvider);
-  return repository.getMovieOptions(genre);
-});
+typedef ContentOptionsRequest = ({String genre, String? contentIntent});
 
-/// Content options provider (for content grid questions - movies, series, or anime)
+/// Content options provider (for content grid questions)
 final contentOptionsProvider =
-    FutureProvider.family<List<MovieOption>, ({String type, String genre})>((
+    FutureProvider.family<List<ContentOption>, ContentOptionsRequest>((
       ref,
-      params,
+      request,
     ) async {
       final repository = ref.watch(quizRepositoryProvider);
-      return repository.getContentOptions(params.type, params.genre);
+      return repository.getContentOptions(
+        request.genre,
+        contentIntent: request.contentIntent,
+      );
     });
 
-/// Multi-content options provider (fetches from multiple content types in a single API call)
-final multiContentOptionsProvider =
-    FutureProvider.family<
-      List<MovieOption>,
-      ({List<String> types, String genre})
-    >((ref, params) async {
-      final repository = ref.watch(quizRepositoryProvider);
-      return repository.getMixedContentOptions(params.types, params.genre);
-    });
+/// Onboarding intent provider
+final onboardingIntentProvider = Provider<String?>((ref) {
+  return ref
+      .watch(onboardingStatusProvider)
+      .maybeWhen(data: (status) => status.contentIntent, orElse: () => null);
+});
+
+final setOnboardingIntentProvider = Provider<Future<void> Function(String)>((
+  ref,
+) {
+  final repository = ref.watch(quizRepositoryProvider);
+  return (intent) => repository.setContentIntent(intent);
+});
 
 /// Quiz state notifier for managing quiz flow
 class QuizNotifier extends StateNotifier<QuizState> {

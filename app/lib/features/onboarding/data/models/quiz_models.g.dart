@@ -56,17 +56,21 @@ Map<String, dynamic> _$$QuizOptionImplToJson(_$QuizOptionImpl instance) =>
       'description': instance.description,
     };
 
-_$MovieOptionImpl _$$MovieOptionImplFromJson(Map<String, dynamic> json) =>
-    _$MovieOptionImpl(
-      id: (json['id'] as num).toInt(),
+_$ContentOptionImpl _$$ContentOptionImplFromJson(Map<String, dynamic> json) =>
+    _$ContentOptionImpl(
+      id: json['id'] as String,
+      provider: json['provider'] as String,
+      contentType: json['content_type'] as String,
       title: json['title'] as String,
       posterUrl: json['poster_url'] as String,
       year: (json['year'] as num).toInt(),
     );
 
-Map<String, dynamic> _$$MovieOptionImplToJson(_$MovieOptionImpl instance) =>
+Map<String, dynamic> _$$ContentOptionImplToJson(_$ContentOptionImpl instance) =>
     <String, dynamic>{
       'id': instance.id,
+      'provider': instance.provider,
+      'content_type': instance.contentType,
       'title': instance.title,
       'poster_url': instance.posterUrl,
       'year': instance.year,
@@ -110,8 +114,7 @@ _$OnboardingStatusImpl _$$OnboardingStatusImplFromJson(
       ? null
       : DateTime.parse(json['completed_at'] as String),
   nickname: json['nickname'] as String?,
-  providerConnectionsShown:
-      json['provider_connections_shown'] as bool? ?? false,
+  contentIntent: json['content_intent'] as String?,
 );
 
 Map<String, dynamic> _$$OnboardingStatusImplToJson(
@@ -120,5 +123,5 @@ Map<String, dynamic> _$$OnboardingStatusImplToJson(
   'completed': instance.completed,
   'completed_at': instance.completedAt?.toIso8601String(),
   'nickname': instance.nickname,
-  'provider_connections_shown': instance.providerConnectionsShown,
+  'content_intent': instance.contentIntent,
 };

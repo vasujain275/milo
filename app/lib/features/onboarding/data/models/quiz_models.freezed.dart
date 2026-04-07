@@ -566,38 +566,44 @@ abstract class _QuizOption implements QuizOption {
       throw _privateConstructorUsedError;
 }
 
-MovieOption _$MovieOptionFromJson(Map<String, dynamic> json) {
-  return _MovieOption.fromJson(json);
+ContentOption _$ContentOptionFromJson(Map<String, dynamic> json) {
+  return _ContentOption.fromJson(json);
 }
 
 /// @nodoc
-mixin _$MovieOption {
-  int get id => throw _privateConstructorUsedError;
+mixin _$ContentOption {
+  String get id => throw _privateConstructorUsedError;
+  String get provider =>
+      throw _privateConstructorUsedError; // ignore: invalid_annotation_target
+  @JsonKey(name: 'content_type')
+  String get contentType => throw _privateConstructorUsedError;
   String get title =>
       throw _privateConstructorUsedError; // ignore: invalid_annotation_target
   @JsonKey(name: 'poster_url')
   String get posterUrl => throw _privateConstructorUsedError;
   int get year => throw _privateConstructorUsedError;
 
-  /// Serializes this MovieOption to a JSON map.
+  /// Serializes this ContentOption to a JSON map.
   Map<String, dynamic> toJson() => throw _privateConstructorUsedError;
 
-  /// Create a copy of MovieOption
+  /// Create a copy of ContentOption
   /// with the given fields replaced by the non-null parameter values.
   @JsonKey(includeFromJson: false, includeToJson: false)
-  $MovieOptionCopyWith<MovieOption> get copyWith =>
+  $ContentOptionCopyWith<ContentOption> get copyWith =>
       throw _privateConstructorUsedError;
 }
 
 /// @nodoc
-abstract class $MovieOptionCopyWith<$Res> {
-  factory $MovieOptionCopyWith(
-    MovieOption value,
-    $Res Function(MovieOption) then,
-  ) = _$MovieOptionCopyWithImpl<$Res, MovieOption>;
+abstract class $ContentOptionCopyWith<$Res> {
+  factory $ContentOptionCopyWith(
+    ContentOption value,
+    $Res Function(ContentOption) then,
+  ) = _$ContentOptionCopyWithImpl<$Res, ContentOption>;
   @useResult
   $Res call({
-    int id,
+    String id,
+    String provider,
+    @JsonKey(name: 'content_type') String contentType,
     String title,
     @JsonKey(name: 'poster_url') String posterUrl,
     int year,
@@ -605,21 +611,23 @@ abstract class $MovieOptionCopyWith<$Res> {
 }
 
 /// @nodoc
-class _$MovieOptionCopyWithImpl<$Res, $Val extends MovieOption>
-    implements $MovieOptionCopyWith<$Res> {
-  _$MovieOptionCopyWithImpl(this._value, this._then);
+class _$ContentOptionCopyWithImpl<$Res, $Val extends ContentOption>
+    implements $ContentOptionCopyWith<$Res> {
+  _$ContentOptionCopyWithImpl(this._value, this._then);
 
   // ignore: unused_field
   final $Val _value;
   // ignore: unused_field
   final $Res Function($Val) _then;
 
-  /// Create a copy of MovieOption
+  /// Create a copy of ContentOption
   /// with the given fields replaced by the non-null parameter values.
   @pragma('vm:prefer-inline')
   @override
   $Res call({
     Object? id = null,
+    Object? provider = null,
+    Object? contentType = null,
     Object? title = null,
     Object? posterUrl = null,
     Object? year = null,
@@ -629,7 +637,15 @@ class _$MovieOptionCopyWithImpl<$Res, $Val extends MovieOption>
             id: null == id
                 ? _value.id
                 : id // ignore: cast_nullable_to_non_nullable
-                      as int,
+                      as String,
+            provider: null == provider
+                ? _value.provider
+                : provider // ignore: cast_nullable_to_non_nullable
+                      as String,
+            contentType: null == contentType
+                ? _value.contentType
+                : contentType // ignore: cast_nullable_to_non_nullable
+                      as String,
             title: null == title
                 ? _value.title
                 : title // ignore: cast_nullable_to_non_nullable
@@ -649,16 +665,18 @@ class _$MovieOptionCopyWithImpl<$Res, $Val extends MovieOption>
 }
 
 /// @nodoc
-abstract class _$$MovieOptionImplCopyWith<$Res>
-    implements $MovieOptionCopyWith<$Res> {
-  factory _$$MovieOptionImplCopyWith(
-    _$MovieOptionImpl value,
-    $Res Function(_$MovieOptionImpl) then,
-  ) = __$$MovieOptionImplCopyWithImpl<$Res>;
+abstract class _$$ContentOptionImplCopyWith<$Res>
+    implements $ContentOptionCopyWith<$Res> {
+  factory _$$ContentOptionImplCopyWith(
+    _$ContentOptionImpl value,
+    $Res Function(_$ContentOptionImpl) then,
+  ) = __$$ContentOptionImplCopyWithImpl<$Res>;
   @override
   @useResult
   $Res call({
-    int id,
+    String id,
+    String provider,
+    @JsonKey(name: 'content_type') String contentType,
     String title,
     @JsonKey(name: 'poster_url') String posterUrl,
     int year,
@@ -666,30 +684,40 @@ abstract class _$$MovieOptionImplCopyWith<$Res>
 }
 
 /// @nodoc
-class __$$MovieOptionImplCopyWithImpl<$Res>
-    extends _$MovieOptionCopyWithImpl<$Res, _$MovieOptionImpl>
-    implements _$$MovieOptionImplCopyWith<$Res> {
-  __$$MovieOptionImplCopyWithImpl(
-    _$MovieOptionImpl _value,
-    $Res Function(_$MovieOptionImpl) _then,
+class __$$ContentOptionImplCopyWithImpl<$Res>
+    extends _$ContentOptionCopyWithImpl<$Res, _$ContentOptionImpl>
+    implements _$$ContentOptionImplCopyWith<$Res> {
+  __$$ContentOptionImplCopyWithImpl(
+    _$ContentOptionImpl _value,
+    $Res Function(_$ContentOptionImpl) _then,
   ) : super(_value, _then);
 
-  /// Create a copy of MovieOption
+  /// Create a copy of ContentOption
   /// with the given fields replaced by the non-null parameter values.
   @pragma('vm:prefer-inline')
   @override
   $Res call({
     Object? id = null,
+    Object? provider = null,
+    Object? contentType = null,
     Object? title = null,
     Object? posterUrl = null,
     Object? year = null,
   }) {
     return _then(
-      _$MovieOptionImpl(
+      _$ContentOptionImpl(
         id: null == id
             ? _value.id
             : id // ignore: cast_nullable_to_non_nullable
-                  as int,
+                  as String,
+        provider: null == provider
+            ? _value.provider
+            : provider // ignore: cast_nullable_to_non_nullable
+                  as String,
+        contentType: null == contentType
+            ? _value.contentType
+            : contentType // ignore: cast_nullable_to_non_nullable
+                  as String,
         title: null == title
             ? _value.title
             : title // ignore: cast_nullable_to_non_nullable
@@ -709,19 +737,27 @@ class __$$MovieOptionImplCopyWithImpl<$Res>
 
 /// @nodoc
 @JsonSerializable()
-class _$MovieOptionImpl implements _MovieOption {
-  const _$MovieOptionImpl({
+class _$ContentOptionImpl implements _ContentOption {
+  const _$ContentOptionImpl({
     required this.id,
+    required this.provider,
+    @JsonKey(name: 'content_type') required this.contentType,
     required this.title,
     @JsonKey(name: 'poster_url') required this.posterUrl,
     required this.year,
   });
 
-  factory _$MovieOptionImpl.fromJson(Map<String, dynamic> json) =>
-      _$$MovieOptionImplFromJson(json);
+  factory _$ContentOptionImpl.fromJson(Map<String, dynamic> json) =>
+      _$$ContentOptionImplFromJson(json);
 
   @override
-  final int id;
+  final String id;
+  @override
+  final String provider;
+  // ignore: invalid_annotation_target
+  @override
+  @JsonKey(name: 'content_type')
+  final String contentType;
   @override
   final String title;
   // ignore: invalid_annotation_target
@@ -733,15 +769,19 @@ class _$MovieOptionImpl implements _MovieOption {
 
   @override
   String toString() {
-    return 'MovieOption(id: $id, title: $title, posterUrl: $posterUrl, year: $year)';
+    return 'ContentOption(id: $id, provider: $provider, contentType: $contentType, title: $title, posterUrl: $posterUrl, year: $year)';
   }
 
   @override
   bool operator ==(Object other) {
     return identical(this, other) ||
         (other.runtimeType == runtimeType &&
-            other is _$MovieOptionImpl &&
+            other is _$ContentOptionImpl &&
             (identical(other.id, id) || other.id == id) &&
+            (identical(other.provider, provider) ||
+                other.provider == provider) &&
+            (identical(other.contentType, contentType) ||
+                other.contentType == contentType) &&
             (identical(other.title, title) || other.title == title) &&
             (identical(other.posterUrl, posterUrl) ||
                 other.posterUrl == posterUrl) &&
@@ -750,35 +790,50 @@ class _$MovieOptionImpl implements _MovieOption {
 
   @JsonKey(includeFromJson: false, includeToJson: false)
   @override
-  int get hashCode => Object.hash(runtimeType, id, title, posterUrl, year);
+  int get hashCode => Object.hash(
+    runtimeType,
+    id,
+    provider,
+    contentType,
+    title,
+    posterUrl,
+    year,
+  );
 
-  /// Create a copy of MovieOption
+  /// Create a copy of ContentOption
   /// with the given fields replaced by the non-null parameter values.
   @JsonKey(includeFromJson: false, includeToJson: false)
   @override
   @pragma('vm:prefer-inline')
-  _$$MovieOptionImplCopyWith<_$MovieOptionImpl> get copyWith =>
-      __$$MovieOptionImplCopyWithImpl<_$MovieOptionImpl>(this, _$identity);
+  _$$ContentOptionImplCopyWith<_$ContentOptionImpl> get copyWith =>
+      __$$ContentOptionImplCopyWithImpl<_$ContentOptionImpl>(this, _$identity);
 
   @override
   Map<String, dynamic> toJson() {
-    return _$$MovieOptionImplToJson(this);
+    return _$$ContentOptionImplToJson(this);
   }
 }
 
-abstract class _MovieOption implements MovieOption {
-  const factory _MovieOption({
-    required final int id,
+abstract class _ContentOption implements ContentOption {
+  const factory _ContentOption({
+    required final String id,
+    required final String provider,
+    @JsonKey(name: 'content_type') required final String contentType,
     required final String title,
     @JsonKey(name: 'poster_url') required final String posterUrl,
     required final int year,
-  }) = _$MovieOptionImpl;
+  }) = _$ContentOptionImpl;
 
-  factory _MovieOption.fromJson(Map<String, dynamic> json) =
-      _$MovieOptionImpl.fromJson;
+  factory _ContentOption.fromJson(Map<String, dynamic> json) =
+      _$ContentOptionImpl.fromJson;
 
   @override
-  int get id;
+  String get id;
+  @override
+  String get provider; // ignore: invalid_annotation_target
+  @override
+  @JsonKey(name: 'content_type')
+  String get contentType;
   @override
   String get title; // ignore: invalid_annotation_target
   @override
@@ -787,11 +842,11 @@ abstract class _MovieOption implements MovieOption {
   @override
   int get year;
 
-  /// Create a copy of MovieOption
+  /// Create a copy of ContentOption
   /// with the given fields replaced by the non-null parameter values.
   @override
   @JsonKey(includeFromJson: false, includeToJson: false)
-  _$$MovieOptionImplCopyWith<_$MovieOptionImpl> get copyWith =>
+  _$$ContentOptionImplCopyWith<_$ContentOptionImpl> get copyWith =>
       throw _privateConstructorUsedError;
 }
 
@@ -1184,8 +1239,8 @@ mixin _$OnboardingStatus {
   DateTime? get completedAt => throw _privateConstructorUsedError;
   String? get nickname =>
       throw _privateConstructorUsedError; // ignore: invalid_annotation_target
-  @JsonKey(name: 'provider_connections_shown')
-  bool get providerConnectionsShown => throw _privateConstructorUsedError;
+  @JsonKey(name: 'content_intent')
+  String? get contentIntent => throw _privateConstructorUsedError;
 
   /// Serializes this OnboardingStatus to a JSON map.
   Map<String, dynamic> toJson() => throw _privateConstructorUsedError;
@@ -1208,7 +1263,7 @@ abstract class $OnboardingStatusCopyWith<$Res> {
     bool completed,
     @JsonKey(name: 'completed_at') DateTime? completedAt,
     String? nickname,
-    @JsonKey(name: 'provider_connections_shown') bool providerConnectionsShown,
+    @JsonKey(name: 'content_intent') String? contentIntent,
   });
 }
 
@@ -1230,7 +1285,7 @@ class _$OnboardingStatusCopyWithImpl<$Res, $Val extends OnboardingStatus>
     Object? completed = null,
     Object? completedAt = freezed,
     Object? nickname = freezed,
-    Object? providerConnectionsShown = null,
+    Object? contentIntent = freezed,
   }) {
     return _then(
       _value.copyWith(
@@ -1246,10 +1301,10 @@ class _$OnboardingStatusCopyWithImpl<$Res, $Val extends OnboardingStatus>
                 ? _value.nickname
                 : nickname // ignore: cast_nullable_to_non_nullable
                       as String?,
-            providerConnectionsShown: null == providerConnectionsShown
-                ? _value.providerConnectionsShown
-                : providerConnectionsShown // ignore: cast_nullable_to_non_nullable
-                      as bool,
+            contentIntent: freezed == contentIntent
+                ? _value.contentIntent
+                : contentIntent // ignore: cast_nullable_to_non_nullable
+                      as String?,
           )
           as $Val,
     );
@@ -1269,7 +1324,7 @@ abstract class _$$OnboardingStatusImplCopyWith<$Res>
     bool completed,
     @JsonKey(name: 'completed_at') DateTime? completedAt,
     String? nickname,
-    @JsonKey(name: 'provider_connections_shown') bool providerConnectionsShown,
+    @JsonKey(name: 'content_intent') String? contentIntent,
   });
 }
 
@@ -1290,7 +1345,7 @@ class __$$OnboardingStatusImplCopyWithImpl<$Res>
     Object? completed = null,
     Object? completedAt = freezed,
     Object? nickname = freezed,
-    Object? providerConnectionsShown = null,
+    Object? contentIntent = freezed,
   }) {
     return _then(
       _$OnboardingStatusImpl(
@@ -1306,10 +1361,10 @@ class __$$OnboardingStatusImplCopyWithImpl<$Res>
             ? _value.nickname
             : nickname // ignore: cast_nullable_to_non_nullable
                   as String?,
-        providerConnectionsShown: null == providerConnectionsShown
-            ? _value.providerConnectionsShown
-            : providerConnectionsShown // ignore: cast_nullable_to_non_nullable
-                  as bool,
+        contentIntent: freezed == contentIntent
+            ? _value.contentIntent
+            : contentIntent // ignore: cast_nullable_to_non_nullable
+                  as String?,
       ),
     );
   }
@@ -1322,8 +1377,7 @@ class _$OnboardingStatusImpl implements _OnboardingStatus {
     required this.completed,
     @JsonKey(name: 'completed_at') this.completedAt,
     this.nickname,
-    @JsonKey(name: 'provider_connections_shown')
-    this.providerConnectionsShown = false,
+    @JsonKey(name: 'content_intent') this.contentIntent,
   });
 
   factory _$OnboardingStatusImpl.fromJson(Map<String, dynamic> json) =>
@@ -1339,12 +1393,12 @@ class _$OnboardingStatusImpl implements _OnboardingStatus {
   final String? nickname;
   // ignore: invalid_annotation_target
   @override
-  @JsonKey(name: 'provider_connections_shown')
-  final bool providerConnectionsShown;
+  @JsonKey(name: 'content_intent')
+  final String? contentIntent;
 
   @override
   String toString() {
-    return 'OnboardingStatus(completed: $completed, completedAt: $completedAt, nickname: $nickname, providerConnectionsShown: $providerConnectionsShown)';
+    return 'OnboardingStatus(completed: $completed, completedAt: $completedAt, nickname: $nickname, contentIntent: $contentIntent)';
   }
 
   @override
@@ -1358,22 +1412,14 @@ class _$OnboardingStatusImpl implements _OnboardingStatus {
                 other.completedAt == completedAt) &&
             (identical(other.nickname, nickname) ||
                 other.nickname == nickname) &&
-            (identical(
-                  other.providerConnectionsShown,
-                  providerConnectionsShown,
-                ) ||
-                other.providerConnectionsShown == providerConnectionsShown));
+            (identical(other.contentIntent, contentIntent) ||
+                other.contentIntent == contentIntent));
   }
 
   @JsonKey(includeFromJson: false, includeToJson: false)
   @override
-  int get hashCode => Object.hash(
-    runtimeType,
-    completed,
-    completedAt,
-    nickname,
-    providerConnectionsShown,
-  );
+  int get hashCode =>
+      Object.hash(runtimeType, completed, completedAt, nickname, contentIntent);
 
   /// Create a copy of OnboardingStatus
   /// with the given fields replaced by the non-null parameter values.
@@ -1397,8 +1443,7 @@ abstract class _OnboardingStatus implements OnboardingStatus {
     required final bool completed,
     @JsonKey(name: 'completed_at') final DateTime? completedAt,
     final String? nickname,
-    @JsonKey(name: 'provider_connections_shown')
-    final bool providerConnectionsShown,
+    @JsonKey(name: 'content_intent') final String? contentIntent,
   }) = _$OnboardingStatusImpl;
 
   factory _OnboardingStatus.fromJson(Map<String, dynamic> json) =
@@ -1412,8 +1457,8 @@ abstract class _OnboardingStatus implements OnboardingStatus {
   @override
   String? get nickname; // ignore: invalid_annotation_target
   @override
-  @JsonKey(name: 'provider_connections_shown')
-  bool get providerConnectionsShown;
+  @JsonKey(name: 'content_intent')
+  String? get contentIntent;
 
   /// Create a copy of OnboardingStatus
   /// with the given fields replaced by the non-null parameter values.

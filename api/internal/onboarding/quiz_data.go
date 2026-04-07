@@ -36,19 +36,6 @@ func GetStaticQuizQuestions() []QuizQuestion {
 			},
 		},
 		{
-			ID:          "content_type",
-			Type:        QuestionTypeMultiChip,
-			Prompt:      "What do you watch?",
-			MiloMessage: "Nice picks! Now, what do you usually watch?",
-			MinSelect:   1,
-			MaxSelect:   3,
-			Options: []Option{
-				{Value: "movies", Label: "Movies", Description: "Feature films"},
-				{Value: "series", Label: "TV Series", Description: "Shows and dramas"},
-				{Value: "anime", Label: "Anime", Description: "Japanese animation"},
-			},
-		},
-		{
 			ID:          "content_grid",
 			Type:        QuestionTypeMovieGrid,
 			Prompt:      "Tap any titles you've seen and enjoyed",

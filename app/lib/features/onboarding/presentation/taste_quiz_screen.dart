@@ -7,7 +7,6 @@ import 'package:milo/app/theme/colors.dart';
 import 'package:milo/app/shell/milo_top_bar.dart';
 import 'package:milo/features/onboarding/data/models/quiz_models.dart';
 import 'package:milo/features/onboarding/providers/quiz_provider.dart';
-import 'package:milo/features/onboarding/providers/anime_enabled_provider.dart';
 
 class TasteQuizScreen extends ConsumerStatefulWidget {
   const TasteQuizScreen({super.key});
@@ -61,6 +60,7 @@ class _TasteQuizScreenState extends ConsumerState<TasteQuizScreen> {
   Future<void> _submitQuiz() async {
     final success = await ref.read(quizNotifierProvider.notifier).submitQuiz();
     if (success && mounted) {
+      ref.invalidate(onboardingStatusProvider);
       context.go('/home/chat');
     }
   }
@@ -68,8 +68,6 @@ class _TasteQuizScreenState extends ConsumerState<TasteQuizScreen> {
   @override
   Widget build(BuildContext context) {
     final quizState = ref.watch(quizNotifierProvider);
-    final animeEnabledAsync = ref.watch(animeEnabledProvider);
-
     return Scaffold(
       backgroundColor: MiloColors.surface,
       appBar: const MiloTopBar(),
@@ -80,14 +78,7 @@ class _TasteQuizScreenState extends ConsumerState<TasteQuizScreen> {
           switchOutCurve: Curves.easeInCubic,
           child: _showNicknameInput
               ? _buildNicknameInput()
-              : animeEnabledAsync.when(
-                  data: (animeEnabled) =>
-                      _buildQuizContent(quizState, animeEnabled),
-                  loading: () => const Center(
-                    child: CircularProgressIndicator(color: MiloColors.primary),
-                  ),
-                  error: (error, _) => _buildQuizContent(quizState, false),
-                ),
+              : _buildQuizContent(quizState),
         ),
       ),
     );
@@ -178,7 +169,7 @@ class _TasteQuizScreenState extends ConsumerState<TasteQuizScreen> {
     );
   }
 
-  Widget _buildQuizContent(QuizState state, bool animeEnabled) {
+  Widget _buildQuizContent(QuizState state) {
     if (state.questions.isEmpty) {
       return const Center(
         child: CircularProgressIndicator(color: MiloColors.primary),
@@ -190,15 +181,6 @@ class _TasteQuizScreenState extends ConsumerState<TasteQuizScreen> {
     }
 
     final question = state.currentQuestion!;
-
-    // Filter out anime option from content_type question if anime not enabled
-    final filteredQuestion = question.id == 'content_type' && !animeEnabled
-        ? question.copyWith(
-            options: question.options
-                .where((opt) => opt.value != 'anime')
-                .toList(),
-          )
-        : question;
 
     final currentAnswers = state.answers[question.id] ?? [];
 
@@ -233,7 +215,7 @@ class _TasteQuizScreenState extends ConsumerState<TasteQuizScreen> {
                 children: [
                   // Question prompt
                   Text(
-                    filteredQuestion.prompt,
+                    question.prompt,
                     style: Theme.of(context).textTheme.titleLarge?.copyWith(
                       color: MiloColors.onSurface,
                       fontWeight: FontWeight.w600,
@@ -244,7 +226,7 @@ class _TasteQuizScreenState extends ConsumerState<TasteQuizScreen> {
                   const SizedBox(height: 20),
 
                   // Question widget based on type
-                  _buildQuestionWidget(filteredQuestion, currentAnswers),
+                  _buildQuestionWidget(question, currentAnswers),
                 ],
               ),
             ),
@@ -441,12 +423,22 @@ class _TasteQuizScreenState extends ConsumerState<TasteQuizScreen> {
   }
 
   Widget _buildMovieGrid(QuizQuestion question, List<String> selected) {
-    final quizState = ref.watch(quizNotifierProvider);
-    final contentTypes = quizState.answers['content_type'] ?? ['movies'];
     final genre = question.genre ?? 'action';
+    final contentIntent = ref.watch(
+      onboardingStatusProvider.select(
+        (value) => value.maybeWhen(
+          data: (status) => status.contentIntent,
+          orElse: () => null,
+        ),
+      ),
+    );
+
+    if (contentIntent == null) {
+      return _buildShimmerGrid();
+    }
 
     final moviesAsync = ref.watch(
-      multiContentOptionsProvider((types: contentTypes, genre: genre)),
+      contentOptionsProvider((genre: genre, contentIntent: contentIntent)),
     );
 
     return moviesAsync.when(
@@ -467,7 +459,7 @@ class _TasteQuizScreenState extends ConsumerState<TasteQuizScreen> {
   }
 
   Widget _buildMovieGridContent(
-    List<MovieOption> movies,
+    List<ContentOption> movies,
     List<String> selected,
   ) {
     return Column(
@@ -484,10 +476,10 @@ class _TasteQuizScreenState extends ConsumerState<TasteQuizScreen> {
           itemCount: movies.length,
           itemBuilder: (context, index) {
             final movie = movies[index];
-            final isSelected = selected.contains(movie.id.toString());
+            final isSelected = selected.contains(movie.id);
 
             return GestureDetector(
-              onTap: () => _toggleMovieSelection(movie.id.toString(), selected),
+              onTap: () => _toggleMovieSelection(movie.id, selected),
               child: AnimatedContainer(
                 duration: const Duration(milliseconds: 300),
                 curve: Curves.easeOutCubic,
@@ -546,6 +538,42 @@ class _TasteQuizScreenState extends ConsumerState<TasteQuizScreen> {
                               size: 40,
                             ),
                           ),
+                        ),
+                      ),
+                      Positioned(
+                        left: 8,
+                        right: 8,
+                        bottom: 8,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              movie.title,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                shadows: [
+                                  Shadow(color: Colors.black54, blurRadius: 6),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              '${movie.year} • ${movie.provider} • ${movie.contentType}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: Colors.white70,
+                                fontSize: 10,
+                                shadows: [
+                                  Shadow(color: Colors.black54, blurRadius: 6),
+                                ],
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                     ],

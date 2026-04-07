@@ -350,10 +350,7 @@ CREATE TABLE users (
     
     -- Onboarding tracking
     onboarding_completed_at TIMESTAMPTZ NULL,
-    provider_connections_shown BOOLEAN DEFAULT FALSE,
-    
-    -- Feature flags
-    anime_enabled BOOLEAN DEFAULT FALSE,
+    content_intent TEXT NULL,
     
     -- Audit timestamps
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -379,8 +376,7 @@ COMMENT ON COLUMN users.name IS 'Display name from Google profile';
 COMMENT ON COLUMN users.picture_url IS 'Profile picture URL from Google, may expire';
 COMMENT ON COLUMN users.nickname IS 'User chosen display name for Milo';
 COMMENT ON COLUMN users.onboarding_completed_at IS 'When user completed onboarding quiz';
-COMMENT ON COLUMN users.provider_connections_shown IS 'Whether user has seen provider connection screen';
-COMMENT ON COLUMN users.anime_enabled IS 'Whether user has connected AniList (unlocks anime features)';
+    COMMENT ON COLUMN users.content_intent IS 'User onboarding intent: western_only, anime_only, or mixed';
 COMMENT ON COLUMN users.deleted_at IS 'Soft delete timestamp, NULL if active';
 ```
 
@@ -395,8 +391,7 @@ COMMENT ON COLUMN users.deleted_at IS 'Soft delete timestamp, NULL if active';
 | `picture_url` | TEXT | Yes | NULL | Google profile picture URL |
 | `nickname` | TEXT | Yes | NULL | User's chosen display name for Milo |
 | `onboarding_completed_at` | TIMESTAMPTZ | Yes | NULL | When user completed onboarding quiz |
-| `provider_connections_shown` | BOOLEAN | No | FALSE | Whether user has seen provider connection screen |
-| `anime_enabled` | BOOLEAN | No | FALSE | Whether user connected AniList (unlocks anime features) |
+| `content_intent` | TEXT | Yes | NULL | User onboarding intent (`western_only`, `anime_only`, `mixed`) |
 | `created_at` | TIMESTAMPTZ | No | `NOW()` | Account creation time |
 | `updated_at` | TIMESTAMPTZ | No | `NOW()` | Last profile sync from Google |
 | `deleted_at` | TIMESTAMPTZ | Yes | NULL | Soft delete timestamp |
@@ -2943,6 +2938,7 @@ CREATE TABLE users (
     picture_url TEXT,
     nickname TEXT,
     onboarding_completed_at TIMESTAMPTZ NULL,
+    content_intent TEXT NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     deleted_at TIMESTAMPTZ NULL,

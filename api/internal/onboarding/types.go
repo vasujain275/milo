@@ -2,6 +2,14 @@ package onboarding
 
 import "time"
 
+type ContentIntent string
+
+const (
+	ContentIntentWesternOnly ContentIntent = "western_only"
+	ContentIntentAnimeOnly   ContentIntent = "anime_only"
+	ContentIntentMixed       ContentIntent = "mixed"
+)
+
 // Question types
 type QuestionType string
 
@@ -30,12 +38,14 @@ type Option struct {
 	Description string `json:"description,omitempty"`
 }
 
-// MovieOption for movie grid questions (from TMDB)
-type MovieOption struct {
-	ID        int    `json:"id"`
-	Title     string `json:"title"`
-	PosterURL string `json:"poster_url"`
-	Year      int    `json:"year"`
+// ContentOption for onboarding content grids.
+type ContentOption struct {
+	ID          string `json:"id"`
+	Provider    string `json:"provider"`
+	ContentType string `json:"content_type"`
+	Title       string `json:"title"`
+	PosterURL   string `json:"poster_url"`
+	Year        int    `json:"year"`
 }
 
 // Request/Response types
@@ -43,12 +53,13 @@ type GetQuestionsResponse struct {
 	Questions []QuizQuestion `json:"questions"`
 }
 
-type GetMovieOptionsRequest struct {
-	Genre string `json:"genre"`
+type GetContentOptionsRequest struct {
+	Genre         string        `json:"genre"`
+	ContentIntent ContentIntent `json:"content_intent"`
 }
 
-type GetMovieOptionsResponse struct {
-	Movies []MovieOption `json:"movies"`
+type GetContentOptionsResponse struct {
+	Items []ContentOption `json:"items"`
 }
 
 type QuizAnswer struct {
@@ -68,11 +79,20 @@ type SubmitQuizResponse struct {
 }
 
 type OnboardingStatusResponse struct {
-	Completed   bool       `json:"completed"`
-	CompletedAt *time.Time `json:"completed_at,omitempty"`
-	Nickname    *string    `json:"nickname,omitempty"`
+	Completed     bool           `json:"completed"`
+	CompletedAt   *time.Time     `json:"completed_at,omitempty"`
+	Nickname      *string        `json:"nickname,omitempty"`
+	ContentIntent *ContentIntent `json:"content_intent,omitempty"`
 }
 
 type SetNicknameRequest struct {
 	Nickname string `json:"nickname"`
+}
+
+type SetIntentRequest struct {
+	ContentIntent ContentIntent `json:"content_intent"`
+}
+
+type SetIntentResponse struct {
+	ContentIntent ContentIntent `json:"content_intent"`
 }

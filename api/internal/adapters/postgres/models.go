@@ -161,18 +161,17 @@ type UnifiedTitle struct {
 }
 
 type User struct {
-	ID                       pgtype.UUID        `json:"id"`
-	GoogleID                 string             `json:"google_id"`
-	Email                    string             `json:"email"`
-	Name                     string             `json:"name"`
-	PictureUrl               pgtype.Text        `json:"picture_url"`
-	CreatedAt                pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt                pgtype.Timestamptz `json:"updated_at"`
-	DeletedAt                pgtype.Timestamptz `json:"deleted_at"`
-	Nickname                 pgtype.Text        `json:"nickname"`
-	OnboardingCompletedAt    pgtype.Timestamptz `json:"onboarding_completed_at"`
-	ProviderConnectionsShown bool               `json:"provider_connections_shown"`
-	AnimeEnabled             bool               `json:"anime_enabled"`
+	ID                    pgtype.UUID        `json:"id"`
+	GoogleID              string             `json:"google_id"`
+	Email                 string             `json:"email"`
+	Name                  string             `json:"name"`
+	PictureUrl            pgtype.Text        `json:"picture_url"`
+	CreatedAt             pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt             pgtype.Timestamptz `json:"updated_at"`
+	DeletedAt             pgtype.Timestamptz `json:"deleted_at"`
+	Nickname              pgtype.Text        `json:"nickname"`
+	OnboardingCompletedAt pgtype.Timestamptz `json:"onboarding_completed_at"`
+	ContentIntent         pgtype.Text        `json:"content_intent"`
 }
 
 type UserPreference struct {

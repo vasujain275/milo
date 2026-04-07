@@ -3167,8 +3167,10 @@ GOOGLE_CLIENT_ID=your-google-client-id.apps.googleusercontent.com
 TOKEN_ENCRYPT_KEY=your-secure-encryption-key-32ch
 
 # AniList OAuth (from anilist.co/settings/developer)
+# Only needed for user account linking; public metadata/search uses anonymous GraphQL
 ANILIST_CLIENT_ID=your-anilist-client-id
 ANILIST_CLIENT_SECRET=your-anilist-client-secret
+ANILIST_REDIRECT_URI=milo://auth/callback
 
 # Trakt OAuth (from trakt.tv/oauth/applications)
 TRAKT_CLIENT_ID=your-trakt-client-id

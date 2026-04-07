@@ -4,8 +4,10 @@ import 'package:go_router/go_router.dart';
 import '../core/auth/auth_state.dart';
 import '../features/onboarding/presentation/start_screen.dart';
 import '../features/onboarding/presentation/splash_screen.dart';
+import '../features/onboarding/presentation/intent_screen.dart';
 import '../features/onboarding/presentation/taste_quiz_screen.dart';
 import '../features/onboarding/presentation/anilist_connection_screen.dart';
+import '../features/onboarding/providers/quiz_provider.dart';
 import '../features/providers/presentation/trakt_connection_screen.dart';
 import '../features/profile/presentation/profile_screen.dart';
 import '../features/dashboard/presentation/dashboard_screen.dart';
@@ -21,47 +23,80 @@ final _profileNavigatorKey = GlobalKey<NavigatorState>(debugLabel: 'profile');
 
 /// Router provider
 final routerProvider = Provider<GoRouter>((ref) {
-  final authState = ref.watch(authProvider);
+  ref.watch(authProvider);
 
   return GoRouter(
     navigatorKey: _rootNavigatorKey,
     initialLocation: '/splash',
     debugLogDiagnostics: true,
-    redirect: (context, state) {
-      final isAuthenticated =
-          authState.whenOrNull(data: (auth) => auth is Authenticated) ?? false;
-
+    redirect: (context, state) async {
       final location = state.matchedLocation;
       final isOnSplash = location == '/splash';
       final isOnStartScreen = location == '/';
       final isOnAniListConnect = location == '/anilist-connect';
+      final isOnIntent = location == '/intent';
       final isOnQuiz = location == '/quiz';
       final isOnHome = location.startsWith('/home');
+      final isOnOnboardingOnly =
+          isOnSplash ||
+          isOnStartScreen ||
+          isOnIntent ||
+          isOnQuiz ||
+          isOnAniListConnect;
+      final isProtected =
+          isOnIntent || isOnQuiz || isOnAniListConnect || isOnHome;
 
-      // Splash screen is always accessible (handles its own routing)
-      if (isOnSplash) {
-        return null;
+      final isAuthenticated = await ref
+          .read(authProvider.future)
+          .then((authState) => authState is Authenticated);
+
+      if (!isAuthenticated) {
+        return isProtected ? '/' : null;
       }
 
-      // AniList connection screen is accessible after authentication
+      final onboardingStatus = await ref.read(onboardingStatusProvider.future);
+      final providerConnections = await ref.read(
+        providerConnectionsProvider.future,
+      );
+      final isAniListConnected = providerConnections.isConnected('anilist');
+      final contentIntent = onboardingStatus.contentIntent;
+
+      String? nextOnboardingRoute() {
+        if (contentIntent == null) return '/intent';
+        if (contentIntent == 'western_only') return '/quiz';
+        return isAniListConnected ? '/quiz' : '/anilist-connect';
+      }
+
+      if (onboardingStatus.completed) {
+        return isOnOnboardingOnly ? '/home/chat' : null;
+      }
+
+      if (isOnStartScreen || isOnSplash) {
+        return nextOnboardingRoute();
+      }
+
+      if (contentIntent == null) {
+        return isOnHome || isOnQuiz || isOnAniListConnect ? '/intent' : null;
+      }
+
+      if (contentIntent == 'western_only') {
+        if (isOnAniListConnect || isOnHome) return '/quiz';
+        return isOnIntent ? '/quiz' : null;
+      }
+
       if (isOnAniListConnect) {
-        return null;
+        return isAniListConnected ? '/quiz' : null;
       }
 
-      // Quiz screen is accessible after authentication (handles its own flow)
-      if (isOnQuiz) {
-        return null;
-      }
+      if (contentIntent == 'anime_only' || contentIntent == 'mixed') {
+        if (!isAniListConnected) {
+          return isOnHome || isOnQuiz || isOnIntent || isOnAniListConnect
+              ? '/anilist-connect'
+              : null;
+        }
 
-      // If not authenticated and trying to access protected routes, go to start
-      if (!isAuthenticated && isOnHome) {
-        return '/';
-      }
-
-      // If authenticated and on start screen, redirect to home
-      // (Splash screen handles the full onboarding flow)
-      if (isAuthenticated && isOnStartScreen) {
-        return '/home/chat';
+        if (isOnHome || isOnQuiz || isOnAniListConnect) return '/quiz';
+        if (isOnIntent) return '/quiz';
       }
 
       return null;
@@ -92,6 +127,34 @@ final routerProvider = Provider<GoRouter>((ref) {
             return FadeTransition(
               opacity: CurveTween(curve: Curves.easeOut).animate(animation),
               child: child,
+            );
+          },
+          transitionDuration: const Duration(milliseconds: 800),
+        ),
+      ),
+      GoRoute(
+        path: '/intent',
+        name: 'intent',
+        parentNavigatorKey: _rootNavigatorKey,
+        pageBuilder: (context, state) => CustomTransitionPage(
+          key: state.pageKey,
+          child: const IntentScreen(),
+          transitionsBuilder: (context, animation, secondaryAnimation, child) {
+            return SlideTransition(
+              position:
+                  Tween<Offset>(
+                    begin: const Offset(0.0, 0.05),
+                    end: Offset.zero,
+                  ).animate(
+                    CurvedAnimation(
+                      parent: animation,
+                      curve: Curves.easeOutCubic,
+                    ),
+                  ),
+              child: FadeTransition(
+                opacity: CurveTween(curve: Curves.easeOut).animate(animation),
+                child: child,
+              ),
             );
           },
           transitionDuration: const Duration(milliseconds: 800),
@@ -288,6 +351,7 @@ class _PlaceholderScreen extends StatelessWidget {
 abstract final class Routes {
   static const splash = 'splash';
   static const start = 'start';
+  static const intent = 'intent';
   static const anilistConnect = 'anilist-connect';
   static const traktConnect = 'trakt-connect';
   static const quiz = 'quiz';

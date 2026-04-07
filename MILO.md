@@ -86,13 +86,13 @@ Users return to Milo for follow-up recommendations within the same week without 
 The primary interface. Users ask Milo anything about movies, TV, and anime in natural language. Milo reasons across their watch history, taste memory, and provider data to respond with recommendations, comparisons, summaries, and discovery prompts. Milo speaks first on every screen — the interface is never an empty prompt waiting for a command.
 
 **Onboarding**
-A preference seeding flow that establishes initial taste signal before a user has linked any providers. Conversational in format — Milo asks questions, user responds, Milo builds an initial taste profile. Ends with a provider connection prompt.
+A conversational preference seeding flow that branches based on what the user wants to watch. Users first choose whether Milo should focus on western content only, anime only, or both. Western-only users can proceed directly into onboarding without connecting any providers. Users who choose anime-only or mixed mode must connect AniList before anime-specific quiz questions, anime recommendations, and anime discovery are enabled.
 
 **Provider Linking**
-Users can optionally link AniList and Trakt accounts to import existing watch history. This is not required — users can use Milo without linking any providers. When linked, AniList provides anime watch history and metadata. Trakt provides western movies and TV watch history. Milo reads from these providers to seed the user's local database.
+Provider linking is domain-specific in MVP. AniList is required during onboarding for users who choose anime-only or mixed mode, because Milo treats AniList as the canonical anime metadata and history source. Western-only users do not need to connect any provider to start using Milo. Trakt remains optional and can be linked after onboarding to import western movie and TV watch history. Milo reads from linked providers to seed the user's local database.
 
 **Watch History Ingestion**
-Watch history is stored locally in Milo's database as the primary source of truth. Users can log watches manually via chat ("I just watched X") or through the UI. Users can optionally import existing watch history from AniList (anime) or Trakt (western content) on account link. Without any linked providers, Milo operates from manual entries and onboarding signal with degraded but present recommendation quality.
+Watch history is stored locally in Milo's database as the primary source of truth. Users can log watches manually via chat ("I just watched X") or through the UI. Users can import existing watch history from AniList (anime) or Trakt (western content) on account link. Without any linked providers, Milo operates from manual entries and onboarding signal with degraded but present recommendation quality for western content. Anime recommendation quality depends on AniList link during anime-enabled onboarding.
 
 **Confirmation-Triggered Write-Back**
 **POST-MVP.** For MVP, Milo only reads from and imports data from providers. Write-back functionality (syncing watch status back to AniList or Trakt) is planned for post-MVP. All watch confirmations are recorded in Milo's local database only.
@@ -136,23 +136,24 @@ Every recommendation includes a short rationale — source of suggestion, which 
 
 **Responsibility split:**
 - Local storage owns the user's watch history as the source of truth
-- Providers (AniList, Trakt) are optional import sources for seeding watch history
-- AniList provides anime metadata (both for recommendations and for metadata caching)
-- TMDb provides western metadata — titles, cast, crew, posters, descriptions
-- Trakt provides western watch history (import only)
+- AniList provides canonical anime metadata and anime watch history import
+- TMDb provides canonical western movie and TV metadata
+- Trakt provides western watch history import and ID mapping only
 - Milo's internal layer owns in-app interaction signals — recommendation feedback, card interactions, conversational confirmations
 
 **Metadata Caching:**
-- Three-tier caching: Redis (24 hours) → PostgreSQL (indefinite) → Provider API
+- Server-side cache-aside: Redis (hot cache) → PostgreSQL (canonical normalized title records + bounded provider snapshots) → Provider API
 - AniList handles ALL anime metadata requests
 - TMDb handles ALL western content (movies, TV shows) metadata requests
-- Cache-aside pattern with async Redis warming
-- Graceful degradation when providers unavailable (serve stale data)
+- Cache-aside pattern with async Redis warming and request coalescing
+- Milo persists only the subset of provider metadata needed for product surfaces and touched titles; it does not mirror provider catalogs
+- Discover and onboarding prewarm only small ranked sets, not bulk provider inventories
+- Graceful degradation when providers unavailable or rate-limited (serve stale, partial, or temporarily unavailable results)
 
 **Anime Feature Gating:**
-- Anime features are COMPLETELY HIDDEN unless user connects AniList during onboarding
-- Provider connection screen appears BEFORE taste quiz
-- Users who skip AniList see western-only content throughout the app
+- Users first choose western-only, anime-only, or mixed mode during onboarding
+- Users who choose anime-only or mixed mode must connect AniList before anime quiz questions and anime recommendations unlock
+- Western-only users skip AniList and see western-only content throughout the app
 - Can connect AniList later in settings to unlock anime features
 
 **Entity resolution:** Trakt history entries are enriched with TMDb metadata using the TMDb ID Trakt exposes natively. AniList entries use AniList metadata directly. Milo maintains an internal unified title ID bridging AniList ID, TMDb ID, and Trakt slug to deduplicate titles that may appear across sources (e.g. a Studio Ghibli film on both AniList and Trakt). AniList metadata wins for any title with an AniList ID.
@@ -165,18 +166,20 @@ Every recommendation includes a short rationale — source of suggestion, which 
 
 1. Milo greets the user — conversational, not a form
 2. User is prompted to sign in with Google
-3. User sees Provider Connection Screen (AniList optional, required for anime features)
-4. User chooses to connect AniList or skip (anime features disabled if skipped)
-5. Milo asks a sequence of taste-seeding questions through natural dialogue (quiz adapts based on anime enablement)
-6. If user linked a provider, Milo begins ingesting watch history in the background
-7. Milo confirms ingestion (if applicable) and surfaces an initial recommendation to demonstrate value immediately
-8. User lands in the Chat screen with Milo having already said something
+3. Milo asks whether the user wants western-only, anime-only, or mixed recommendations
+4. If the user chooses anime-only or mixed mode, Milo requires AniList connection before continuing
+5. If the user chooses western-only, Milo skips AniList and proceeds directly to the western onboarding flow
+6. Milo asks a sequence of taste-seeding questions through natural dialogue, adapted to the chosen mode
+7. If the user linked a provider, Milo begins ingesting watch history in the background
+8. Milo confirms ingestion (if applicable) and surfaces an initial recommendation to demonstrate value immediately
+9. User lands in the Chat screen with Milo having already said something
 
 **Key Changes:**
-- Provider connection happens BEFORE the taste quiz
-- AniList connection unlocks anime features (anime options hidden otherwise)
-- Users who skip AniList see western-only content flow
-- Users can proceed without any providers and begin tracking watches manually
+- Content intent is captured before the quiz
+- AniList connection is required only for anime-enabled onboarding paths
+- Western-only users are never blocked on provider linking
+- Trakt remains an optional post-onboarding import source
+- Users can proceed without any providers and begin tracking western watches manually
 
 ### 6.2 Returning User — Chat Recommendation
 
@@ -197,7 +200,7 @@ Every recommendation includes a short rationale — source of suggestion, which 
 
 ### 6.4 Provider Linking (post-onboarding)
 
-This is an optional feature. Users can track everything locally without ever linking a provider.
+This is optional for western-only users and for Trakt in all cases. AniList is required during onboarding only when the user chooses anime-only or mixed mode. Users can still track western content locally without ever linking a provider.
 
 1. User navigates to Profile
 2. Taps "Connect a provider"
@@ -314,9 +317,10 @@ Milo never starts a new conversation as if the previous ones did not happen. The
 - Must establish meaningful taste signal in under 5 minutes
 - Must not feel like a form or a survey — questions are conversational and Milo responds to answers, not just records them
 - Must communicate Milo's value proposition before asking for provider access
-- Must handle the case where a user declines to link any provider — Milo still works from onboarding signal alone, with degraded but present quality
-- Must not gate the experience behind provider linking — linking is prompted, not required
-- Users can begin tracking watches manually from day one without any external accounts
+- Must capture whether the user wants western-only, anime-only, or mixed recommendations before domain-specific provider gating begins
+- Must allow western-only users to complete onboarding without linking any provider
+- Must require AniList for anime-only or mixed onboarding paths before anime quiz questions and anime recommendations are enabled
+- Must allow users to begin tracking western watches manually from day one without any external accounts
 
 ---
 
@@ -325,7 +329,9 @@ Milo never starts a new conversation as if the previous ones did not happen. The
 | Scenario | Expected Behaviour |
 |---|---|
 | User links a provider with no watch history | Milo acknowledges this and relies entirely on onboarding signal |
-| User asks about a title with no graph data | Milo fetches live metadata from TMDb (western) or AniList (anime) and flags lower recommendation confidence |
+| User asks about a title with no graph data | Milo fetches metadata server-side from TMDb (western) or AniList (anime), then caches normalized results locally |
+| Provider is rate-limited and Milo has stale metadata | Milo serves stale metadata, flags freshness if needed, and queues a retry |
+| Provider is rate-limited and Milo has no cached metadata | Milo returns a graceful temporary-unavailable or partial-result state instead of falling back to direct client-side provider calls |
 | Stream disconnects mid-response | Milo resumes from last delivered event on reconnect, not from the start |
 | User contradicts a stored memory | Milo updates the preference and acknowledges the correction naturally |
 | User asks for a recommendation Milo has already made | Milo acknowledges this and either defends the choice or offers an alternative |
@@ -348,7 +354,6 @@ Milo never starts a new conversation as if the previous ones did not happen. The
 - What is the exact copy for Milo's onboarding opening message?
 - How many taste-seeding questions constitute sufficient cold-start signal?
 - What is the visual treatment for recommendation card confidence levels?
-- How does Milo handle a title that exists on both AniList and TMDb (e.g. a Studio Ghibli film)? Which metadata source wins and how is the duplicate suppressed in entity resolution?
 - What is the refresh cadence for ingesting updated provider data after initial link?
 - How are recommendation card actions (save, dismiss, "tell me more") designed at the interaction level?
 - What does the memory viewer screen look like — a list of statements, a tag cloud, something else?

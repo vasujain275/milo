@@ -7,7 +7,7 @@ import 'package:milo/app/providers.dart';
 import 'package:milo/app/theme/colors.dart';
 
 /// AniList connection screen
-/// Used during onboarding (with skip option) or from Profile (with back button)
+/// Used during onboarding or from Profile (with back button)
 class AniListConnectionScreen extends ConsumerStatefulWidget {
   const AniListConnectionScreen({super.key, this.fromProfile = false});
 
@@ -26,8 +26,6 @@ class _AniListConnectionScreenState
   late Animation<double> _titleAnimation;
   late Animation<double> _descriptionAnimation;
   late Animation<double> _buttonAnimation;
-  late Animation<double> _skipAnimation;
-
   bool _isConnecting = false;
   bool _isDisconnecting = false;
 
@@ -56,11 +54,6 @@ class _AniListConnectionScreenState
     _buttonAnimation = CurvedAnimation(
       parent: _entranceController,
       curve: const Interval(0.4, 0.8, curve: Curves.easeOutCubic),
-    );
-
-    _skipAnimation = CurvedAnimation(
-      parent: _entranceController,
-      curve: const Interval(0.5, 0.9, curve: Curves.easeOutCubic),
     );
 
     _entranceController.forward();
@@ -112,11 +105,8 @@ class _AniListConnectionScreenState
 
         if (mounted) {
           if (widget.fromProfile) {
-            // Return to Profile after connection
             context.pop();
           } else {
-            // Onboarding flow: mark shown and go to quiz
-            await _markProviderConnectionsShown();
             context.go('/quiz');
           }
         }
@@ -154,17 +144,6 @@ class _AniListConnectionScreenState
     }
   }
 
-  Future<void> _skip() async {
-    if (widget.fromProfile) {
-      // Just go back to Profile
-      if (mounted) context.pop();
-    } else {
-      // Onboarding flow: mark shown and go to quiz
-      await _markProviderConnectionsShown();
-      if (mounted) context.go('/quiz');
-    }
-  }
-
   Future<void> _disconnectAniList() async {
     if (_isDisconnecting) return;
 
@@ -196,15 +175,6 @@ class _AniListConnectionScreenState
           _isDisconnecting = false;
         });
       }
-    }
-  }
-
-  Future<void> _markProviderConnectionsShown() async {
-    try {
-      final apiClient = ref.read(apiClientProvider);
-      await apiClient.dio.post('/onboarding/provider-connections-shown');
-    } catch (e) {
-      debugPrint('Failed to mark provider connections shown: $e');
     }
   }
 
@@ -290,33 +260,6 @@ class _AniListConnectionScreenState
                         onTap: _connectAniList,
                       ),
               ),
-
-              // Skip button only during onboarding
-              if (!widget.fromProfile) ...[
-                const SizedBox(height: 16),
-                _SlideUpFadeIn(
-                  animation: _skipAnimation,
-                  slideOffset: 20,
-                  child: TextButton(
-                    onPressed: _isConnecting ? null : _skip,
-                    style: TextButton.styleFrom(
-                      foregroundColor: MiloColors.onSurfaceVariant,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 24,
-                        vertical: 12,
-                      ),
-                    ),
-                    child: const Text(
-                      'Skip for now',
-                      style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w500,
-                        letterSpacing: 0.5,
-                      ),
-                    ),
-                  ),
-                ),
-              ],
 
               const Spacer(flex: 2),
             ],

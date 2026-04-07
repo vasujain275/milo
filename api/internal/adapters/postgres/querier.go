@@ -54,7 +54,6 @@ type Querier interface {
 	GetTitleProviderIDs(ctx context.Context, unifiedTitleID pgtype.UUID) ([]TitleProviderID, error)
 	GetUnifiedTitleByID(ctx context.Context, id pgtype.UUID) (UnifiedTitle, error)
 	GetUnifiedTitleByProviderID(ctx context.Context, arg GetUnifiedTitleByProviderIDParams) (UnifiedTitle, error)
-	GetUserAnimeEnabled(ctx context.Context, id pgtype.UUID) (bool, error)
 	GetUserByEmail(ctx context.Context, email string) (User, error)
 	GetUserByGoogleID(ctx context.Context, googleID string) (User, error)
 	GetUserByID(ctx context.Context, id pgtype.UUID) (User, error)
@@ -75,9 +74,8 @@ type Querier interface {
 	UpdateSessionLastUsed(ctx context.Context, arg UpdateSessionLastUsedParams) error
 	UpdateUnifiedTitle(ctx context.Context, arg UpdateUnifiedTitleParams) (UnifiedTitle, error)
 	UpdateUser(ctx context.Context, arg UpdateUserParams) (User, error)
-	UpdateUserAnimeEnabled(ctx context.Context, arg UpdateUserAnimeEnabledParams) (User, error)
+	UpdateUserContentIntent(ctx context.Context, arg UpdateUserContentIntentParams) (User, error)
 	UpdateUserNickname(ctx context.Context, arg UpdateUserNicknameParams) error
-	UpdateUserProviderConnectionsShown(ctx context.Context, arg UpdateUserProviderConnectionsShownParams) (User, error)
 	UpdateWatchProgress(ctx context.Context, arg UpdateWatchProgressParams) (WatchHistory, error)
 	UpdateWatchRating(ctx context.Context, arg UpdateWatchRatingParams) (WatchHistory, error)
 	UpsertCachedMetadata(ctx context.Context, arg UpsertCachedMetadataParams) (TitleMetadataCache, error)

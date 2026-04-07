@@ -18,45 +18,35 @@ class QuizRepository {
         .toList();
   }
 
-  Future<List<MovieOption>> getMovieOptions(String genre) async {
-    final response = await _dio.get('/onboarding/quiz/movies/$genre');
-    final data = response.data['data'] as Map<String, dynamic>;
-    final moviesJson = data['movies'] as List<dynamic>;
-    return moviesJson
-        .map((json) => MovieOption.fromJson(json as Map<String, dynamic>))
-        .toList();
-  }
+  Future<List<ContentOption>> getContentOptions(
+    String genre, {
+    String? contentIntent,
+  }) async {
+    final queryParameters = <String, dynamic>{};
+    if (contentIntent != null) {
+      queryParameters['content_intent'] = contentIntent;
+    }
 
-  Future<List<MovieOption>> getContentOptions(String type, String genre) async {
     final response = await _dio.get(
-      '/onboarding/quiz/movies/$genre',
-      queryParameters: {'types': type},
+      '/onboarding/quiz/content/$genre',
+      queryParameters: queryParameters,
     );
     final data = response.data['data'] as Map<String, dynamic>;
-    final moviesJson = data['movies'] as List<dynamic>;
+    final moviesJson = data['items'] as List<dynamic>;
     return moviesJson
-        .map((json) => MovieOption.fromJson(json as Map<String, dynamic>))
-        .toList();
-  }
-
-  /// Fetches content options for multiple types in a single request
-  Future<List<MovieOption>> getMixedContentOptions(
-    List<String> types,
-    String genre,
-  ) async {
-    final response = await _dio.get(
-      '/onboarding/quiz/movies/$genre',
-      queryParameters: {'types': types.join(',')},
-    );
-    final data = response.data['data'] as Map<String, dynamic>;
-    final moviesJson = data['movies'] as List<dynamic>;
-    return moviesJson
-        .map((json) => MovieOption.fromJson(json as Map<String, dynamic>))
+        .map((json) => ContentOption.fromJson(json as Map<String, dynamic>))
         .toList();
   }
 
   Future<void> submitQuiz(SubmitQuizRequest request) async {
     await _dio.post('/onboarding/quiz/submit', data: request.toJson());
+  }
+
+  Future<void> setContentIntent(String contentIntent) async {
+    await _dio.put(
+      '/onboarding/intent',
+      data: {'content_intent': contentIntent},
+    );
   }
 
   Future<OnboardingStatus> getOnboardingStatus() async {

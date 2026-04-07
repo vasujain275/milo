@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 import '../../../app/providers.dart';
 import '../../../app/theme/colors.dart';
 
@@ -11,11 +10,6 @@ class GoogleSignInButton extends ConsumerWidget {
 
   Future<void> _handleSignIn(BuildContext context, WidgetRef ref) async {
     await ref.read(authProvider.notifier).signInWithGoogle();
-
-    // After successful sign-in, navigate to AniList connection
-    if (!context.mounted) return;
-
-    context.go('/anilist-connect');
   }
 
   Widget _buildButton(
@@ -95,8 +89,7 @@ class GoogleSignInButton extends ConsumerWidget {
         initial: () => _buildButton(context, ref, isLoading: false),
         unauthenticated: () => _buildButton(context, ref, isLoading: false),
         loading: () => _buildButton(context, ref, isLoading: true),
-        authenticated: (user, accessToken) =>
-            const SizedBox.shrink(), // Will navigate away
+        authenticated: (user, accessToken) => const SizedBox.shrink(),
         error: (message) {
           // Show error snackbar
           WidgetsBinding.instance.addPostFrameCallback((_) {

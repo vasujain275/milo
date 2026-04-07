@@ -33,10 +33,12 @@ CREATE INDEX idx_metadata_cache_status ON title_metadata_cache (status) WHERE st
 CREATE INDEX idx_metadata_cache_next_airing ON title_metadata_cache (next_airing_at) WHERE next_airing_at IS NOT NULL;
 
 -- Add user columns for anime feature gating
-ALTER TABLE users ADD COLUMN IF NOT EXISTS provider_connections_shown BOOLEAN NOT NULL DEFAULT FALSE;
-ALTER TABLE users ADD COLUMN IF NOT EXISTS anime_enabled BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS content_intent TEXT;
+ALTER TABLE users ADD CONSTRAINT IF NOT EXISTS chk_users_content_intent CHECK (
+    content_intent IS NULL OR content_intent IN ('western_only', 'anime_only', 'mixed')
+);
 
 -- +goose Down
-ALTER TABLE users DROP COLUMN IF EXISTS anime_enabled;
-ALTER TABLE users DROP COLUMN IF EXISTS provider_connections_shown;
+ALTER TABLE users DROP CONSTRAINT IF EXISTS chk_users_content_intent;
+ALTER TABLE users DROP COLUMN IF EXISTS content_intent;
 DROP TABLE IF EXISTS title_metadata_cache;

@@ -149,12 +149,12 @@ func (a *API) setupRouter() {
 			r.Use(a.authMiddleware.RequireAuth)
 			r.Get("/status", a.onboardingHandler.GetStatus)
 			r.Put("/nickname", a.onboardingHandler.SetNickname)
-			r.Post("/provider-connections-shown", a.onboardingHandler.MarkProviderConnectionsShown)
+			r.Put("/intent", a.onboardingHandler.SetIntent)
 
 			// Quiz endpoints
 			r.Route("/quiz", func(r chi.Router) {
 				r.Get("/questions", a.onboardingHandler.GetQuestions)
-				r.Get("/movies/{genre}", a.onboardingHandler.GetMovieOptions)
+				r.Get("/content/{genre}", a.onboardingHandler.GetContentOptions)
 				r.Post("/submit", a.onboardingHandler.SubmitQuiz)
 			})
 		})

@@ -310,10 +310,17 @@ The onboarding module handles user taste profiling during initial setup:
 
 **Data Flow:**
 1. User signs in → Splash screen checks `onboarding_completed_at`
-2. If not completed → Taste Quiz screen
-3. Quiz collects: nickname, mood preference, genres, themes, pacing
-4. On submit: Answers saved to `taste_quiz_responses`, converted to `user_preferences`
-5. `onboarding_completed_at` timestamp set → User proceeds to main app
+2. If not completed → onboarding captures content intent (`western`, `anime`, `mixed`)
+3. If user chose `anime` or `mixed` → require AniList connection before anime-enabled quiz flow
+4. If user chose `western` → proceed directly to western-only quiz flow
+5. Quiz collects: nickname, mood preference, genres, themes, pacing, and mode-aware content selections
+6. On submit: Answers saved to `taste_quiz_responses`, converted to `user_preferences`
+7. `onboarding_completed_at` timestamp set → User proceeds to main app
+
+**Onboarding Policy:**
+- AniList is required only for anime-enabled onboarding paths
+- Western-only users are never blocked on provider linking
+- Trakt is not part of first-launch gating; it remains an optional post-onboarding import
 
 ### 4.4 Client-Server Boundary
 
@@ -339,7 +346,9 @@ Core entities stored in PostgreSQL:
 | `messages` | Individual messages (user + assistant) |
 | `provider_connections` | OAuth tokens for AniList, Trakt |
 | `watch_history` | User's watch tracking (local-first, source of truth) |
-| `unified_titles` | Entity resolution mapping (AniList ID ↔ TMDb ID ↔ Trakt slug) |
+| `unified_titles` | Canonical normalized title records owned by Milo |
+| `title_provider_ids` | Provider ID mapping (AniList ID ↔ TMDb ID ↔ Trakt slug) |
+| `title_metadata_cache` | Bounded provider snapshots and refresh metadata |
 | `user_preferences` | Extracted preferences (visible in Profile) |
 
 #### **Watch History Schema (Local-First)**
@@ -656,8 +665,19 @@ Milo implements a three-tier metadata caching system for title metadata from bot
                                                  └─────────────────────┘
                                                             │
                                                             ▼
-                                                      Return JSON
+                                                       Return JSON
 ```
+
+**Canonical ownership:**
+- `unified_titles` is Milo's durable source of truth for normalized title metadata used across the app
+- `title_provider_ids` maps AniList, TMDb, and Trakt identifiers onto Milo's internal title IDs
+- `title_metadata_cache` stores bounded provider snapshots and refresh metadata; it is not intended to become a full provider mirror
+- Redis stores hot cached responses only
+
+**Anti-mirror policy:**
+- Milo does not bulk-ingest provider catalogs into PostgreSQL
+- Milo persists only titles touched by users, recommendations, imports, or bounded discover/onboarding prewarm sets
+- Provider raw snapshots are bounded and refreshable, not indefinite archival storage
 
 ### 8.2 Cache Key Structure
 
@@ -707,7 +727,8 @@ For ongoing/airing content, Milo tracks freshness and refreshes intelligently:
 | Redis down | Skip Redis, query PostgreSQL directly |
 | PostgreSQL down | Serve Redis if available, else error |
 | Provider API down | Serve stale data from cache |
-| Provider rate limited | Queue retry, serve stale data |
+| Provider rate limited + stale cache exists | Queue retry, serve stale data |
+| Provider rate limited + no cache exists | Return temporary unavailable or partial result; do not fall back to direct client-side provider calls |
 
 **Failure Handling:**
 ```go
@@ -779,26 +800,37 @@ query ($id: Int!) {
 |---------|--------|
 | User connects provider | Queue full import of their watch history metadata |
 | New title added | Fetch and cache metadata immediately |
-| Seasonal anime releases | Pre-warm popular titles weekly |
+| Seasonal anime releases | Pre-warm a small ranked set of current seasonal titles |
 | User search | Cache-miss triggers background cache population |
+
+**Bounded discover prewarm:**
+- Trending feeds: cache ranked IDs and minimal display fields for small sets only; refresh every 15-60 minutes
+- Popular and top-rated feeds: cache small ranked sets; refresh every 6-24 hours
+- Seasonal anime feeds: cache small ranked sets; refresh every 6-12 hours or near next airing windows
+- Rich metadata is fetched lazily for titles the user opens, receives in recommendations, or adds to history
+
+**Provider protection:**
+- All provider access remains server-side
+- Provider clients must implement request throttling, `429`/`Retry-After` handling, request coalescing, and negative caching for misses
+- Milo prefers stale or partial responses over provider hammering when upstream limits are reached
 
 ## 9. External Provider Integrations
 
 **Provider Integration Philosophy**
 
-External providers (AniList, Trakt) are OPTIONAL in Milo's architecture. Users can track their watch history entirely within Milo without ever connecting an external account. 
+Provider linking is domain-specific in Milo's architecture. Western-only users can use Milo without connecting any external account. Users who choose anime-enabled onboarding paths must connect AniList because Milo treats AniList as the canonical anime metadata and history source. Trakt remains optional and is used for western history import, not first-launch gating.
 
 **Anime Feature Gating:**
-- Anime features are completely hidden unless user connects AniList
-- Provider connection screen appears BEFORE taste quiz during onboarding
-- Users who skip AniList see western-only content flow
+- Users first choose western-only, anime-only, or mixed mode during onboarding
+- Anime-only and mixed users must connect AniList before anime-enabled quiz flow and anime recommendations unlock
+- Western-only users skip AniList and see western-only content flow
 - Can connect AniList later in settings to unlock anime features
 
 When providers are connected:
 - **MVP**: Milo imports watch history FROM providers (read-only)
 - **Post-MVP**: Bidirectional sync will allow exporting local changes back to providers
 
-This local-first approach reduces onboarding friction while preserving the option for power users to sync with their existing tracking tools.
+This local-first approach reduces onboarding friction for western-only users while preserving strong anime cold-start quality through AniList-gated onboarding and optional post-onboarding sync for Trakt power users.
 
 ### 9.1 AniList (GraphQL)
 
@@ -828,6 +860,11 @@ This local-first approach reduces onboarding friction while preserving the optio
 - `title` / `name` → unified title name
 - `poster_path` → CDN URL construction
 
+**Usage Policy:**
+- TMDb is Milo's canonical metadata provider for western movies and TV
+- TMDb data is fetched on demand or via bounded discover prewarm sets, not bulk catalog sync
+- Cached TMDb-derived data retained by Milo must stay within provider terms and should be limited to product-needed normalized fields plus bounded cache snapshots
+
 ### 9.3 Trakt (REST)
 
 | Capability | Endpoint | Rate Limit |
@@ -840,6 +877,11 @@ This local-first approach reduces onboarding friction while preserving the optio
 - `ids.tmdb` → link to TMDb metadata
 - `ids.slug` → `trakt_slug` in unified_titles
 - `watched_at` → watch event timestamp
+
+**Role in Milo:**
+- Trakt is a western watch-history and rating import source
+- Trakt is not Milo's canonical western metadata provider
+- Trakt metadata fields are used primarily for identity mapping and import enrichment
 
 ### 9.4 Entity Resolution
 

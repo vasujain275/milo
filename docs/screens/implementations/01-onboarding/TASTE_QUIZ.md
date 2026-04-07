@@ -7,16 +7,16 @@
 
 ## Overview
 
-The Taste Quiz is a conversational onboarding experience where Milo asks 7-10 questions to build the user's initial taste profile. This is the most complex onboarding screen, featuring:
+The Taste Quiz is a conversational onboarding experience where Milo asks 7-10 questions to build the user's initial taste profile. It now assumes the intent is already captured earlier in onboarding, so the quiz stays intent-first rather than asking a redundant content-type question. This screen features:
 
 - **Three distinct question types** with unique interactions
 - **Milo's personality**: Witty, knowledgeable, slightly sarcastic film buff
 - **Conversational flow**: Question → Answer → Milo reaction → Next question
 - **Rich animations**: Progress transitions, selection feedback, avatar reactions
-- **TMDB integration**: Dynamic movie options from real data
+- **TMDB integration**: Dynamic quiz content from real data
 - **State persistence**: Answers saved to backend as taste profile
 
-This screen runs **after authentication** and **before provider connection** in the onboarding flow.
+This screen runs **after authentication and intent selection**, and before any conditional provider connection step.
 
 ---
 
@@ -1545,7 +1545,10 @@ class QuizRepository {
   /// Can be static or dynamically generated
   Future<List<QuizQuestion>> fetchQuestions() async {
     try {
-      final response = await apiClient.get('/onboarding/quiz/questions');
+      final response = await apiClient.get(
+        '/onboarding/quiz/content/$genre',
+        queryParameters: {'content_intent': intent},
+      );
       
       final data = response.data as List;
       return data
@@ -1562,8 +1565,8 @@ class QuizRepository {
     required String contentType, // 'anime' | 'western' | 'both'
   }) async {
     final response = await apiClient.get(
-      '/onboarding/quiz/movie-options',
-      queryParameters: {'content_type': contentType},
+      '/onboarding/quiz/content/$genre',
+      queryParameters: {'content_intent': intent},
     );
 
     final data = response.data as List;
@@ -1584,10 +1587,10 @@ class QuizRepository {
   List<QuizQuestion> _getStaticQuestions() {
     return [
       const QuizQuestion(
-        id: 'q1_content_type',
+        id: 'q1_preferences',
         order: 1,
         type: QuestionType.singleChoice,
-        questionText: 'Do you watch more anime, western shows, or both equally?',
+        questionText: 'What kinds of stories do you want more of?',
         miloAvatar: 'curious',
         options: ['Anime', 'Western', 'Both Equally'],
       ),

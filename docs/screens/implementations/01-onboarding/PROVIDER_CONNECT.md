@@ -10,7 +10,7 @@
 
 ### Purpose
 
-The Provider Connect screen is the final step in the onboarding flow, allowing users to optionally connect their **AniList** and **Trakt** accounts to import existing watch history. This enhances Milo's recommendation engine by providing rich historical data about user preferences.
+The Provider Connect screen is an optional onboarding branch used when the user's selected intent requires AniList, or later from profile settings for AniList/Trakt management. It allows users to connect their **AniList** and **Trakt** accounts to import existing watch history and improve recommendations.
 
 ### Current Implementation Status
 
@@ -46,13 +46,13 @@ From [SCREENS.md Section 2.4: Provider Connect Screen](../../SCREENS.md#24-provi
 
 | Element | Specification |
 |---------|---------------|
-| **Layout** | Top: Milo message, Center: Provider cards, Bottom: Skip button |
-| **Milo Message** | "Want to import your watch history? This helps me understand you even better, but you can always do this later." |
+| **Layout** | Top: Milo message, Center: Provider cards, Bottom: privacy/supporting copy |
+| **Milo Message** | "Connect AniList to unlock personalized anime recommendations and sync your anime history." |
 | **Provider Cards** | Vertical stack, 16px gap, `surface-container-low` background |
 | **Card Content** | Provider logo (32px), name, description, "Connect" action |
 | **Card States** | Default, Tapped, Connected (checkmark + username), Syncing (spinner) |
-| **Skip Button** | "Skip for now", text button, centered, 32px from bottom |
-| **Transition** | Fade to main app (400ms) on skip or continue |
+| **Bottom Copy** | Privacy/supporting text, centered, 32px from bottom |
+| **Transition** | Fade to quiz (400ms) after successful connect |
 
 ### What's Actually Implemented
 
@@ -867,38 +867,37 @@ CREATE TABLE provider_connections (
 
 ## 8. Navigation
 
-### Skip Button Functionality
+### Continue Flow
 
 ```dart
-void _skip() {
-  context.go('/dashboard');
+void _continue() {
+  context.go('/quiz');
 }
 ```
 
 **Behavior:**
-- Tappable at any time (even while connecting)
-- No confirmation dialog (user can connect later from Profile)
-- Transitions to `/dashboard` (Chat tab)
+- Proceeds after AniList is connected or when the screen is no longer required
+- No confirmation dialog
+- Transitions to `/quiz`
 - Fade transition (handled by go_router)
 
 ### Continue After Connecting
 
 **Current implementation:**
-- No dedicated "Continue" button (per implementation)
-- User must tap "Skip" to proceed
-- Skip text remains "SKIP" even when providers connected
+- No dedicated "Continue" button is required when onboarding gates complete
+- Button label remains contextual to the flow
 
-**SCREENS.md specified:**
-- "Continue" button should replace Skip when both providers connected
-- Implementation differs: always shows "SKIP"
+**Required onboarding behavior:**
+- AniList is required for anime-only and mixed intents
+- There is no onboarding skip path for required AniList setup
+- Users proceed to the quiz only after the required connection is complete
 
-**Recommendation:** Add conditional button text:
+**Suggested button text:**
 
 ```dart
-// Suggested improvement (not currently implemented)
-_SkipButton(
-  onTap: _skip,
-  label: connectionsState.hasAnyConnection ? 'CONTINUE' : 'SKIP',
+_ContinueButton(
+  onTap: _continue,
+  label: 'CONTINUE',
 )
 ```
 
@@ -918,7 +917,7 @@ GoRoute(
 ```
 Splash → Auth → Taste Quiz → Integrations → Dashboard
                                     ↑              ↓
-                                    └─── Skip ────┘
+                                    └── Continue ─┘
 ```
 
 **Deep link support:**

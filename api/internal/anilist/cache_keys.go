@@ -19,18 +19,18 @@ func KeyAnimeByID(id int) string {
 	return fmt.Sprintf("anilist:anime:%d", id)
 }
 
-func KeySearchAnime(query string, page int) string {
-	return fmt.Sprintf("anilist:search:%s:page:%d", query, page)
+func KeySearchAnime(query string, page, perPage int) string {
+	return fmt.Sprintf("anilist:search:%s:page:%d:perpage:%d", query, page, perPage)
 }
 
-func KeyPopularAnime(page int) string {
-	return fmt.Sprintf("anilist:popular:page:%d", page)
+func KeyPopularAnime(page, perPage int) string {
+	return fmt.Sprintf("anilist:popular:page:%d:perpage:%d", page, perPage)
 }
 
-func KeySeasonalAnime(year int, season string, page int) string {
-	return fmt.Sprintf("anilist:seasonal:%d:%s:page:%d", year, season, page)
+func KeySeasonalAnime(year int, season string, page, perPage int) string {
+	return fmt.Sprintf("anilist:seasonal:%d:%s:page:%d:perpage:%d", year, season, page, perPage)
 }
 
-func KeyTrendingAnime(page int) string {
-	return fmt.Sprintf("anilist:trending:page:%d", page)
+func KeyTrendingAnime(page, perPage int) string {
+	return fmt.Sprintf("anilist:trending:page:%d:perpage:%d", page, perPage)
 }

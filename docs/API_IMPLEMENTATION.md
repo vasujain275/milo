@@ -219,8 +219,10 @@ LOG_FORMAT=                       # json | text (auto-detect from ENV)
 AI_SERVICE_URL=http://localhost:8000
 
 # External Providers
+# AniList OAuth is only needed for user account linking; public metadata/search uses anonymous GraphQL
 ANILIST_CLIENT_ID=
 ANILIST_CLIENT_SECRET=
+ANILIST_REDIRECT_URI=milo://auth/callback
 TRAKT_CLIENT_ID=
 TRAKT_CLIENT_SECRET=
 MAL_CLIENT_ID=

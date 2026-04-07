@@ -4,13 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:milo/app/theme/colors.dart';
 import 'package:milo/app/providers.dart';
 import 'package:milo/core/auth/auth_state.dart';
-import 'package:milo/features/onboarding/data/quiz_repository.dart';
-
-/// Provider for quiz repository
-final quizRepositoryProvider = Provider<QuizRepository>((ref) {
-  final apiClient = ref.watch(apiClientProvider);
-  return QuizRepository(apiClient);
-});
+import 'package:milo/features/onboarding/providers/quiz_provider.dart';
 
 /// Splash Screen - Initial app entry point
 /// Checks authentication and onboarding status, then routes accordingly
@@ -75,22 +69,23 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
     try {
       final authState = await ref.read(authProvider.future);
       if (authState is Authenticated) {
-        final quizRepo = ref.read(quizRepositoryProvider);
-        final onboardingStatus = await quizRepo.getOnboardingStatus();
+        final onboardingStatus = await ref.read(
+          onboardingStatusProvider.future,
+        );
+        final providerConnections = await ref.read(
+          providerConnectionsProvider.future,
+        );
 
-        // Check if user has completed the quiz
         if (onboardingStatus.completed) {
-          // Quiz completed - go to home
           nextRoute = '/home/chat';
+        } else if (onboardingStatus.contentIntent == null) {
+          nextRoute = '/intent';
+        } else if (onboardingStatus.contentIntent == 'western_only') {
+          nextRoute = '/quiz';
+        } else if (providerConnections.isConnected('anilist')) {
+          nextRoute = '/quiz';
         } else {
-          // Quiz not complete - check if provider connections screen was shown
-          if (onboardingStatus.providerConnectionsShown) {
-            // Provider connections already shown, go to quiz
-            nextRoute = '/quiz';
-          } else {
-            // Show AniList connection screen first
-            nextRoute = '/anilist-connect';
-          }
+          nextRoute = '/anilist-connect';
         }
       }
     } catch (e) {

@@ -2,7 +2,6 @@ package onboarding
 
 import (
 	"net/http"
-	"strings"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/vasujain275/milo/internal/auth"
@@ -137,9 +136,9 @@ func (h *Handler) SetNickname(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// GetMovieOptions returns movie/TV/anime options for content grid questions
-// Supports multiple types via comma-separated query param: ?types=movies,series,anime
-func (h *Handler) GetMovieOptions(w http.ResponseWriter, r *http.Request) {
+// GetContentOptions returns intent-specific content options for onboarding quiz grids.
+// Required query param: ?content_intent=western_only|anime_only|mixed
+func (h *Handler) GetContentOptions(w http.ResponseWriter, r *http.Request) {
 	genre := chi.URLParam(r, "genre")
 	if genre == "" {
 		utils.WriteJSON(w, http.StatusBadRequest, utils.Response{
@@ -149,29 +148,25 @@ func (h *Handler) GetMovieOptions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Get content types from query parameter
-	// Support both "type" (single, backward compat) and "types" (comma-separated)
-	typesParam := r.URL.Query().Get("types")
-	if typesParam == "" {
-		typesParam = r.URL.Query().Get("type")
-	}
-	if typesParam == "" {
-		typesParam = "movies"
-	}
-
-	// Parse comma-separated types
-	contentTypes := parseContentTypes(typesParam)
-	if len(contentTypes) == 0 {
+	intent := ContentIntent(r.URL.Query().Get("content_intent"))
+	if !isValidContentIntent(intent) {
 		utils.WriteJSON(w, http.StatusBadRequest, utils.Response{
 			Success: false,
-			Error:   "Invalid content types. Must include 'movies', 'series', or 'anime'",
+			Error:   "content_intent is required and must be western_only, anime_only, or mixed",
 		})
 		return
 	}
 
-	options, err := h.service.GetMixedContentOptions(r.Context(), genre, contentTypes)
+	contentTypes := []string{"movies", "series"}
+	if intent == ContentIntentAnimeOnly {
+		contentTypes = []string{"anime"}
+	} else if intent == ContentIntentMixed {
+		contentTypes = []string{"movies", "series", "anime"}
+	}
+
+	options, err := h.service.GetMixedContentOptions(r.Context(), genre, intent, contentTypes)
 	if err != nil {
-		h.logger.Error("failed to get content options", "error", err, "genre", genre, "types", contentTypes)
+		h.logger.Error("failed to get content options", "error", err, "genre", genre, "intent", intent, "types", contentTypes)
 		utils.WriteJSON(w, http.StatusInternalServerError, utils.Response{
 			Success: false,
 			Error:   "Failed to fetch content options",
@@ -181,26 +176,12 @@ func (h *Handler) GetMovieOptions(w http.ResponseWriter, r *http.Request) {
 
 	utils.WriteJSON(w, http.StatusOK, utils.Response{
 		Success: true,
-		Data:    GetMovieOptionsResponse{Movies: options},
+		Data:    GetContentOptionsResponse{Items: options},
 	})
 }
 
-// parseContentTypes parses comma-separated content types and validates them
-func parseContentTypes(param string) []string {
-	validTypes := map[string]bool{"movies": true, "series": true, "anime": true}
-	var types []string
-
-	for _, t := range strings.Split(param, ",") {
-		t = strings.TrimSpace(t)
-		if validTypes[t] {
-			types = append(types, t)
-		}
-	}
-	return types
-}
-
-// MarkProviderConnectionsShown marks the provider connections as shown for the user
-func (h *Handler) MarkProviderConnectionsShown(w http.ResponseWriter, r *http.Request) {
+// SetIntent persists the user's onboarding intent
+func (h *Handler) SetIntent(w http.ResponseWriter, r *http.Request) {
 	userID, ok := auth.GetUserID(r.Context())
 	if !ok {
 		utils.WriteJSON(w, http.StatusUnauthorized, utils.Response{
@@ -210,17 +191,35 @@ func (h *Handler) MarkProviderConnectionsShown(w http.ResponseWriter, r *http.Re
 		return
 	}
 
-	if err := h.service.MarkProviderConnectionsShown(r.Context(), userID); err != nil {
-		h.logger.Error("failed to mark provider connections as shown", "error", err, "user_id", userID)
+	var req SetIntentRequest
+	if err := utils.DecodeJSON(r, &req); err != nil {
+		utils.WriteJSON(w, http.StatusBadRequest, utils.Response{Success: false, Error: "Invalid request body"})
+		return
+	}
+	if !isValidContentIntent(req.ContentIntent) {
+		utils.WriteJSON(w, http.StatusBadRequest, utils.Response{Success: false, Error: "Invalid content_intent"})
+		return
+	}
+	if err := h.service.SetContentIntent(r.Context(), userID, req.ContentIntent); err != nil {
+		h.logger.Error("failed to set content intent", "error", err, "user_id", userID)
 		utils.WriteJSON(w, http.StatusInternalServerError, utils.Response{
 			Success: false,
-			Error:   "Failed to update provider connections status",
+			Error:   "Failed to update content intent",
 		})
 		return
 	}
 
 	utils.WriteJSON(w, http.StatusOK, utils.Response{
 		Success: true,
-		Data:    map[string]string{"message": "Provider connections marked as shown"},
+		Data:    SetIntentResponse{ContentIntent: req.ContentIntent},
 	})
+}
+
+func isValidContentIntent(intent ContentIntent) bool {
+	switch intent {
+	case ContentIntentWesternOnly, ContentIntentAnimeOnly, ContentIntentMixed:
+		return true
+	default:
+		return false
+	}
 }

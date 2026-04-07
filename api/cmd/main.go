@@ -191,16 +191,26 @@ func main() {
 	tmdbRefresher := tmdb.NewCacheRefresher(cachedTMDBClient, logger)
 	go tmdbRefresher.Start(ctx)
 
-	// Onboarding service and handler
-	onboardingService := onboarding.NewService(queries, cachedTMDBClient, logger)
-	onboardingHandler := onboarding.NewHandler(onboardingService, logger)
-
 	// Initialize AniList client
 	anilistClient := anilist.NewClient(logger)
+	cachedAniListClient := anilist.NewCachedClient(anilistClient, redisClient, logger)
+
+	// Onboarding service and handler
+	onboardingService := onboarding.NewService(queries, cachedTMDBClient, cachedAniListClient, logger)
+	onboardingHandler := onboarding.NewHandler(onboardingService, logger)
 
 	// Initialize metadata service and handler
-	metadataService := metadata.NewService(redisClient, queries, cachedTMDBClient, anilistClient, logger)
+	metadataService := metadata.NewService(redisClient, queries, cachedTMDBClient, cachedAniListClient, logger)
 	metadataHandler := metadata.NewHandler(metadataService, logger)
+
+	// Warm AniList cache in background (don't block startup)
+	go func() {
+		warmCtx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+		defer cancel()
+		if err := cachedAniListClient.WarmCache(warmCtx); err != nil {
+			logger.Warn("AniList cache warming failed", "error", err)
+		}
+	}()
 
 	// Start metadata refresher in background
 	metadataRefresher := metadata.NewRefresher(metadataService, queries, logger)

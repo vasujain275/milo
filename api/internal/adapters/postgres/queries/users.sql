@@ -16,6 +16,13 @@ INSERT INTO users (
     $1, $2, $3, $4
 ) RETURNING *;
 
+-- name: UpdateUserContentIntent :one
+UPDATE users SET
+    content_intent = $2,
+    updated_at = NOW()
+WHERE id = $1 AND deleted_at IS NULL
+RETURNING *;
+
 -- name: UpdateUser :one
 UPDATE users SET
     name = COALESCE($2, name),
@@ -47,24 +54,6 @@ UPDATE users SET
 WHERE id = $1 AND deleted_at IS NULL;
 
 -- name: GetOnboardingStatus :one
-SELECT id, nickname, onboarding_completed_at
+SELECT id, nickname, onboarding_completed_at, content_intent
 FROM users 
-WHERE id = $1 AND deleted_at IS NULL;
-
--- name: UpdateUserAnimeEnabled :one
-UPDATE users SET 
-    anime_enabled = $2,
-    updated_at = NOW()
-WHERE id = $1 AND deleted_at IS NULL
-RETURNING *;
-
--- name: UpdateUserProviderConnectionsShown :one
-UPDATE users SET 
-    provider_connections_shown = $2,
-    updated_at = NOW()
-WHERE id = $1 AND deleted_at IS NULL
-RETURNING *;
-
--- name: GetUserAnimeEnabled :one
-SELECT anime_enabled FROM users
 WHERE id = $1 AND deleted_at IS NULL;

@@ -8,21 +8,22 @@
 
 ## Overview
 
-The onboarding flow guides new users from first launch through authentication, optional provider connection, and taste profiling. This linear experience establishes the user's identity and initial taste profile before entering the main app.
+The onboarding flow guides new users from first launch through authentication, intent selection, taste profiling, and provider connection only when the selected intent requires it. This linear experience establishes the user's identity and initial taste profile before entering the main app.
 
 **Flow Stages:**
 1. **Splash Screen** — Brand display and authentication check
 2. **Auth Screen** — Google Sign-In authentication
-3. **Provider Connection Screen** — Optional AniList connection (unlocks anime features)
-4. **Taste Quiz** — 7-10 question conversational quiz to build initial taste profile (adapts based on anime enablement)
+3. **Intent Screen** — One-tap content intent selection
+4. **Taste Quiz** — Intent-first conversational quiz to build initial taste profile
+5. **Provider Connection Screen** — AniList connection only for users who need it
 
 Upon completion, users land on the **Chat Tab** as their home screen.
 
-**Key Feature: Anime Gating**
-- Anime features are completely hidden unless user connects AniList
-- Provider connection screen appears BEFORE taste quiz
-- Users who skip AniList see western-only content throughout the app
-- Can connect AniList later in settings to unlock anime features
+**Key Feature: Intent-Based Onboarding**
+- Users choose Movies & TV / Anime / A bit of both up front
+- Western-only users go straight to the quiz
+- Content intent is the source of truth for onboarding routing
+- Provider connection is gated by intent, not by a quiz answer or flow-state flag
 
 ---
 
@@ -52,18 +53,17 @@ Upon completion, users land on the **Chat Tab** as their home screen.
          │ Authenticated │
          ▼               │
 ┌─────────────────┐      │
-│ Provider Connect│      │ NEW STEP
-│ - AniList OAuth │      │ Unlocks anime
-│ - Skip option   │      │
-│ Sets anime flag │      │
+│ Provider Connect│      │ Conditional step
+│ - AniList OAuth │      │ Required for anime_only/mixed
+│ - No skip       │      │
 └────────┬────────┘      │
          │               │
-         │ Connected/Skip│
+          │ Connected     │
          ▼               │
 ┌─────────────────┐      │
 │  Taste Quiz     │      │
 │  - Adapts based │      │ Quiz changes based
-│    on anime flag│      │ on anime_enabled
+│    on intent    │      │ on selected intent
 │  - 7-10 Qs      │      │
 │  - No skip      │      │
 └────────┬────────┘      │
@@ -82,9 +82,9 @@ Upon completion, users land on the **Chat Tab** as their home screen.
 
 **Decision Points:**
 - **Splash** → Auth check determines next screen
-- **Provider Connect** → "Skip for now" disables anime features, proceeds to quiz
-- **Taste Quiz** → Adapts questions based on `anime_enabled` flag
-- **Returning users** → Skip directly to Chat Tab
+- **Provider Connect** → Only shown when required by intent
+- **Taste Quiz** → Adapts questions based on selected intent
+- **Returning users** → Route based on onboarding completion and required AniList connection
 
 ---
 
@@ -94,8 +94,8 @@ Upon completion, users land on the **Chat Tab** as their home screen.
 |--------|--------|-----------|-------|
 | **Splash Screen** | ❌ Not Implemented | `presentation/splash_screen.dart` | Needs creation |
 | **Auth Screen** | ✅ Implemented | `presentation/start_screen.dart` | Uses `StartScreen` widget |
-| **Provider Connection** | ❌ Not Implemented | `presentation/provider_connection_screen.dart` | NEW - Before quiz |
-| **Taste Quiz** | ❌ Not Implemented | `presentation/taste_quiz_screen.dart` | Must adapt to anime flag |
+| **Provider Connection** | ❌ Not Implemented | `presentation/provider_connection_screen.dart` | Conditional by intent |
+| **Taste Quiz** | ❌ Not Implemented | `presentation/taste_quiz_screen.dart` | Intent-first quiz flow |
 | **Quiz Complete** | ❌ Not Implemented | `presentation/quiz_complete_screen.dart` | Transition to main app |
 
 **Supporting Widgets:**
@@ -296,7 +296,7 @@ GoRoute(
 | Splash | Quiz | Authenticated, provider shown, not onboarded | `context.go('/quiz')` |
 | Splash | Chat | Authenticated, onboarded | `context.go('/chat')` |
 | Auth | Provider Connect | Sign-in success | `context.go('/provider-connections')` |
-| Provider Connect | Quiz | Connected or skipped | `context.go('/quiz')` |
+| Provider Connect | Quiz | Connected | `context.go('/quiz')` |
 | Quiz | Quiz Complete | All questions answered | `context.go('/quiz-complete')` |
 | Quiz Complete | Chat | Auto-transition (1s delay) | `context.go('/chat')` |
 
@@ -304,7 +304,7 @@ GoRoute(
 - **Back button disabled** → All onboarding screens prevent back navigation via `WillPopScope`
 - **Deep links** → Redirected to splash if user not authenticated/onboarded
 - **Error states** → Stay on current screen, show retry option
-- **Returning users** → Splash checks `provider_connections_shown` flag to skip if already seen
+- **Returning users** → Splash checks `content_intent` to route appropriately
 
 ---
 
@@ -339,9 +339,8 @@ GoRoute(
 - Show before taste quiz (after Google Auth)
 - Explain anime feature gating clearly
 - OAuth flow for AniList
-- "Skip for now" button (disables anime features)
-- Mark `provider_connections_shown = true` after view
-- Set `anime_enabled = true` if connected
+- Required AniList connection for anime_only and mixed intents
+- Persist `content_intent` after selection
 
 **Technical approach:**
 ```dart
@@ -351,13 +350,11 @@ final animeEnabled = ref.watch(animeEnabledProvider);
 // On connect:
 // 1. Launch AniList OAuth
 // 2. Store token in provider_tokens
-// 3. Set anime_enabled = true
+// 3. Set content_intent = anime_only or mixed
 // 4. Navigate to quiz
 
-// On skip:
-// 1. Set provider_connections_shown = true
-// 2. anime_enabled remains false
-// 3. Navigate to quiz
+// No skip path for anime_only / mixed intents
+// Western_only users do not require AniList
 ```
 
 ### Taste Quiz
@@ -365,32 +362,19 @@ final animeEnabled = ref.watch(animeEnabledProvider);
 **Requirements:**
 - Linear flow, no back button
 - Progress bar updates on each answer
-- **ADAPTS based on anime_enabled flag**
+- **ADAPTS based on selected intent**
 - Staggered animation for options (100ms delay)
 - Support 3 question types:
   1. Single choice (buttons)
   2. Multi-select grid (title cards)
   3. Slider (preference intensity)
 
-**Anime Adaptation Logic:**
+**Intent-First Logic:**
 ```dart
-// Check anime flag
-final animeEnabled = ref.watch(animeEnabledProvider);
-
-// Load questions with filter
-final questions = await ref.read(quizRepositoryProvider).getQuestions(
-  includeAnime: animeEnabled,
+final intent = ref.watch(onboardingIntentProvider);
+final questions = await ref.read(quizRepositoryProvider).fetchQuestions(
+  intent: intent,
 );
-
-// Content type question:
-if (question.id == 'content_type') {
-  if (!animeEnabled) {
-    // Hide anime/both options, auto-select "western"
-    // Skip to next question
-  } else {
-    // Show all options: anime, western, both
-  }
-}
 ```
 
 **Data model:**
@@ -401,7 +385,7 @@ class QuizQuestion {
   final QuestionType type;
   final List<QuizOption> options;
   final bool required;
-  final bool requiresAnime;  // NEW - hide if !anime_enabled
+  final bool requiresIntent;  // Hide if the selected intent does not match
 }
 ```
 
@@ -423,7 +407,7 @@ class QuizQuestion {
 
 ### Integration Tests
 - Full onboarding flow from splash → chat
-- Skip provider connect flow (anime disabled)
+- Required AniList connection flow for anime_only and mixed users
 - Connect AniList flow (anime enabled)
 - Quiz adaptation based on anime flag
 - Auth error handling
@@ -448,7 +432,7 @@ test/features/onboarding/
 ## Future Enhancements
 
 **Post-MVP:**
-- Skip quiz option (use default taste profile)
+- No onboarding skip option
 - Quiz answers as conversational messages (chat-like UI)
 - Provider connection progress indicator
 - Onboarding re-entry for taste profile updates
@@ -471,7 +455,7 @@ test/features/onboarding/
 **Next Steps:**
 1. Implement `SplashScreen` with auth check logic
 2. Create `ProviderConnectionScreen` with AniList OAuth
-3. Update `anime_enabled` flag in user state on connection/skip
+3. Update `content_intent` in user state on selection
 4. Create quiz data models and repository
 5. Build `TasteQuizScreen` with anime-aware question flow
 6. Wire up navigation flow in `go_router`

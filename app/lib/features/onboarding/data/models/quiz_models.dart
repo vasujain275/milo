@@ -46,17 +46,20 @@ class QuizOption with _$QuizOption {
 }
 
 @freezed
-class MovieOption with _$MovieOption {
-  const factory MovieOption({
-    required int id,
+class ContentOption with _$ContentOption {
+  const factory ContentOption({
+    required String id,
+    required String provider,
+    // ignore: invalid_annotation_target
+    @JsonKey(name: 'content_type') required String contentType,
     required String title,
     // ignore: invalid_annotation_target
     @JsonKey(name: 'poster_url') required String posterUrl,
     required int year,
-  }) = _MovieOption;
+  }) = _ContentOption;
 
-  factory MovieOption.fromJson(Map<String, dynamic> json) =>
-      _$MovieOptionFromJson(json);
+  factory ContentOption.fromJson(Map<String, dynamic> json) =>
+      _$ContentOptionFromJson(json);
 }
 
 @freezed
@@ -90,9 +93,7 @@ class OnboardingStatus with _$OnboardingStatus {
     @JsonKey(name: 'completed_at') DateTime? completedAt,
     String? nickname,
     // ignore: invalid_annotation_target
-    @JsonKey(name: 'provider_connections_shown')
-    @Default(false)
-    bool providerConnectionsShown,
+    @JsonKey(name: 'content_intent') String? contentIntent,
   }) = _OnboardingStatus;
 
   factory OnboardingStatus.fromJson(Map<String, dynamic> json) =>

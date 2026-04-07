@@ -1050,6 +1050,7 @@ After saving, AniList displays:
 Add to your `api/.env` file:
 
 ```env
+# Needed for AniList account linking; public metadata/search does not require a global AniList key
 ANILIST_CLIENT_ID=your-client-id
 ANILIST_CLIENT_SECRET=your-client-secret
 ANILIST_REDIRECT_URI=milo://auth/callback
@@ -1121,7 +1122,8 @@ TRAKT_REDIRECT_URI=milo://auth/callback
 Complete provider OAuth section for `api/.env`:
 
 ```env
-# OAuth (AniList) - Optional
+# OAuth (AniList) - Optional globally, required for AniList account linking
+# Public AniList metadata/search uses anonymous GraphQL
 ANILIST_CLIENT_ID=your-anilist-client-id
 ANILIST_CLIENT_SECRET=your-anilist-client-secret
 ANILIST_REDIRECT_URI=milo://auth/callback

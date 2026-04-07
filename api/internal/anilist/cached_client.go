@@ -60,7 +60,7 @@ func (cc *CachedClient) GetAnimeByID(ctx context.Context, id int) (*Media, error
 
 // SearchAnime searches for anime by query string with Redis caching
 func (cc *CachedClient) SearchAnime(ctx context.Context, query string, page, perPage int) (*Page, error) {
-	key := KeySearchAnime(query, page)
+	key := KeySearchAnime(query, page, perPage)
 
 	// Try cache first
 	cached, err := cc.redis.Get(ctx, key).Result()
@@ -89,7 +89,7 @@ func (cc *CachedClient) SearchAnime(ctx context.Context, query string, page, per
 
 // GetPopularAnime fetches popular anime with Redis caching
 func (cc *CachedClient) GetPopularAnime(ctx context.Context, page, perPage int) (*Page, error) {
-	key := KeyPopularAnime(page)
+	key := KeyPopularAnime(page, perPage)
 
 	// Try cache first
 	cached, err := cc.redis.Get(ctx, key).Result()
@@ -118,7 +118,7 @@ func (cc *CachedClient) GetPopularAnime(ctx context.Context, page, perPage int) 
 
 // GetSeasonalAnime fetches anime for a specific season with Redis caching
 func (cc *CachedClient) GetSeasonalAnime(ctx context.Context, year int, season string, page, perPage int) (*Page, error) {
-	key := KeySeasonalAnime(year, season, page)
+	key := KeySeasonalAnime(year, season, page, perPage)
 
 	// Try cache first
 	cached, err := cc.redis.Get(ctx, key).Result()
@@ -147,7 +147,7 @@ func (cc *CachedClient) GetSeasonalAnime(ctx context.Context, year int, season s
 
 // GetTrendingAnime fetches currently trending anime with Redis caching
 func (cc *CachedClient) GetTrendingAnime(ctx context.Context, page, perPage int) (*Page, error) {
-	key := KeyTrendingAnime(page)
+	key := KeyTrendingAnime(page, perPage)
 
 	// Try cache first
 	cached, err := cc.redis.Get(ctx, key).Result()
@@ -189,9 +189,7 @@ func (cc *CachedClient) WarmCache(ctx context.Context) error {
 	}
 
 	// Get current season and warm that cache
-	// Note: This is a simplified version - in production you'd calculate the actual current season
-	year := 2026
-	season := SeasonSpring
+	year, season := currentSeason()
 	if _, err := cc.GetSeasonalAnime(ctx, year, season, 1, 20); err != nil {
 		cc.logger.Warn("failed to warm cache for seasonal anime", "year", year, "season", season, "error", err)
 	}
@@ -229,5 +227,20 @@ func (cc *CachedClient) cachePage(key string, page *Page, ttl time.Duration) {
 		cc.logger.Warn("failed to cache page", "key", key, "error", err)
 	} else {
 		cc.logger.Info("cached page", "key", key, "count", len(page.Media))
+	}
+}
+
+func currentSeason() (int, string) {
+	now := time.Now().UTC()
+	year := now.Year()
+	switch m := now.Month(); {
+	case m >= 1 && m <= 3:
+		return year, SeasonWinter
+	case m >= 4 && m <= 6:
+		return year, SeasonSpring
+	case m >= 7 && m <= 9:
+		return year, SeasonSummer
+	default:
+		return year, SeasonFall
 	}
 }

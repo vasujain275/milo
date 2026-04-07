@@ -11,21 +11,24 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/vasujain275/milo/internal/adapters/postgres"
+	"github.com/vasujain275/milo/internal/anilist"
 	"github.com/vasujain275/milo/internal/logging"
 	"github.com/vasujain275/milo/internal/tmdb"
 )
 
 type Service struct {
-	db     *postgres.Queries
-	tmdb   tmdb.TMDBClient
-	logger *logging.Logger
+	db      *postgres.Queries
+	tmdb    tmdb.TMDBClient
+	anilist anilist.AniListClient
+	logger  *logging.Logger
 }
 
-func NewService(db *postgres.Queries, tmdbClient tmdb.TMDBClient, logger *logging.Logger) *Service {
+func NewService(db *postgres.Queries, tmdbClient tmdb.TMDBClient, anilistClient anilist.AniListClient, logger *logging.Logger) *Service {
 	return &Service{
-		db:     db,
-		tmdb:   tmdbClient,
-		logger: logger,
+		db:      db,
+		tmdb:    tmdbClient,
+		anilist: anilistClient,
+		logger:  logger,
 	}
 }
 
@@ -47,6 +50,10 @@ func (s *Service) GetOnboardingStatus(ctx context.Context, userID uuid.UUID) (*O
 	}
 	if user.Nickname.Valid {
 		resp.Nickname = &user.Nickname.String
+	}
+	if user.ContentIntent.Valid {
+		intent := ContentIntent(user.ContentIntent.String)
+		resp.ContentIntent = &intent
 	}
 	return resp, nil
 }
@@ -137,10 +144,10 @@ func (s *Service) SetNickname(ctx context.Context, userID uuid.UUID, nickname st
 	})
 }
 
-func (s *Service) MarkProviderConnectionsShown(ctx context.Context, userID uuid.UUID) error {
-	_, err := s.db.UpdateUserProviderConnectionsShown(ctx, postgres.UpdateUserProviderConnectionsShownParams{
-		ID:                       uuidToPgtype(userID),
-		ProviderConnectionsShown: true,
+func (s *Service) SetContentIntent(ctx context.Context, userID uuid.UUID, intent ContentIntent) error {
+	_, err := s.db.UpdateUserContentIntent(ctx, postgres.UpdateUserContentIntentParams{
+		ID:            uuidToPgtype(userID),
+		ContentIntent: pgText(string(intent)),
 	})
 	return err
 }
@@ -161,14 +168,14 @@ func pgTimestamptz(t time.Time) pgtype.Timestamptz {
 	return pgtype.Timestamptz{Time: t, Valid: true}
 }
 
-// GetMovieOptions fetches movie options from TMDB for a given genre
-func (s *Service) GetMovieOptions(ctx context.Context, genreID int) ([]MovieOption, error) {
+// GetContentOptions fetches movie options from TMDB for a given genre
+func (s *Service) GetContentOptions(ctx context.Context, genreID int) ([]ContentOption, error) {
 	movies, err := s.tmdb.GetPopularMoviesByGenre(ctx, genreID)
 	if err != nil {
 		return nil, err
 	}
 
-	options := make([]MovieOption, 0, len(movies))
+	options := make([]ContentOption, 0, len(movies))
 	for _, movie := range movies {
 		year := 0
 		if len(movie.ReleaseDate) >= 4 {
@@ -177,11 +184,13 @@ func (s *Service) GetMovieOptions(ctx context.Context, genreID int) ([]MovieOpti
 			}
 		}
 
-		options = append(options, MovieOption{
-			ID:        movie.ID,
-			Title:     movie.Title,
-			PosterURL: tmdb.GetPosterURL(movie.PosterPath),
-			Year:      year,
+		options = append(options, ContentOption{
+			ID:          "tmdb:movie:" + strconv.Itoa(movie.ID),
+			Provider:    "tmdb",
+			ContentType: "movie",
+			Title:       movie.Title,
+			PosterURL:   tmdb.GetPosterURL(movie.PosterPath),
+			Year:        year,
 		})
 	}
 
@@ -189,13 +198,13 @@ func (s *Service) GetMovieOptions(ctx context.Context, genreID int) ([]MovieOpti
 }
 
 // GetTVShowOptions fetches TV show options from TMDB for a given genre
-func (s *Service) GetTVShowOptions(ctx context.Context, genreID int) ([]MovieOption, error) {
+func (s *Service) GetTVShowOptions(ctx context.Context, genreID int) ([]ContentOption, error) {
 	shows, err := s.tmdb.GetPopularTVShowsByGenre(ctx, genreID)
 	if err != nil {
 		return nil, err
 	}
 
-	options := make([]MovieOption, 0, len(shows))
+	options := make([]ContentOption, 0, len(shows))
 	for _, show := range shows {
 		year := 0
 		if len(show.FirstAirDate) >= 4 {
@@ -204,42 +213,54 @@ func (s *Service) GetTVShowOptions(ctx context.Context, genreID int) ([]MovieOpt
 			}
 		}
 
-		options = append(options, MovieOption{
-			ID:        show.ID,
-			Title:     show.Name,
-			PosterURL: tmdb.GetPosterURL(show.PosterPath),
-			Year:      year,
+		options = append(options, ContentOption{
+			ID:          "tmdb:tv:" + strconv.Itoa(show.ID),
+			Provider:    "tmdb",
+			ContentType: "series",
+			Title:       show.Name,
+			PosterURL:   tmdb.GetPosterURL(show.PosterPath),
+			Year:        year,
 		})
 	}
 
 	return options, nil
 }
 
-// GetAnimeOptions fetches anime options from TMDB
-func (s *Service) GetAnimeOptions(ctx context.Context) ([]MovieOption, error) {
-	shows, err := s.tmdb.GetPopularAnime(ctx)
+// GetAnimeOptions fetches anime options from AniList.
+func (s *Service) GetAnimeOptions(ctx context.Context) ([]ContentOption, error) {
+	page, err := s.anilist.GetTrendingAnime(ctx, 1, 20)
 	if err != nil {
 		return nil, err
 	}
 
-	options := make([]MovieOption, 0, len(shows))
-	for _, show := range shows {
+	options := make([]ContentOption, 0, len(page.Media))
+	for _, show := range page.Media {
 		year := 0
-		if len(show.FirstAirDate) >= 4 {
-			if y, err := strconv.Atoi(show.FirstAirDate[:4]); err == nil {
-				year = y
-			}
+		if show.SeasonYear != nil {
+			year = *show.SeasonYear
 		}
 
-		options = append(options, MovieOption{
-			ID:        show.ID,
-			Title:     show.Name,
-			PosterURL: tmdb.GetPosterURL(show.PosterPath),
-			Year:      year,
+		options = append(options, ContentOption{
+			ID:          "anilist:" + strconv.Itoa(show.ID),
+			Provider:    "anilist",
+			ContentType: "anime",
+			Title:       animeTitle(show),
+			PosterURL:   show.CoverImage.Large,
+			Year:        year,
 		})
 	}
 
 	return options, nil
+}
+
+func animeTitle(media anilist.Media) string {
+	if media.Title.English != "" {
+		return media.Title.English
+	}
+	if media.Title.Romaji != "" {
+		return media.Title.Romaji
+	}
+	return media.Title.Native
 }
 
 // Genre name to TMDB genre ID mapping
@@ -255,12 +276,12 @@ var genreMap = map[string]int{
 }
 
 // GetMixedContentOptions fetches content from multiple types in parallel and combines results
-func (s *Service) GetMixedContentOptions(ctx context.Context, genre string, contentTypes []string) ([]MovieOption, error) {
+func (s *Service) GetMixedContentOptions(ctx context.Context, genre string, intent ContentIntent, contentTypes []string) ([]ContentOption, error) {
 	genreID := genreMap[genre]
 
 	var wg sync.WaitGroup
 	var mu sync.Mutex
-	var allOptions []MovieOption
+	var allOptions []ContentOption
 	var firstErr error
 
 	for _, contentType := range contentTypes {
@@ -268,20 +289,22 @@ func (s *Service) GetMixedContentOptions(ctx context.Context, genre string, cont
 		go func(ct string) {
 			defer wg.Done()
 
-			var options []MovieOption
+			var options []ContentOption
 			var err error
 
 			switch ct {
-			case "movies":
+			case "movies", "content":
 				if genreID != 0 {
-					options, err = s.GetMovieOptions(ctx, genreID)
+					options, err = s.GetContentOptions(ctx, genreID)
 				}
 			case "series":
 				if genreID != 0 {
 					options, err = s.GetTVShowOptions(ctx, genreID)
 				}
 			case "anime":
-				options, err = s.GetAnimeOptions(ctx)
+				if intent == ContentIntentAnimeOnly || intent == ContentIntentMixed {
+					options, err = s.GetAnimeOptions(ctx)
+				}
 			}
 
 			mu.Lock()
@@ -297,8 +320,23 @@ func (s *Service) GetMixedContentOptions(ctx context.Context, genre string, cont
 
 	wg.Wait()
 
-	if firstErr != nil {
+	if intent == ContentIntentAnimeOnly && len(allOptions) == 0 {
+		options, err := s.GetAnimeOptions(ctx)
+		if err != nil {
+			if firstErr == nil {
+				firstErr = err
+			}
+		} else {
+			allOptions = append(allOptions, options...)
+		}
+	}
+
+	if len(allOptions) == 0 && firstErr != nil {
 		return nil, firstErr
+	}
+
+	if firstErr != nil {
+		s.logger.Warn("returning partial onboarding content after provider failure", "error", firstErr, "intent", intent, "count", len(allOptions))
 	}
 
 	// Shuffle to mix content types
