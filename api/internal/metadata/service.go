@@ -17,6 +17,8 @@ import (
 )
 
 var ErrNotFound = errors.New("metadata not found")
+var ErrInvalidProvider = errors.New("invalid metadata provider")
+var ErrInvalidTitleType = errors.New("invalid metadata title type")
 
 type Service struct {
 	redis   *redis.Client
@@ -42,9 +44,23 @@ func NewService(
 	}
 }
 
-// GetMetadata implements three-tier caching: Redis → PostgreSQL → Provider
-func (s *Service) GetMetadata(ctx context.Context, provider, providerID string) (*TitleMetadata, error) {
-	cacheKey := RedisKey(provider, providerID)
+// GetMetadata implements three-tier caching: Redis -> PostgreSQL -> Provider.
+func (s *Service) GetMetadata(ctx context.Context, provider, providerID, titleType string) (*TitleMetadata, error) {
+	if provider == "tmdb" && titleType == "" {
+		return s.getTMDBMetadataWithoutType(ctx, providerID)
+	}
+
+	normalizedTitleType, err := normalizeTitleType(provider, titleType)
+	if err != nil {
+		return nil, err
+	}
+
+	return s.getMetadataForTitleType(ctx, provider, providerID, normalizedTitleType)
+}
+
+func (s *Service) getMetadataForTitleType(ctx context.Context, provider, providerID, titleType string) (*TitleMetadata, error) {
+
+	cacheKey := RedisKey(provider, providerID, titleType)
 
 	// 1. Try Redis
 	if data, err := s.getFromRedis(ctx, cacheKey); err == nil {
@@ -55,7 +71,7 @@ func (s *Service) GetMetadata(ctx context.Context, provider, providerID string) 
 	}
 
 	// 2. Try PostgreSQL
-	if data, err := s.getFromPostgres(ctx, provider, providerID); err == nil {
+	if data, err := s.getFromPostgres(ctx, provider, providerID, titleType); err == nil {
 		s.logger.Debug("Cache hit (PostgreSQL)", "provider", provider, "id", providerID)
 		// Warm Redis asynchronously
 		go s.warmRedis(context.Background(), cacheKey, data)
@@ -63,8 +79,8 @@ func (s *Service) GetMetadata(ctx context.Context, provider, providerID string) 
 	}
 
 	// 3. Fetch from Provider
-	s.logger.Debug("Cache miss, fetching from provider", "provider", provider, "id", providerID)
-	data, err := s.fetchFromProvider(ctx, provider, providerID)
+	s.logger.Debug("Cache miss, fetching from provider", "provider", provider, "id", providerID, "title_type", titleType)
+	data, err := s.fetchFromProvider(ctx, provider, providerID, titleType)
 	if err != nil {
 		return nil, fmt.Errorf("failed to fetch from provider: %w", err)
 	}
@@ -78,6 +94,20 @@ func (s *Service) GetMetadata(ctx context.Context, provider, providerID string) 
 	go s.warmRedis(context.Background(), cacheKey, data)
 
 	return data, nil
+}
+
+func (s *Service) getTMDBMetadataWithoutType(ctx context.Context, providerID string) (*TitleMetadata, error) {
+	lastErr := error(ErrNotFound)
+
+	for _, titleType := range []string{"movie", "tv"} {
+		data, err := s.getMetadataForTitleType(ctx, "tmdb", providerID, titleType)
+		if err == nil {
+			return data, nil
+		}
+		lastErr = err
+	}
+
+	return nil, lastErr
 }
 
 func (s *Service) getFromRedis(ctx context.Context, key string) (*TitleMetadata, error) {
@@ -94,10 +124,11 @@ func (s *Service) getFromRedis(ctx context.Context, key string) (*TitleMetadata,
 	return &metadata, nil
 }
 
-func (s *Service) getFromPostgres(ctx context.Context, provider, providerID string) (*TitleMetadata, error) {
+func (s *Service) getFromPostgres(ctx context.Context, provider, providerID, titleType string) (*TitleMetadata, error) {
 	cached, err := s.db.GetCachedMetadata(ctx, postgres.GetCachedMetadataParams{
 		Provider:   provider,
 		ProviderID: providerID,
+		TitleType:  titleType,
 	})
 	if err != nil {
 		return nil, err
@@ -111,7 +142,7 @@ func (s *Service) getFromPostgres(ctx context.Context, provider, providerID stri
 	return &metadata, nil
 }
 
-func (s *Service) fetchFromProvider(ctx context.Context, provider, providerID string) (*TitleMetadata, error) {
+func (s *Service) fetchFromProvider(ctx context.Context, provider, providerID, titleType string) (*TitleMetadata, error) {
 	switch provider {
 	case "anilist":
 		id, err := strconv.Atoi(providerID)
@@ -124,29 +155,29 @@ func (s *Service) fetchFromProvider(ctx context.Context, provider, providerID st
 		}
 		return MapAniListToMetadata(media), nil
 	case "tmdb":
-		// TMDB IDs are just integers, but we need to determine if it's a movie or TV show
-		// Try movie first, then TV if that fails
 		id, err := strconv.Atoi(providerID)
 		if err != nil {
 			return nil, fmt.Errorf("invalid TMDB ID: %w", err)
 		}
 
-		// Try as movie first
-		movie, err := s.tmdb.GetMovieByID(ctx, id)
-		if err == nil {
+		switch titleType {
+		case "movie":
+			movie, err := s.tmdb.GetMovieByID(ctx, id)
+			if err != nil {
+				return nil, err
+			}
 			return MapTMDBMovieDetailsToMetadata(movie), nil
-		}
-
-		// If movie fetch failed, try as TV show
-		show, tvErr := s.tmdb.GetTVShowByID(ctx, id)
-		if tvErr == nil {
+		case "tv":
+			show, err := s.tmdb.GetTVShowByID(ctx, id)
+			if err != nil {
+				return nil, err
+			}
 			return MapTMDBTVShowDetailsToMetadata(show), nil
+		default:
+			return nil, ErrInvalidTitleType
 		}
-
-		// Both failed
-		return nil, fmt.Errorf("failed to fetch TMDB ID %s as movie or TV show: movie_err=%v, tv_err=%v", providerID, err, tvErr)
 	default:
-		return nil, fmt.Errorf("unknown provider: %s", provider)
+		return nil, ErrInvalidProvider
 	}
 }
 
@@ -185,5 +216,26 @@ func (s *Service) warmRedis(ctx context.Context, key string, metadata *TitleMeta
 
 	if err := s.redis.Set(ctx, key, data, MetadataTTL).Err(); err != nil {
 		s.logger.Error("Failed to warm Redis cache", "error", err)
+	}
+}
+
+func normalizeTitleType(provider, titleType string) (string, error) {
+	switch provider {
+	case "anilist":
+		if titleType == "" || titleType == "anime" {
+			return "anime", nil
+		}
+		return "", ErrInvalidTitleType
+	case "tmdb":
+		switch titleType {
+		case "movie":
+			return "movie", nil
+		case "tv", "series", "tv_show":
+			return "tv", nil
+		default:
+			return "", ErrInvalidTitleType
+		}
+	default:
+		return "", ErrInvalidProvider
 	}
 }

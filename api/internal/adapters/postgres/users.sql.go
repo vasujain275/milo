@@ -83,7 +83,12 @@ type GetOnboardingStatusRow struct {
 func (q *Queries) GetOnboardingStatus(ctx context.Context, id pgtype.UUID) (GetOnboardingStatusRow, error) {
 	row := q.db.QueryRow(ctx, getOnboardingStatus, id)
 	var i GetOnboardingStatusRow
-	err := row.Scan(&i.ID, &i.Nickname, &i.OnboardingCompletedAt, &i.ContentIntent)
+	err := row.Scan(
+		&i.ID,
+		&i.Nickname,
+		&i.OnboardingCompletedAt,
+		&i.ContentIntent,
+	)
 	return i, err
 }
 
@@ -193,7 +198,7 @@ func (q *Queries) UpdateUser(ctx context.Context, arg UpdateUserParams) (User, e
 }
 
 const updateUserContentIntent = `-- name: UpdateUserContentIntent :one
-UPDATE users SET 
+UPDATE users SET
     content_intent = $2,
     updated_at = NOW()
 WHERE id = $1 AND deleted_at IS NULL

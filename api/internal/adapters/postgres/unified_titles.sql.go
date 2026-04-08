@@ -55,6 +55,16 @@ func (q *Queries) CreateUnifiedTitle(ctx context.Context, arg CreateUnifiedTitle
 	return i, err
 }
 
+const deleteUnifiedTitle = `-- name: DeleteUnifiedTitle :exec
+DELETE FROM unified_titles
+WHERE id = $1
+`
+
+func (q *Queries) DeleteUnifiedTitle(ctx context.Context, id pgtype.UUID) error {
+	_, err := q.db.Exec(ctx, deleteUnifiedTitle, id)
+	return err
+}
+
 const getUnifiedTitleByID = `-- name: GetUnifiedTitleByID :one
 SELECT id, canonical_name, title_type, year, poster_url, synopsis, genres, themes, created_at, updated_at FROM unified_titles WHERE id = $1
 `

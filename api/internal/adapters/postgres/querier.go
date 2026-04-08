@@ -29,6 +29,7 @@ type Querier interface {
 	DeleteProviderToken(ctx context.Context, arg DeleteProviderTokenParams) error
 	DeleteTasteQuizResponses(ctx context.Context, userID pgtype.UUID) error
 	DeleteTitleProviderID(ctx context.Context, arg DeleteTitleProviderIDParams) error
+	DeleteUnifiedTitle(ctx context.Context, id pgtype.UUID) error
 	DeleteWatchEntry(ctx context.Context, arg DeleteWatchEntryParams) error
 	GetActiveRefreshTokensBySession(ctx context.Context, sessionID pgtype.UUID) ([]RefreshToken, error)
 	GetActiveSession(ctx context.Context, id pgtype.UUID) (Session, error)
@@ -38,7 +39,6 @@ type Querier interface {
 	GetAllActiveRefreshTokens(ctx context.Context) ([]RefreshToken, error)
 	GetAndDeleteOAuthState(ctx context.Context, arg GetAndDeleteOAuthStateParams) (OauthState, error)
 	GetCachedMetadata(ctx context.Context, arg GetCachedMetadataParams) (TitleMetadataCache, error)
-	GetCachedMetadataBatch(ctx context.Context, arg GetCachedMetadataBatchParams) ([]TitleMetadataCache, error)
 	GetLatestTokenInFamily(ctx context.Context, familyID pgtype.UUID) (RefreshToken, error)
 	GetOAuthStateByState(ctx context.Context, state string) (OauthState, error)
 	GetOldestActiveSession(ctx context.Context, userID pgtype.UUID) (Session, error)
@@ -53,7 +53,7 @@ type Querier interface {
 	GetTasteQuizResponses(ctx context.Context, userID pgtype.UUID) ([]TasteQuizResponse, error)
 	GetTitleProviderIDs(ctx context.Context, unifiedTitleID pgtype.UUID) ([]TitleProviderID, error)
 	GetUnifiedTitleByID(ctx context.Context, id pgtype.UUID) (UnifiedTitle, error)
-	GetUnifiedTitleByProviderID(ctx context.Context, arg GetUnifiedTitleByProviderIDParams) (UnifiedTitle, error)
+	GetUnifiedTitleByProviderIDAndType(ctx context.Context, arg GetUnifiedTitleByProviderIDAndTypeParams) (UnifiedTitle, error)
 	GetUserByEmail(ctx context.Context, email string) (User, error)
 	GetUserByGoogleID(ctx context.Context, googleID string) (User, error)
 	GetUserByID(ctx context.Context, id pgtype.UUID) (User, error)
@@ -61,6 +61,7 @@ type Querier interface {
 	GetWatchEntry(ctx context.Context, arg GetWatchEntryParams) (WatchHistory, error)
 	GetWatchEntryByID(ctx context.Context, id pgtype.UUID) (WatchHistory, error)
 	ListRecentTitles(ctx context.Context, arg ListRecentTitlesParams) ([]UnifiedTitle, error)
+	ListUnifiedTitlesByProviderID(ctx context.Context, arg ListUnifiedTitlesByProviderIDParams) ([]UnifiedTitle, error)
 	ListWatchHistory(ctx context.Context, arg ListWatchHistoryParams) ([]WatchHistory, error)
 	ListWatchHistoryByStatus(ctx context.Context, arg ListWatchHistoryByStatusParams) ([]WatchHistory, error)
 	RevokeAllUserSessions(ctx context.Context, userID pgtype.UUID) error

@@ -13,17 +13,18 @@ import (
 
 const createTitleProviderID = `-- name: CreateTitleProviderID :one
 INSERT INTO title_provider_ids (
-    unified_title_id, provider, provider_id, provider_url, 
-    provider_title, confidence, source
+    unified_title_id, provider, provider_id, title_type,
+    provider_url, provider_title, confidence, source
 ) VALUES (
-    $1, $2, $3, $4, $5, $6, $7
-) RETURNING id, unified_title_id, provider, provider_id, provider_url, provider_title, confidence, source, created_at
+    $1, $2, $3, $4, $5, $6, $7, $8
+) RETURNING id, unified_title_id, provider, provider_id, title_type, provider_url, provider_title, confidence, source, created_at
 `
 
 type CreateTitleProviderIDParams struct {
 	UnifiedTitleID pgtype.UUID `json:"unified_title_id"`
 	Provider       string      `json:"provider"`
 	ProviderID     string      `json:"provider_id"`
+	TitleType      string      `json:"title_type"`
 	ProviderUrl    pgtype.Text `json:"provider_url"`
 	ProviderTitle  pgtype.Text `json:"provider_title"`
 	Confidence     float32     `json:"confidence"`
@@ -35,6 +36,7 @@ func (q *Queries) CreateTitleProviderID(ctx context.Context, arg CreateTitleProv
 		arg.UnifiedTitleID,
 		arg.Provider,
 		arg.ProviderID,
+		arg.TitleType,
 		arg.ProviderUrl,
 		arg.ProviderTitle,
 		arg.Confidence,
@@ -46,6 +48,7 @@ func (q *Queries) CreateTitleProviderID(ctx context.Context, arg CreateTitleProv
 		&i.UnifiedTitleID,
 		&i.Provider,
 		&i.ProviderID,
+		&i.TitleType,
 		&i.ProviderUrl,
 		&i.ProviderTitle,
 		&i.Confidence,
@@ -57,21 +60,22 @@ func (q *Queries) CreateTitleProviderID(ctx context.Context, arg CreateTitleProv
 
 const deleteTitleProviderID = `-- name: DeleteTitleProviderID :exec
 DELETE FROM title_provider_ids 
-WHERE unified_title_id = $1 AND provider = $2
+WHERE provider = $1 AND provider_id = $2 AND title_type = $3
 `
 
 type DeleteTitleProviderIDParams struct {
-	UnifiedTitleID pgtype.UUID `json:"unified_title_id"`
-	Provider       string      `json:"provider"`
+	Provider   string `json:"provider"`
+	ProviderID string `json:"provider_id"`
+	TitleType  string `json:"title_type"`
 }
 
 func (q *Queries) DeleteTitleProviderID(ctx context.Context, arg DeleteTitleProviderIDParams) error {
-	_, err := q.db.Exec(ctx, deleteTitleProviderID, arg.UnifiedTitleID, arg.Provider)
+	_, err := q.db.Exec(ctx, deleteTitleProviderID, arg.Provider, arg.ProviderID, arg.TitleType)
 	return err
 }
 
 const getTitleProviderIDs = `-- name: GetTitleProviderIDs :many
-SELECT id, unified_title_id, provider, provider_id, provider_url, provider_title, confidence, source, created_at FROM title_provider_ids 
+SELECT id, unified_title_id, provider, provider_id, title_type, provider_url, provider_title, confidence, source, created_at FROM title_provider_ids 
 WHERE unified_title_id = $1
 `
 
@@ -89,6 +93,7 @@ func (q *Queries) GetTitleProviderIDs(ctx context.Context, unifiedTitleID pgtype
 			&i.UnifiedTitleID,
 			&i.Provider,
 			&i.ProviderID,
+			&i.TitleType,
 			&i.ProviderUrl,
 			&i.ProviderTitle,
 			&i.Confidence,
@@ -105,19 +110,20 @@ func (q *Queries) GetTitleProviderIDs(ctx context.Context, unifiedTitleID pgtype
 	return items, nil
 }
 
-const getUnifiedTitleByProviderID = `-- name: GetUnifiedTitleByProviderID :one
+const getUnifiedTitleByProviderIDAndType = `-- name: GetUnifiedTitleByProviderIDAndType :one
 SELECT ut.id, ut.canonical_name, ut.title_type, ut.year, ut.poster_url, ut.synopsis, ut.genres, ut.themes, ut.created_at, ut.updated_at FROM unified_titles ut
 INNER JOIN title_provider_ids tpi ON tpi.unified_title_id = ut.id
-WHERE tpi.provider = $1 AND tpi.provider_id = $2
+WHERE tpi.provider = $1 AND tpi.provider_id = $2 AND tpi.title_type = $3
 `
 
-type GetUnifiedTitleByProviderIDParams struct {
+type GetUnifiedTitleByProviderIDAndTypeParams struct {
 	Provider   string `json:"provider"`
 	ProviderID string `json:"provider_id"`
+	TitleType  string `json:"title_type"`
 }
 
-func (q *Queries) GetUnifiedTitleByProviderID(ctx context.Context, arg GetUnifiedTitleByProviderIDParams) (UnifiedTitle, error) {
-	row := q.db.QueryRow(ctx, getUnifiedTitleByProviderID, arg.Provider, arg.ProviderID)
+func (q *Queries) GetUnifiedTitleByProviderIDAndType(ctx context.Context, arg GetUnifiedTitleByProviderIDAndTypeParams) (UnifiedTitle, error) {
+	row := q.db.QueryRow(ctx, getUnifiedTitleByProviderIDAndType, arg.Provider, arg.ProviderID, arg.TitleType)
 	var i UnifiedTitle
 	err := row.Scan(
 		&i.ID,
@@ -134,26 +140,69 @@ func (q *Queries) GetUnifiedTitleByProviderID(ctx context.Context, arg GetUnifie
 	return i, err
 }
 
+const listUnifiedTitlesByProviderID = `-- name: ListUnifiedTitlesByProviderID :many
+SELECT ut.id, ut.canonical_name, ut.title_type, ut.year, ut.poster_url, ut.synopsis, ut.genres, ut.themes, ut.created_at, ut.updated_at FROM unified_titles ut
+INNER JOIN title_provider_ids tpi ON tpi.unified_title_id = ut.id
+WHERE tpi.provider = $1 AND tpi.provider_id = $2
+`
+
+type ListUnifiedTitlesByProviderIDParams struct {
+	Provider   string `json:"provider"`
+	ProviderID string `json:"provider_id"`
+}
+
+func (q *Queries) ListUnifiedTitlesByProviderID(ctx context.Context, arg ListUnifiedTitlesByProviderIDParams) ([]UnifiedTitle, error) {
+	rows, err := q.db.Query(ctx, listUnifiedTitlesByProviderID, arg.Provider, arg.ProviderID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []UnifiedTitle{}
+	for rows.Next() {
+		var i UnifiedTitle
+		if err := rows.Scan(
+			&i.ID,
+			&i.CanonicalName,
+			&i.TitleType,
+			&i.Year,
+			&i.PosterUrl,
+			&i.Synopsis,
+			&i.Genres,
+			&i.Themes,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const upsertTitleProviderID = `-- name: UpsertTitleProviderID :one
 INSERT INTO title_provider_ids (
-    unified_title_id, provider, provider_id, provider_url,
-    provider_title, confidence, source
+    unified_title_id, provider, provider_id, title_type,
+    provider_url, provider_title, confidence, source
 ) VALUES (
-    $1, $2, $3, $4, $5, $6, $7
+    $1, $2, $3, $4, $5, $6, $7, $8
 )
-ON CONFLICT (provider, provider_id) DO UPDATE SET
+ON CONFLICT (provider, provider_id, title_type) DO UPDATE SET
     unified_title_id = EXCLUDED.unified_title_id,
     provider_url = EXCLUDED.provider_url,
     provider_title = EXCLUDED.provider_title,
     confidence = EXCLUDED.confidence,
     source = EXCLUDED.source
-RETURNING id, unified_title_id, provider, provider_id, provider_url, provider_title, confidence, source, created_at
+RETURNING id, unified_title_id, provider, provider_id, title_type, provider_url, provider_title, confidence, source, created_at
 `
 
 type UpsertTitleProviderIDParams struct {
 	UnifiedTitleID pgtype.UUID `json:"unified_title_id"`
 	Provider       string      `json:"provider"`
 	ProviderID     string      `json:"provider_id"`
+	TitleType      string      `json:"title_type"`
 	ProviderUrl    pgtype.Text `json:"provider_url"`
 	ProviderTitle  pgtype.Text `json:"provider_title"`
 	Confidence     float32     `json:"confidence"`
@@ -165,6 +214,7 @@ func (q *Queries) UpsertTitleProviderID(ctx context.Context, arg UpsertTitleProv
 		arg.UnifiedTitleID,
 		arg.Provider,
 		arg.ProviderID,
+		arg.TitleType,
 		arg.ProviderUrl,
 		arg.ProviderTitle,
 		arg.Confidence,
@@ -176,6 +226,7 @@ func (q *Queries) UpsertTitleProviderID(ctx context.Context, arg UpsertTitleProv
 		&i.UnifiedTitleID,
 		&i.Provider,
 		&i.ProviderID,
+		&i.TitleType,
 		&i.ProviderUrl,
 		&i.ProviderTitle,
 		&i.Confidence,

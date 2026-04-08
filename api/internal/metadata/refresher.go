@@ -109,7 +109,7 @@ func (r *Refresher) refreshItem(ctx context.Context, cached postgres.TitleMetada
 		"id", cached.ProviderID)
 
 	// Force refresh from provider (bypass cache)
-	newData, err := r.service.fetchFromProvider(ctx, cached.Provider, cached.ProviderID)
+	newData, err := r.service.fetchFromProvider(ctx, cached.Provider, cached.ProviderID, cached.TitleType)
 	if err != nil {
 		r.logger.Warn("Failed to refresh item",
 			"provider", cached.Provider,
@@ -125,7 +125,7 @@ func (r *Refresher) refreshItem(ctx context.Context, cached postgres.TitleMetada
 	}
 
 	// Update Redis
-	cacheKey := RedisKey(cached.Provider, cached.ProviderID)
+	cacheKey := RedisKey(cached.Provider, cached.ProviderID, cached.TitleType)
 	r.service.warmRedis(ctx, cacheKey, newData)
 
 	r.logger.Debug("Successfully refreshed item",

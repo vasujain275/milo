@@ -46,6 +46,7 @@ type TitleMetadata struct {
 type MetadataKey struct {
 	Provider   string
 	ProviderID string
+	TitleType  string
 }
 
 // DiscoverFilters for filtering discover results

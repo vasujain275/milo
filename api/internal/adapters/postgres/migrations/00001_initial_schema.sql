@@ -2,8 +2,7 @@
 -- +goose Up
 -- +goose StatementBegin
 
--- Enable extensions
-CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
+CREATE EXTENSION IF NOT EXISTS "pgcrypto";
 
 ------------------------------------------------------------
 -- AUTH DOMAIN
@@ -18,8 +17,14 @@ CREATE TABLE users (
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     deleted_at TIMESTAMPTZ NULL,
+    nickname TEXT,
+    onboarding_completed_at TIMESTAMPTZ,
+    content_intent TEXT,
     CONSTRAINT uq_users_google_id UNIQUE (google_id),
-    CONSTRAINT uq_users_email UNIQUE (email)
+    CONSTRAINT uq_users_email UNIQUE (email),
+    CONSTRAINT chk_users_content_intent CHECK (
+        content_intent IS NULL OR content_intent IN ('western_only', 'anime_only', 'mixed')
+    )
 );
 
 CREATE INDEX idx_users_email ON users (email) WHERE deleted_at IS NULL;
@@ -70,7 +75,7 @@ CREATE TABLE provider_tokens (
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     CONSTRAINT uq_provider_tokens_user_provider UNIQUE (user_id, provider),
-    CONSTRAINT chk_provider_tokens_provider CHECK (provider IN ('anilist', 'trakt', 'mal', 'tmdb'))
+    CONSTRAINT chk_provider_tokens_provider CHECK (provider IN ('anilist', 'trakt'))
 );
 
 CREATE INDEX idx_provider_tokens_user_id ON provider_tokens (user_id);
@@ -85,7 +90,7 @@ CREATE TABLE oauth_states (
     expires_at TIMESTAMPTZ NOT NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     CONSTRAINT uq_oauth_states_state UNIQUE (state),
-    CONSTRAINT chk_oauth_states_provider CHECK (provider IN ('anilist', 'trakt', 'mal', 'tmdb'))
+    CONSTRAINT chk_oauth_states_provider CHECK (provider IN ('anilist', 'trakt'))
 );
 
 CREATE INDEX idx_oauth_states_state ON oauth_states (state);
@@ -137,7 +142,7 @@ CREATE TABLE unified_titles (
     themes TEXT[],
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    CONSTRAINT chk_unified_titles_type CHECK (title_type IN ('anime', 'movie', 'tv_show', 'ova', 'special'))
+    CONSTRAINT chk_unified_titles_type CHECK (title_type IN ('anime', 'movie', 'series'))
 );
 
 CREATE INDEX idx_unified_titles_canonical_name ON unified_titles (canonical_name);
@@ -150,24 +155,27 @@ CREATE TABLE title_provider_ids (
     unified_title_id UUID NOT NULL REFERENCES unified_titles(id) ON DELETE CASCADE,
     provider TEXT NOT NULL,
     provider_id TEXT NOT NULL,
+    title_type TEXT NOT NULL,
     provider_url TEXT,
     provider_title TEXT,
     confidence REAL NOT NULL DEFAULT 1.0,
     source TEXT NOT NULL DEFAULT 'api',
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    CONSTRAINT uq_title_provider_ids_provider_id UNIQUE (provider, provider_id),
+    CONSTRAINT uq_title_provider_ids_provider_id UNIQUE (provider, provider_id, title_type),
     CONSTRAINT chk_title_provider_ids_provider CHECK (provider IN ('anilist', 'tmdb', 'trakt', 'mal', 'imdb', 'tvdb')),
-    CONSTRAINT chk_title_provider_ids_confidence CHECK (confidence >= 0.0 AND confidence <= 1.0)
+    CONSTRAINT chk_title_provider_ids_confidence CHECK (confidence >= 0.0 AND confidence <= 1.0),
+    CONSTRAINT chk_title_provider_ids_source CHECK (source IN ('api', 'user', 'fuzzy_match', 'manual')),
+    CONSTRAINT chk_title_provider_ids_type CHECK (title_type IN ('anime', 'movie', 'series'))
 );
 
 CREATE INDEX idx_title_provider_ids_unified ON title_provider_ids (unified_title_id);
-CREATE INDEX idx_title_provider_ids_lookup ON title_provider_ids (provider, provider_id);
+CREATE INDEX idx_title_provider_ids_lookup ON title_provider_ids (provider, provider_id, title_type);
 
 CREATE TABLE watch_history (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     unified_title_id UUID NOT NULL REFERENCES unified_titles(id) ON DELETE RESTRICT,
-    source_provider TEXT NOT NULL,
+    source TEXT NOT NULL DEFAULT 'manual_ui',
     provider_entry_id TEXT,
     status TEXT NOT NULL DEFAULT 'unknown',
     progress INT NOT NULL DEFAULT 0,
@@ -176,13 +184,15 @@ CREATE TABLE watch_history (
     started_at TIMESTAMPTZ,
     completed_at TIMESTAMPTZ,
     last_watched_at TIMESTAMPTZ,
-    synced_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    CONSTRAINT uq_watch_history_user_title_provider UNIQUE (user_id, unified_title_id, source_provider),
+    provider_trakt_synced_at TIMESTAMPTZ,
+    provider_anilist_synced_at TIMESTAMPTZ,
+    CONSTRAINT uq_watch_history_user_title UNIQUE (user_id, unified_title_id),
     CONSTRAINT chk_watch_history_status CHECK (status IN ('watching', 'completed', 'on_hold', 'dropped', 'plan_to_watch', 'unknown')),
+    CONSTRAINT chk_watch_history_progress CHECK (progress >= 0),
     CONSTRAINT chk_watch_history_rating CHECK (rating IS NULL OR (rating >= 0 AND rating <= 100)),
-    CONSTRAINT chk_watch_history_provider CHECK (source_provider IN ('anilist', 'trakt', 'mal', 'manual'))
+    CONSTRAINT chk_watch_history_source CHECK (source IN ('manual_chat', 'manual_ui', 'import_trakt', 'import_anilist', 'import_mal'))
 );
 
 CREATE INDEX idx_watch_history_user_id ON watch_history (user_id);
@@ -204,11 +214,44 @@ CREATE TABLE user_preferences (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     CONSTRAINT uq_user_preferences_user_type_value UNIQUE (user_id, preference_type, value),
     CONSTRAINT chk_user_preferences_confidence CHECK (confidence >= 0.0 AND confidence <= 1.0),
-    CONSTRAINT chk_user_preferences_type CHECK (preference_type IN ('genre', 'theme', 'mood', 'pacing', 'era', 'studio', 'director', 'voice_actor', 'content_warning', 'dislike'))
+    CONSTRAINT chk_user_preferences_type CHECK (preference_type IN ('genre', 'theme', 'mood', 'pacing', 'era', 'studio', 'director', 'voice_actor', 'content_warning', 'dislike')),
+    CONSTRAINT chk_user_preferences_source CHECK (source IN ('explicit', 'inferred', 'watch_history', 'rating'))
 );
 
 CREATE INDEX idx_user_preferences_user_id ON user_preferences (user_id);
 CREATE INDEX idx_user_preferences_user_type ON user_preferences (user_id, preference_type);
+
+CREATE TABLE taste_quiz_responses (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    question_id TEXT NOT NULL,
+    answer_value TEXT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT uq_taste_quiz_user_question UNIQUE (user_id, question_id)
+);
+
+CREATE INDEX idx_taste_quiz_responses_user_id ON taste_quiz_responses (user_id);
+
+CREATE TABLE title_metadata_cache (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    provider TEXT NOT NULL,
+    provider_id TEXT NOT NULL,
+    title_type TEXT NOT NULL,
+    payload JSONB NOT NULL,
+    status TEXT NOT NULL DEFAULT 'unknown',
+    next_airing_at TIMESTAMPTZ,
+    fetched_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT uq_title_metadata_cache_lookup UNIQUE (provider, provider_id, title_type),
+    CONSTRAINT chk_title_metadata_cache_provider CHECK (provider IN ('tmdb', 'anilist')),
+    CONSTRAINT chk_title_metadata_cache_type CHECK (title_type IN ('movie', 'tv', 'anime')),
+    CONSTRAINT chk_title_metadata_cache_status CHECK (status IN ('released', 'completed', 'airing', 'upcoming', 'cancelled', 'hiatus', 'unknown'))
+);
+
+CREATE INDEX idx_metadata_cache_lookup ON title_metadata_cache (provider, provider_id, title_type);
+CREATE INDEX idx_metadata_cache_status ON title_metadata_cache (status) WHERE status IN ('airing', 'upcoming');
+CREATE INDEX idx_metadata_cache_next_airing ON title_metadata_cache (next_airing_at) WHERE next_airing_at IS NOT NULL;
 
 ------------------------------------------------------------
 -- USER FEATURES DOMAIN
@@ -284,6 +327,8 @@ DROP TABLE IF EXISTS notification_preferences;
 DROP TABLE IF EXISTS watchlist;
 DROP TABLE IF EXISTS blocked_titles;
 DROP TABLE IF EXISTS feedback;
+DROP TABLE IF EXISTS title_metadata_cache;
+DROP TABLE IF EXISTS taste_quiz_responses;
 DROP TABLE IF EXISTS user_preferences;
 DROP TABLE IF EXISTS watch_history;
 DROP TABLE IF EXISTS title_provider_ids;

@@ -9,6 +9,8 @@ import (
 var (
 	ErrTitleNotFound             = errors.New("title not found")
 	ErrInvalidTitleType          = errors.New("invalid title type")
+	ErrTitleTypeRequired         = errors.New("title type is required")
+	ErrAmbiguousProviderID       = errors.New("provider ID is ambiguous without a title type")
 	ErrProviderIDNotFound        = errors.New("provider ID not found")
 	ErrExternalAPINotImplemented = errors.New("external API resolution not implemented yet")
 	ErrExternalAPIFailed         = errors.New("external API request failed")
@@ -59,6 +61,7 @@ type ProviderIDMapping struct {
 	ID            string    `json:"id"`
 	Provider      string    `json:"provider"`
 	ProviderID    string    `json:"provider_id"`
+	TitleType     string    `json:"title_type"`
 	ProviderURL   *string   `json:"provider_url,omitempty"`
 	ProviderTitle *string   `json:"provider_title,omitempty"`
 	Confidence    float32   `json:"confidence"`

@@ -165,15 +165,6 @@ func main() {
 	// Stream producer (NoOp for now - real Redis Streams implementation is POST-MVP)
 	streamProducer := stream.NewNoopProducer()
 
-	// Entities service (title management)
-	entitiesService := entities.NewService(queries)
-	entitiesHandler := entities.NewHandler(entitiesService)
-
-	// Watch history service (with entities adapter)
-	entitiesAdapter := &entitiesAdapter{svc: entitiesService}
-	watchHistoryService := watchhistory.NewService(queries, entitiesAdapter, streamProducer)
-	watchHistoryHandler := watchhistory.NewHandler(watchHistoryService)
-
 	// Initialize TMDB client with caching
 	tmdbAPIKey := env.GetString("TMDB_API_KEY", "")
 	tmdbClient := tmdb.NewClient(tmdbAPIKey, logger)
@@ -195,6 +186,15 @@ func main() {
 	// Initialize AniList client
 	anilistClient := anilist.NewClient(logger)
 	cachedAniListClient := anilist.NewCachedClient(anilistClient, redisClient, logger)
+
+	// Entities service (title management)
+	entitiesService := entities.NewService(queries, cachedAniListClient, cachedTMDBClient)
+	entitiesHandler := entities.NewHandler(entitiesService)
+
+	// Watch history service (with entities adapter)
+	entitiesAdapter := &entitiesAdapter{svc: entitiesService}
+	watchHistoryService := watchhistory.NewService(queries, entitiesAdapter, streamProducer)
+	watchHistoryHandler := watchhistory.NewHandler(watchHistoryService)
 
 	// Onboarding service and handler
 	onboardingService := onboarding.NewService(queries, cachedTMDBClient, cachedAniListClient, logger)

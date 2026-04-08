@@ -20,7 +20,7 @@ type UpdateProgressBody struct {
 // HistoryFilters - query filters for history
 type HistoryFilters struct {
 	Status *string
-	Type   *string // anime, movie, tv_show
+	Type   *string // anime, movie, series
 	Limit  int32
 	Offset int32
 }

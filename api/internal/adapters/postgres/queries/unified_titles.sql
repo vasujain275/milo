@@ -34,6 +34,10 @@ UPDATE unified_titles SET
 WHERE id = $1
 RETURNING *;
 
+-- name: DeleteUnifiedTitle :exec
+DELETE FROM unified_titles
+WHERE id = $1;
+
 -- name: ListRecentTitles :many
 SELECT * FROM unified_titles
 ORDER BY created_at DESC

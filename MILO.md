@@ -1,7 +1,7 @@
 # Milo — Product Specification
 
 **Version:** 0.1 (MVP)
-**Status:** Pre-development
+**Status:** MVP scope in active implementation
 **Platform:** Android (mobile-first — iOS post-v1)
 
 ---
@@ -11,6 +11,8 @@
 Milo is a conversational AI agent for people who watch across anime and western media. It understands taste, remembers preferences across sessions, and explains recommendations in plain language. Milo is not a tracking app with an AI feature — it is an agent-first product where conversation is the primary surface and every other view is a supporting context.
 
 The core hypothesis: if recommendation and discovery are agent-first, with durable memory and real-time provider integration, users will trust and return to Milo as a daily companion rather than a one-off lookup tool.
+
+This document is the product spec, not a claim that every feature below is fully implemented in the repo today. It describes the intended MVP behavior and product boundaries that the current codebase is moving toward.
 
 ---
 
@@ -145,6 +147,7 @@ Every recommendation includes a short rationale — source of suggestion, which 
 - Server-side cache-aside: Redis (hot cache) → PostgreSQL (canonical normalized title records + bounded provider snapshots) → Provider API
 - AniList handles ALL anime metadata requests
 - TMDb handles ALL western content (movies, TV shows) metadata requests
+- Provider cache identity is type-aware to avoid TMDb movie/TV ID collisions
 - Cache-aside pattern with async Redis warming and request coalescing
 - Milo persists only the subset of provider metadata needed for product surfaces and touched titles; it does not mirror provider catalogs
 - Discover and onboarding prewarm only small ranked sets, not bulk provider inventories
@@ -156,7 +159,7 @@ Every recommendation includes a short rationale — source of suggestion, which 
 - Western-only users skip AniList and see western-only content throughout the app
 - Can connect AniList later in settings to unlock anime features
 
-**Entity resolution:** Trakt history entries are enriched with TMDb metadata using the TMDb ID Trakt exposes natively. AniList entries use AniList metadata directly. Milo maintains an internal unified title ID bridging AniList ID, TMDb ID, and Trakt slug to deduplicate titles that may appear across sources (e.g. a Studio Ghibli film on both AniList and Trakt). AniList metadata wins for any title with an AniList ID.
+**Entity resolution:** Trakt history entries are enriched with TMDb metadata using provider IDs Trakt exposes natively. AniList entries use AniList metadata directly. Milo maintains an internal unified title ID plus type-aware provider mappings to deduplicate titles across AniList, TMDb, and Trakt. AniList metadata wins for any title with an AniList ID.
 
 ---
 

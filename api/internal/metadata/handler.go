@@ -2,6 +2,7 @@ package metadata
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
@@ -26,8 +27,14 @@ func (h *Handler) GetMetadata(w http.ResponseWriter, r *http.Request) {
 	provider := chi.URLParam(r, "provider")
 	id := chi.URLParam(r, "id")
 
-	metadata, err := h.service.GetMetadata(r.Context(), provider, id)
+	titleType := r.URL.Query().Get("title_type")
+
+	metadata, err := h.service.GetMetadata(r.Context(), provider, id, titleType)
 	if err != nil {
+		if errors.Is(err, ErrInvalidProvider) || errors.Is(err, ErrInvalidTitleType) {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
 		h.logger.Error("Failed to get metadata", "error", err)
 		http.Error(w, "Failed to get metadata", http.StatusInternalServerError)
 		return

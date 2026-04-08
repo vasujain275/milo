@@ -13,31 +13,33 @@ import (
 
 const deleteCachedMetadata = `-- name: DeleteCachedMetadata :exec
 DELETE FROM title_metadata_cache
-WHERE provider = $1 AND provider_id = $2
+WHERE provider = $1 AND provider_id = $2 AND title_type = $3
 `
 
 type DeleteCachedMetadataParams struct {
 	Provider   string `json:"provider"`
 	ProviderID string `json:"provider_id"`
+	TitleType  string `json:"title_type"`
 }
 
 func (q *Queries) DeleteCachedMetadata(ctx context.Context, arg DeleteCachedMetadataParams) error {
-	_, err := q.db.Exec(ctx, deleteCachedMetadata, arg.Provider, arg.ProviderID)
+	_, err := q.db.Exec(ctx, deleteCachedMetadata, arg.Provider, arg.ProviderID, arg.TitleType)
 	return err
 }
 
 const getCachedMetadata = `-- name: GetCachedMetadata :one
 SELECT id, provider, provider_id, title_type, payload, status, next_airing_at, fetched_at, created_at, updated_at FROM title_metadata_cache
-WHERE provider = $1 AND provider_id = $2
+WHERE provider = $1 AND provider_id = $2 AND title_type = $3
 `
 
 type GetCachedMetadataParams struct {
 	Provider   string `json:"provider"`
 	ProviderID string `json:"provider_id"`
+	TitleType  string `json:"title_type"`
 }
 
 func (q *Queries) GetCachedMetadata(ctx context.Context, arg GetCachedMetadataParams) (TitleMetadataCache, error) {
-	row := q.db.QueryRow(ctx, getCachedMetadata, arg.Provider, arg.ProviderID)
+	row := q.db.QueryRow(ctx, getCachedMetadata, arg.Provider, arg.ProviderID, arg.TitleType)
 	var i TitleMetadataCache
 	err := row.Scan(
 		&i.ID,
@@ -54,53 +56,14 @@ func (q *Queries) GetCachedMetadata(ctx context.Context, arg GetCachedMetadataPa
 	return i, err
 }
 
-const getCachedMetadataBatch = `-- name: GetCachedMetadataBatch :many
-SELECT id, provider, provider_id, title_type, payload, status, next_airing_at, fetched_at, created_at, updated_at FROM title_metadata_cache
-WHERE (provider, provider_id) IN (
-    SELECT unnest($1::text[]), unnest($2::text[])
-)
-`
-
-type GetCachedMetadataBatchParams struct {
-	Column1 []string `json:"column_1"`
-	Column2 []string `json:"column_2"`
-}
-
-func (q *Queries) GetCachedMetadataBatch(ctx context.Context, arg GetCachedMetadataBatchParams) ([]TitleMetadataCache, error) {
-	rows, err := q.db.Query(ctx, getCachedMetadataBatch, arg.Column1, arg.Column2)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []TitleMetadataCache{}
-	for rows.Next() {
-		var i TitleMetadataCache
-		if err := rows.Scan(
-			&i.ID,
-			&i.Provider,
-			&i.ProviderID,
-			&i.TitleType,
-			&i.Payload,
-			&i.Status,
-			&i.NextAiringAt,
-			&i.FetchedAt,
-			&i.CreatedAt,
-			&i.UpdatedAt,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const getStaleAiringMetadata = `-- name: GetStaleAiringMetadata :many
 SELECT id, provider, provider_id, title_type, payload, status, next_airing_at, fetched_at, created_at, updated_at FROM title_metadata_cache
 WHERE status IN ('airing', 'upcoming')
-  AND (next_airing_at IS NULL OR next_airing_at < NOW())
+  AND (
+    (next_airing_at IS NOT NULL AND next_airing_at < NOW())
+    OR (status = 'airing' AND next_airing_at IS NULL AND fetched_at < NOW() - INTERVAL '24 hours')
+    OR (status = 'upcoming' AND next_airing_at IS NULL AND fetched_at < NOW() - INTERVAL '7 days')
+  )
 LIMIT $1
 `
 
@@ -141,9 +104,8 @@ INSERT INTO title_metadata_cache (
 ) VALUES (
     $1, $2, $3, $4, $5, $6, NOW()
 )
-ON CONFLICT (provider, provider_id) DO UPDATE SET
+ON CONFLICT (provider, provider_id, title_type) DO UPDATE SET
     payload = EXCLUDED.payload,
-    title_type = EXCLUDED.title_type,
     status = EXCLUDED.status,
     next_airing_at = EXCLUDED.next_airing_at,
     fetched_at = NOW(),

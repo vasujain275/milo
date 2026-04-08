@@ -95,14 +95,23 @@ func (h *Handler) CreateTitle(w http.ResponseWriter, r *http.Request) {
 // GetOrCreateByProviderID handles GET /entities/titles/provider/{provider}/{id}
 func (h *Handler) GetOrCreateByProviderID(w http.ResponseWriter, r *http.Request) {
 	provider := chi.URLParam(r, "provider")
-	providerID := chi.URLParam(r, "id")
+	providerID := chi.URLParam(r, "provider_id")
+	titleTypeParam := r.URL.Query().Get("type")
+	if titleTypeParam == "" {
+		titleTypeParam = r.URL.Query().Get("title_type")
+	}
 
 	if provider == "" || providerID == "" {
 		utils.WriteError(w, http.StatusBadRequest, "Missing provider or provider ID")
 		return
 	}
 
-	title, err := h.service.GetOrCreateTitleByProviderID(r.Context(), provider, providerID)
+	var titleType *string
+	if titleTypeParam != "" {
+		titleType = &titleTypeParam
+	}
+
+	title, err := h.service.GetOrCreateTitleByProviderID(r.Context(), provider, providerID, titleType)
 	if err != nil {
 		h.handleError(w, r, err)
 		return
@@ -118,6 +127,10 @@ func (h *Handler) handleError(w http.ResponseWriter, r *http.Request, err error)
 		utils.WriteError(w, http.StatusNotFound, "Title not found")
 	case errors.Is(err, ErrInvalidTitleType):
 		utils.WriteError(w, http.StatusBadRequest, "Invalid title type. Must be 'anime', 'movie', or 'series'")
+	case errors.Is(err, ErrTitleTypeRequired):
+		utils.WriteError(w, http.StatusBadRequest, "Title type is required for this provider lookup")
+	case errors.Is(err, ErrAmbiguousProviderID):
+		utils.WriteError(w, http.StatusBadRequest, "Provider ID is ambiguous without a title type")
 	case errors.Is(err, ErrProviderIDNotFound):
 		utils.WriteError(w, http.StatusNotFound, "Provider ID not found")
 	case errors.Is(err, ErrExternalAPINotImplemented):

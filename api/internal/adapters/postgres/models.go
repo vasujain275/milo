@@ -140,6 +140,7 @@ type TitleProviderID struct {
 	UnifiedTitleID pgtype.UUID        `json:"unified_title_id"`
 	Provider       string             `json:"provider"`
 	ProviderID     string             `json:"provider_id"`
+	TitleType      string             `json:"title_type"`
 	ProviderUrl    pgtype.Text        `json:"provider_url"`
 	ProviderTitle  pgtype.Text        `json:"provider_title"`
 	Confidence     float32            `json:"confidence"`
