@@ -14,6 +14,7 @@ import (
 	"github.com/vasujain275/milo/internal/logging"
 	"github.com/vasujain275/milo/internal/metadata"
 	"github.com/vasujain275/milo/internal/onboarding"
+	"github.com/vasujain275/milo/internal/profile"
 	"github.com/vasujain275/milo/internal/providers"
 	"github.com/vasujain275/milo/internal/utils"
 	"github.com/vasujain275/milo/internal/watchhistory"
@@ -27,6 +28,7 @@ type API struct {
 	authHandler         *auth.Handler
 	authMiddleware      *auth.Middleware
 	providerHandler     *providers.Handler
+	profileHandler      *profile.Handler
 	entitiesHandler     *entities.Handler
 	watchHistoryHandler *watchhistory.Handler
 	onboardingHandler   *onboarding.Handler
@@ -42,6 +44,7 @@ func NewAPI(
 	authHandler *auth.Handler,
 	authMiddleware *auth.Middleware,
 	providerHandler *providers.Handler,
+	profileHandler *profile.Handler,
 	entitiesHandler *entities.Handler,
 	watchHistoryHandler *watchhistory.Handler,
 	onboardingHandler *onboarding.Handler,
@@ -54,6 +57,7 @@ func NewAPI(
 		authHandler:         authHandler,
 		authMiddleware:      authMiddleware,
 		providerHandler:     providerHandler,
+		profileHandler:      profileHandler,
 		entitiesHandler:     entitiesHandler,
 		watchHistoryHandler: watchHistoryHandler,
 		onboardingHandler:   onboardingHandler,
@@ -163,6 +167,12 @@ func (a *API) setupRouter() {
 		r.Route("/metadata", func(r chi.Router) {
 			r.Use(a.authMiddleware.RequireAuth)
 			r.Get("/{provider}/{id}", a.metadataHandler.GetMetadata)
+		})
+
+		// Profile route
+		r.Group(func(r chi.Router) {
+			r.Use(a.authMiddleware.RequireAuth)
+			r.Get("/profile", a.profileHandler.GetProfile)
 		})
 
 		// Protected routes (to be implemented)

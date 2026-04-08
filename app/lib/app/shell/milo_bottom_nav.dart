@@ -60,30 +60,33 @@ class MiloBottomNav extends StatelessWidget {
     final bottomPadding = MediaQuery.paddingOf(context).bottom;
 
     return Padding(
-      padding: EdgeInsets.only(bottom: bottomPadding),
-      child: ClipRect(
+      padding: EdgeInsets.only(
+        bottom: bottomPadding == 0 ? 24.0 : bottomPadding + 12.0,
+        left: 24.0,
+        right: 24.0,
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(36.0),
         child: BackdropFilter(
           filter: ImageFilter.blur(sigmaX: blurSigma, sigmaY: blurSigma),
           child: Container(
             height: barHeight,
             decoration: BoxDecoration(
               color: MiloColors.surfaceContainerLow.withValues(alpha: 0.70),
-              border: Border(
-                top: BorderSide(
-                  color: MiloColors.outlineVariant.withValues(alpha: 0.12),
-                  width: 1,
-                ),
+              border: Border.all(
+                color: MiloColors.outlineVariant.withValues(alpha: 0.12),
+                width: 1,
               ),
+              borderRadius: BorderRadius.circular(36.0),
             ),
             child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
               children: [
                 for (int i = 0; i < kNavTabs.length; i++)
-                  Expanded(
-                    child: _NavItem(
-                      tab: kNavTabs[i],
-                      isSelected: i == currentIndex,
-                      onTap: () => onTap(i),
-                    ),
+                  _NavItem(
+                    tab: kNavTabs[i],
+                    isSelected: i == currentIndex,
+                    onTap: () => onTap(i),
                   ),
               ],
             ),
@@ -107,25 +110,26 @@ class _NavItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Semantics(
-      label: '${tab.label} tab${isSelected ? ", selected" : ""}',
-      button: true,
-      selected: isSelected,
-      child: GestureDetector(
-        onTap: onTap,
-        behavior: HitTestBehavior.opaque,
-        child: Center(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              _AnimatedIcon(
-                regularIcon: tab.regularIcon,
-                duotoneIcon: tab.duotoneIcon,
-                isSelected: isSelected,
-              ),
-              const SizedBox(height: 4),
-              _Label(text: tab.label, isSelected: isSelected),
-            ],
+    return Tooltip(
+      message: tab.label,
+      preferBelow: false,
+      child: Semantics(
+        label: '${tab.label} tab${isSelected ? ", selected" : ""}',
+        button: true,
+        selected: isSelected,
+        child: GestureDetector(
+          onTap: onTap,
+          behavior: HitTestBehavior.opaque,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: 16.0,
+              vertical: 12.0,
+            ),
+            child: _AnimatedIcon(
+              regularIcon: tab.regularIcon,
+              duotoneIcon: tab.duotoneIcon,
+              isSelected: isSelected,
+            ),
           ),
         ),
       ),
@@ -159,32 +163,6 @@ class _AnimatedIcon extends StatelessWidget {
         size: 26,
         color: color,
       ),
-    );
-  }
-}
-
-class _Label extends StatelessWidget {
-  const _Label({required this.text, required this.isSelected});
-
-  final String text;
-  final bool isSelected;
-
-  @override
-  Widget build(BuildContext context) {
-    final color = isSelected
-        ? MiloColors.primary
-        : MiloColors.onSurfaceVariant.withValues(alpha: 0.5);
-
-    return AnimatedDefaultTextStyle(
-      duration: const Duration(milliseconds: 250),
-      style: TextStyle(
-        fontFamily: 'Inter',
-        fontSize: 12,
-        fontWeight: FontWeight.w500,
-        letterSpacing: 0.24,
-        color: color,
-      ),
-      child: Text(text),
     );
   }
 }

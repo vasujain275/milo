@@ -1,7 +1,7 @@
 # 02-Home: Main App Dashboard & Tab Navigation
 
 **Version:** 0.1 (MVP)  
-**Status:** Not Implemented  
+**Status:** Partial Slice Implemented  
 **Last Updated:** April 2026
 
 ---
@@ -12,10 +12,10 @@ The home/dashboard area comprises the 4-tab main app structure that users access
 
 **The 4-Tab Structure:**
 
-1. **Discover Tab** (Index 0) — Curated recommendations in Milo-narrated carousels
+1. **Discover Tab** (Index 0) — Deferred for now
 2. **Chat Tab** (Index 1) — Primary conversational interface with Milo *(Default home screen)*
-3. **Library Tab** (Index 2) — User's watch history and tracked titles
-4. **Profile Tab** (Index 3) — User settings, taste memory, and provider connections
+3. **Library Tab** (Index 2) — Left out of active scope for now
+4. **Profile Tab** (Index 3) — Real backend-backed user/profile surface in progress
 
 **Shared Chrome:**
 - All tabs share the **MiloTopBar** (wordmark + connection status dot)
@@ -31,25 +31,28 @@ The home/dashboard area comprises the 4-tab main app structure that users access
 
 | Screen | Status | Notes |
 |--------|--------|-------|
-| **Main Shell** | ❌ Not implemented | See `00-layout/MAIN_SHELL.md` for full spec |
-| **Chat Tab** | ❌ Not implemented | Primary Milo conversation interface |
-| **Discover Tab** | ❌ Not implemented | Curated carousels with Milo narration |
-| **Library Tab** | ❌ Not implemented | Watch history grid with filters |
-| **Profile Tab** | ❌ Not implemented | Settings & provider management |
-| **Title Detail Sheet** | ❌ Not implemented | Bottom sheet modal (peek + expand) |
-| **Search (Discover/Library)** | ❌ Not implemented | Inline search with results list |
+| **Main Shell** | ✅ Implemented | Shared shell is already in place |
+| **Chat Tab** | 🟡 Bounded slice implemented | Seeded single-thread chat surface |
+| **Discover Tab** | ⏸ Deferred | Not in active scope |
+| **Library Tab** | ⏸ Deferred | Not in active scope |
+| **Profile Tab** | 🟡 Backend-backed slice in progress | Real `/api/v1/profile` data + provider actions |
+| **Title Detail Sheet** | ⏸ Deferred | Omitted from this pass |
+| **Search** | ⏸ Deferred | Omitted from this pass |
 
 **Current State:**
-- Only a placeholder `DashboardScreen` exists at `app/lib/features/dashboard/presentation/dashboard_screen.dart`
-- No tab navigation implemented
-- No shared chrome (top bar, bottom nav) implemented
-- No feature-specific screens exist
+- Chat route now resolves to `app/lib/features/chat/presentation/chat_screen.dart`
+- Chat remains the only active content slice outside profile
+- Profile is wired to the real backend aggregator endpoint
+- Milo assistant text is bubbleless editorial copy on the dark surface
+- The slice shows a single ongoing seeded conversation
+- Recommendation and graph artifacts are rendered with built-in Flutter widgets
+- No SSE, persistence, or search/title-detail work is included yet
 
 ---
 
-## 3. File Structure (Target)
+## 3. File Structure (Reference Only)
 
-The home area is organized by feature, with each tab having its own module:
+The home area is organized by feature, but only the Chat and Profile slices are active in this pass. Discover, Library, Search, and title detail remain deferred.
 
 ```
 app/lib/features/
@@ -57,14 +60,9 @@ app/lib/features/
 │   ├── presentation/
 │   │   └── chat_screen.dart            # Main chat interface
 │   ├── widgets/
-│   │   ├── message_bubble.dart         # User & assistant message bubbles
-│   │   ├── recommendation_card.dart    # Inline title recommendations
-│   │   ├── graph_snippet.dart          # Knowledge graph context cards
-│   │   └── chat_input_bar.dart         # Bottom text input + send button
-│   ├── domain/
-│   │   └── message_models.dart         # Message, RecommendationCard models
+│   │   └── chat_widgets.dart           # Bubbleless Milo text + cards + composer
 │   └── data/
-│       └── chat_repository.dart        # SSE streaming, message persistence
+│       └── fake_chat_repository.dart   # Seeded conversation + fake boundary
 │
 ├── discover/                       # Discover Tab
 │   ├── presentation/
@@ -153,33 +151,9 @@ These components are reusable across multiple tabs and should be built once:
 - **LibraryTitleCard** — Adds status badge (top-left) + progress bar (bottom)
 - **RecommendationCard** — Horizontal layout with rationale text
 
-### SearchBar Component
-
-**Usage:** Discover, Library
-
-**Specifications:**
-- **Height:** 48px
-- **Background:** `surfaceContainerHigh` (`#262626`)
-- **Corner Radius:** 24px
-- **Padding:** 16px horizontal
-- **Contents:**
-  - Search icon (left, `onSurfaceVariant` @ 50%, 20px)
-  - Placeholder: "Search titles..." (Inter Regular 15px)
-  - Clear button (right, X icon, appears when text present)
-- **Focus state:**
-  - Border: `primary` @ 60%, 1.5px
-  - Background: `surfaceContainerHighest`
-- **Behavior:** Opens inline search results overlay
-
 ### PullToRefreshWrapper
 
-**Usage:** Discover, Library, Chat
-
-**Specifications:**
-- Wraps scrollable content
-- iOS-style bounce overscroll
-- `primary` color refresh indicator
-- Triggers data refresh on pull
+**Usage:** Deferred with search and other tab work
 
 ---
 
@@ -255,23 +229,13 @@ All home screens use **Riverpod** for state management. Key providers needed:
 ### Chat Providers
 
 ```dart
-// Chat messages (persistent + streaming)
-final chatMessagesProvider = StateNotifierProvider<ChatNotifier, List<Message>>(...);
-
-// Current streaming message (SSE)
-final streamingMessageProvider = StateProvider<Message?>(...);
-
-// Chat input text
-final chatInputProvider = StateProvider<String>(...);
-
-// Send message action
-final sendMessageProvider = Provider<Future<void> Function(String)>(...);
+final chatRepositoryProvider = Provider<ChatRepository>((ref) => FakeChatRepository());
+final chatControllerProvider = StateNotifierProvider<ChatController, ChatState>(...);
 ```
 
 **States:**
-- `List<Message>` → Display all messages in chat list
-- `Message?` (streaming) → Show typing indicator + partial content
-- `String` → Input field state
+- `List<ChatMessage>` → Display the seeded conversation and new user messages
+- `bool isLoading` → Simple initial load flag; no streaming state yet
 
 ### Discover Providers
 
@@ -326,9 +290,8 @@ final connectedProvidersProvider = StateNotifierProvider<ConnectedProvidersNotif
 ```
 
 **States:**
-- `UserProfile` → Avatar, name, email, preferences
-- `TasteMemory` → Categories (genres, themes, pacing, creators, dislikes)
-- `List<Provider>` → Connection status for each provider
+- `ProfileResponse` → User header, taste memory, and provider map from `/api/v1/profile`
+- `ProviderConnectionsState` → Connection status used by provider actions
 
 ### Tab State (Navigation)
 

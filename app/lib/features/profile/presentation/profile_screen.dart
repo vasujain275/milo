@@ -4,330 +4,427 @@ import 'package:flutter_svg/flutter_svg.dart';
 import 'package:go_router/go_router.dart';
 import 'package:milo/app/providers.dart';
 import 'package:milo/app/theme/colors.dart';
-import 'package:milo/core/auth/auth_state.dart';
+import '../data/profile_models.dart';
 
-/// Profile screen with provider connections and settings
 class ProfileScreen extends ConsumerWidget {
   const ProfileScreen({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final authState = ref.watch(authProvider);
+    final profileAsync = ref.watch(profileScreenProvider);
     final connectionsAsync = ref.watch(providerConnectionsProvider);
 
     return Scaffold(
       backgroundColor: MiloColors.surface,
       body: SafeArea(
-        child: CustomScrollView(
-          slivers: [
-            // Header
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(24, 32, 24, 24),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Profile',
-                      style: TextStyle(
-                        fontFamily: 'Manrope',
-                        fontSize: 28,
-                        fontWeight: FontWeight.w700,
-                        color: MiloColors.onSurface,
-                        letterSpacing: -0.5,
-                      ),
+        child: RefreshIndicator(
+          color: MiloColors.primary,
+          onRefresh: () async {
+            await ref.read(profileScreenProvider.notifier).refresh();
+            await ref.read(providerConnectionsProvider.notifier).refresh();
+          },
+          child: CustomScrollView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            slivers: [
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(24, 32, 24, 20),
+                  child: profileAsync.when(
+                    data: (state) {
+                      final profile = state.profile;
+                      if (profile == null) return const SizedBox.shrink();
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text('Profile', style: _titleStyle()),
+                          const SizedBox(height: 12),
+                          _UserHeader(
+                            name: profile.user.name,
+                            email: profile.user.email,
+                          ),
+                        ],
+                      );
+                    },
+                    loading: () => Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('Profile', style: _titleStyle()),
+                        const SizedBox(height: 16),
+                        const LinearProgressIndicator(minHeight: 2),
+                      ],
                     ),
-                    const SizedBox(height: 8),
-                    authState.when(
-                      data: (auth) => auth is Authenticated
-                          ? Text(
-                              auth.user.email ?? 'Signed in',
-                              style: TextStyle(
-                                fontFamily: 'Inter',
-                                fontSize: 14,
-                                color: MiloColors.onSurfaceVariant,
-                              ),
-                            )
-                          : const SizedBox.shrink(),
-                      loading: () => const SizedBox.shrink(),
-                      error: (_, _) => const SizedBox.shrink(),
+                    error: (error, _) => Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('Profile', style: _titleStyle()),
+                        const SizedBox(height: 12),
+                        Text(
+                          'Failed to load profile',
+                          style: _bodyStyle(color: MiloColors.onSurfaceVariant),
+                        ),
+                        const SizedBox(height: 8),
+                        TextButton(
+                          onPressed: () => ref
+                              .read(profileScreenProvider.notifier)
+                              .refresh(),
+                          child: const Text('Retry'),
+                        ),
+                      ],
                     ),
-                  ],
-                ),
-              ),
-            ),
-
-            // Connected Services Section
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(24, 16, 24, 12),
-                child: Text(
-                  'CONNECTED SERVICES',
-                  style: TextStyle(
-                    fontFamily: 'Inter',
-                    fontSize: 11,
-                    fontWeight: FontWeight.w600,
-                    color: MiloColors.onSurfaceVariant,
-                    letterSpacing: 1.5,
                   ),
                 ),
               ),
-            ),
-
-            // Provider Cards
-            SliverToBoxAdapter(
-              child: connectionsAsync.when(
-                data: (connections) => Padding(
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(24, 48, 24, 16),
+                  child: Text('TASTE MEMORY', style: _sectionStyle()),
+                ),
+              ),
+              SliverToBoxAdapter(
+                child: Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 24),
-                  child: Column(
-                    children: [
-                      _ProviderCard(
-                        name: 'AniList',
-                        description: 'Anime watch history & ratings',
-                        iconAsset: 'assets/icons/anilist.svg',
-                        brandColor: const Color(0xFF3DB4F2),
-                        isConnected: connections.isConnected('anilist'),
-                        onTap: () =>
-                            context.push('/anilist-connect?from=profile'),
+                  child: profileAsync.when(
+                    data: (state) => _TasteMemorySection(
+                      categories:
+                          state.profile?.tasteMemory.categories ?? const [],
+                    ),
+                    loading: () => const _SectionCard(
+                      child: Padding(
+                        padding: EdgeInsets.all(24),
+                        child: Center(child: CircularProgressIndicator()),
                       ),
-                      const SizedBox(height: 12),
-                      _ProviderCard(
-                        name: 'Trakt',
-                        description: 'Movies & TV watch history',
-                        iconAsset: 'assets/icons/trakt.svg',
-                        brandColor: const Color(0xFFA855F7),
-                        isConnected: connections.isConnected('trakt'),
-                        onTap: () => context.push('/trakt-connect'),
+                    ),
+                    error: (_, _) => const _SectionCard(
+                      child: Padding(
+                        padding: EdgeInsets.all(24),
+                        child: Text('Taste memory unavailable'),
                       ),
-                    ],
-                  ),
-                ),
-                loading: () => const Center(
-                  child: Padding(
-                    padding: EdgeInsets.all(24),
-                    child: CircularProgressIndicator(),
-                  ),
-                ),
-                error: (e, _) => Padding(
-                  padding: const EdgeInsets.all(24),
-                  child: Text(
-                    'Failed to load connections',
-                    style: TextStyle(color: MiloColors.onSurfaceVariant),
+                    ),
                   ),
                 ),
               ),
-            ),
-
-            // Account Section
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(24, 32, 24, 12),
-                child: Text(
-                  'ACCOUNT',
-                  style: TextStyle(
-                    fontFamily: 'Inter',
-                    fontSize: 11,
-                    fontWeight: FontWeight.w600,
-                    color: MiloColors.onSurfaceVariant,
-                    letterSpacing: 1.5,
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(24, 48, 24, 16),
+                  child: Text('CONNECTED SERVICES', style: _sectionStyle()),
+                ),
+              ),
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 24),
+                  child: connectionsAsync.when(
+                    data: (connections) {
+                      final profileConnections =
+                          profileAsync.valueOrNull?.profile?.providers ??
+                          const {};
+                      return Column(
+                        children: [
+                          _ProviderCard(
+                            name: 'AniList',
+                            description: 'Anime history & ratings',
+                            iconAsset: 'assets/icons/anilist.svg',
+                            brandColor: const Color(0xFF3DB4F2),
+                            isConnected:
+                                profileConnections['anilist']?.connected ??
+                                connections.isConnected('anilist'),
+                            username:
+                                profileConnections['anilist']?.username ??
+                                connections.connections
+                                    .where((c) => c.provider == 'anilist')
+                                    .map((c) => c.username)
+                                    .firstOrNull,
+                            onTap: () =>
+                                context.push('/anilist-connect?from=profile'),
+                          ),
+                          const SizedBox(height: 12),
+                          _ProviderCard(
+                            name: 'Trakt',
+                            description: 'Movies & TV history',
+                            iconAsset: 'assets/icons/trakt.svg',
+                            brandColor: const Color(0xFFA855F7),
+                            isConnected:
+                                profileConnections['trakt']?.connected ??
+                                connections.isConnected('trakt'),
+                            username:
+                                profileConnections['trakt']?.username ??
+                                connections.connections
+                                    .where((c) => c.provider == 'trakt')
+                                    .map((c) => c.username)
+                                    .firstOrNull,
+                            onTap: () => context.push('/trakt-connect'),
+                          ),
+                        ],
+                      );
+                    },
+                    loading: () => const _SectionCard(
+                      child: Padding(
+                        padding: EdgeInsets.all(24),
+                        child: Center(child: CircularProgressIndicator()),
+                      ),
+                    ),
+                    error: (e, _) => _SectionCard(
+                      child: Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: Text(
+                          'Failed to load connections',
+                          style: _bodyStyle(color: MiloColors.onSurfaceVariant),
+                        ),
+                      ),
+                    ),
                   ),
                 ),
               ),
-            ),
-
-            // Sign Out Button
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 24),
-                child: _ActionCard(
-                  icon: Icons.logout_rounded,
-                  label: 'Sign Out',
-                  color: MiloColors.error,
-                  onTap: () async {
-                    await ref.read(authProvider.notifier).signOut();
-                    if (context.mounted) {
-                      context.go('/');
-                    }
-                  },
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(24, 48, 24, 16),
+                  child: Text('ACCOUNT', style: _sectionStyle()),
                 ),
               ),
-            ),
-
-            // Bottom padding
-            const SliverToBoxAdapter(child: SizedBox(height: 100)),
-          ],
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 24),
+                  child: _SectionCard(
+                    child: ListTile(
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+                      leading: const Icon(
+                        Icons.logout_rounded,
+                        color: MiloColors.error,
+                      ),
+                      title: const Text(
+                        'Sign Out',
+                        style: TextStyle(color: MiloColors.error),
+                      ),
+                      onTap: () async {
+                        await ref.read(authProvider.notifier).signOut();
+                        if (context.mounted) context.go('/');
+                      },
+                    ),
+                  ),
+                ),
+              ),
+              const SliverToBoxAdapter(child: SizedBox(height: 100)),
+            ],
+          ),
         ),
       ),
     );
   }
 }
 
-/// Provider connection card
+TextStyle _titleStyle() => const TextStyle(
+  fontFamily: 'Manrope',
+  fontSize: 28,
+  fontWeight: FontWeight.w700,
+  color: MiloColors.onSurface,
+  letterSpacing: 1.4,
+);
+TextStyle _sectionStyle() => const TextStyle(
+  fontFamily: 'Inter',
+  fontSize: 11,
+  fontWeight: FontWeight.w600,
+  color: MiloColors.onSurfaceVariant,
+  letterSpacing: 1.5,
+);
+TextStyle _bodyStyle({required Color color}) =>
+    TextStyle(fontFamily: 'Inter', fontSize: 14, color: color);
+
+class _UserHeader extends StatelessWidget {
+  final String name;
+  final String? email;
+  const _UserHeader({required this.name, required this.email});
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.all(16),
+    decoration: BoxDecoration(
+      color: MiloColors.surfaceContainerLow,
+      borderRadius: BorderRadius.circular(4),
+    ),
+    child: Row(
+      children: [
+        CircleAvatar(
+          radius: 24,
+          backgroundColor: MiloColors.primary.withValues(alpha: 0.16),
+          child: Text(
+            name.isNotEmpty ? name[0].toUpperCase() : '?',
+            style: const TextStyle(
+              color: MiloColors.onSurface,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ),
+        const SizedBox(width: 14),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                name,
+                style: const TextStyle(
+                  fontFamily: 'Inter',
+                  fontSize: 16,
+                  fontWeight: FontWeight.w600,
+                  color: MiloColors.onSurface,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                email ?? 'Signed in',
+                style: const TextStyle(
+                  fontFamily: 'Inter',
+                  fontSize: 12,
+                  color: MiloColors.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+class _SectionCard extends StatelessWidget {
+  final Widget child;
+  const _SectionCard({required this.child});
+  @override
+  Widget build(BuildContext context) => Container(
+    decoration: BoxDecoration(
+      color: MiloColors.surfaceContainerLow,
+      borderRadius: BorderRadius.circular(4),
+    ),
+    child: child,
+  );
+}
+
+class _TasteMemorySection extends StatelessWidget {
+  final List<ProfileTasteCategory> categories;
+  const _TasteMemorySection({required this.categories});
+  @override
+  Widget build(BuildContext context) {
+    if (categories.isEmpty) {
+      return const _SectionCard(
+        child: Padding(
+          padding: EdgeInsets.all(16),
+          child: Text('No taste memory yet'),
+        ),
+      );
+    }
+    return _SectionCard(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: categories.map((category) {
+            final label = category.label;
+            final items = category.items;
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    label,
+                    style: const TextStyle(
+                      fontFamily: 'Inter',
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                      color: MiloColors.onSurface,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: items
+                        .map(
+                          (item) => Chip(
+                            label: Text(item),
+                            backgroundColor: MiloColors.surfaceContainerHigh,
+                            labelStyle: const TextStyle(
+                              color: MiloColors.onSurface,
+                              fontSize: 12,
+                            ),
+                          ),
+                        )
+                        .toList(),
+                  ),
+                ],
+              ),
+            );
+          }).toList(),
+        ),
+      ),
+    );
+  }
+}
+
 class _ProviderCard extends StatelessWidget {
   final String name;
   final String description;
   final String iconAsset;
   final Color brandColor;
   final bool isConnected;
+  final String? username;
   final VoidCallback onTap;
-
   const _ProviderCard({
     required this.name,
     required this.description,
     required this.iconAsset,
     required this.brandColor,
     required this.isConnected,
+    required this.username,
     required this.onTap,
   });
-
   @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          color: MiloColors.surfaceContainerLow,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(
-            color: isConnected
-                ? brandColor.withValues(alpha: 0.3)
-                : MiloColors.outline.withValues(alpha: 0.1),
-            width: 1,
+  Widget build(BuildContext context) => GestureDetector(
+    onTap: onTap,
+    child: _SectionCard(
+      child: ListTile(
+        contentPadding: const EdgeInsets.all(16),
+        leading: Container(
+          width: 44,
+          height: 44,
+          decoration: BoxDecoration(
+            color: brandColor.withValues(alpha: 0.1),
+            borderRadius: BorderRadius.circular(4),
+          ),
+          child: Center(
+            child: SvgPicture.asset(
+              iconAsset,
+              width: 24,
+              height: 24,
+              colorFilter: ColorFilter.mode(brandColor, BlendMode.srcIn),
+            ),
           ),
         ),
-        child: Row(
-          children: [
-            // Icon
-            Container(
-              width: 44,
-              height: 44,
-              decoration: BoxDecoration(
-                color: brandColor.withValues(alpha: 0.1),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Center(
-                child: SvgPicture.asset(
-                  iconAsset,
-                  width: 24,
-                  height: 24,
-                  colorFilter: ColorFilter.mode(brandColor, BlendMode.srcIn),
-                ),
-              ),
-            ),
-            const SizedBox(width: 14),
-
-            // Text
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    name,
-                    style: TextStyle(
-                      fontFamily: 'Inter',
-                      fontSize: 15,
-                      fontWeight: FontWeight.w600,
-                      color: MiloColors.onSurface,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    description,
-                    style: TextStyle(
-                      fontFamily: 'Inter',
-                      fontSize: 12,
-                      color: MiloColors.onSurfaceVariant,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-
-            // Status
-            if (isConnected)
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 4,
-                ),
-                decoration: BoxDecoration(
-                  color: MiloColors.success.withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(100),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      Icons.check_circle,
-                      size: 14,
-                      color: MiloColors.success,
-                    ),
-                    const SizedBox(width: 4),
-                    Text(
-                      'Connected',
-                      style: TextStyle(
-                        fontFamily: 'Inter',
-                        fontSize: 11,
-                        fontWeight: FontWeight.w500,
-                        color: MiloColors.success,
-                      ),
-                    ),
-                  ],
-                ),
-              )
-            else
-              Icon(
-                Icons.chevron_right_rounded,
-                color: MiloColors.onSurfaceVariant,
-              ),
-          ],
+        title: Text(
+          name,
+          style: const TextStyle(
+            fontFamily: 'Inter',
+            fontSize: 15,
+            fontWeight: FontWeight.w600,
+            color: MiloColors.onSurface,
+          ),
+        ),
+        subtitle: Text(
+          isConnected
+              ? (username == null ? 'Connected' : 'Connected as @$username')
+              : description,
+          style: const TextStyle(
+            fontFamily: 'Inter',
+            fontSize: 12,
+            color: MiloColors.onSurfaceVariant,
+          ),
+        ),
+        trailing: Icon(
+          isConnected ? Icons.check_circle : Icons.chevron_right_rounded,
+          color: isConnected ? MiloColors.success : MiloColors.onSurfaceVariant,
         ),
       ),
-    );
-  }
+    ),
+  );
 }
 
-/// Action card for settings actions
-class _ActionCard extends StatelessWidget {
-  final IconData icon;
-  final String label;
-  final Color color;
-  final VoidCallback onTap;
-
-  const _ActionCard({
-    required this.icon,
-    required this.label,
-    required this.color,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          color: MiloColors.surfaceContainerLow,
-          borderRadius: BorderRadius.circular(12),
-        ),
-        child: Row(
-          children: [
-            Icon(icon, color: color, size: 22),
-            const SizedBox(width: 14),
-            Text(
-              label,
-              style: TextStyle(
-                fontFamily: 'Inter',
-                fontSize: 15,
-                fontWeight: FontWeight.w500,
-                color: color,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
+extension _FirstOrNull<T> on Iterable<T> {
+  T? get firstOrNull => isEmpty ? null : first;
 }

@@ -52,7 +52,7 @@ class _MiloWordmark extends StatelessWidget {
           fontSize: 22,
           fontWeight: FontWeight.w700,
           color: MiloColors.onSurface,
-          letterSpacing: 0.3,
+          letterSpacing: 2.2, // +10% tracking for cinematic flair
         ),
       ),
     );

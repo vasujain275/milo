@@ -1,24 +1,24 @@
 # Chat Screen Implementation
 
 **Component:** `ChatScreen`  
-**Location:** `lib/features/chat/presentation/chat_screen.dart`
+**Location:** `app/lib/features/chat/presentation/chat_screen.dart`
 
 ---
 
 ## Overview
 
-The Chat Screen is the **primary interface** of Milo. It presents a single, continuous conversation between the user and Milo. This is the home screen—users land here by default when opening the app.
+The Chat Screen is the **primary interface** of Milo. This slice currently ships a single seeded conversation with fake repository/controller boundaries.
 
 ### Key Characteristics
 
 | Characteristic | Implementation |
 |----------------|----------------|
-| Default Tab | Chat is the home screen (center position in bottom nav) |
-| First Message | Milo always speaks first with contextual greeting |
+| Default Tab | Chat is the home screen |
+| Conversation | Single seeded thread, ongoing in-memory |
 | Message Types | Text, recommendation cards, graph snippets |
-| Scroll Direction | Reverse (newest messages at bottom, like iMessage) |
-| Streaming | Real-time SSE word-level streaming with cursor |
-| Offline | Full conversation history cached locally |
+| Milo Text | Bubbleless editorial copy on the surface |
+| Streaming | Not implemented yet |
+| Persistence | Not implemented yet |
 
 ### Primary User Flows
 
@@ -26,17 +26,13 @@ The Chat Screen is the **primary interface** of Milo. It presents a single, cont
 ┌─────────────────────────────────────────────────────────────┐
 │                    Chat Screen Flows                         │
 │                                                              │
-│  App Launch → Chat Screen → Milo's greeting visible         │
+│  App Launch → Seeded conversation is visible                │
 │                                                              │
-│  User types message → Send → Optimistic bubble → Stream     │
-│      response → Cards appear → Auto-scroll                  │
+│  User types message → Send → Message appended locally       │
 │                                                              │
-│  User scrolls up → New message arrives → Show indicator     │
-│      → Tap indicator → Scroll to bottom                     │
+│  Milo replies in bubbleless editorial text                  │
 │                                                              │
-│  Tap recommendation card → Title detail sheet modal         │
-│                                                              │
-│  Tap graph snippet entity → Title detail sheet modal        │
+│  Recommendation / graph blocks render inline                │
 └─────────────────────────────────────────────────────────────┘
 ```
 
@@ -61,10 +57,10 @@ The Chat Screen is the **primary interface** of Milo. It presents a single, cont
 │ ┌─────────────────────────────────────────────────────────┐ │
 │ │                                                         │ │
 │ │  [User bubble]                                          │ │
-│ │                        Hey, what should I watch tonight?│ │
+│ │                        Something tense, stylish...      │ │
 │ │                                                         │ │
-│ │ [Milo bubble]                                           │ │
-│ │ Based on your taste, here are some picks...            │ │
+│ │ Milo text sits directly on the surface                  │ │
+│ │ That points me toward a sharp, contained watch.         │ │
 │ │                                                         │ │
 │ │ ┌─────────────────────────────────────────────────┐     │ │
 │ │ │ [Recommendation Card]                            │     │ │
@@ -83,8 +79,8 @@ The Chat Screen is the **primary interface** of Milo. It presents a single, cont
 │ │                                      Tell me more about │ │
 │ │                                        Vinland Saga     │ │
 │ │                                                         │ │
-│ │ [Milo bubble - streaming]                              │ │
-│ │ It's a historical drama about...|                       │ │
+│ │ Milo editorial text continues without a bubble          │ │
+│ │ It is a historical drama about...                      │ │
 │ │                                                         │ │
 │ └─────────────────────────────────────────────────────────┘ │
 │                                                             │
@@ -110,43 +106,25 @@ ChatScreen (ConsumerStatefulWidget)
 └── Scaffold
     ├── body: Column
     │   ├── Expanded (MessageList)
-    │   │   └── CustomScrollView
-    │   │       ├── SliverPadding (top: 16px)
-    │   │       ├── SliverList (messages)
-    │   │       │   └── ListView.builder(reverse: true)
-    │   │       │       ├── DateSeparator (if new day)
-    │   │       │       ├── UserMessageBubble
-    │   │       │       │   └── Text (white text on primary blue)
-    │   │       │       └── AssistantMessageBubble
-    │   │       │           ├── StreamingText (markdown)
-    │   │       │           │   ├── MarkdownWidget
-    │   │       │           │   └── BlinkingCursor (if streaming)
-    │   │       │           ├── RecommendationCard[]
-    │   │       │           │   ├── Poster (70px width, 2:3 ratio)
-    │   │       │           │   └── Content (title, metadata, rationale)
-    │   │       │           └── GraphSnippet
-    │   │       │               ├── Icon (relationship type)
-    │   │       │               └── RichText (entities as tappable)
-    │   │       └── SliverPadding (bottom: input bar height + 16px)
-    │   │
-    │   └── ChatInputBar (fixed at bottom)
-    │       ├── Container (surface-container-low, top border)
-    │       └── Row
-    │           ├── Expanded (TextField)
-    │           │   └── TextField (multi-line, expands)
-    │           └── SendButton (IconButton)
-    │               └── Icon (send arrow)
-    │
-    └── Stack (overlays)
-        └── NewMessageIndicator (positioned, conditional)
-            └── GestureDetector → scroll to bottom
+    │   │   └── ListView.separated
+    │   │       ├── UserMessageBubble
+    │   │       └── ChatBubblelessAssistantText
+    │   │           ├── RecommendationCard
+    │   │           └── GraphSnippet
+    │   └── ChatComposer (fixed at bottom)
+    │       ├── TextField
+    │       └── Send button
 ```
 
 ---
 
-## Data Models
+## Implemented Model Direction
 
-### Core Models
+- `ChatMessage` with role + ordered content blocks
+- Content blocks: text, recommendation artifact, graph snippet
+- Fake repository owns the seeded conversation and append-only local sends
+- Controller owns message state for the screen
+- No SSE, persistence, or title-detail/search wiring yet
 
 ```dart
 // lib/features/chat/data/models/message.dart
@@ -315,260 +293,22 @@ enum EntityType {
 
 ---
 
-## State Management
+## Current Implementation
 
-### Chat State Provider
+- `ChatScreen` is a `ConsumerStatefulWidget` with a text controller and a single `ListView.separated`.
+- `ChatComposer` sends via the controller, then clears the input.
+- `ChatBubblelessAssistantText` renders Milo copy directly on the surface.
+- `ChatUserBubble` remains bubble-styled for user input only.
+- `RecommendationCard` and `GraphSnippet` render inline as seeded editorial artifacts.
+- The repository is fake/in-memory; the controller loads one seeded conversation and appends user messages.
 
-```dart
-// lib/features/chat/presentation/chat_state.dart
-import 'package:riverpod_annotation/riverpod_annotation.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
+## Deferred for now
 
-import '../data/chat_repository.dart';
-import '../data/models/message.dart';
-import '../../core/sse/sse_client.dart';
-
-part 'chat_state.g.dart';
-
-@riverpod
-class ChatMessages extends _$ChatMessages {
-  @override
-  Future<List<ChatMessage>> build(String conversationId) async {
-    // Watch database for reactive updates
-    final repository = ref.watch(chatRepositoryProvider);
-    
-    // Auto-dispose SSE connection when no listeners
-    ref.onDispose(() {
-      final sseClient = ref.read(sseClientProvider);
-      sseClient.disconnect();
-    });
-
-    // Return cached messages (offline-first)
-    return repository.getMessages(conversationId);
-  }
-
-  /// Send a user message and handle streaming response
-  Future<void> sendMessage(String content) async {
-    final repository = ref.read(chatRepositoryProvider);
-    final conversationId = this.conversationId;
-
-    // Generate local ID for optimistic update
-    final localId = _generateLocalId();
-    final userMessage = ChatMessage(
-      id: localId,
-      conversationId: conversationId,
-      role: MessageRole.user,
-      content: content,
-      createdAt: DateTime.now(),
-      status: MessageStatus.sending,
-      syncState: SyncState.pending,
-    );
-
-    // Optimistic update: add to local state immediately
-    state = AsyncData([
-      ...state.valueOrNull ?? [],
-      userMessage,
-    ]);
-
-    // Persist to database
-    await repository.insertMessage(userMessage);
-
-    try {
-      // Send to backend and get streaming response
-      final sseClient = ref.read(sseClientProvider);
-      await repository.sendMessage(conversationId, content);
-
-      // Mark user message as sent
-      await repository.updateMessageStatus(localId, MessageStatus.sent);
-
-      // Listen to SSE stream for assistant response
-      await _handleStreamingResponse(conversationId);
-    } catch (e) {
-      // Mark message as failed
-      await repository.updateMessageStatus(localId, MessageStatus.failed);
-      state = AsyncError(e, StackTrace.current);
-    }
-  }
-
-  /// Retry a failed message
-  Future<void> retryMessage(String messageId) async {
-    final repository = ref.read(chatRepositoryProvider);
-    final message = state.valueOrNull?.firstWhere((m) => m.id == messageId);
-    
-    if (message != null && message.status == MessageStatus.failed) {
-      await sendMessage(message.content);
-      await repository.deleteMessage(messageId);
-    }
-  }
-
-  String _generateLocalId() => 'local_${DateTime.now().millisecondsSinceEpoch}';
-
-  Future<void> _handleStreamingResponse(String conversationId) async {
-    final sseClient = ref.read(sseClientProvider);
-    final repository = ref.read(chatRepositoryProvider);
-
-    String? currentMessageId;
-    String accumulatedContent = '';
-    List<RecommendationCard> accumulatedCards = [];
-    GraphSnippet? graphSnippet;
-
-    await for (final event in sseClient.stream) {
-      event.when(
-        messageStart: (messageId) {
-          currentMessageId = messageId;
-          accumulatedContent = '';
-          accumulatedCards = [];
-          graphSnippet = null;
-
-          // Add empty assistant message to UI
-          final assistantMessage = ChatMessage(
-            id: messageId,
-            conversationId: conversationId,
-            role: MessageRole.assistant,
-            content: '',
-            createdAt: DateTime.now(),
-            status: MessageStatus.streaming,
-          );
-
-          state = AsyncData([
-            ...state.valueOrNull ?? [],
-            assistantMessage,
-          ]);
-        },
-        delta: (content) {
-          if (currentMessageId == null) return;
-
-          accumulatedContent += content;
-
-          // Update UI with accumulated content
-          state = AsyncData(
-            state.valueOrNull!.map((m) {
-              if (m.id == currentMessageId) {
-                return m.copyWith(content: accumulatedContent);
-              }
-              return m;
-            }).toList(),
-          );
-        },
-        card: (type, payload) {
-          if (currentMessageId == null) return;
-
-          final card = RecommendationCard.fromJson(payload);
-          accumulatedCards.add(card);
-
-          // Update UI with card
-          state = AsyncData(
-            state.valueOrNull!.map((m) {
-              if (m.id == currentMessageId) {
-                return m.copyWith(cards: accumulatedCards);
-              }
-              return m;
-            }).toList(),
-          );
-        },
-        graphSnippet: (relationship, entities) {
-          if (currentMessageId == null) return;
-
-          graphSnippet = GraphSnippet.fromJson({
-            'type': relationship,
-            'text': '', // Filled by backend
-            'entities': entities,
-          });
-
-          // Update UI with graph snippet
-          state = AsyncData(
-            state.valueOrNull!.map((m) {
-              if (m.id == currentMessageId) {
-                return m.copyWith(graphSnippet: graphSnippet);
-              }
-              return m;
-            }).toList(),
-          );
-        },
-        messageEnd: (messageId, tokensUsed) async {
-          if (currentMessageId == null) return;
-
-          // Mark message as complete
-          state = AsyncData(
-            state.valueOrNull!.map((m) {
-              if (m.id == messageId) {
-                return m.copyWith(status: MessageStatus.sent);
-              }
-              return m;
-            }).toList(),
-          );
-
-          // Persist complete message to database
-          final completeMessage = state.valueOrNull!
-              .firstWhere((m) => m.id == messageId);
-          await repository.insertMessage(completeMessage);
-
-          currentMessageId = null;
-        },
-        error: (code, message) {
-          state = AsyncError(Exception(message), StackTrace.current);
-        },
-        disconnected: () {
-          // SSE reconnection handled by SSEClient
-        },
-      );
-    }
-  }
-}
-
-/// Current streaming state
-@riverpod
-bool isStreaming(IsStreamingRef ref, String conversationId) {
-  final messages = ref.watch(chatMessagesProvider(conversationId));
-  
-  return messages.valueOrNull?.any(
-    (m) => m.status == MessageStatus.streaming,
-  ) ?? false;
-}
-```
-
----
-
-## Screen Implementation
-
-### ChatScreen Widget
-
-```dart
-// lib/features/chat/presentation/chat_screen.dart
-import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
-
-import 'chat_state.dart';
-import '../widgets/message_list.dart';
-import '../widgets/chat_input_bar.dart';
-import '../widgets/new_message_indicator.dart';
-import '../../app/theme/colors.dart';
-
-class ChatScreen extends ConsumerStatefulWidget {
-  const ChatScreen({super.key});
-
-  @override
-  ConsumerState<ChatScreen> createState() => _ChatScreenState();
-}
-
-class _ChatScreenState extends ConsumerState<ChatScreen>
-    with AutomaticKeepAliveClientMixin {
-  
-  /// Keep state alive when switching tabs
-  @override
-  bool get wantKeepAlive => true;
-
-  final ScrollController _scrollController = ScrollController();
-  final String _conversationId = 'default'; // TODO: Get from provider
-  bool _showNewMessageIndicator = false;
-  bool _isAtBottom = true;
-
-  @override
-  void initState() {
-    super.initState();
-    _scrollController.addListener(_onScroll);
-    
-    // Auto-scroll to bottom on new message (if at bottom)
+- SSE / live streaming
+- persistence / offline sync
+- title detail actions from chat
+- search/title-detail surface updates
+- conversation switching or multiple threads
     ref.listenManual(
       chatMessagesProvider(_conversationId),
       (previous, next) {

@@ -10,7 +10,8 @@ import '../features/onboarding/presentation/anilist_connection_screen.dart';
 import '../features/onboarding/providers/quiz_provider.dart';
 import '../features/providers/presentation/trakt_connection_screen.dart';
 import '../features/profile/presentation/profile_screen.dart';
-import '../features/dashboard/presentation/dashboard_screen.dart';
+import '../features/chat/presentation/chat_screen.dart';
+import '../features/library/presentation/library_screen.dart';
 import 'providers.dart';
 import 'shell/main_shell.dart';
 
@@ -285,7 +286,7 @@ final routerProvider = Provider<GoRouter>((ref) {
                 name: 'chat',
                 pageBuilder: (context, state) => CustomTransitionPage(
                   key: state.pageKey,
-                  child: const DashboardScreen(),
+                  child: const ChatScreen(),
                   transitionsBuilder:
                       (context, animation, secondaryAnimation, child) {
                         return FadeTransition(
@@ -307,9 +308,8 @@ final routerProvider = Provider<GoRouter>((ref) {
               GoRoute(
                 path: '/home/library',
                 name: 'library',
-                pageBuilder: (context, state) => const NoTransitionPage(
-                  child: _PlaceholderScreen(title: 'Library'),
-                ),
+                pageBuilder: (context, state) =>
+                    const NoTransitionPage(child: LibraryScreen()),
               ),
             ],
           ),

@@ -1,0 +1,88 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../controller/chat_controller.dart';
+import '../models/chat_models.dart';
+import '../widgets/chat_widgets.dart';
+
+class ChatScreen extends ConsumerStatefulWidget {
+  const ChatScreen({super.key});
+  @override
+  ConsumerState<ChatScreen> createState() => _ChatScreenState();
+}
+
+class _ChatScreenState extends ConsumerState<ChatScreen> {
+  final _composerController = TextEditingController();
+  @override
+  void dispose() {
+    _composerController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final state = ref.watch(chatControllerProvider);
+    return Scaffold(
+      backgroundColor: const Color(0xFF0E0E0E),
+      body: SafeArea(
+        child: Column(
+          children: [
+            Expanded(
+              child: ListView.separated(
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
+                itemCount: state.messages.length,
+                separatorBuilder: (_, _) => const SizedBox(height: 18),
+                itemBuilder: (context, index) =>
+                    _MessageView(message: state.messages[index]),
+              ),
+            ),
+            AnimatedPadding(
+              duration: const Duration(milliseconds: 180),
+              padding: EdgeInsets.only(
+                bottom: MediaQuery.viewInsetsOf(context).bottom,
+              ),
+              child: ChatComposer(
+                controller: _composerController,
+                onSend: (text) async {
+                  await ref
+                      .read(chatControllerProvider.notifier)
+                      .sendMessage(text);
+                  _composerController.clear();
+                },
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _MessageView extends StatelessWidget {
+  const _MessageView({required this.message});
+  final ChatMessage message;
+  @override
+  Widget build(BuildContext context) {
+    final isUser = message.role == ChatMessageRole.user;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: message.contents.map((content) {
+        if (content is ChatTextContent) {
+          return isUser
+              ? ChatUserBubble(text: content.text)
+              : ChatBubblelessAssistantText(text: content.text);
+        }
+        if (content is ChatRecommendationContent) {
+          return RecommendationCard(
+            title: content.title,
+            metadata: content.metadata,
+            rationale: content.rationale,
+          );
+        }
+        if (content is ChatGraphSnippetContent) {
+          return GraphSnippet(snippet: content.snippet);
+        }
+        return const SizedBox.shrink();
+      }).toList(),
+    );
+  }
+}

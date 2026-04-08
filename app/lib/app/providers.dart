@@ -6,6 +6,9 @@ import '../core/api/provider_models.dart';
 import '../core/auth/auth_service.dart';
 import '../core/auth/auth_state.dart';
 import '../core/auth/token_storage.dart';
+import '../features/profile/data/profile_api.dart';
+import '../features/profile/data/profile_repository.dart';
+import '../features/profile/data/profile_models.dart';
 
 /// Token storage provider
 final tokenStorageProvider = Provider<TokenStorage>((ref) {
@@ -127,6 +130,59 @@ final providerApiProvider = Provider<ProviderApi>((ref) {
   final client = ref.watch(apiClientProvider);
   return ProviderApi(client);
 });
+
+final profileApiProvider = Provider<ProfileApi>((ref) {
+  final client = ref.watch(apiClientProvider);
+  return ProfileApi(client);
+});
+
+final profileRepositoryProvider = Provider<ProfileRepository>((ref) {
+  final api = ref.watch(profileApiProvider);
+  return ProfileRepository(api);
+});
+
+class ProfileScreenState {
+  final ProfileResponse? profile;
+  final bool isLoading;
+  final String? error;
+
+  const ProfileScreenState({this.profile, this.isLoading = false, this.error});
+
+  ProfileScreenState copyWith({
+    ProfileResponse? profile,
+    bool? isLoading,
+    String? error,
+  }) {
+    return ProfileScreenState(
+      profile: profile ?? this.profile,
+      isLoading: isLoading ?? this.isLoading,
+      error: error,
+    );
+  }
+}
+
+class ProfileScreenNotifier extends AsyncNotifier<ProfileScreenState> {
+  @override
+  Future<ProfileScreenState> build() async {
+    final repo = ref.read(profileRepositoryProvider);
+    final profile = await repo.getProfile();
+    return ProfileScreenState(profile: profile);
+  }
+
+  Future<void> refresh() async {
+    state = const AsyncValue.loading();
+    state = await AsyncValue.guard(() async {
+      final repo = ref.read(profileRepositoryProvider);
+      final profile = await repo.getProfile();
+      return ProfileScreenState(profile: profile);
+    });
+  }
+}
+
+final profileScreenProvider =
+    AsyncNotifierProvider<ProfileScreenNotifier, ProfileScreenState>(() {
+      return ProfileScreenNotifier();
+    });
 
 /// Provider connections state
 class ProviderConnectionsState {

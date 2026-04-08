@@ -1,17 +1,16 @@
-# milo
+# Milo App
 
-A new Flutter project.
+Flutter frontend for Milo.
 
-## Getting Started
+## Active scope
 
-This project is a starting point for a Flutter application.
+- Chat: bounded slice implemented
+- Profile: real backend-backed slice in progress via `GET /api/v1/profile`
+- Discover: deferred for now
+- Library: not in active scope
+- Search / title detail: deferred
 
-A few resources to get you started if this is your first Flutter project:
+## Notes
 
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
-
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+- Uses the existing API/auth/provider plumbing
+- Frontend and docs only

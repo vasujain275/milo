@@ -28,6 +28,7 @@ import (
 	"github.com/vasujain275/milo/internal/logging"
 	"github.com/vasujain275/milo/internal/metadata"
 	"github.com/vasujain275/milo/internal/onboarding"
+	"github.com/vasujain275/milo/internal/profile"
 	"github.com/vasujain275/milo/internal/providers"
 	"github.com/vasujain275/milo/internal/stream"
 	"github.com/vasujain275/milo/internal/tmdb"
@@ -203,6 +204,9 @@ func main() {
 	metadataService := metadata.NewService(redisClient, queries, cachedTMDBClient, cachedAniListClient, logger)
 	metadataHandler := metadata.NewHandler(metadataService, logger)
 
+	profileService := profile.NewService(queries)
+	profileHandler := profile.NewHandler(profileService)
+
 	// Warm AniList cache in background (don't block startup)
 	go func() {
 		warmCtx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
@@ -217,7 +221,7 @@ func main() {
 	go metadataRefresher.Start(ctx)
 
 	// Create API
-	api := NewAPI(logger, queries, redisClient, authHandler, authMiddleware, providerHandler, entitiesHandler, watchHistoryHandler, onboardingHandler, metadataHandler)
+	api := NewAPI(logger, queries, redisClient, authHandler, authMiddleware, providerHandler, profileHandler, entitiesHandler, watchHistoryHandler, onboardingHandler, metadataHandler)
 
 	// Create HTTP server
 	port := env.GetString("PORT", "8080")
