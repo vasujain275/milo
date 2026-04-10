@@ -1,79 +1,515 @@
 # Milo - AI Service Architecture
 
-**Version:** 0.1
-**Status:** Proposed v1 architecture
+**Version:** 0.2
+**Status:** Proposed v0.1 implementation plan
 **Last Updated:** April 2026
 
 ---
 
 ## Overview
 
-This document defines the intended architecture for Milo's AI service.
+This document defines the recommended next implementation step for Milo's AI system.
 
-The product is agent-first, but the first AI service should be recommendation-first. Its main job is to power:
+The product vision is still agent-first. The implementation order is not.
 
-- chat recommendations and follow-up refinement
-- discover feed generation
-- recommendation rationale and explainability
-- durable taste-memory extraction from conversations
+For v0.1, Milo should be built as a **Discover-first recommendation product** with a narrow AI layer. The goal is to deliver a strong first impression from taste alone, then improve recommendations as user history and feedback accumulate.
 
-It is not intended to be a broad autonomous assistant in v1.
+This means v0.1 should focus on:
 
-This document is implementation-facing. It describes the architecture Milo should build next, not functionality that already exists in the repo today.
+- a finite Discover feed
+- onboarding-driven taste personalization
+- lightweight recommendation explanations
+- fast feedback loops that improve the next feed
 
----
-
-## Current Reality
-
-Current repo state:
-
-- the Flutter app and Go API exist today
-- the Go API already owns auth, providers, entities, watch history, onboarding, metadata, and profile
-- chat UI exists in the app, but it still uses a fake repository
-- chat routes, SSE chat streaming, and the Python AI service are not implemented yet
-
-Important existing files and modules:
-
-- `api/cmd/main.go` - backend bootstrap and dependency wiring
-- `api/cmd/api.go` - current HTTP routes
-- `api/internal/entities/` - canonical title resolution and provider ID mapping
-- `api/internal/metadata/` - Redis + Postgres metadata cache and provider fetches
-- `api/internal/watchhistory/` - local-first watch tracking and provider import
-- `api/internal/onboarding/` - taste seeding and explicit preference storage
-- `api/internal/profile/` - profile and memory-facing aggregation
-- `app/lib/features/chat/` - current chat UI shell and fake repository
+It should not start with chat orchestration, streaming infrastructure, or broad agent behavior.
 
 ---
 
-## Goals
+## Core Decision
 
-### Product goals
+### Hard recommendation
 
-- make Milo feel like a real recommendation agent, not a metadata browser
-- support both Chat and Discover from the same recommendation core
-- preserve explainability as a product requirement, not an afterthought
-- accumulate durable memory carefully over time
+Build **Discover-first v0.1**.
 
-### Engineering goals
+Use the AI service as a narrow recommendation layer that:
 
-- keep Go as the only public backend edge
-- keep the AI service narrow, explicit, and easy to reason about
-- keep deterministic domain logic outside the LLM
-- make streaming mobile-safe and replayable
-- design a clear path to richer agent behavior later without overbuilding now
+- reranks bounded candidate sets
+- writes short section narration
+- writes short card rationales
+
+Do **not** make the first implementation a full chat backend, a streaming system, or a general AI agent runtime.
+
+### Why
+
+Current repo reality:
+
+- Discover exists in app navigation but is still a placeholder
+- chat UI exists, but the backend is still missing
+- the backend already has the most useful discovery inputs:
+  - onboarding intent and quiz preferences
+  - profile and taste memory
+  - watch history
+  - metadata cache
+  - title/entity resolution
+
+The fastest path to product value is not chat infrastructure. It is a recommendation engine with a real Discover surface.
 
 ---
 
-## Non-Goals
+## Product Goal For v0.1
 
-The v1 AI service will not initially handle:
+The v0.1 Discover feed should optimize for **best first impression**.
 
-- broad open-ended autonomous planning
-- direct provider API calls from the LLM
-- direct writes into Milo's core Postgres tables
-- graph memory or graph database infrastructure
-- generic web browsing or arbitrary external tool use
-- unlimited multi-step agent loops
+That means:
+
+- a new user should get strong recommendations immediately after onboarding
+- the feed should feel curated, not random
+- the feed should explain itself briefly
+- lightweight actions should improve the next feed quickly
+
+The feed should feel like Milo has taste, even before Milo has much history.
+
+---
+
+## Non-Goals For v0.1
+
+v0.1 should not include:
+
+- real chat backend implementation
+- SSE streaming and replay
+- Redis Streams worker orchestration
+- PocketFlow in the hot path
+- conversation summaries
+- long-term memory extraction from chat
+- vector memory retrieval with Qdrant
+- graph memory
+- broad tool-using agent behavior
+
+Those are later layers, not the first shipping layer.
+
+---
+
+## What Discover v0.1 Should Be
+
+Discover should be a **finite section-based feed**, not infinite scroll.
+
+Recommended initial feed shape:
+
+1. `Picked for you`
+2. `Based on your taste`
+3. `Try something a bit outside your usual`
+
+Fallback section type when personalization is weak:
+
+- `Popular now` or `Staff picks`
+
+Each section should have:
+
+- a short Milo-style heading or framing line
+- a small ranked set of recommendation cards
+- a brief rationale for each card
+
+### Hard feed contract for v0.1
+
+The initial feed should be deterministic in shape:
+
+- section order is fixed
+- total section count is fixed at `3`
+- target `6` cards per section
+- duplicates across sections are not allowed
+- if a section has fewer than `4` valid cards after filtering and dedupe, Go should replace that section with the fallback section type
+- the fallback section replaces at most one section in v0.1; it is not appended as a fourth rail
+
+This should feel closer to a curated magazine than an endless algorithmic feed.
+
+---
+
+## Personalization Maturity Model
+
+### Cold start
+
+Use mostly:
+
+- onboarding intent
+- onboarding quiz answers
+- favorite titles or anchors from onboarding
+- broad popularity or editorial fallback
+
+Cold-start recommendation blend:
+
+- `70%` taste and onboarding
+- `30%` safe fallback candidates
+
+These percentages are candidate-pool allocation targets, not final score weights.
+
+### Early user
+
+Add:
+
+- watch history
+- watchlist
+- explicit likes and dislikes
+- hide and block actions
+- more-like-this and less-like-this actions
+
+Recommended blend:
+
+- `40%` onboarding taste
+- `40%` history and feedback
+- `20%` exploration
+
+These percentages are candidate-pool allocation targets, not final score weights.
+
+### Established user
+
+Prioritize:
+
+- reinforced preferences
+- recent completions
+- negative signals and repetition control
+- creator, genre, and theme affinity where metadata is strong
+- controlled novelty
+
+Recommended blend:
+
+- `20%` onboarding taste
+- `60%` history and feedback
+- `20%` exploration
+
+These percentages are candidate-pool allocation targets, not final score weights.
+
+---
+
+## Discover v0.1 Inputs
+
+The first real feed should be built from durable structured state only.
+
+Primary inputs:
+
+- `content_intent` from onboarding
+- `user_preferences`
+- `taste_quiz_responses`
+- `watch_history`
+- `watchlist`
+- `blocked_titles`
+- explicit feedback
+- provider connections when present
+- cached metadata and canonical title records
+
+v0.1 should **not** depend on conversational memory.
+
+---
+
+## Recommendation Strategy
+
+Recommendation generation should be split into two layers:
+
+1. deterministic candidate generation
+2. bounded AI reranking and narration
+
+### Deterministic candidate generation
+
+This should stay outside the LLM.
+
+The Go side should build candidate pools such as:
+
+- `taste_match_pool`
+- `history_anchor_pool`
+- `exploration_pool`
+- `fallback_pool`
+
+These pools should apply hard filters first:
+
+- content intent constraints
+- blocked titles
+- already watched suppression where appropriate
+- title type filters
+- basic freshness and duplication control
+
+### Hard rules vs soft rules
+
+Hard rules must always be enforced by Go:
+
+- no blocked titles
+- no exact duplicate titles across the final feed
+- respect `content_intent`
+- watched suppression rules
+- title type filters
+- final section size limits
+
+Soft rules may be influenced during AI reranking:
+
+- diversity within a section
+- how strongly to favor exploration candidates
+- which items appear first within a bounded candidate set
+- which rationale best explains a pick
+
+### AI involvement in v0.1
+
+The AI service should only:
+
+- rerank a bounded candidate set
+- write section narration
+- write short recommendation rationales
+- help maintain diversity between nearby picks
+
+It should **not**:
+
+- fetch arbitrary new content on the hot path
+- run multi-step planning
+- own user actions
+- own persistence
+
+### Candidate pool size
+
+Per feed generation, the AI service should receive a bounded candidate pool, ideally around `20-50` titles total or a bounded count per section.
+
+That keeps quality inspectable and latency controlled.
+
+---
+
+## Best Feed Design For v0.1
+
+### Section 1 - Picked for you
+
+Purpose:
+
+- strongest overall personalized section
+- first section on screen
+- should feel immediately relevant
+
+Inputs:
+
+- onboarding preferences
+- strongest history signals if available
+- explicit likes and dislikes
+
+### Section 2 - Based on your taste
+
+Purpose:
+
+- anchor recommendations to a known preference
+- make the feed feel explainable and trustworthy
+
+Cold-start behavior:
+
+- anchor to onboarding taste rather than history
+
+Warm-user behavior:
+
+- anchor to recent liked or completed titles
+
+### Section 3 - Try something a bit outside your usual
+
+Purpose:
+
+- avoid filter bubbles
+- add controlled exploration
+- make Milo feel thoughtful rather than repetitive
+
+Rules:
+
+- exploration should still respect hard dislikes
+- picks should be adjacent to known taste, not random
+
+### Fallback section - Popular now or staff picks
+
+Use only when:
+
+- personalization is sparse
+- recommendation confidence is weak
+- one of the core sections cannot be filled with enough valid titles
+
+---
+
+## Feedback Loops
+
+Discover v0.1 should include lightweight actions only.
+
+Recommended actions:
+
+- `add_to_watchlist`
+- `mark_watched`
+- `hide`
+- `block_title`
+- `more_like_this`
+- `less_like_this`
+
+These actions matter because they improve the next feed faster than passive browsing alone.
+
+### Action semantics
+
+These actions must be treated as distinct product signals.
+
+#### `add_to_watchlist`
+
+- meaning: the user is interested but has not watched yet
+- effect: add the title to `watchlist`, suppress redundant recommendation of the exact same title for a period, and use it as a positive affinity signal for similar titles
+- analytics meaning: positive intent to watch later
+
+#### `mark_watched`
+
+- meaning: the user has already seen the title
+- effect: write to `watch_history`, remove the exact title from future discovery, and use it as a history signal rather than a positive or negative preference by itself
+- analytics meaning: inventory correction plus watch-history enrichment
+
+#### `hide`
+
+- meaning: the user does not want to see this title in discovery right now
+- effect: remove the exact title from the current feed and suppress it from discover for a cooldown period
+- effect on taste model: weak negative signal; do not treat it as a broad dislike of related genres, creators, or themes
+- analytics meaning: local recommendation rejection, not long-term taste rejection
+
+#### `block_title`
+
+- meaning: the user never wants this exact title recommended again
+- effect: persist the title in `blocked_titles` and always exclude it from discover and chat recommendations unless the user explicitly searches for it later
+- effect on taste model: strong negative signal for the exact title only; related content may be downweighted slightly but should not be fully excluded unless reinforced by more signals
+- analytics meaning: durable exact-title rejection
+
+#### `more_like_this`
+
+- meaning: the user wants more recommendations adjacent to this title's profile
+- effect: upweight nearby candidates sharing relevant genre, theme, creator, pacing, or title-type signals depending on available metadata
+- effect on taste model: positive affinity expansion from a concrete anchor title
+- analytics meaning: explicit positive preference refinement
+
+#### `less_like_this`
+
+- meaning: the user wants fewer recommendations adjacent to this title's profile, but is not necessarily rejecting the exact title forever
+- effect: downweight nearby candidates that share the strongest matched signals with the title in the current recommendation context
+- effect on taste model: medium-strength negative preference refinement, broader than `hide` but weaker and less permanent than `block_title`
+- analytics meaning: explicit negative preference refinement
+
+### Ranking implications
+
+The ranking layer should treat these actions differently:
+
+- `hide` = suppress the exact title temporarily
+- `block_title` = permanently suppress the exact title
+- `less_like_this` = reduce similar-content ranking, not just the exact title
+- `mark_watched` = remove exact title and improve history awareness, not count as dislike
+
+Collapsing these into one generic negative signal would make the product learn the wrong thing.
+
+### Long-term memory implications
+
+These actions should also feed Milo's durable taste memory, but not all with the same strength.
+
+#### Memory tiers
+
+For v0.1 and v0.2, long-term memory should be stored as structured preference records, not freeform AI memory.
+
+Useful durable memory types are:
+
+- exact-title exclusions
+- positive taste affinities
+- negative taste affinities
+- preferred title types
+- reinforced creator, genre, or theme affinities
+
+#### Promotion rules by action
+
+`hide`
+
+- should **not** create long-term taste memory by itself
+- should only create temporary feed suppression for the exact title
+- if the user repeatedly hides titles with the same dominant signals, that pattern may later be promoted into a negative preference
+
+`block_title`
+
+- should always create durable exact-title memory
+- should not create a broad genre or theme dislike by itself
+- repeated blocks across similar titles may later contribute to a broader negative preference
+
+`less_like_this`
+
+- should create a negative preference candidate tied to the strongest matched signals for that title in context
+- should be medium-strength durable memory
+- repeated `less_like_this` actions across related titles should strengthen the corresponding negative preference
+
+`more_like_this`
+
+- should create a positive preference candidate tied to the strongest matched signals for that title in context
+- should be medium-strength durable memory
+- repeated `more_like_this` actions across related titles should strengthen the corresponding positive preference
+
+`add_to_watchlist`
+
+- should be treated as weak positive interest
+- should inform near-term ranking immediately
+- should only become durable taste memory when reinforced by later watch, completion, or repeated similar actions
+
+`mark_watched`
+
+- should update watch history first, not durable preference directly
+- may strengthen affinity only when paired with other positive evidence such as completion, rewatch, explicit likes, or related feedback actions
+
+#### Memory extraction rule
+
+Long-term memory should be created from **repeated patterns**, not from every isolated action.
+
+Examples:
+
+- one `less_like_this` on a slow-burn crime movie should not become "user dislikes crime dramas"
+- three `less_like_this` actions across slow-burn crime titles may become a negative pacing or theme preference
+- one `more_like_this` on a surreal anime should not become a permanent genre preference
+- repeated `more_like_this` plus watchlist adds around surreal psychological titles can become a durable affinity
+
+#### Memory confidence model
+
+Preference memory should use simple confidence tiers:
+
+- `weak` = single signal, affects local ranking lightly
+- `medium` = repeated or reinforced signal, affects ranking more broadly
+- `strong` = repeated signal plus behavior support, becomes stable long-term memory
+
+This keeps Milo from overfitting on one tap.
+
+### Metric guidance
+
+These actions should be measured separately.
+
+Recommended metric meanings:
+
+- `watchlist_add_rate` = recommendation attractiveness
+- `mark_watched_rate` = catalog/history correction and prior exposure
+- `hide_rate` = feed-level mismatch or repetition
+- `block_rate` = durable title-level rejection
+- `more_like_this_rate` = recommendation trust and appetite for stronger personalization
+- `less_like_this_rate` = preference correction and overfitting signal
+
+### Memory metrics
+
+Because these actions also shape long-term memory, Milo should track memory-specific metrics separately from feed metrics.
+
+Recommended memory metrics:
+
+- `memory_promotion_rate` = how often repeated action patterns become durable preferences
+- `memory_reversal_rate` = how often later behavior contradicts promoted memory
+- `negative_preference_precision` = how often negative memory improves hide and block outcomes
+- `positive_preference_precision` = how often positive memory improves watchlist and watch outcomes
+- `overfitting_rate` = how often a single action created an overly broad taste assumption
+
+### Feedback rules
+
+- every action should update durable user state in Go-owned storage
+- actions should trigger discover cache invalidation
+- actions should influence the next feed immediately when feasible
+- analytics should log action type separately with `user_id`, `feed_id`, `section_id`, `unified_title_id`, and timestamp
+
+### Implementation rule
+
+There should be a clear split between:
+
+- immediate feed effects
+- durable memory effects
+
+Immediate feed effects happen on every action.
+
+Durable memory effects should be conservative and confidence-based.
+
+v0.1 does not need ratings, long review text, or AI action proposals.
 
 ---
 
@@ -83,31 +519,25 @@ The v1 AI service will not initially handle:
 Flutter App
   -> Go API
        - auth/session
-       - conversation persistence
        - onboarding/profile/watch history
        - metadata/entity resolution
-       - SSE edge + replay
-       - action execution
+       - discover feed endpoint
+       - discover cache + invalidation
+       - deterministic candidate generation
        -> PostgreSQL
        -> Redis
        -> AniList / TMDB / Trakt
        -> Internal Python AI Service
-            - PocketFlow orchestration kernel
-            - recommendation reasoning
-            - candidate reranking
-            - response composition
-            - discover section generation
-            - memory extraction
+            - bounded rerank + narration
+            - schema-validated discover output
             -> LiteLLM
-            -> Qdrant
-            -> Redis Streams
 ```
 
 Core rule:
 
-- the app talks only to the Go API
-- the Go API talks to the internal AI service
-- the AI service never becomes a second public backend in v1
+- the app talks only to Go
+- Go owns product truth and feed generation inputs
+- the AI service is a narrow internal recommender layer
 
 ---
 
@@ -115,855 +545,374 @@ Core rule:
 
 ### Go API owns
 
-- public authentication and session handling
+- auth and sessions
 - provider linking and token lifecycle
-- conversations and messages as canonical product records
-- title/entity resolution
-- metadata cache and provider fetches
-- watch history, feedback, watchlist, and block writes
-- request idempotency
-- SSE connection handling and replay to the app
-- deterministic guardrails and business rules
+- onboarding and preference storage
+- watch history, watchlist, block, and feedback writes
+- metadata cache and title resolution
+- discover cache and invalidation
+- deterministic candidate generation
+- app-facing discover response contract
 
 ### AI service owns
 
-- bounded recommendation reasoning workflows
-- recommendation candidate reranking over a supplied candidate pool
-- rationale generation and recommendation-card composition
-- discover section narration
-- conversation summary generation
-- memory extraction proposals
-- semantic retrieval over derived memory artifacts
+- reranking bounded candidates
+- section narration
+- recommendation rationale generation
+- light diversity shaping within bounded candidates
 
 ### The LLM must not own
 
-- provider credentials
-- raw SQL access
-- direct writes to user/product truth tables
-- authorization decisions
-- direct provider catalog crawling
+- direct provider API access
+- raw SQL or database writes
+- direct user actions
+- arbitrary tool use
+- broad chat orchestration in v0.1
 
 ---
 
-## Why PocketFlow
-
-PocketFlow fits Milo because it is intentionally small and explicit.
-
-Relevant PocketFlow ideas:
-
-- Graph + Shared Store as the core abstraction
-- `Node` lifecycle: `prep -> exec -> post`
-- `Flow` transitions based on explicit actions
-- built-in retry and fallback behavior at the node level
-- shared state passed explicitly instead of hidden framework magic
-
-This matches Milo's needs well because the first AI service should be a bounded orchestration layer, not a framework-heavy agent platform.
-
-### Milo's PocketFlow policy
-
-Milo should vendor a minimal PocketFlow core directly into the repo rather than depend on it as a package.
-
-The vendored subset should be small and local:
-
-- `Node`
-- `Flow`
-- minimal shared-store contract
-- only the exact code Milo needs
-
-Milo should not vendor unrelated utilities. It should build its own wrappers around:
-
-- LiteLLM
-- Qdrant
-- Redis Streams
-- tracing/logging
-- internal tool adapters
-- schema validation helpers
-
-PocketFlow is the orchestration kernel only. It does not replace the rest of the system.
-
----
-
-## Why Not Graph In v1
-
-Graph is intentionally out of scope for the first AI service.
-
-Reasons:
-
-- Milo already has strong structured relational data in Postgres
-- v1 value comes more from good retrieval, ranking, and rationale than graph traversal
-- graph would add modeling and operational complexity too early
-- Discover and Chat can both ship well using structured memory, summaries, and vectors
-
-The architecture should leave room for graph later, but should not depend on it now.
-
----
-
-## Core Technology Decisions
-
-| Area | Decision |
-|---|---|
-| Public backend edge | Go API only |
-| AI runtime | Python |
-| AI web framework | FastAPI |
-| Orchestration | Vendored PocketFlow core |
-| LLM abstraction | LiteLLM |
-| Primary model strategy | One best model first, provider left abstract |
-| Vector store | Qdrant |
-| Async/event backbone | Redis Streams |
-| Canonical product truth | PostgreSQL via Go API |
-| Streaming to app | SSE terminated at Go |
-| Memory strategy | structured memory + summaries + vectors |
-| Discover generation | on-demand with caching |
-
-### Why Qdrant instead of pgvector
-
-Qdrant is the better fit for v1 because Milo is introducing a separate AI service with its own derived retrieval layer.
-
-Reasons:
-
-- keeps vector retrieval clearly owned by the AI service
-- avoids pushing AI-specific retrieval logic back into the main relational system
-- keeps canonical product truth in Postgres and semantic retrieval in a separate derived store
-- fits future growth if Milo expands memory retrieval or title-embedding usage
-
-`pgvector` would be a good fit if Milo wanted to keep vectors inside the same operational boundary as the main API. That is not the chosen direction here.
-
----
-
-## AI Service Scope
-
-### Main capabilities
-
-1. chat recommendation generation
-2. follow-up refinement
-3. discover section generation
-4. conversation summarization
-5. durable memory extraction proposals
-
-### Example supported prompts
-
-- "Recommend me something like Perfect Blue but less intense"
-- "Give me a short sci-fi series, not a movie"
-- "Why did you pick this one?"
-- "Show me something more character-driven"
-- "I want three stronger options"
-
-### Example unsupported prompts for v1
-
-- broad autonomous research tasks outside content discovery
-- open-world general assistant behavior
-- arbitrary multi-tool planning unrelated to recommendations
-
----
-
-## Recommendation Architecture
-
-The AI service should not search the full universe of titles by itself.
-
-Recommendation generation should be split into two layers:
-
-1. deterministic candidate retrieval in Go-backed domain logic
-2. bounded AI reranking and response composition in the AI service
-
-### Deterministic candidate retrieval should use
-
-- onboarding intent and stored preferences
-- recent watch history
-- explicit feedback and blocks
-- watchlist state
-- title type constraints: `anime | movie | series`
-- curated recommendation corpus
-- on-demand provider-backed enrichment where needed
-
-### AI reasoning should do
-
-- interpret the user request in context
-- choose between recommend, refine, or clarify
-- rerank a bounded candidate set
-- produce grounded rationales
-- package results for Chat or Discover
-
-### Candidate pool guideline
-
-The AI service should receive a bounded candidate pool, ideally around `20-50` titles per generation.
-
-That keeps:
-
-- latency lower
-- model cost controlled
-- reasoning grounded
-- explainability manageable
-
-### Canonical run model
-
-The primary execution pattern for v1 is asynchronous and event-driven.
-
-The canonical hot path is:
-
-1. app calls `POST /api/v1/chat/turns` on Go
-2. Go persists the user message and creates a run record in accepted state
-3. Go builds a `ContextBundle` and `CandidateBundle`
-4. Go publishes `run.requested` to Redis Streams
-5. AI workers consume the event and run the PocketFlow workflow
-6. AI writes ordered run events to Redis Streams
-7. Go fans out or replays those events over SSE to the app
-8. when a terminal event arrives, Go persists the assistant message, canonical conversation summary, and memory proposal records
-9. Qdrant indexing runs asynchronously from durable persisted records, not from transient in-flight AI output
-
-This is the only primary generation path in v1.
-
-### Ownership rules
-
-- Go owns canonical run state, user-visible messages, summaries, and memory proposal records
-- AI owns bounded execution of a run and emits artifacts or proposals only
-- Redis Streams is the operational event log for in-flight and replayable run events
-- Qdrant is derived retrieval state only
-
-### Run claim semantics
-
-Redis Streams is at-least-once delivery, so duplicate worker execution must be prevented explicitly.
-
-The authoritative claim rule for v1 is:
-
-1. a worker receives `run.requested`
-2. before any model call, it must claim the run through a narrow internal claim step
-3. the claim atomically transitions the Go-owned run record from `accepted` to `running`
-4. the claim records `lease_owner` and `lease_expires_at`
-5. if the claim fails, the worker stops and emits no user-visible events
-
-Only the active lease owner may emit valid run events. Go must ignore late or duplicate events whose `lease_owner` does not match the current run lease.
-
-If a run is cancelled, late events from the old lease owner are ignored the same way.
-
-### Context bundle contract
-
-Go should send one versioned `ContextBundle` per run.
-
-Minimum fields:
-
-- `bundle_version`
-- `run_id`
-- `conversation_id`
-- `user_id`
-- `surface`
-- `user_message`
-- `recent_messages`
-- `conversation_summary`
-- `structured_memory`
-- `ephemeral_constraints`
-- `content_intent`
-- `linked_providers`
-- `request_metadata`
-
-### Candidate bundle contract
-
-Go should send the AI service one explicit `CandidateBundle` per run.
-
-Minimum fields:
-
-- `run_id`
-- `user_id`
-- `surface`
-- `request_type`
-- `content_intent`
-- `conversation_summary`
-- `ephemeral_constraints`
-- `exclusions_applied`
-- `candidates[]`
-
-Each candidate should include at least:
-
-- `unified_title_id`
-- `title_type`
-- `canonical_name`
-- `source_reason`
-- `feature_scores`
-- `matched_preferences`
-- `anchor_titles`
-- `provider_availability` when available
-- `metadata_summary`
-
-The AI service should not fetch a fresh candidate pool on the hot path in v1.
-
----
-
-## PocketFlow Workflow Shape
-
-PocketFlow should coordinate small explicit flows.
-
-### Chat flow
-
-Suggested nodes:
-
-1. `IngressNode`
-2. `ContextNode`
-3. `MemoryRetrieveNode`
-4. `RouteNode`
-5. `RankNode`
-6. `ComposeNode`
-7. `SummaryNode`
-8. `MemoryExtractNode`
-
-Suggested action space:
-
-- `recommend`
-- `refine`
-- `clarify`
-- `retrieve_more`
-- `stop`
-
-### Discover flow
-
-Suggested nodes:
-
-1. `DiscoverContextNode`
-2. `DiscoverMemoryRetrieveNode`
-3. `DiscoverDiversifyNode`
-4. `DiscoverComposeNode`
-5. `DiscoverFinalizeNode`
-
-### PocketFlow shared store
-
-The shared store should be explicit and versioned. It should not become a dumping ground for arbitrary intermediate state.
-
-Suggested top-level fields:
-
-- `run_id`
-- `user_id`
-- `conversation_id`
-- `surface`
-- `user_message`
-- `recent_messages`
-- `conversation_summary`
-- `structured_memory`
-- `ephemeral_constraints`
-- `candidate_titles`
-- `memory_snippets`
-- `ranked_titles`
-- `artifacts`
-- `memory_proposals`
-- `telemetry`
-
-`MemoryRetrieveNode` is allowed to query Qdrant for supporting memory snippets. It is not responsible for pulling a new title candidate pool from Go.
-
----
-
-## What PocketFlow Does Not Solve
-
-PocketFlow is deliberately small. Milo must build the production parts around it.
-
-PocketFlow does not solve:
-
-- HTTP serving
-- SSE streaming
-- conversation persistence
-- request idempotency
-- auth and tenant isolation
-- structured schema validation for every boundary
-- vector retrieval implementation
-- memory storage policy
-- observability and tracing
-- evaluation harnesses
-- provider rate limiting and fallback behavior
-
-Milo must own all of those explicitly.
-
----
-
-## Memory Model
-
-### v1 memory layers
-
-#### Structured canonical memory in Postgres
-
-Canonical memory should remain in Go-owned Postgres tables and existing domain modules:
-
-- onboarding-derived preferences
-- explicit user preferences
-- watch history
-- ratings and progress
-- blocked titles
-- watchlist
-- feedback
-- conversations and messages
-
-#### Conversation summaries
-
-Each conversation should maintain a rolling summary used for continuity and context compaction.
-
-This summary is short-term working memory, not a replacement for structured taste memory.
-
-### Canonical persistence rules
-
-The AI service does not directly persist canonical memory.
-
-Instead:
-
-- AI emits `summary_candidate` and `memory_proposals` as run artifacts
-- Go persists the canonical conversation summary version
-- Go persists memory proposal records with provenance and timestamps
-- downstream embedding jobs read from those durable records and update Qdrant
-
-This keeps retries and replays idempotent and auditable.
-
-#### Vector retrieval in Qdrant
-
-Qdrant should store derived embeddings for:
-
-- conversation summaries
-- memory snippets that survive extraction
-- title evidence snippets where useful
-
-The goal is semantic recall, not canonical truth.
-
-### Qdrant collection design
-
-The initial Qdrant design should stay simple:
-
-- `memory_snippets`
-  - user-scoped
-  - stores summary chunks and accepted memory snippets
-- `title_evidence`
-  - global or environment-scoped
-  - stores title-level evidence or retrieval text used to support ranking and rationale
-
-Each point payload should include:
-
-- `record_id`
-- `user_id` for user-scoped collections
-- `source_type`
-- `source_id`
-- `title_type` when relevant
-- `embedding_version`
-- `created_at`
-- `updated_at`
-
-Re-embedding should be asynchronous and versioned. User deletion must remove user-scoped Qdrant data by payload filter.
-
-### Memory write policy
-
-Long-term memory writes should be conservative.
-
-Persist when signals are:
-
-- explicitly stated by the user
-- repeated or reinforced over time
-- clearly supported by user actions like positive or negative feedback
-
-Do not automatically persist every one-off mood or short-lived constraint.
-
-Examples of ephemeral constraints:
-
-- "not anime tonight"
-- "shorter than 10 episodes"
-- "nothing too sad right now"
-
----
-
-## Discover Strategy
-
-Discover should use the same recommendation core as Chat.
-
-It is a separate surface, not a separate intelligence system.
-
-### v1 discover behavior
-
-- generated on demand
-- cached by Go with stale-while-revalidate
-- finite and curated, not infinite scroll
-- narrated in Milo's voice
-- backed by the same candidate retrieval and reranking logic as chat
-
-### Discover cache rules
-
-The first discover cache policy should be:
-
-- cache key scoped by `user_id`
-- initial TTL of `6h`
-- stale-while-revalidate behavior on read
-- invalidation on:
-  - onboarding completion
-  - watch history mutation
-  - provider import completion
-  - explicit preference change
-  - feedback, block, or watchlist mutation
-
-Discover should use durable profile, watch, and feedback state only. It should not depend on ephemeral conversational working memory.
-
-### Discover output shape
-
-Each discover response should contain sections with:
-
-- section title
-- short narrated framing
-- ranked recommendation cards
-- evidence or rationale summary
-
----
-
-## API Shape
+## API Shape For v0.1
 
 ### App to Go API
 
-#### `POST /api/v1/chat/turns`
-
-Creates and persists a user turn, returns a stream handle.
-
-#### `GET /api/v1/chat/turns/{turn_id}/events`
-
-SSE event stream for assistant output.
-
-#### `GET /api/v1/chat/turns/{turn_id}`
-
-Final turn fetch for reconnect or fallback.
-
-#### `POST /api/v1/chat/turns/{turn_id}/cancel`
-
-Cancels an in-flight run when the app explicitly requests it.
-
 #### `GET /api/v1/discover`
 
-Returns cached or newly generated discover feed.
+Returns the current discover feed.
 
 #### `POST /api/v1/discover/refresh`
 
-Triggers explicit discover refresh.
+Triggers explicit regeneration of the feed.
 
-#### Feedback/action endpoints
+#### Feedback and state endpoints
 
-These should exist as deterministic Go-owned actions:
+These should be deterministic Go-owned endpoints:
 
 - add to watchlist
-- block title
 - mark watched
-- thumbs up/down
+- hide title
+- block title
 - more like this
 - less like this
 
 ### Go to AI service
 
-The primary generation path does not use synchronous HTTP run creation.
+The v0.1 path can be synchronous.
 
-Instead:
+Go should send one bounded discover request containing:
 
-- Go publishes `run.requested` events to Redis Streams
-- AI workers consume those events and execute PocketFlow flows
-- AI writes ordered run events back to Redis Streams
-
-The AI service HTTP surface should stay minimal in v1:
-
-- `GET /health`
-- `GET /ready`
-- internal admin or debug endpoints only if needed
-
-### AI to Go internal tools
-
-The hot path should be pull-free in v1.
-
-That means:
-
-- Go prepares `ContextBundle` and `CandidateBundle` up front
-- AI does not call back into Go for retrieval during normal generation
-- AI emits artifacts and proposals only
-
-The only allowed hot-path callback in v1 is the narrow run-claim step needed to prevent duplicate worker execution.
-
-Any future AI-to-Go callbacks must use narrow internal authentication and should not be introduced until the basic path is stable.
-
-### Service-to-service trust
-
-Internal does not mean unauthenticated.
-
-For v1:
-
-- Redis, Qdrant, and AI HTTP endpoints stay on private network boundaries only
-- any HTTP call between Go and AI must use service authentication, such as a signed internal token or mTLS
-- AI must trust user identity only when it comes from Go-issued run payloads
-- all run requests and terminal events should carry `trace_id` and `run_id`
-
----
-
-## Event Model
-
-### Generation events
-
-- `run.requested`
-- `run.accepted`
-- `run.started`
-- `text.delta`
-- `artifact.added`
-- `run.completed`
-- `run.failed`
-- `run.cancelled`
-
-### Artifact kinds
-
-- `recommendation_card`
-- `discover_section`
-- `explanation_block`
-- `summary_candidate`
-- `memory_proposal`
-- `action_proposal`
-
-Rules:
-
-- `text.delta` may stream incrementally
-- artifacts should be emitted atomically
-- all events need ordered sequence IDs
-- Go should support replay or resume semantics for mobile reconnects
-- terminal events must include a final status and final artifact references
-- every event must include `run_id`, `trace_id`, `lease_owner`, and `seq`
-
-### Run lifecycle rules
-
-v1 should keep the lifecycle simple:
-
-- only one active assistant run per conversation
-- a new turn against a conversation with an active run returns `409 conflict`
-- cancellation is explicit through the cancel endpoint
-- run states are `accepted`, `running`, `completed`, `failed`, or `cancelled`
-- replay retention in Redis Streams should be at least `15m`
-- terminal events are the only source that allows Go to finalize the assistant message
-- only the active lease owner may emit accepted events for a run
-
----
-
-## Streaming Model
-
-Streaming to the app should terminate at Go, not the AI service.
-
-### Why
-
-- Go already owns auth and persistence
-- mobile reconnect handling belongs at the public edge
-- the app should not know about internal AI topology
-- Go can provide replay and fallback from persisted state
-
-### Required streaming behavior
-
-- idempotent turn creation
-- user turn persisted before generation starts
-- ordered event stream
-- replay support for reconnects
-- polling fallback when SSE fails
-- final assistant output persisted after completion
-
-### Go server requirement
-
-SSE will not work correctly with the current short write timeout on the Go server. The implementation must raise or disable the HTTP write timeout for SSE endpoints.
-
----
-
-## Output Contracts
-
-All user-facing AI outputs must be schema validated.
-
-Freeform text alone is not sufficient for product rendering.
-
-### Recommendation card output should include
-
-- canonical title ID
-- title type
-- short rationale
-- matched preferences
-- supporting anchors or evidence
-- confidence signal
-- optional caveat
-
-### App-facing assistant message envelope
-
-The Go API should expose a canonical message envelope to the app rather than leaking AI-internal artifacts directly.
-
-For v1, the app-facing assistant content kinds should be:
-
-- `text`
-- `recommendation_card`
-- `discover_section`
-- `status`
-
-Graph snippet content is out of scope in v1 and should not appear in the app contract yet.
-
-### Discover section output should include
-
-- section identifier
-- section title
-- narration
-- ranked cards
-
-Pydantic models should define these contracts inside the AI service.
-
-### Action semantics
-
-The AI service must never directly execute state-changing user actions.
-
-In v1 it may only emit `action_proposal` artifacts. The app or Go API then calls deterministic endpoints after explicit user action.
-
----
-
-## Reliability And Guardrails
-
-### Failure classes
-
-- duplicate turn
-- active run conflict
-- invalid input
-- model timeout
-- model unavailable
-- empty candidate set
-- invalid structured output
-- title grounding failure
-- replay window expired
-- upstream provider unavailable
-
-### Fallback behavior
-
-If generation fails:
-
-1. prefer deterministic fallback recommendations if available
-2. otherwise return a graceful failure state
-3. never silently lose the user turn
-
-If discover generation fails:
-
-- serve the last good cached discover payload when possible
-
-### PocketFlow safeguards
-
-- max step count per run
-- bounded action set
-- per-node retry limits
-- explicit fallback paths
-- validation before advancing to the next node
-
-### Finalization rules
-
-Go should finalize a run only after receiving a terminal event.
-
-Finalization persists:
-
-- assistant message content
-- canonical summary version
-- memory proposal records
-- final run status and timestamps
-
-Qdrant writes must happen asynchronously after finalization.
-
----
-
-## Observability
-
-The AI service should emit structured telemetry per run and per node.
-
-Minimum fields:
-
-- `trace_id`
-- `run_id`
-- `conversation_id`
 - `user_id`
-- `surface`
-- `node_name`
-- `model_name`
-- `prompt_version`
-- `candidate_count`
-- `selected_titles`
-- `memory_proposal_count`
-- `latency_ms`
-- `time_to_first_token_ms`
-- `token_usage`
-- `failure_code`
+- `content_intent`
+- compact taste snapshot
+- bounded `candidate_sections[]`
+- exclusions already applied
 
-PocketFlow node boundaries are a natural tracing boundary.
+This plural `candidate_sections[]` shape is the canonical discover request contract for v0.1.
+
+The AI service returns:
+
+- ranked sections
+- card rationales
+- section narration
+
+There is no need for Redis Streams or asynchronous run orchestration in v0.1.
 
 ---
 
-## Evaluation
+## Discover Request Contract
 
-Evaluation should be a first-class part of the AI service, even in v1.
+Go should build a compact request object for the AI service.
 
-### Offline evaluation areas
+Suggested fields:
 
-- recommendation relevance
-- ranking quality
+- `request_version`
+- `user_id`
+- `content_intent`
+- `taste_snapshot`
+- `history_snapshot`
+- `feedback_snapshot`
+- `candidate_sections[]`
+
+### `taste_snapshot`
+
+Should include a compact, structured view of:
+
+- explicit preferences
+- negative preferences
+- onboarding anchors
+- preferred title types
+- connected provider state when relevant
+
+### `candidate_sections[]`
+
+Each section candidate set should include:
+
+- `section_type`
+- `section_goal`
+- `candidates[]`
+
+Each candidate should include at least:
+
+- `unified_title_id`
+- `canonical_name`
+- `title_type`
+- `source_reason`
+- `feature_scores`
+- `matched_preferences`
+- `metadata_summary`
+
+---
+
+## Discover Response Contract
+
+The AI service response should be schema validated.
+
+Suggested top-level fields:
+
+- `feed_version`
+- `generated_at`
+- `sections[]`
+
+Each section should include:
+
+- `section_type`
+- `title`
+- `narration`
+- `cards[]`
+
+Each card should include:
+
+- `unified_title_id`
+- `title_type`
+- `short_rationale`
+- `matched_signals`
+- `confidence`
+
+The Go API should convert this into the final app-facing discover response.
+
+`confidence` is an internal experimentation field in v0.1. The app does not need to expose it yet.
+
+### App-facing discover response contract
+
+`GET /api/v1/discover` should return a stable app-facing payload.
+
+Suggested top-level fields:
+
+- `feed_id`
+- `feed_version`
+- `generated_at`
+- `expires_at`
+- `is_stale`
+- `sections[]`
+
+Each section should include:
+
+- `section_id`
+- `section_type`
+- `title`
+- `narration`
+- `cards[]`
+
+Each card should include:
+
+- `unified_title_id`
+- `title_type`
+- `canonical_name`
+- `poster_url`
+- `year`
+- `short_rationale`
+- `matched_signals`
+- `available_actions[]`
+
+`available_actions[]` should be limited to the v0.1 discover actions:
+
+- `add_to_watchlist`
+- `mark_watched`
+- `hide`
+- `block_title`
+- `more_like_this`
+- `less_like_this`
+
+The app should render these as explicit user actions, not implicit gestures, so analytics and product semantics stay unambiguous in v0.1.
+
+The feed is finite. There is no pagination in v0.1.
+
+---
+
+## Caching And Invalidation
+
+Discover should be generated on demand and cached by Go.
+
+### Initial cache policy
+
+- cache key scoped by `user_id` and `feed_version`
+- initial TTL of `6h`
+- stale-while-revalidate behavior on read
+
+### Freshness rules
+
+The freshness behavior should be explicit:
+
+- `GET /api/v1/discover` may serve stale cached content while triggering background regeneration
+- `POST /api/v1/discover/refresh` should block until a fresh feed is generated or a timeout is reached
+- feedback actions should invalidate the current feed immediately
+- after invalidation, the next `GET /api/v1/discover` should regenerate synchronously if no valid cache remains
+- if regeneration fails and a cached feed exists, Go should serve the last good cached feed
+
+### Invalidate on
+
+- onboarding completion
+- watch history mutation
+- provider import completion
+- explicit preference change
+- watchlist change
+- block or hide action
+- more-like-this or less-like-this feedback
+
+Discover should use durable state only. It should not depend on ephemeral per-session context in v0.1.
+
+### Synchronous AI hop policy
+
+The Go-to-AI discover call is synchronous in v0.1, so failure behavior must stay simple:
+
+- target timeout budget: `2s`
+- hard timeout budget: `5s`
+- no automatic retries on the user request path
+- if AI fails and a cached feed exists, serve the last good cached feed
+- if AI fails and no cached feed exists, Go should assemble a deterministic fallback feed from the fallback pool with generic rationale copy
+
+---
+
+## Candidate Corpus Guidance
+
+The candidate corpus matters more than fancy orchestration.
+
+v0.1 should prioritize:
+
+- strong metadata quality
+- enough coverage across anime, movies, and series
+- a stable curated fallback set
+- recent and popular titles where useful
+- enough adjacent content to support exploration sections
+
+Do not overbuild collaborative filtering or complex vector retrieval before the corpus and heuristics are good.
+
+---
+
+## Recommended AI Service Stack For v0.1
+
+### Keep now
+
+- Python internal service
+- FastAPI
+- LiteLLM
+- Pydantic response validation
+
+### Defer
+
+- PocketFlow orchestration
+- Qdrant
+- Redis Streams
+- async run lifecycle machinery
+- memory extraction pipelines
+- chat SSE infrastructure
+
+### Why defer PocketFlow in v0.1
+
+PocketFlow is still a good fit for later bounded workflows, especially once Milo adds multiple AI flows like chat, discover, memory extraction, and background refresh.
+
+For v0.1, though, the discover path is simple enough that a direct synchronous request-response flow is better. It reduces moving parts and helps the team focus on recommendation quality first.
+
+---
+
+## Evaluation For v0.1
+
+Keep evaluation practical.
+
+### Offline checks
+
+- cold-start relevance
+- section diversity
 - rationale grounding
-- memory extraction precision
-- contradiction rate in memory writes
-- refinement quality on follow-up turns
+- duplicate suppression
 
-### Online evaluation areas
+### Online metrics
 
-- click-through on recommendation cards
+- card click-through rate
 - add-to-watchlist rate
-- mark-watched conversion
-- block/hide rate
-- discover refresh usage
-- follow-up dissatisfaction rate
-- return usage after recommendations
+- mark-watched rate
+- hide and block rate
+- discover refresh rate
+- return usage after first recommendations
+
+v0.1 does not need a large agent-evals system. It needs a small, honest recommendation-quality loop.
 
 ---
 
 ## Implementation Plan
 
-### Phase 1 - service skeleton
+### Phase 1 - Discover v0.1 backend
 
-- create internal Python AI service
-- add FastAPI app and health endpoints
-- vendor minimal PocketFlow core into the repo
-- add LiteLLM wrapper and Pydantic schemas
-- add Redis Streams integration for `run.requested` and run event streams
-- add run status persistence and idempotency in Go
+- add `GET /api/v1/discover`
+- add `POST /api/v1/discover/refresh`
+- build deterministic candidate generation in Go
+- define discover request and response contracts
+- create a thin internal Python AI service for rerank plus narration
+- add Go-side discover cache and invalidation
 
-### Phase 2 - chat generation path
+### Phase 2 - Discover v0.1 app
 
-- add Go conversation endpoints and SSE route
-- add `POST /api/v1/chat/turns/{turn_id}/cancel`
-- implement PocketFlow chat workflow
-- integrate schema-validated recommendation card output
-- persist assistant messages, summaries, and memory proposal records in Go
+- replace Discover placeholder screen with a real discover feed
+- add discover repository and controller
+- render finite sections with recommendation cards
+- wire lightweight feedback actions
 
-### Phase 3 - vector retrieval
+### Phase 3 - Discover v0.2 learning loop
 
-- add Qdrant integration
-- embed summaries and memory snippets from persisted records
-- add semantic retrieval into `MemoryRetrieveNode`
-- keep writes conservative and explicit
+- improve ranking from watch history and explicit feedback
+- add repetition suppression and novelty controls
+- improve mixed anime and western behavior
+- improve rationale quality and confidence handling
 
-### Phase 4 - discover
+### Phase 4 - Agent layering later
 
-- implement PocketFlow discover workflow
-- add Go discover cache and refresh behavior
-- add discover invalidation rules and stale-while-revalidate behavior
-- reuse the same recommendation core as chat
-
-### Phase 5 - hardening
-
-- add evaluation harnesses
-- improve observability and tracing
-- tighten retries, fallbacks, and mobile replay behavior
+- add real chat backend
+- add streaming and replay
+- add conversation summaries
+- add conservative memory extraction
+- introduce PocketFlow when multiple bounded workflows justify it
+- introduce Qdrant only if retrieval quality truly needs it
 
 ---
 
-## Open Questions
+## What Moves To Later Phases
 
-These are still intentionally open and should be resolved during implementation:
+These are intentionally moved out of the v0.1 critical path:
 
-- which exact model becomes the default first-class model behind LiteLLM
-- what the minimum curated recommendation corpus should be for launch quality
-- how aggressive candidate generation should be for mixed anime/western users
-- which embedding model should back the first Qdrant collections
-- how much memory visibility should ship in the first chat-backed profile experience
+- chat-first architecture
+- event-driven AI run orchestration
+- lease and claim mechanics
+- streaming SSE event models
+- memory proposal pipelines
+- vector collection design
+- graph discussions
+- broad agent abstractions
+
+They are not rejected. They are delayed until Milo has a real recommendation core worth layering them onto.
 
 ---
 
 ## Final Recommendation
 
-Build a small internal Python AI service now.
+For Milo v0.1, optimize for **discoverability and first-session quality**, not agent complexity.
 
-Use PocketFlow, but use it in the narrow way it is strongest:
+Build:
 
-- vendor the tiny orchestration core locally
-- keep workflows explicit and bounded
-- keep Go as the public edge and product source of truth
-- use structured memory, summaries, and Qdrant-backed vectors
-- use one recommendation core for both Chat and Discover
+- a real Discover feed
+- strong onboarding-to-feed mapping
+- bounded candidate generation
+- light AI reranking and narration
+- immediate feedback loops
 
-That path is consistent with Milo's agent-first product direction without prematurely turning v1 into a graph-heavy or framework-heavy system.
+Then add history-aware refinement, chat, memory, and orchestration layers one step at a time.
+
+That path gives Milo the best chance of feeling smart early without overbuilding the platform first.
