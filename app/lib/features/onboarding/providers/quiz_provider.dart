@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:milo/features/onboarding/data/models/onboarding_poster.dart';
 import 'package:milo/features/onboarding/data/models/quiz_models.dart';
 import 'package:milo/features/onboarding/data/quiz_repository.dart';
 import 'package:milo/app/providers.dart';
@@ -19,6 +20,13 @@ final onboardingStatusProvider = FutureProvider<OnboardingStatus>((ref) async {
 final quizQuestionsProvider = FutureProvider<List<QuizQuestion>>((ref) async {
   final repository = ref.watch(quizRepositoryProvider);
   return repository.getQuestions();
+});
+
+final onboardingPostersProvider = FutureProvider<List<OnboardingPoster>>((
+  ref,
+) async {
+  final repository = ref.watch(quizRepositoryProvider);
+  return repository.getPosterFeed();
 });
 
 typedef ContentOptionsRequest = ({String genre, String? contentIntent});

@@ -62,6 +62,18 @@ type GetContentOptionsResponse struct {
 	Items []ContentOption `json:"items"`
 }
 
+type PosterItem struct {
+	ID          string `json:"id"`
+	Provider    string `json:"provider"`
+	ContentType string `json:"content_type"`
+	Title       string `json:"title"`
+	PosterURL   string `json:"poster_url"`
+}
+
+type GetPosterFeedResponse struct {
+	Items []PosterItem `json:"items"`
+}
+
 type QuizAnswer struct {
 	QuestionID string   `json:"question_id"`
 	Values     []string `json:"values"` // Array to support multi-select

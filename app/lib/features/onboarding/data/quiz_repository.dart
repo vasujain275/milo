@@ -1,4 +1,5 @@
 import 'package:dio/dio.dart';
+import 'package:milo/features/onboarding/data/models/onboarding_poster.dart';
 import 'package:milo/features/onboarding/data/models/quiz_models.dart';
 import 'package:milo/core/api/api_client.dart';
 
@@ -15,6 +16,22 @@ class QuizRepository {
     final questionsJson = data['questions'] as List<dynamic>;
     return questionsJson
         .map((json) => QuizQuestion.fromJson(json as Map<String, dynamic>))
+        .toList();
+  }
+
+  Future<List<OnboardingPoster>> getPosterFeed({
+    String intent = 'mixed',
+    int limit = 24,
+  }) async {
+    final response = await _dio.get(
+      '/onboarding/posters',
+      queryParameters: {'intent': intent, 'limit': limit},
+    );
+    final data = response.data['data'] as Map<String, dynamic>;
+    final postersJson = data['items'] as List<dynamic>;
+    return postersJson
+        .map((json) => OnboardingPoster.fromJson(json as Map<String, dynamic>))
+        .where((poster) => poster.posterUrl.isNotEmpty)
         .toList();
   }
 

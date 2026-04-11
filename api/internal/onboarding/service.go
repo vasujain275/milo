@@ -3,8 +3,10 @@ package onboarding
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"math/rand"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -245,7 +247,7 @@ func (s *Service) GetAnimeOptions(ctx context.Context) ([]ContentOption, error) 
 			Provider:    "anilist",
 			ContentType: "anime",
 			Title:       animeTitle(show),
-			PosterURL:   show.CoverImage.Large,
+			PosterURL:   preferredAnimePosterURL(show),
 			Year:        year,
 		})
 	}
@@ -345,4 +347,234 @@ func (s *Service) GetMixedContentOptions(ctx context.Context, genre string, inte
 	})
 
 	return allOptions, nil
+}
+
+var onboardingPosterGenres = []int{28, 18, 878}
+
+func (s *Service) GetPosterFeed(ctx context.Context, intent ContentIntent, limit int) ([]PosterItem, error) {
+	if limit <= 0 {
+		limit = 24
+	}
+
+	type posterSource struct {
+		items []PosterItem
+		err   error
+	}
+
+	results := make(map[string]posterSource)
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+
+	load := func(name string, fn func() ([]PosterItem, error)) {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			items, err := fn()
+			mu.Lock()
+			results[name] = posterSource{items: items, err: err}
+			mu.Unlock()
+		}()
+	}
+
+	if intent != ContentIntentAnimeOnly {
+		if s.tmdb != nil {
+			load("movies", func() ([]PosterItem, error) {
+				return s.getMoviePosterFeed(ctx)
+			})
+			load("series", func() ([]PosterItem, error) {
+				return s.getSeriesPosterFeed(ctx)
+			})
+		}
+	}
+
+	if intent != ContentIntentWesternOnly {
+		if s.anilist != nil {
+			load("anime-trending", func() ([]PosterItem, error) {
+				page, err := s.anilist.GetTrendingAnime(ctx, 1, limit)
+				if err != nil {
+					return nil, err
+				}
+				return animePosterItems(page), nil
+			})
+			load("anime-popular", func() ([]PosterItem, error) {
+				page, err := s.anilist.GetPopularAnime(ctx, 1, limit)
+				if err != nil {
+					return nil, err
+				}
+				return animePosterItems(page), nil
+			})
+			load("anime-seasonal", func() ([]PosterItem, error) {
+				year, season := currentAnimeSeason(time.Now())
+				page, err := s.anilist.GetSeasonalAnime(ctx, year, season, 1, limit)
+				if err != nil {
+					return nil, err
+				}
+				return animePosterItems(page), nil
+			})
+		}
+	}
+
+	wg.Wait()
+
+	sources := make([][]PosterItem, 0, len(results))
+	var errs []error
+	for _, key := range posterSourceOrder(intent) {
+		result, ok := results[key]
+		if !ok {
+			continue
+		}
+		if result.err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", key, result.err))
+			continue
+		}
+		sources = append(sources, result.items)
+	}
+
+	items := interleavePosterItems(sources, limit)
+	if len(items) == 0 && len(errs) > 0 {
+		return nil, errs[0]
+	}
+	if len(errs) > 0 {
+		s.logger.Warn("returning partial onboarding poster feed after provider failure", "intent", intent, "count", len(items), "errors", joinErrors(errs))
+	}
+	return items, nil
+}
+
+func (s *Service) getMoviePosterFeed(ctx context.Context) ([]PosterItem, error) {
+	items := make([]PosterItem, 0, len(onboardingPosterGenres)*20)
+	for _, genreID := range onboardingPosterGenres {
+		movies, err := s.tmdb.GetPopularMoviesByGenre(ctx, genreID)
+		if err != nil {
+			return nil, err
+		}
+		for _, movie := range movies {
+			posterURL := tmdb.GetPosterURL(movie.PosterPath)
+			if posterURL == "" {
+				continue
+			}
+			items = append(items, PosterItem{
+				ID:          "tmdb:movie:" + strconv.Itoa(movie.ID),
+				Provider:    "tmdb",
+				ContentType: "movie",
+				Title:       movie.Title,
+				PosterURL:   posterURL,
+			})
+		}
+	}
+	return items, nil
+}
+
+func (s *Service) getSeriesPosterFeed(ctx context.Context) ([]PosterItem, error) {
+	items := make([]PosterItem, 0, len(onboardingPosterGenres)*20)
+	for _, genreID := range onboardingPosterGenres {
+		shows, err := s.tmdb.GetPopularTVShowsByGenre(ctx, genreID)
+		if err != nil {
+			return nil, err
+		}
+		for _, show := range shows {
+			posterURL := tmdb.GetPosterURL(show.PosterPath)
+			if posterURL == "" {
+				continue
+			}
+			items = append(items, PosterItem{
+				ID:          "tmdb:tv:" + strconv.Itoa(show.ID),
+				Provider:    "tmdb",
+				ContentType: "series",
+				Title:       show.Name,
+				PosterURL:   posterURL,
+			})
+		}
+	}
+	return items, nil
+}
+
+func animePosterItems(page *anilist.Page) []PosterItem {
+	if page == nil {
+		return nil
+	}
+	items := make([]PosterItem, 0, len(page.Media))
+	for _, media := range page.Media {
+		posterURL := preferredAnimePosterURL(media)
+		if posterURL == "" {
+			continue
+		}
+		items = append(items, PosterItem{
+			ID:          "anilist:" + strconv.Itoa(media.ID),
+			Provider:    "anilist",
+			ContentType: "anime",
+			Title:       animeTitle(media),
+			PosterURL:   posterURL,
+		})
+	}
+	return items
+}
+
+func preferredAnimePosterURL(media anilist.Media) string {
+	if media.CoverImage.ExtraLarge != "" {
+		return media.CoverImage.ExtraLarge
+	}
+	return media.CoverImage.Large
+}
+
+func interleavePosterItems(sources [][]PosterItem, limit int) []PosterItem {
+	if limit <= 0 {
+		return nil
+	}
+	result := make([]PosterItem, 0, limit)
+	seen := make(map[string]struct{}, limit)
+	progress := true
+	for len(result) < limit && progress {
+		progress = false
+		for idx := range sources {
+			for len(sources[idx]) > 0 {
+				candidate := sources[idx][0]
+				sources[idx] = sources[idx][1:]
+				key := candidate.Provider + ":" + candidate.ID
+				if _, ok := seen[key]; ok {
+					continue
+				}
+				seen[key] = struct{}{}
+				result = append(result, candidate)
+				progress = true
+				break
+			}
+			if len(result) == limit {
+				break
+			}
+		}
+	}
+	return result
+}
+
+func posterSourceOrder(intent ContentIntent) []string {
+	switch intent {
+	case ContentIntentWesternOnly:
+		return []string{"movies", "series"}
+	case ContentIntentAnimeOnly:
+		return []string{"anime-trending", "anime-popular", "anime-seasonal"}
+	default:
+		return []string{"movies", "series", "anime-trending", "anime-popular", "anime-seasonal"}
+	}
+}
+
+func joinErrors(errs []error) string {
+	parts := make([]string, 0, len(errs))
+	for _, err := range errs {
+		parts = append(parts, err.Error())
+	}
+	return strings.Join(parts, "; ")
+}
+
+func currentAnimeSeason(now time.Time) (int, string) {
+	year := now.UTC().Year()
+	switch m := now.UTC().Month(); {
+	case m >= 1 && m <= 3:
+		return year, anilist.SeasonWinter
+	case m >= 4 && m <= 6:
+		return year, anilist.SeasonSpring
+	case m >= 7 && m <= 9:
+		return year, anilist.SeasonSummer
+	default:
+		return year, anilist.SeasonFall
+	}
 }

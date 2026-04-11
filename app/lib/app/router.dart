@@ -11,6 +11,7 @@ import '../features/onboarding/providers/quiz_provider.dart';
 import '../features/providers/presentation/trakt_connection_screen.dart';
 import '../features/profile/presentation/profile_screen.dart';
 import '../features/chat/presentation/chat_screen.dart';
+import '../features/discover/presentation/discover_screen.dart';
 import '../features/library/presentation/library_screen.dart';
 import 'providers.dart';
 import 'shell/main_shell.dart';
@@ -266,14 +267,8 @@ final routerProvider = Provider<GoRouter>((ref) {
               GoRoute(
                 path: '/home/discover',
                 name: 'discover',
-                pageBuilder: (context, state) => CustomTransitionPage(
-                  key: state.pageKey,
-                  child: const _PlaceholderScreen(title: 'Discover'),
-                  transitionsBuilder:
-                      (context, animation, secondaryAnimation, child) {
-                        return FadeTransition(opacity: animation, child: child);
-                      },
-                ),
+                pageBuilder: (context, state) =>
+                    const NoTransitionPage(child: DiscoverScreen()),
               ),
             ],
           ),
@@ -330,22 +325,6 @@ final routerProvider = Provider<GoRouter>((ref) {
     ],
   );
 });
-
-/// Placeholder screen for tabs not yet implemented
-class _PlaceholderScreen extends StatelessWidget {
-  const _PlaceholderScreen({required this.title});
-  final String title;
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: Text(
-        '$title coming soon',
-        style: const TextStyle(color: Colors.white70, fontSize: 18),
-      ),
-    );
-  }
-}
 
 /// Route names for type-safe navigation
 abstract final class Routes {

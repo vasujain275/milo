@@ -2,6 +2,7 @@ package onboarding
 
 import (
 	"net/http"
+	"strconv"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/vasujain275/milo/internal/auth"
@@ -27,6 +28,42 @@ func (h *Handler) GetQuestions(w http.ResponseWriter, r *http.Request) {
 	utils.WriteJSON(w, http.StatusOK, utils.Response{
 		Success: true,
 		Data:    GetQuestionsResponse{Questions: questions},
+	})
+}
+
+func (h *Handler) GetPosterFeed(w http.ResponseWriter, r *http.Request) {
+	intent := ContentIntent(r.URL.Query().Get("intent"))
+	if intent == "" {
+		intent = ContentIntentMixed
+	}
+	if !isValidContentIntent(intent) {
+		utils.WriteJSON(w, http.StatusBadRequest, utils.Response{Success: false, Error: "intent must be western_only, anime_only, or mixed"})
+		return
+	}
+
+	limit := 24
+	if rawLimit := r.URL.Query().Get("limit"); rawLimit != "" {
+		parsedLimit, err := strconv.Atoi(rawLimit)
+		if err != nil || parsedLimit <= 0 {
+			utils.WriteJSON(w, http.StatusBadRequest, utils.Response{Success: false, Error: "limit must be a positive integer"})
+			return
+		}
+		if parsedLimit > 60 {
+			parsedLimit = 60
+		}
+		limit = parsedLimit
+	}
+
+	items, err := h.service.GetPosterFeed(r.Context(), intent, limit)
+	if err != nil {
+		h.logger.Error("failed to get onboarding poster feed", "error", err, "intent", intent, "limit", limit)
+		utils.WriteJSON(w, http.StatusInternalServerError, utils.Response{Success: false, Error: "Failed to fetch onboarding posters"})
+		return
+	}
+
+	utils.WriteJSON(w, http.StatusOK, utils.Response{
+		Success: true,
+		Data:    GetPosterFeedResponse{Items: items},
 	})
 }
 

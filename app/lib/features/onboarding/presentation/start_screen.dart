@@ -16,16 +16,26 @@ class StartScreen extends ConsumerWidget {
         fit: StackFit.expand,
         children: [
           // Poster background grid
-          const PosterBackground(),
+          Transform.scale(
+            scale: 1.15,
+            child: Transform.rotate(
+              angle: -0.05,
+              child: const PosterBackground(),
+            ),
+          ),
 
           // Scrim gradient overlay
           Container(
-            decoration: const BoxDecoration(
+            decoration: BoxDecoration(
               gradient: LinearGradient(
                 begin: Alignment.bottomCenter,
                 end: Alignment.topCenter,
-                stops: [0.0, 0.6],
-                colors: [Color(0xFF0E0E0E), Colors.transparent],
+                stops: const [0.0, 0.5, 0.8],
+                colors: [
+                  MiloColors.surface.withValues(alpha: 0.95),
+                  MiloColors.surface.withValues(alpha: 0.6),
+                  Colors.transparent,
+                ],
               ),
             ),
           ),

@@ -1,0 +1,139 @@
+package onboarding
+
+import (
+	"context"
+	"strings"
+	"testing"
+
+	"github.com/vasujain275/milo/internal/anilist"
+	"github.com/vasujain275/milo/internal/logging"
+	"github.com/vasujain275/milo/internal/tmdb"
+)
+
+type posterFeedTMDBClient struct {
+	moviesByGenre map[int][]tmdb.Movie
+	showsByGenre  map[int][]tmdb.TVShow
+}
+
+func (f *posterFeedTMDBClient) GetPopularMoviesByGenre(_ context.Context, genreID int) ([]tmdb.Movie, error) {
+	return append([]tmdb.Movie(nil), f.moviesByGenre[genreID]...), nil
+}
+
+func (f *posterFeedTMDBClient) GetPopularTVShowsByGenre(_ context.Context, genreID int) ([]tmdb.TVShow, error) {
+	return append([]tmdb.TVShow(nil), f.showsByGenre[genreID]...), nil
+}
+
+func (f *posterFeedTMDBClient) GetPopularAnime(context.Context) ([]tmdb.TVShow, error) {
+	return nil, nil
+}
+func (f *posterFeedTMDBClient) GetMovieByID(context.Context, int) (*tmdb.MovieDetails, error) {
+	return nil, nil
+}
+func (f *posterFeedTMDBClient) GetTVShowByID(context.Context, int) (*tmdb.TVShowDetails, error) {
+	return nil, nil
+}
+
+type posterFeedAniListClient struct {
+	trending *anilist.Page
+	popular  *anilist.Page
+	seasonal *anilist.Page
+}
+
+func (f *posterFeedAniListClient) GetAnimeByID(context.Context, int) (*anilist.Media, error) {
+	return nil, nil
+}
+func (f *posterFeedAniListClient) SearchAnime(context.Context, string, int, int) (*anilist.Page, error) {
+	return nil, nil
+}
+func (f *posterFeedAniListClient) GetPopularAnime(context.Context, int, int) (*anilist.Page, error) {
+	return f.popular, nil
+}
+func (f *posterFeedAniListClient) GetSeasonalAnime(context.Context, int, string, int, int) (*anilist.Page, error) {
+	return f.seasonal, nil
+}
+func (f *posterFeedAniListClient) GetTrendingAnime(context.Context, int, int) (*anilist.Page, error) {
+	return f.trending, nil
+}
+
+func TestGetPosterFeedMixedDedupesAndCapsLimit(t *testing.T) {
+	service := &Service{
+		tmdb: &posterFeedTMDBClient{
+			moviesByGenre: map[int][]tmdb.Movie{
+				28:  {{ID: 1, Title: "Movie One", PosterPath: "/movie-1.jpg"}},
+				18:  {{ID: 2, Title: "Movie Two", PosterPath: "/movie-2.jpg"}},
+				878: {{ID: 3, Title: "Movie Three", PosterPath: "/movie-3.jpg"}},
+			},
+			showsByGenre: map[int][]tmdb.TVShow{
+				28:  {{ID: 10, Name: "Show One", PosterPath: "/show-1.jpg"}},
+				18:  {{ID: 11, Name: "Show Two", PosterPath: "/show-2.jpg"}},
+				878: {{ID: 12, Name: "Show Three", PosterPath: "/show-3.jpg"}},
+			},
+		},
+		anilist: &posterFeedAniListClient{
+			trending: &anilist.Page{Media: []anilist.Media{{ID: 100, Title: anilist.Title{English: "Anime One"}, CoverImage: anilist.CoverImage{ExtraLarge: "https://img/anime-1-xl.jpg"}}}},
+			popular:  &anilist.Page{Media: []anilist.Media{{ID: 100, Title: anilist.Title{English: "Anime One"}, CoverImage: anilist.CoverImage{Large: "https://img/anime-1-lg.jpg"}}, {ID: 101, Title: anilist.Title{Romaji: "Anime Two"}, CoverImage: anilist.CoverImage{Large: "https://img/anime-2-lg.jpg"}}}},
+			seasonal: &anilist.Page{Media: []anilist.Media{{ID: 102, Title: anilist.Title{Native: "Anime Three"}, CoverImage: anilist.CoverImage{ExtraLarge: "https://img/anime-3-xl.jpg"}}}},
+		},
+		logger: logging.New("test"),
+	}
+
+	items, err := service.GetPosterFeed(context.Background(), ContentIntentMixed, 5)
+	if err != nil {
+		t.Fatalf("GetPosterFeed returned error: %v", err)
+	}
+	if len(items) != 5 {
+		t.Fatalf("len(items) = %d, want 5", len(items))
+	}
+
+	seen := map[string]struct{}{}
+	hasMovie := false
+	hasSeries := false
+	hasAnime := false
+	for _, item := range items {
+		if _, ok := seen[item.ID]; ok {
+			t.Fatalf("duplicate item returned: %s", item.ID)
+		}
+		seen[item.ID] = struct{}{}
+		switch item.ContentType {
+		case "movie":
+			hasMovie = true
+		case "series":
+			hasSeries = true
+		case "anime":
+			hasAnime = true
+		}
+	}
+
+	if !hasMovie || !hasSeries || !hasAnime {
+		t.Fatalf("expected mixed feed to include movie, series, and anime; got %+v", items)
+	}
+
+	for _, item := range items {
+		if item.Provider == "anilist" && item.ID == "anilist:100" && !strings.Contains(item.PosterURL, "xl") {
+			t.Fatalf("expected extraLarge cover to be preferred, got %q", item.PosterURL)
+		}
+	}
+}
+
+func TestGetPosterFeedAnimeOnlyUsesAnimeSources(t *testing.T) {
+	service := &Service{
+		tmdb: &posterFeedTMDBClient{},
+		anilist: &posterFeedAniListClient{
+			trending: &anilist.Page{Media: []anilist.Media{{ID: 200, Title: anilist.Title{English: "Anime Only"}, CoverImage: anilist.CoverImage{Large: "https://img/anime-only.jpg"}}}},
+			popular:  &anilist.Page{},
+			seasonal: &anilist.Page{},
+		},
+		logger: logging.New("test"),
+	}
+
+	items, err := service.GetPosterFeed(context.Background(), ContentIntentAnimeOnly, 10)
+	if err != nil {
+		t.Fatalf("GetPosterFeed returned error: %v", err)
+	}
+	if len(items) != 1 {
+		t.Fatalf("len(items) = %d, want 1", len(items))
+	}
+	if items[0].ContentType != "anime" {
+		t.Fatalf("content type = %q, want anime", items[0].ContentType)
+	}
+}
