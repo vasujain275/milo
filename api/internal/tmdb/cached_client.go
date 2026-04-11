@@ -48,8 +48,8 @@ func (cc *CachedClient) GetPopularMoviesByGenre(ctx context.Context, genreID int
 		return nil, err
 	}
 
-	// Store in cache (fire-and-forget)
-	go cc.cacheMovies(key, movies)
+	// Store in cache synchronously so background refreshes fully populate before returning.
+	cc.cacheMovies(ctx, key, movies)
 
 	return movies, nil
 }
@@ -77,8 +77,8 @@ func (cc *CachedClient) GetPopularTVShowsByGenre(ctx context.Context, genreID in
 		return nil, err
 	}
 
-	// Store in cache (fire-and-forget)
-	go cc.cacheTVShows(key, shows)
+	// Store in cache synchronously so background refreshes fully populate before returning.
+	cc.cacheTVShows(ctx, key, shows)
 
 	return shows, nil
 }
@@ -106,8 +106,8 @@ func (cc *CachedClient) GetPopularAnime(ctx context.Context) ([]TVShow, error) {
 		return nil, err
 	}
 
-	// Store in cache (fire-and-forget)
-	go cc.cacheTVShows(key, shows)
+	// Store in cache synchronously so background refreshes fully populate before returning.
+	cc.cacheTVShows(ctx, key, shows)
 
 	return shows, nil
 }
@@ -135,8 +135,8 @@ func (cc *CachedClient) GetMovieByID(ctx context.Context, id int) (*MovieDetails
 		return nil, err
 	}
 
-	// Store in cache (fire-and-forget)
-	go cc.cacheMovieDetails(key, movie)
+	// Store detail cache synchronously so downstream metadata fetches can reuse it immediately.
+	cc.cacheMovieDetails(ctx, key, movie)
 
 	return movie, nil
 }
@@ -164,8 +164,8 @@ func (cc *CachedClient) GetTVShowByID(ctx context.Context, id int) (*TVShowDetai
 		return nil, err
 	}
 
-	// Store in cache (fire-and-forget)
-	go cc.cacheTVShowDetails(key, show)
+	// Store detail cache synchronously so downstream metadata fetches can reuse it immediately.
+	cc.cacheTVShowDetails(ctx, key, show)
 
 	return show, nil
 }
@@ -205,8 +205,7 @@ func (cc *CachedClient) WarmCache(ctx context.Context) error {
 }
 
 // cacheMovies stores movies in Redis with TTL (internal helper)
-func (cc *CachedClient) cacheMovies(key string, movies []Movie) {
-	ctx := context.Background()
+func (cc *CachedClient) cacheMovies(ctx context.Context, key string, movies []Movie) {
 	data, err := json.Marshal(movies)
 	if err != nil {
 		cc.logger.Warn("failed to marshal movies for cache", "error", err)
@@ -221,8 +220,7 @@ func (cc *CachedClient) cacheMovies(key string, movies []Movie) {
 }
 
 // cacheTVShows stores TV shows in Redis with TTL (internal helper)
-func (cc *CachedClient) cacheTVShows(key string, shows []TVShow) {
-	ctx := context.Background()
+func (cc *CachedClient) cacheTVShows(ctx context.Context, key string, shows []TVShow) {
 	data, err := json.Marshal(shows)
 	if err != nil {
 		cc.logger.Warn("failed to marshal TV shows for cache", "error", err)
@@ -237,8 +235,7 @@ func (cc *CachedClient) cacheTVShows(key string, shows []TVShow) {
 }
 
 // cacheMovieDetails stores movie details in Redis with TTL (internal helper)
-func (cc *CachedClient) cacheMovieDetails(key string, movie *MovieDetails) {
-	ctx := context.Background()
+func (cc *CachedClient) cacheMovieDetails(ctx context.Context, key string, movie *MovieDetails) {
 	data, err := json.Marshal(movie)
 	if err != nil {
 		cc.logger.Warn("failed to marshal movie details for cache", "error", err)
@@ -253,8 +250,7 @@ func (cc *CachedClient) cacheMovieDetails(key string, movie *MovieDetails) {
 }
 
 // cacheTVShowDetails stores TV show details in Redis with TTL (internal helper)
-func (cc *CachedClient) cacheTVShowDetails(key string, show *TVShowDetails) {
-	ctx := context.Background()
+func (cc *CachedClient) cacheTVShowDetails(ctx context.Context, key string, show *TVShowDetails) {
 	data, err := json.Marshal(show)
 	if err != nil {
 		cc.logger.Warn("failed to marshal TV show details for cache", "error", err)

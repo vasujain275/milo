@@ -17,6 +17,7 @@ type Querier interface {
 	CountActiveSessions(ctx context.Context, userID pgtype.UUID) (int64, error)
 	CountWatchHistory(ctx context.Context, userID pgtype.UUID) (int64, error)
 	CountWatchHistoryByStatus(ctx context.Context, arg CountWatchHistoryByStatusParams) (int64, error)
+	CreateDiscoverAction(ctx context.Context, arg CreateDiscoverActionParams) (DiscoverAction, error)
 	CreateOAuthState(ctx context.Context, arg CreateOAuthStateParams) (OauthState, error)
 	CreateRefreshToken(ctx context.Context, arg CreateRefreshTokenParams) (RefreshToken, error)
 	CreateSession(ctx context.Context, arg CreateSessionParams) (Session, error)
@@ -38,6 +39,7 @@ type Querier interface {
 	// Returns all non-revoked, non-expired tokens (limited for safety)
 	GetAllActiveRefreshTokens(ctx context.Context) ([]RefreshToken, error)
 	GetAndDeleteOAuthState(ctx context.Context, arg GetAndDeleteOAuthStateParams) (OauthState, error)
+	GetBlockedTitle(ctx context.Context, arg GetBlockedTitleParams) (BlockedTitle, error)
 	GetCachedMetadata(ctx context.Context, arg GetCachedMetadataParams) (TitleMetadataCache, error)
 	GetLatestTokenInFamily(ctx context.Context, familyID pgtype.UUID) (RefreshToken, error)
 	GetOAuthStateByState(ctx context.Context, state string) (OauthState, error)
@@ -60,10 +62,16 @@ type Querier interface {
 	GetUserProviders(ctx context.Context, userID pgtype.UUID) ([]ProviderToken, error)
 	GetWatchEntry(ctx context.Context, arg GetWatchEntryParams) (WatchHistory, error)
 	GetWatchEntryByID(ctx context.Context, id pgtype.UUID) (WatchHistory, error)
+	GetWatchlistEntry(ctx context.Context, arg GetWatchlistEntryParams) (Watchlist, error)
+	ListActiveHiddenDiscoverActions(ctx context.Context, userID pgtype.UUID) ([]DiscoverAction, error)
+	ListBlockedTitles(ctx context.Context, userID pgtype.UUID) ([]BlockedTitle, error)
+	ListRecentDiscoverActions(ctx context.Context, arg ListRecentDiscoverActionsParams) ([]DiscoverAction, error)
+	ListRecentDiscoverActionsByTitle(ctx context.Context, arg ListRecentDiscoverActionsByTitleParams) ([]DiscoverAction, error)
 	ListRecentTitles(ctx context.Context, arg ListRecentTitlesParams) ([]UnifiedTitle, error)
 	ListUnifiedTitlesByProviderID(ctx context.Context, arg ListUnifiedTitlesByProviderIDParams) ([]UnifiedTitle, error)
 	ListWatchHistory(ctx context.Context, arg ListWatchHistoryParams) ([]WatchHistory, error)
 	ListWatchHistoryByStatus(ctx context.Context, arg ListWatchHistoryByStatusParams) ([]WatchHistory, error)
+	ListWatchlist(ctx context.Context, userID pgtype.UUID) ([]Watchlist, error)
 	RevokeAllUserSessions(ctx context.Context, userID pgtype.UUID) error
 	RevokeRefreshToken(ctx context.Context, id pgtype.UUID) error
 	RevokeSession(ctx context.Context, id pgtype.UUID) error
@@ -79,6 +87,7 @@ type Querier interface {
 	UpdateUserNickname(ctx context.Context, arg UpdateUserNicknameParams) error
 	UpdateWatchProgress(ctx context.Context, arg UpdateWatchProgressParams) (WatchHistory, error)
 	UpdateWatchRating(ctx context.Context, arg UpdateWatchRatingParams) (WatchHistory, error)
+	UpsertBlockedTitle(ctx context.Context, arg UpsertBlockedTitleParams) (BlockedTitle, error)
 	UpsertCachedMetadata(ctx context.Context, arg UpsertCachedMetadataParams) (TitleMetadataCache, error)
 	UpsertPreference(ctx context.Context, arg UpsertPreferenceParams) error
 	UpsertProviderToken(ctx context.Context, arg UpsertProviderTokenParams) (ProviderToken, error)
@@ -86,6 +95,7 @@ type Querier interface {
 	UpsertTitleProviderID(ctx context.Context, arg UpsertTitleProviderIDParams) (TitleProviderID, error)
 	UpsertUserFromGoogle(ctx context.Context, arg UpsertUserFromGoogleParams) (User, error)
 	UpsertWatchEntry(ctx context.Context, arg UpsertWatchEntryParams) (WatchHistory, error)
+	UpsertWatchlistEntry(ctx context.Context, arg UpsertWatchlistEntryParams) (Watchlist, error)
 }
 
 var _ Querier = (*Queries)(nil)

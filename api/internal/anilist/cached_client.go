@@ -52,8 +52,8 @@ func (cc *CachedClient) GetAnimeByID(ctx context.Context, id int) (*Media, error
 		return nil, err
 	}
 
-	// Store in cache (fire-and-forget)
-	go cc.cacheMedia(key, media, TTLAnimeMetadata)
+	// Store detail cache synchronously so downstream metadata fetches can reuse it immediately.
+	cc.cacheMedia(ctx, key, media, TTLAnimeMetadata)
 
 	return media, nil
 }
@@ -82,7 +82,7 @@ func (cc *CachedClient) SearchAnime(ctx context.Context, query string, page, per
 	}
 
 	// Store in cache (fire-and-forget)
-	go cc.cachePage(key, pageData, TTLSearchResults)
+	go cc.cachePage(context.Background(), key, pageData, TTLSearchResults)
 
 	return pageData, nil
 }
@@ -110,8 +110,8 @@ func (cc *CachedClient) GetPopularAnime(ctx context.Context, page, perPage int) 
 		return nil, err
 	}
 
-	// Store in cache (fire-and-forget)
-	go cc.cachePage(key, pageData, TTLPopularAnime)
+	// Store in cache synchronously so background refreshes fully populate before returning.
+	cc.cachePage(ctx, key, pageData, TTLPopularAnime)
 
 	return pageData, nil
 }
@@ -139,8 +139,8 @@ func (cc *CachedClient) GetSeasonalAnime(ctx context.Context, year int, season s
 		return nil, err
 	}
 
-	// Store in cache (fire-and-forget)
-	go cc.cachePage(key, pageData, TTLSeasonalAnime)
+	// Store in cache synchronously so background refreshes fully populate before returning.
+	cc.cachePage(ctx, key, pageData, TTLSeasonalAnime)
 
 	return pageData, nil
 }
@@ -168,8 +168,8 @@ func (cc *CachedClient) GetTrendingAnime(ctx context.Context, page, perPage int)
 		return nil, err
 	}
 
-	// Store in cache (fire-and-forget)
-	go cc.cachePage(key, pageData, TTLTrendingAnime)
+	// Store in cache synchronously so background refreshes fully populate before returning.
+	cc.cachePage(ctx, key, pageData, TTLTrendingAnime)
 
 	return pageData, nil
 }
@@ -189,7 +189,7 @@ func (cc *CachedClient) WarmCache(ctx context.Context) error {
 	}
 
 	// Get current season and warm that cache
-	year, season := currentSeason()
+	year, season := CurrentSeason()
 	if _, err := cc.GetSeasonalAnime(ctx, year, season, 1, 20); err != nil {
 		cc.logger.Warn("failed to warm cache for seasonal anime", "year", year, "season", season, "error", err)
 	}
@@ -199,8 +199,7 @@ func (cc *CachedClient) WarmCache(ctx context.Context) error {
 }
 
 // cacheMedia stores a Media object in Redis with TTL (internal helper)
-func (cc *CachedClient) cacheMedia(key string, media *Media, ttl time.Duration) {
-	ctx := context.Background()
+func (cc *CachedClient) cacheMedia(ctx context.Context, key string, media *Media, ttl time.Duration) {
 	data, err := json.Marshal(media)
 	if err != nil {
 		cc.logger.Warn("failed to marshal media for cache", "error", err)
@@ -215,8 +214,7 @@ func (cc *CachedClient) cacheMedia(key string, media *Media, ttl time.Duration) 
 }
 
 // cachePage stores a Page object in Redis with TTL (internal helper)
-func (cc *CachedClient) cachePage(key string, page *Page, ttl time.Duration) {
-	ctx := context.Background()
+func (cc *CachedClient) cachePage(ctx context.Context, key string, page *Page, ttl time.Duration) {
 	data, err := json.Marshal(page)
 	if err != nil {
 		cc.logger.Warn("failed to marshal page for cache", "error", err)
@@ -230,7 +228,7 @@ func (cc *CachedClient) cachePage(key string, page *Page, ttl time.Duration) {
 	}
 }
 
-func currentSeason() (int, string) {
+func CurrentSeason() (int, string) {
 	now := time.Now().UTC()
 	year := now.Year()
 	switch m := now.Month(); {

@@ -73,8 +73,8 @@ func (s *Service) getMetadataForTitleType(ctx context.Context, provider, provide
 	// 2. Try PostgreSQL
 	if data, err := s.getFromPostgres(ctx, provider, providerID, titleType); err == nil {
 		s.logger.Debug("Cache hit (PostgreSQL)", "provider", provider, "id", providerID)
-		// Warm Redis asynchronously
-		go s.warmRedis(context.Background(), cacheKey, data)
+		// Warm Redis synchronously so cache state is deterministic before return.
+		s.warmRedis(ctx, cacheKey, data)
 		return data, nil
 	}
 
@@ -90,8 +90,8 @@ func (s *Service) getMetadataForTitleType(ctx context.Context, provider, provide
 		s.logger.Error("Failed to store in PostgreSQL", "error", err)
 	}
 
-	// 5. Cache in Redis (async)
-	go s.warmRedis(context.Background(), cacheKey, data)
+	// 5. Cache in Redis synchronously so refresh callers observe fully warmed metadata.
+	s.warmRedis(ctx, cacheKey, data)
 
 	return data, nil
 }

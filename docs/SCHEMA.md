@@ -46,9 +46,9 @@ Design choices that matter in code:
 |---|---|
 | Auth | `users`, `sessions`, `refresh_tokens`, `provider_tokens`, `oauth_states` |
 | Core | `conversations`, `messages`, `unified_titles`, `title_provider_ids`, `watch_history`, `user_preferences`, `taste_quiz_responses`, `title_metadata_cache` |
-| User Features | `feedback`, `blocked_titles`, `watchlist`, `notification_preferences` |
+| User Features | `feedback`, `discover_actions`, `blocked_titles`, `watchlist`, `notification_preferences` |
 
-Total tables: `17`
+Total tables: `18`
 
 ---
 
@@ -66,6 +66,7 @@ users
 ├── user_preferences             │
 ├── taste_quiz_responses         │
 ├── feedback                     │
+├── discover_actions             │
 ├── blocked_titles               │
 ├── watchlist                    │
 └── notification_preferences     │
@@ -74,6 +75,7 @@ unified_titles ── title_provider_ids
        │
        ├── watch_history
        ├── feedback
+       ├── discover_actions
        ├── blocked_titles
        └── watchlist
 ```
@@ -341,6 +343,29 @@ Important constraints:
 
 - `feedback_type IN ('thumbs_up', 'thumbs_down', 'helpful', 'not_helpful', 'wrong', 'offensive')`
 - at least one target must exist: `message_id` or `unified_title_id`
+
+### `discover_actions`
+
+Per-user action log for Discover card interactions.
+
+Important fields:
+
+- `user_id`
+- `unified_title_id`
+- `action_type`
+- `feed_id`
+- `section_id`
+- `expires_at` (used for temporary hide suppression)
+- `created_at`
+
+Important constraints:
+
+- `action_type IN ('add_to_watchlist', 'mark_watched', 'hide', 'block_title', 'more_like_this', 'less_like_this')`
+
+Important design note:
+
+- Discover interactions are stored here instead of overloading `feedback`
+- `hide` is modeled as a temporary suppression action using `expires_at`
 
 ### `blocked_titles`
 

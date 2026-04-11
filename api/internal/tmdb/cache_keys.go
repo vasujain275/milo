@@ -7,7 +7,7 @@ import (
 
 // Cache TTLs
 const (
-	TTLDiscoverResults = 2 * time.Hour      // Movie/TV discover results
+	TTLDiscoverResults = 26 * time.Hour     // Discover source lists refreshed daily with buffer
 	TTLTitleMetadata   = 24 * time.Hour     // Individual title metadata
 	TTLReferenceData   = 7 * 24 * time.Hour // Genre lists, etc.
 )

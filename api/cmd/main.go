@@ -23,6 +23,7 @@ import (
 	"github.com/vasujain275/milo/internal/anilist"
 	"github.com/vasujain275/milo/internal/auth"
 	"github.com/vasujain275/milo/internal/crypto"
+	"github.com/vasujain275/milo/internal/discover"
 	"github.com/vasujain275/milo/internal/entities"
 	"github.com/vasujain275/milo/internal/env"
 	"github.com/vasujain275/milo/internal/logging"
@@ -170,22 +171,127 @@ func main() {
 	tmdbClient := tmdb.NewClient(tmdbAPIKey, logger)
 	cachedTMDBClient := tmdb.NewCachedClient(tmdbClient, redisClient, logger)
 
-	// Warm TMDB cache in background (don't block startup)
-	go func() {
-		warmCtx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
-		defer cancel()
-		if err := cachedTMDBClient.WarmCache(warmCtx); err != nil {
-			logger.Warn("TMDB cache warming failed", "error", err)
-		}
-	}()
-
-	// Start TMDB cache refresher
-	tmdbRefresher := tmdb.NewCacheRefresher(cachedTMDBClient, logger)
-	go tmdbRefresher.Start(ctx)
-
 	// Initialize AniList client
 	anilistClient := anilist.NewClient(logger)
 	cachedAniListClient := anilist.NewCachedClient(anilistClient, redisClient, logger)
+
+	sourceRefresher := discover.NewSourceCacheRefresher(redisClient, logger, []discover.SourceCacheSpec{
+		{
+			Name:     "tmdb_movie_action",
+			CacheKey: func() string { return tmdb.KeyDiscoverMovie(28) },
+			Refresh: func(ctx context.Context) error {
+				_, err := cachedTMDBClient.GetPopularMoviesByGenre(ctx, 28)
+				return err
+			},
+		},
+		{
+			Name:     "tmdb_movie_comedy",
+			CacheKey: func() string { return tmdb.KeyDiscoverMovie(35) },
+			Refresh: func(ctx context.Context) error {
+				_, err := cachedTMDBClient.GetPopularMoviesByGenre(ctx, 35)
+				return err
+			},
+		},
+		{
+			Name:     "tmdb_movie_drama",
+			CacheKey: func() string { return tmdb.KeyDiscoverMovie(18) },
+			Refresh: func(ctx context.Context) error {
+				_, err := cachedTMDBClient.GetPopularMoviesByGenre(ctx, 18)
+				return err
+			},
+		},
+		{
+			Name:     "tmdb_movie_horror",
+			CacheKey: func() string { return tmdb.KeyDiscoverMovie(27) },
+			Refresh: func(ctx context.Context) error {
+				_, err := cachedTMDBClient.GetPopularMoviesByGenre(ctx, 27)
+				return err
+			},
+		},
+		{
+			Name:     "tmdb_movie_scifi",
+			CacheKey: func() string { return tmdb.KeyDiscoverMovie(878) },
+			Refresh: func(ctx context.Context) error {
+				_, err := cachedTMDBClient.GetPopularMoviesByGenre(ctx, 878)
+				return err
+			},
+		},
+		{
+			Name:     "tmdb_tv_action",
+			CacheKey: func() string { return tmdb.KeyDiscoverTV(10759) },
+			Refresh: func(ctx context.Context) error {
+				_, err := cachedTMDBClient.GetPopularTVShowsByGenre(ctx, 10759)
+				return err
+			},
+		},
+		{
+			Name:     "tmdb_tv_comedy",
+			CacheKey: func() string { return tmdb.KeyDiscoverTV(35) },
+			Refresh: func(ctx context.Context) error {
+				_, err := cachedTMDBClient.GetPopularTVShowsByGenre(ctx, 35)
+				return err
+			},
+		},
+		{
+			Name:     "tmdb_tv_drama",
+			CacheKey: func() string { return tmdb.KeyDiscoverTV(18) },
+			Refresh: func(ctx context.Context) error {
+				_, err := cachedTMDBClient.GetPopularTVShowsByGenre(ctx, 18)
+				return err
+			},
+		},
+		{
+			Name:     "tmdb_tv_mystery",
+			CacheKey: func() string { return tmdb.KeyDiscoverTV(9648) },
+			Refresh: func(ctx context.Context) error {
+				_, err := cachedTMDBClient.GetPopularTVShowsByGenre(ctx, 9648)
+				return err
+			},
+		},
+		{
+			Name:     "tmdb_anime",
+			CacheKey: func() string { return tmdb.KeyDiscoverAnime() },
+			Refresh: func(ctx context.Context) error {
+				_, err := cachedTMDBClient.GetPopularAnime(ctx)
+				return err
+			},
+		},
+		{
+			Name:     "anilist_popular",
+			CacheKey: func() string { return anilist.KeyPopularAnime(1, 20) },
+			Refresh: func(ctx context.Context) error {
+				_, err := cachedAniListClient.GetPopularAnime(ctx, 1, 20)
+				return err
+			},
+		},
+		{
+			Name:     "anilist_trending",
+			CacheKey: func() string { return anilist.KeyTrendingAnime(1, 20) },
+			Refresh: func(ctx context.Context) error {
+				_, err := cachedAniListClient.GetTrendingAnime(ctx, 1, 20)
+				return err
+			},
+		},
+		{
+			Name: "anilist_seasonal",
+			CacheKey: func() string {
+				year, season := anilist.CurrentSeason()
+				return anilist.KeySeasonalAnime(year, season, 1, 20)
+			},
+			Refresh: func(ctx context.Context) error {
+				year, season := anilist.CurrentSeason()
+				_, err := cachedAniListClient.GetSeasonalAnime(ctx, year, season, 1, 20)
+				return err
+			},
+		},
+	})
+
+	go func() {
+		warmCtx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+		defer cancel()
+		sourceRefresher.WarmMissing(warmCtx)
+	}()
+	go sourceRefresher.Start(ctx)
 
 	// Entities service (title management)
 	entitiesService := entities.NewService(queries, cachedAniListClient, cachedTMDBClient)
@@ -207,21 +313,15 @@ func main() {
 	profileService := profile.NewService(queries)
 	profileHandler := profile.NewHandler(profileService)
 
-	// Warm AniList cache in background (don't block startup)
-	go func() {
-		warmCtx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
-		defer cancel()
-		if err := cachedAniListClient.WarmCache(warmCtx); err != nil {
-			logger.Warn("AniList cache warming failed", "error", err)
-		}
-	}()
+	discoverService := discover.NewService(queries, dbPool, entitiesService, metadataService, cachedTMDBClient, cachedAniListClient, logger)
+	discoverHandler := discover.NewHandler(discoverService)
 
 	// Start metadata refresher in background
 	metadataRefresher := metadata.NewRefresher(metadataService, queries, logger)
 	go metadataRefresher.Start(ctx)
 
 	// Create API
-	api := NewAPI(logger, queries, redisClient, authHandler, authMiddleware, providerHandler, profileHandler, entitiesHandler, watchHistoryHandler, onboardingHandler, metadataHandler)
+	api := NewAPI(logger, queries, redisClient, authHandler, authMiddleware, providerHandler, profileHandler, entitiesHandler, watchHistoryHandler, onboardingHandler, metadataHandler, discoverHandler)
 
 	// Create HTTP server
 	port := env.GetString("PORT", "8080")

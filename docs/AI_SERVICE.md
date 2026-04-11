@@ -916,3 +916,42 @@ Build:
 Then add history-aware refinement, chat, memory, and orchestration layers one step at a time.
 
 That path gives Milo the best chance of feeling smart early without overbuilding the platform first.
+
+---
+
+## Discover v0.1 Scaffold Checklist
+
+### Backend scaffold
+
+- [x] Add `GET /api/v1/discover`
+- [x] Add `POST /api/v1/discover/refresh`
+- [x] Return a stable stub payload with fixed sections, cards, and rationale copy
+- [x] Keep the current backend contract deterministic so the app can scaffold against it now
+
+### Flutter Discover scaffold
+
+- [x] Replace the Discover placeholder route with a real scaffold screen
+- [x] Add Discover API client, models, repository, and controller/state layer
+- [x] Load and render the stub feed as fixed rails/cards before personalization logic exists
+- [x] Handle loading, empty, and retry states against the current stub contract
+
+### Next backend steps
+
+- [ ] Swap static feed assembly for deterministic candidate generation in Go
+- [ ] Source candidates from onboarding taste, preferences, watch history, and fallback pools
+- [ ] Enforce hard rules in Go: dedupe, blocked-title filtering, watched suppression, and section size limits
+- [ ] Add cache plus refresh invalidation around discover feed generation
+
+### Next feedback and action steps
+
+- [ ] Wire lightweight card actions: add_to_watchlist, mark_watched, hide, block_title, less_like_this, and refresh
+- [ ] Persist those signals so the next discover feed can react quickly
+- [ ] Define how each action updates suppression, reranking, or exploration behavior
+- [ ] Add basic instrumentation for feed load, card taps, and feedback actions
+
+### Later AI-service integration steps
+
+- [ ] Introduce a thin internal AI rerank-and-narration service after deterministic candidate pools are stable
+- [ ] Keep AI bounded to section reranking, section framing, and short card rationales
+- [ ] Validate structured responses and keep Go responsible for hard constraints and fallback behavior
+- [ ] Defer chat orchestration, streaming, memory, PocketFlow, and vector retrieval until after Discover quality is solid

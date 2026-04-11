@@ -28,6 +28,17 @@ type Conversation struct {
 	DeletedAt pgtype.Timestamptz `json:"deleted_at"`
 }
 
+type DiscoverAction struct {
+	ID             pgtype.UUID        `json:"id"`
+	UserID         pgtype.UUID        `json:"user_id"`
+	UnifiedTitleID pgtype.UUID        `json:"unified_title_id"`
+	ActionType     string             `json:"action_type"`
+	FeedID         string             `json:"feed_id"`
+	SectionID      string             `json:"section_id"`
+	ExpiresAt      pgtype.Timestamptz `json:"expires_at"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+}
+
 type Feedback struct {
 	ID             pgtype.UUID        `json:"id"`
 	UserID         pgtype.UUID        `json:"user_id"`

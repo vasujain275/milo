@@ -9,9 +9,9 @@ import (
 const (
 	TTLAnimeMetadata = 24 * time.Hour // Individual anime metadata
 	TTLSearchResults = 2 * time.Hour  // Search and listing results
-	TTLPopularAnime  = 2 * time.Hour  // Popular anime lists
-	TTLSeasonalAnime = 6 * time.Hour  // Seasonal anime lists
-	TTLTrendingAnime = 1 * time.Hour  // Trending anime lists (changes frequently)
+	TTLPopularAnime  = 26 * time.Hour // Discover source list, refreshed daily with buffer
+	TTLSeasonalAnime = 26 * time.Hour // Discover source list, refreshed daily with buffer
+	TTLTrendingAnime = 26 * time.Hour // Discover source list, refreshed daily with buffer
 )
 
 // Cache key patterns

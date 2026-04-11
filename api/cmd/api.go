@@ -10,6 +10,7 @@ import (
 
 	"github.com/vasujain275/milo/internal/adapters/postgres"
 	"github.com/vasujain275/milo/internal/auth"
+	"github.com/vasujain275/milo/internal/discover"
 	"github.com/vasujain275/milo/internal/entities"
 	"github.com/vasujain275/milo/internal/logging"
 	"github.com/vasujain275/milo/internal/metadata"
@@ -33,6 +34,7 @@ type API struct {
 	watchHistoryHandler *watchhistory.Handler
 	onboardingHandler   *onboarding.Handler
 	metadataHandler     *metadata.Handler
+	discoverHandler     *discover.Handler
 	router              *chi.Mux
 }
 
@@ -49,6 +51,7 @@ func NewAPI(
 	watchHistoryHandler *watchhistory.Handler,
 	onboardingHandler *onboarding.Handler,
 	metadataHandler *metadata.Handler,
+	discoverHandler *discover.Handler,
 ) *API {
 	api := &API{
 		logger:              logger,
@@ -62,6 +65,7 @@ func NewAPI(
 		watchHistoryHandler: watchHistoryHandler,
 		onboardingHandler:   onboardingHandler,
 		metadataHandler:     metadataHandler,
+		discoverHandler:     discoverHandler,
 	}
 	api.setupRouter()
 	return api
@@ -150,16 +154,19 @@ func (a *API) setupRouter() {
 
 		// Onboarding routes
 		r.Route("/onboarding", func(r chi.Router) {
-			r.Use(a.authMiddleware.RequireAuth)
-			r.Get("/status", a.onboardingHandler.GetStatus)
-			r.Put("/nickname", a.onboardingHandler.SetNickname)
-			r.Put("/intent", a.onboardingHandler.SetIntent)
+			r.Get("/posters", a.onboardingHandler.GetPosterFeed)
+			r.Group(func(r chi.Router) {
+				r.Use(a.authMiddleware.RequireAuth)
+				r.Get("/status", a.onboardingHandler.GetStatus)
+				r.Put("/nickname", a.onboardingHandler.SetNickname)
+				r.Put("/intent", a.onboardingHandler.SetIntent)
 
-			// Quiz endpoints
-			r.Route("/quiz", func(r chi.Router) {
-				r.Get("/questions", a.onboardingHandler.GetQuestions)
-				r.Get("/content/{genre}", a.onboardingHandler.GetContentOptions)
-				r.Post("/submit", a.onboardingHandler.SubmitQuiz)
+				// Quiz endpoints
+				r.Route("/quiz", func(r chi.Router) {
+					r.Get("/questions", a.onboardingHandler.GetQuestions)
+					r.Get("/content/{genre}", a.onboardingHandler.GetContentOptions)
+					r.Post("/submit", a.onboardingHandler.SubmitQuiz)
+				})
 			})
 		})
 
@@ -173,6 +180,14 @@ func (a *API) setupRouter() {
 		r.Group(func(r chi.Router) {
 			r.Use(a.authMiddleware.RequireAuth)
 			r.Get("/profile", a.profileHandler.GetProfile)
+		})
+
+		// Discover routes
+		r.Group(func(r chi.Router) {
+			r.Use(a.authMiddleware.RequireAuth)
+			r.Get("/discover", a.discoverHandler.GetDiscover)
+			r.Post("/discover/actions", a.discoverHandler.PostAction)
+			r.Post("/discover/refresh", a.discoverHandler.RefreshDiscover)
 		})
 
 		// Protected routes (to be implemented)
