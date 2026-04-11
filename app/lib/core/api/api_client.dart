@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'package:dio/dio.dart';
+import 'package:device_info_plus/device_info_plus.dart';
 import 'package:flutter/foundation.dart';
 import '../auth/token_storage.dart';
 
@@ -7,18 +8,32 @@ class ApiClient {
   late final Dio _dio;
   final TokenStorage _tokenStorage;
 
-  // Use 10.0.2.2 for Android emulator, localhost for iOS simulator
-  static String get baseUrl {
-    if (kIsWeb) return 'http://localhost:8080';
-    if (Platform.isAndroid) return 'http://10.0.2.2:8080';
-    return 'http://localhost:8080';
-  }
+  static const String _apiBaseUrlOverride = String.fromEnvironment(
+    'API_BASE_URL',
+    defaultValue: '',
+  );
+  static const String _androidDeviceHost = String.fromEnvironment(
+    'ANDROID_DEVICE_HOST',
+    defaultValue: '',
+  );
+  static const String _apiPort = String.fromEnvironment(
+    'API_PORT',
+    defaultValue: '8080',
+  );
+
+  static String get _localhostBaseUrl => 'http://localhost:$_apiPort';
+
+  static String get _androidEmulatorBaseUrl => 'http://10.0.2.2:$_apiPort';
 
   ApiClient({required TokenStorage tokenStorage})
     : _tokenStorage = tokenStorage {
+    final fallbackBaseUrl = kIsWeb
+        ? _localhostBaseUrl
+        : _androidEmulatorBaseUrl;
+
     _dio = Dio(
       BaseOptions(
-        baseUrl: '$baseUrl/api/v1',
+        baseUrl: '$fallbackBaseUrl/api/v1',
         connectTimeout: const Duration(seconds: 30),
         receiveTimeout: const Duration(seconds: 30),
         headers: {
@@ -28,6 +43,7 @@ class ApiClient {
       ),
     );
 
+    _dio.interceptors.add(_BaseUrlInterceptor(_resolveBaseUrl));
     _dio.interceptors.add(_AuthInterceptor(_tokenStorage, _dio));
 
     if (kDebugMode) {
@@ -41,7 +57,56 @@ class ApiClient {
     }
   }
 
+  Future<String> _resolveBaseUrl() async {
+    if (_apiBaseUrlOverride.isNotEmpty) return _apiBaseUrlOverride;
+
+    if (kIsWeb) return _localhostBaseUrl;
+
+    if (!Platform.isAndroid) return _localhostBaseUrl;
+
+    final androidInfo = await DeviceInfoPlugin().androidInfo;
+    if (!androidInfo.isPhysicalDevice) return _androidEmulatorBaseUrl;
+
+    if (_androidDeviceHost.isNotEmpty) {
+      return 'http://$_androidDeviceHost:$_apiPort';
+    }
+
+    if (kDebugMode) {
+      debugPrint(
+        'ANDROID_DEVICE_HOST not set for physical Android device. '
+        'Falling back to emulator host 10.0.2.2.',
+      );
+    }
+    return _androidEmulatorBaseUrl;
+  }
+
   Dio get dio => _dio;
+}
+
+class _BaseUrlInterceptor extends Interceptor {
+  final Future<String> Function() _resolveBaseUrl;
+  Future<String>? _resolving;
+  String? _baseUrl;
+
+  _BaseUrlInterceptor(this._resolveBaseUrl);
+
+  @override
+  void onRequest(
+    RequestOptions options,
+    RequestInterceptorHandler handler,
+  ) async {
+    if (_baseUrl == null) {
+      _resolving ??= _resolveBaseUrl();
+      _baseUrl = await _resolving;
+      _resolving = null;
+    }
+
+    if (!options.path.startsWith('http')) {
+      options.baseUrl = '$_baseUrl/api/v1';
+    }
+
+    handler.next(options);
+  }
 }
 
 class _AuthInterceptor extends Interceptor {

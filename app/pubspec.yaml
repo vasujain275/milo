@@ -21,6 +21,7 @@ dependencies:
 
   # Networking
   dio: ^5.4.0
+  device_info_plus: ^11.2.0
 
   # JSON & Code Generation
   json_annotation: ^4.8.0
