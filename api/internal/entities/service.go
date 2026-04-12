@@ -5,18 +5,27 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"sort"
+	"strconv"
+	"strings"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/vasujain275/milo/internal/adapters/postgres"
 	"github.com/vasujain275/milo/internal/anilist"
+	metadatapkg "github.com/vasujain275/milo/internal/metadata"
 	"github.com/vasujain275/milo/internal/tmdb"
 )
+
+type MetadataFetcher interface {
+	GetMetadata(ctx context.Context, provider, providerID, titleType string) (*metadatapkg.TitleMetadata, error)
+}
 
 // Service defines the entities service interface
 type Service interface {
 	GetTitleByID(ctx context.Context, id uuid.UUID) (*UnifiedTitle, error)
+	GetTitleDetailByID(ctx context.Context, id uuid.UUID) (*TitleDetail, error)
 	SearchTitles(ctx context.Context, query string, titleType *string, limit int32) ([]UnifiedTitle, error)
 	CreateTitle(ctx context.Context, body CreateTitleBody) (*UnifiedTitle, error)
 	GetOrCreateTitleByProviderID(ctx context.Context, provider, providerID string, titleType *string) (*UnifiedTitle, error)
@@ -25,13 +34,15 @@ type Service interface {
 type service struct {
 	repo     postgres.Querier
 	resolver Resolver
+	metadata MetadataFetcher
 }
 
 // NewService creates a new entities service.
-func NewService(repo postgres.Querier, anilistClient anilist.AniListClient, tmdbClient tmdb.TMDBClient) Service {
+func NewService(repo postgres.Querier, anilistClient anilist.AniListClient, tmdbClient tmdb.TMDBClient, metadata MetadataFetcher) Service {
 	return &service{
 		repo:     repo,
 		resolver: NewResolver(anilistClient, tmdbClient),
+		metadata: metadata,
 	}
 }
 
@@ -47,6 +58,23 @@ func (s *service) GetTitleByID(ctx context.Context, id uuid.UUID) (*UnifiedTitle
 	}
 
 	return mapUnifiedTitleResponse(title), nil
+}
+
+// GetTitleDetailByID retrieves a title with related titles and optional backdrop.
+func (s *service) GetTitleDetailByID(ctx context.Context, id uuid.UUID) (*TitleDetail, error) {
+	title, err := s.repo.GetUnifiedTitleByID(ctx, pgUUID(id))
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, ErrTitleNotFound
+		}
+		slog.ErrorContext(ctx, "Failed to get title detail by ID", "error", err, "id", id)
+		return nil, fmt.Errorf("get title detail by ID: %w", err)
+	}
+
+	detail := mapTitleDetailResponse(title)
+	detail.BackdropURL = s.resolveBackdropURL(ctx, title)
+	detail.RelatedTitles = s.getRelatedTitles(ctx, title)
+	return detail, nil
 }
 
 // SearchTitles searches for unified titles by name
@@ -260,6 +288,7 @@ func mapUnifiedTitleResponse(title postgres.UnifiedTitle) *UnifiedTitle {
 	return &UnifiedTitle{
 		ID:            uuidFromPgtype(title.ID).String(),
 		CanonicalName: title.CanonicalName,
+		Title:         title.CanonicalName,
 		TitleType:     title.TitleType,
 		Year:          year,
 		PosterURL:     posterURL,
@@ -269,6 +298,160 @@ func mapUnifiedTitleResponse(title postgres.UnifiedTitle) *UnifiedTitle {
 		CreatedAt:     title.CreatedAt.Time,
 		UpdatedAt:     title.UpdatedAt.Time,
 	}
+}
+
+func mapTitleDetailResponse(title postgres.UnifiedTitle) *TitleDetail {
+	base := mapUnifiedTitleResponse(title)
+	return &TitleDetail{
+		ID:            base.ID,
+		CanonicalName: base.CanonicalName,
+		Title:         base.Title,
+		TitleType:     base.TitleType,
+		Year:          base.Year,
+		PosterURL:     base.PosterURL,
+		Synopsis:      base.Synopsis,
+		Genres:        base.Genres,
+		Themes:        base.Themes,
+	}
+}
+
+func (s *service) resolveBackdropURL(ctx context.Context, title postgres.UnifiedTitle) *string {
+	providerIDs, err := s.repo.GetTitleProviderIDs(ctx, title.ID)
+	if err != nil {
+		slog.WarnContext(ctx, "Failed to get title provider IDs for backdrop lookup", "error", err)
+		return nil
+	}
+
+	for _, mapping := range providerIDs {
+		if mapping.Provider != "tmdb" || mapping.ProviderID == "" {
+			continue
+		}
+		if s.metadata != nil {
+			if md, err := s.metadata.GetMetadata(ctx, "tmdb", mapping.ProviderID, mapping.TitleType); err == nil && md != nil && md.BackdropURL != "" {
+				backdrop := md.BackdropURL
+				return &backdrop
+			}
+		}
+		if backdrop := s.backdropFromTMDB(ctx, mapping.TitleType, mapping.ProviderID); backdrop != nil {
+			return backdrop
+		}
+	}
+
+	return nil
+}
+
+func (s *service) backdropFromTMDB(ctx context.Context, titleType string, providerID string) *string {
+	if s.resolver == nil {
+		return nil
+	}
+	resolver, ok := s.resolver.(*resolver)
+	if !ok {
+		return nil
+	}
+	id, err := strconv.Atoi(providerID)
+	if err != nil {
+		return nil
+	}
+
+	switch titleType {
+	case TitleTypeMovie:
+		movie, err := resolver.tmdb.GetMovieByID(ctx, id)
+		if err != nil || movie == nil || movie.BackdropPath == "" {
+			return nil
+		}
+		url := tmdb.GetPosterURL(movie.BackdropPath)
+		return &url
+	case TitleTypeSeries:
+		show, err := resolver.tmdb.GetTVShowByID(ctx, id)
+		if err != nil || show == nil || show.BackdropPath == "" {
+			return nil
+		}
+		url := tmdb.GetPosterURL(show.BackdropPath)
+		return &url
+	default:
+		return nil
+	}
+}
+
+func (s *service) getRelatedTitles(ctx context.Context, title postgres.UnifiedTitle) []RelatedTitle {
+	titles, err := s.repo.ListRelatedTitles(ctx, postgres.ListRelatedTitlesParams{
+		ID:        title.ID,
+		TitleType: title.TitleType,
+		Column3:   title.Genres,
+		Column4:   title.Themes,
+		Limit:     32,
+	})
+	if err != nil {
+		slog.WarnContext(ctx, "Failed to load titles for related heuristic", "error", err)
+		return []RelatedTitle{}
+	}
+
+	type candidate struct {
+		title postgres.UnifiedTitle
+		score int
+	}
+
+	baseGenres := normalizeSet(title.Genres)
+	baseThemes := normalizeSet(title.Themes)
+	candidates := make([]candidate, 0)
+	for _, other := range titles {
+		if other.ID == title.ID || other.TitleType != title.TitleType {
+			continue
+		}
+		score := overlapScore(baseGenres, normalizeSet(other.Genres))*2 + overlapScore(baseThemes, normalizeSet(other.Themes))
+		if score == 0 {
+			continue
+		}
+		candidates = append(candidates, candidate{title: other, score: score})
+	}
+
+	sort.SliceStable(candidates, func(i, j int) bool {
+		if candidates[i].score != candidates[j].score {
+			return candidates[i].score > candidates[j].score
+		}
+		return candidates[i].title.CanonicalName < candidates[j].title.CanonicalName
+	})
+
+	limit := 8
+	if len(candidates) < limit {
+		limit = len(candidates)
+	}
+	result := make([]RelatedTitle, 0, limit)
+	for i := 0; i < limit; i++ {
+		mapped := mapUnifiedTitleResponse(candidates[i].title)
+		result = append(result, RelatedTitle{
+			ID:            mapped.ID,
+			CanonicalName: mapped.CanonicalName,
+			Title:         mapped.Title,
+			TitleType:     mapped.TitleType,
+			Year:          mapped.Year,
+			PosterURL:     mapped.PosterURL,
+			RelationType:  "similar",
+		})
+	}
+	return result
+}
+
+func normalizeSet(values []string) map[string]struct{} {
+	set := make(map[string]struct{}, len(values))
+	for _, value := range values {
+		v := strings.ToLower(strings.TrimSpace(value))
+		if v == "" {
+			continue
+		}
+		set[v] = struct{}{}
+	}
+	return set
+}
+
+func overlapScore(a, b map[string]struct{}) int {
+	count := 0
+	for key := range a {
+		if _, ok := b[key]; ok {
+			count++
+		}
+	}
+	return count
 }
 
 func pgUUID(id uuid.UUID) pgtype.UUID {

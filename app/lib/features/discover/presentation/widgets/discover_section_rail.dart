@@ -17,7 +17,7 @@ class DiscoverSectionRail extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 0, 0, 28),
+      padding: const EdgeInsets.fromLTRB(20, 0, 0, 32),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -27,31 +27,16 @@ class DiscoverSectionRail extends StatelessWidget {
               section.title,
               style: const TextStyle(
                 fontFamily: 'Manrope',
-                fontSize: 22,
+                fontSize: 18,
                 fontWeight: FontWeight.w700,
-                letterSpacing: 1.1,
+                letterSpacing: 1.0,
                 color: MiloColors.onSurface,
               ),
             ),
           ),
-          if (section.narration.isNotEmpty) ...[
-            const SizedBox(height: 8),
-            Padding(
-              padding: const EdgeInsets.only(right: 20),
-              child: Text(
-                section.narration,
-                style: const TextStyle(
-                  fontFamily: 'Inter',
-                  fontSize: 14,
-                  height: 1.45,
-                  color: MiloColors.onSurfaceVariant,
-                ),
-              ),
-            ),
-          ],
-          const SizedBox(height: 16),
+          const SizedBox(height: 12),
           SizedBox(
-            height: 290,
+            height: 268,
             child: ListView.separated(
               scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.only(right: 20),

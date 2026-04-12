@@ -68,6 +68,7 @@ type Querier interface {
 	ListRecentDiscoverActions(ctx context.Context, arg ListRecentDiscoverActionsParams) ([]DiscoverAction, error)
 	ListRecentDiscoverActionsByTitle(ctx context.Context, arg ListRecentDiscoverActionsByTitleParams) ([]DiscoverAction, error)
 	ListRecentTitles(ctx context.Context, arg ListRecentTitlesParams) ([]UnifiedTitle, error)
+	ListRelatedTitles(ctx context.Context, arg ListRelatedTitlesParams) ([]UnifiedTitle, error)
 	ListUnifiedTitlesByProviderID(ctx context.Context, arg ListUnifiedTitlesByProviderIDParams) ([]UnifiedTitle, error)
 	ListWatchHistory(ctx context.Context, arg ListWatchHistoryParams) ([]WatchHistory, error)
 	ListWatchHistoryByStatus(ctx context.Context, arg ListWatchHistoryByStatusParams) ([]WatchHistory, error)

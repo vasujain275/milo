@@ -52,7 +52,7 @@ class MiloBottomNav extends StatelessWidget {
   final int currentIndex;
   final ValueChanged<int> onTap;
 
-  static const double barHeight = 72.0;
+  static const double barHeight = 60.0;
   static const double blurSigma = 18.0;
 
   @override
@@ -62,11 +62,11 @@ class MiloBottomNav extends StatelessWidget {
     return Padding(
       padding: EdgeInsets.only(
         bottom: bottomPadding == 0 ? 24.0 : bottomPadding + 12.0,
-        left: 24.0,
-        right: 24.0,
+        left: 32.0,
+        right: 32.0,
       ),
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(36.0),
+        borderRadius: BorderRadius.circular(30.0),
         child: BackdropFilter(
           filter: ImageFilter.blur(sigmaX: blurSigma, sigmaY: blurSigma),
           child: Container(
@@ -77,7 +77,7 @@ class MiloBottomNav extends StatelessWidget {
                 color: MiloColors.outlineVariant.withValues(alpha: 0.12),
                 width: 1,
               ),
-              borderRadius: BorderRadius.circular(36.0),
+              borderRadius: BorderRadius.circular(30.0),
             ),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceEvenly,
@@ -122,8 +122,8 @@ class _NavItem extends StatelessWidget {
           behavior: HitTestBehavior.opaque,
           child: Padding(
             padding: const EdgeInsets.symmetric(
-              horizontal: 16.0,
-              vertical: 12.0,
+              horizontal: 12.0,
+              vertical: 8.0,
             ),
             child: _AnimatedIcon(
               regularIcon: tab.regularIcon,
@@ -160,7 +160,7 @@ class _AnimatedIcon extends StatelessWidget {
       child: PhosphorIcon(
         icon,
         key: ValueKey(isSelected),
-        size: 26,
+        size: 24,
         color: color,
       ),
     );

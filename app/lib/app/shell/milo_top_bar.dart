@@ -10,7 +10,7 @@ import 'connection_indicator.dart';
 class MiloTopBar extends StatelessWidget implements PreferredSizeWidget {
   const MiloTopBar({super.key});
 
-  static const double barHeight = 56.0;
+  static const double barHeight = 40.0;
 
   @override
   Size get preferredSize => const Size.fromHeight(barHeight);

@@ -118,6 +118,7 @@ class DiscoverCard {
     required this.shortRationale,
     required this.matchedSignals,
     required this.availableActions,
+    this.recommendationContext,
   });
 
   final String unifiedTitleId;
@@ -128,6 +129,7 @@ class DiscoverCard {
   final String shortRationale;
   final List<String> matchedSignals;
   final List<String> availableActions;
+  final DiscoverRecommendationContext? recommendationContext;
 
   factory DiscoverCard.fromJson(Map<String, dynamic> json) {
     return DiscoverCard(
@@ -144,8 +146,45 @@ class DiscoverCard {
           (json['available_actions'] as List<dynamic>? ?? const [])
               .map((item) => item.toString())
               .toList(),
+      recommendationContext: _parseDiscoverRecommendationContext(json),
     );
   }
+}
+
+class DiscoverRecommendationContext {
+  const DiscoverRecommendationContext({
+    required this.rationale,
+    required this.matchedSignals,
+    required this.sectionNarration,
+  });
+
+  final String rationale;
+  final List<String> matchedSignals;
+  final String sectionNarration;
+}
+
+DiscoverRecommendationContext? _parseDiscoverRecommendationContext(
+  Map<String, dynamic> json,
+) {
+  final rationale =
+      json['rationale'] as String? ?? json['short_rationale'] as String? ?? '';
+  final matchedSignals = (json['matched_signals'] as List<dynamic>? ?? const [])
+      .map((item) => item.toString())
+      .toList();
+  final sectionNarration =
+      json['section_narration'] as String? ??
+      json['narration'] as String? ??
+      '';
+
+  if (rationale.isEmpty && matchedSignals.isEmpty && sectionNarration.isEmpty) {
+    return null;
+  }
+
+  return DiscoverRecommendationContext(
+    rationale: rationale,
+    matchedSignals: matchedSignals,
+    sectionNarration: sectionNarration,
+  );
 }
 
 class DiscoverActionRequest {

@@ -137,6 +137,7 @@ func (a *API) setupRouter() {
 			r.Use(a.authMiddleware.RequireAuth)
 			r.Get("/search", a.entitiesHandler.SearchTitles)
 			r.Get("/{id}", a.entitiesHandler.GetTitleByID)
+			r.Get("/{id}/detail", a.entitiesHandler.GetTitleDetailByID)
 			r.Post("/", a.entitiesHandler.CreateTitle)
 			r.Get("/provider/{provider}/{provider_id}", a.entitiesHandler.GetOrCreateByProviderID)
 		})

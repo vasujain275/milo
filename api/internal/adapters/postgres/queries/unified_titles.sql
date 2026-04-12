@@ -43,3 +43,14 @@ SELECT * FROM unified_titles
 ORDER BY created_at DESC
 LIMIT $1
 OFFSET $2;
+
+-- name: ListRelatedTitles :many
+SELECT * FROM unified_titles
+WHERE id <> $1
+  AND title_type = $2
+  AND (
+    genres && $3::text[]
+    OR themes && $4::text[]
+  )
+ORDER BY created_at DESC
+LIMIT $5;

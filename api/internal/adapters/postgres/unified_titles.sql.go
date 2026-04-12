@@ -130,6 +130,63 @@ func (q *Queries) ListRecentTitles(ctx context.Context, arg ListRecentTitlesPara
 	return items, nil
 }
 
+const listRelatedTitles = `-- name: ListRelatedTitles :many
+SELECT id, canonical_name, title_type, year, poster_url, synopsis, genres, themes, created_at, updated_at FROM unified_titles
+WHERE id <> $1
+  AND title_type = $2
+  AND (
+    genres && $3::text[]
+    OR themes && $4::text[]
+  )
+ORDER BY created_at DESC
+LIMIT $5
+`
+
+type ListRelatedTitlesParams struct {
+	ID        pgtype.UUID `json:"id"`
+	TitleType string      `json:"title_type"`
+	Column3   []string    `json:"column_3"`
+	Column4   []string    `json:"column_4"`
+	Limit     int32       `json:"limit"`
+}
+
+func (q *Queries) ListRelatedTitles(ctx context.Context, arg ListRelatedTitlesParams) ([]UnifiedTitle, error) {
+	rows, err := q.db.Query(ctx, listRelatedTitles,
+		arg.ID,
+		arg.TitleType,
+		arg.Column3,
+		arg.Column4,
+		arg.Limit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []UnifiedTitle{}
+	for rows.Next() {
+		var i UnifiedTitle
+		if err := rows.Scan(
+			&i.ID,
+			&i.CanonicalName,
+			&i.TitleType,
+			&i.Year,
+			&i.PosterUrl,
+			&i.Synopsis,
+			&i.Genres,
+			&i.Themes,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const searchUnifiedTitles = `-- name: SearchUnifiedTitles :many
 SELECT id, canonical_name, title_type, year, poster_url, synopsis, genres, themes, created_at, updated_at FROM unified_titles
 WHERE canonical_name ILIKE '%' || $1 || '%'

@@ -12,25 +12,22 @@ class DiscoverCardTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return SizedBox(
-      width: 148,
+      width: 138,
       child: Ink(
         decoration: BoxDecoration(
           color: MiloColors.surfaceContainerLow,
-          borderRadius: BorderRadius.circular(4),
-          border: Border.all(
-            color: MiloColors.outlineVariant.withValues(alpha: 0.15),
-          ),
+          borderRadius: BorderRadius.circular(10),
         ),
         child: InkWell(
           onTap: onTap,
-          borderRadius: BorderRadius.circular(4),
+          borderRadius: BorderRadius.circular(10),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Expanded(
                 child: ClipRRect(
                   borderRadius: const BorderRadius.vertical(
-                    top: Radius.circular(4),
+                    top: Radius.circular(10),
                   ),
                   child: SizedBox(
                     width: double.infinity,
@@ -47,7 +44,7 @@ class DiscoverCardTile extends StatelessWidget {
                 ),
               ),
               Padding(
-                padding: const EdgeInsets.all(12),
+                padding: const EdgeInsets.fromLTRB(10, 10, 10, 11),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -57,19 +54,19 @@ class DiscoverCardTile extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
                         fontFamily: 'Inter',
-                        fontSize: 14,
+                        fontSize: 13,
                         fontWeight: FontWeight.w600,
                         color: MiloColors.onSurface,
                       ),
                     ),
-                    const SizedBox(height: 6),
+                    const SizedBox(height: 5),
                     Text(
                       _metadata,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
                         fontFamily: 'Inter',
-                        fontSize: 12,
+                        fontSize: 11,
                         color: MiloColors.onSurfaceVariant,
                       ),
                     ),
@@ -100,7 +97,7 @@ class _PosterFallback extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      color: MiloColors.surfaceContainer,
+      color: MiloColors.surfaceContainerHigh,
       alignment: Alignment.center,
       child: Icon(icon, color: MiloColors.onSurfaceVariant, size: 36),
     );

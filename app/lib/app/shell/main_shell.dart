@@ -21,11 +21,17 @@ class MainShell extends StatelessWidget {
       backgroundColor: MiloColors.surface,
       extendBody: true,
       extendBodyBehindAppBar: false,
-      resizeToAvoidBottomInset: true,
+      resizeToAvoidBottomInset: false,
       body: Column(
         children: [
           const MiloTopBar(),
-          Expanded(child: navigationShell),
+          Expanded(
+            child: MediaQuery.removePadding(
+              context: context,
+              removeTop: true,
+              child: navigationShell,
+            ),
+          ),
         ],
       ),
       bottomNavigationBar: MiloBottomNav(

@@ -6,6 +6,16 @@ final chatRepositoryProvider = Provider<ChatRepository>(
   (ref) => FakeChatRepository(),
 );
 
+/// One-shot prefill for Ask Milo handoff from other surfaces.
+final chatComposerDraftProvider = StateProvider<AskMiloDraft?>((ref) => null);
+
+class AskMiloDraft {
+  const AskMiloDraft({required this.text, required this.nonce});
+
+  final String text;
+  final int nonce;
+}
+
 final chatControllerProvider = StateNotifierProvider<ChatController, ChatState>(
   (ref) {
     return ChatController(ref.watch(chatRepositoryProvider));

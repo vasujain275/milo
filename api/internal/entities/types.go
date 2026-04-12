@@ -28,6 +28,7 @@ const (
 type UnifiedTitle struct {
 	ID            string    `json:"id"`
 	CanonicalName string    `json:"canonical_name"`
+	Title         string    `json:"title,omitempty"`
 	TitleType     string    `json:"title_type"`
 	Year          *int32    `json:"year,omitempty"`
 	PosterURL     *string   `json:"poster_url,omitempty"`
@@ -36,6 +37,32 @@ type UnifiedTitle struct {
 	Themes        []string  `json:"themes"`
 	CreatedAt     time.Time `json:"created_at"`
 	UpdatedAt     time.Time `json:"updated_at"`
+}
+
+// RelatedTitle is a related title suggestion for detail views.
+type RelatedTitle struct {
+	ID            string  `json:"id"`
+	CanonicalName string  `json:"canonical_name"`
+	Title         string  `json:"title,omitempty"`
+	TitleType     string  `json:"title_type"`
+	Year          *int32  `json:"year,omitempty"`
+	PosterURL     *string `json:"poster_url,omitempty"`
+	RelationType  string  `json:"relation_type"`
+}
+
+// TitleDetail is the richer title response used by discover/title sheet.
+type TitleDetail struct {
+	ID            string         `json:"id"`
+	CanonicalName string         `json:"canonical_name"`
+	Title         string         `json:"title,omitempty"`
+	TitleType     string         `json:"title_type"`
+	Year          *int32         `json:"year,omitempty"`
+	PosterURL     *string        `json:"poster_url,omitempty"`
+	Synopsis      *string        `json:"synopsis,omitempty"`
+	Genres        []string       `json:"genres"`
+	Themes        []string       `json:"themes"`
+	BackdropURL   *string        `json:"backdrop_url,omitempty"`
+	RelatedTitles []RelatedTitle `json:"related_titles"`
 }
 
 // CreateTitleBody is the request body for creating a new unified title

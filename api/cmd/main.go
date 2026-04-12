@@ -293,8 +293,12 @@ func main() {
 	}()
 	go sourceRefresher.Start(ctx)
 
+	// Initialize metadata service and handler
+	metadataService := metadata.NewService(redisClient, queries, cachedTMDBClient, cachedAniListClient, logger)
+	metadataHandler := metadata.NewHandler(metadataService, logger)
+
 	// Entities service (title management)
-	entitiesService := entities.NewService(queries, cachedAniListClient, cachedTMDBClient)
+	entitiesService := entities.NewService(queries, cachedAniListClient, cachedTMDBClient, metadataService)
 	entitiesHandler := entities.NewHandler(entitiesService)
 
 	// Watch history service (with entities adapter)
@@ -305,10 +309,6 @@ func main() {
 	// Onboarding service and handler
 	onboardingService := onboarding.NewService(queries, cachedTMDBClient, cachedAniListClient, logger)
 	onboardingHandler := onboarding.NewHandler(onboardingService, logger)
-
-	// Initialize metadata service and handler
-	metadataService := metadata.NewService(redisClient, queries, cachedTMDBClient, cachedAniListClient, logger)
-	metadataHandler := metadata.NewHandler(metadataService, logger)
 
 	profileService := profile.NewService(queries)
 	profileHandler := profile.NewHandler(profileService)

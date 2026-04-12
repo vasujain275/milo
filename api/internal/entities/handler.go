@@ -39,6 +39,24 @@ func (h *Handler) GetTitleByID(w http.ResponseWriter, r *http.Request) {
 	utils.WriteSuccess(w, http.StatusOK, title)
 }
 
+// GetTitleDetailByID handles GET /entities/titles/{id}/detail
+func (h *Handler) GetTitleDetailByID(w http.ResponseWriter, r *http.Request) {
+	titleIDStr := chi.URLParam(r, "id")
+	titleID, err := uuid.Parse(titleIDStr)
+	if err != nil {
+		utils.WriteError(w, http.StatusBadRequest, "Invalid title ID")
+		return
+	}
+
+	title, err := h.service.GetTitleDetailByID(r.Context(), titleID)
+	if err != nil {
+		h.handleError(w, r, err)
+		return
+	}
+
+	utils.WriteSuccess(w, http.StatusOK, title)
+}
+
 // SearchTitles handles GET /entities/titles/search
 func (h *Handler) SearchTitles(w http.ResponseWriter, r *http.Request) {
 	// Parse query parameters

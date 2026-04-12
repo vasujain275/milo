@@ -12,6 +12,7 @@ class ChatScreen extends ConsumerStatefulWidget {
 
 class _ChatScreenState extends ConsumerState<ChatScreen> {
   final _composerController = TextEditingController();
+  int? _consumedDraftNonce;
   @override
   void dispose() {
     _composerController.dispose();
@@ -21,14 +22,26 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(chatControllerProvider);
+    final draft = ref.watch(chatComposerDraftProvider);
+
+    if (draft != null && draft.nonce != _consumedDraftNonce) {
+      _consumedDraftNonce = draft.nonce;
+      _composerController.text = draft.text;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        ref.read(chatComposerDraftProvider.notifier).state = null;
+      });
+    }
+
     return Scaffold(
       backgroundColor: const Color(0xFF0E0E0E),
+      resizeToAvoidBottomInset: false,
       body: SafeArea(
+        bottom: false,
         child: Column(
           children: [
             Expanded(
               child: ListView.separated(
-                padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
+                padding: EdgeInsets.fromLTRB(16, 16, 16, 16),
                 itemCount: state.messages.length,
                 separatorBuilder: (_, _) => const SizedBox(height: 18),
                 itemBuilder: (context, index) =>
@@ -38,7 +51,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
             AnimatedPadding(
               duration: const Duration(milliseconds: 180),
               padding: EdgeInsets.only(
-                bottom: MediaQuery.viewInsetsOf(context).bottom,
+                bottom: MediaQuery.viewInsetsOf(context).bottom > 0
+                    ? MediaQuery.viewInsetsOf(context).bottom
+                    : MediaQuery.paddingOf(context).bottom,
               ),
               child: ChatComposer(
                 controller: _composerController,
