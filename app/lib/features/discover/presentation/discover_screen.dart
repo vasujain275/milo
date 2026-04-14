@@ -7,8 +7,9 @@ import '../../chat/controller/chat_controller.dart';
 import '../controller/discover_controller.dart';
 import '../data/discover_models.dart';
 import '../../titles/data/title_detail_models.dart';
+import '../../titles/presentation/title_motion.dart';
 import 'widgets/discover_section_rail.dart';
-import '../../titles/presentation/title_detail_sheet.dart';
+import '../../titles/presentation/title_popup_dialog.dart';
 
 class DiscoverScreen extends ConsumerWidget {
   const DiscoverScreen({super.key});
@@ -161,39 +162,32 @@ class DiscoverScreen extends ConsumerWidget {
     String sectionId,
     DiscoverCard card,
   ) {
-    return showModalBottomSheet<void>(
+    return TitlePopupDialog.show(
       context: context,
-      isScrollControlled: true,
-      useRootNavigator: true,
-      useSafeArea: true,
-      backgroundColor: Colors.transparent,
-      builder: (sheetContext) => TitleDetailSheet(
-        titleId: card.unifiedTitleId,
-        fallbackTitle: card.canonicalName,
-        fallbackTitleType: card.titleType,
-        fallbackPosterUrl: card.posterUrl,
-        fallbackYear: card.year,
-        supportedActions: card.availableActions,
-        feedId: feedId,
-        sectionId: sectionId,
-        scaffoldContext: context,
-        discoverContext: card.recommendationContext == null
-            ? null
-            : TitleRecommendationContext(
-                rationale: card.recommendationContext!.rationale,
-                matchedSignals: card.recommendationContext!.matchedSignals,
-                sectionNarration: card.recommendationContext!.sectionNarration,
-              ),
-        onAskMilo: () {
-          final prompt = _askMiloPrompt(card);
-          ref.read(chatComposerDraftProvider.notifier).state = AskMiloDraft(
-            text: prompt,
-            nonce: DateTime.now().microsecondsSinceEpoch,
-          );
-          Navigator.of(sheetContext).pop();
-          context.go('/home/chat');
-        },
-      ),
+      titleId: card.unifiedTitleId,
+      fallbackTitle: card.canonicalName,
+      fallbackTitleType: card.titleType,
+      fallbackPosterUrl: card.posterUrl,
+      fallbackYear: card.year,
+      supportedActions: card.availableActions,
+      feedId: feedId,
+      sectionId: sectionId,
+      discoverContext: card.recommendationContext == null
+          ? null
+          : TitleRecommendationContext(
+              rationale: card.recommendationContext!.rationale,
+              matchedSignals: card.recommendationContext!.matchedSignals,
+              sectionNarration: card.recommendationContext!.sectionNarration,
+            ),
+      onAskMilo: () {
+        final prompt = _askMiloPrompt(card);
+        ref.read(chatComposerDraftProvider.notifier).state = AskMiloDraft(
+          text: prompt,
+          nonce: DateTime.now().microsecondsSinceEpoch,
+        );
+        Navigator.of(context).pop();
+        context.go('/home/chat');
+      },
     );
   }
 
@@ -485,17 +479,23 @@ class _DiscoverHeroCard extends StatelessWidget {
                       width: 112,
                       child: AspectRatio(
                         aspectRatio: 2 / 3,
-                        child: ClipRRect(
-                          borderRadius: BorderRadius.circular(18),
-                          child:
-                              card.posterUrl == null || card.posterUrl!.isEmpty
-                              ? const _HeroPosterFallback()
-                              : Image.network(
-                                  card.posterUrl!,
-                                  fit: BoxFit.cover,
-                                  errorBuilder: (_, _, _) =>
-                                      const _HeroPosterFallback(),
-                                ),
+                        child: Hero(
+                          tag: titlePosterHeroTag(card.unifiedTitleId),
+                          createRectTween: createTitleHeroRectTween,
+                          flightShuttleBuilder: titlePosterFlightShuttleBuilder,
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(18),
+                            child:
+                                card.posterUrl == null ||
+                                    card.posterUrl!.isEmpty
+                                ? const _HeroPosterFallback()
+                                : Image.network(
+                                    card.posterUrl!,
+                                    fit: BoxFit.cover,
+                                    errorBuilder: (_, _, _) =>
+                                        const _HeroPosterFallback(),
+                                  ),
+                          ),
                         ),
                       ),
                     ),

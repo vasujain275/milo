@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../../app/theme/colors.dart';
 import '../../data/discover_models.dart';
+import '../../../titles/presentation/title_motion.dart';
 
 class DiscoverCardTile extends StatelessWidget {
   const DiscoverCardTile({super.key, required this.card, required this.onTap});
@@ -25,21 +26,26 @@ class DiscoverCardTile extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Expanded(
-                child: ClipRRect(
-                  borderRadius: const BorderRadius.vertical(
-                    top: Radius.circular(10),
-                  ),
-                  child: SizedBox(
-                    width: double.infinity,
-                    child: card.posterUrl == null || card.posterUrl!.isEmpty
-                        ? const _PosterFallback(icon: Icons.movie_outlined)
-                        : Image.network(
-                            card.posterUrl!,
-                            fit: BoxFit.cover,
-                            errorBuilder: (_, _, _) => const _PosterFallback(
-                              icon: Icons.broken_image_outlined,
+                child: Hero(
+                  tag: titlePosterHeroTag(card.unifiedTitleId),
+                  createRectTween: createTitleHeroRectTween,
+                  flightShuttleBuilder: titlePosterFlightShuttleBuilder,
+                  child: ClipRRect(
+                    borderRadius: const BorderRadius.vertical(
+                      top: Radius.circular(10),
+                    ),
+                    child: SizedBox(
+                      width: double.infinity,
+                      child: card.posterUrl == null || card.posterUrl!.isEmpty
+                          ? const _PosterFallback(icon: Icons.movie_outlined)
+                          : Image.network(
+                              card.posterUrl!,
+                              fit: BoxFit.cover,
+                              errorBuilder: (_, _, _) => const _PosterFallback(
+                                icon: Icons.broken_image_outlined,
+                              ),
                             ),
-                          ),
+                    ),
                   ),
                 ),
               ),

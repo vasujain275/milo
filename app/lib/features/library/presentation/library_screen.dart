@@ -1,8 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+
 import '../../../app/theme/colors.dart';
+import '../../chat/controller/chat_controller.dart';
 import '../controller/library_controller.dart';
 import '../data/library_models.dart';
+import '../../titles/presentation/title_popup_dialog.dart';
 
 class LibraryScreen extends ConsumerWidget {
   const LibraryScreen({super.key});
@@ -30,7 +34,7 @@ class LibraryScreen extends ConsumerWidget {
               if (state.isLoading)
                 const SliverFillRemaining(
                   hasScrollBody: false,
-                  child: Center(child: CircularProgressIndicator()),
+                  child: Center(child: CircularProgressIndicator(color: MiloColors.primary)),
                 )
               else if (state.error != null)
                 SliverFillRemaining(
@@ -54,15 +58,20 @@ class LibraryScreen extends ConsumerWidget {
                 SliverPadding(
                   padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
                   sliver: SliverGrid(
-                    gridDelegate:
-                        const SliverGridDelegateWithMaxCrossAxisExtent(
-                          maxCrossAxisExtent: 220,
-                          mainAxisExtent: 330,
-                          mainAxisSpacing: 14,
-                          crossAxisSpacing: 14,
-                        ),
+                    gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                      maxCrossAxisExtent: 220,
+                      mainAxisExtent: 330,
+                      mainAxisSpacing: 14,
+                      crossAxisSpacing: 14,
+                    ),
                     delegate: SliverChildBuilderDelegate(
-                      (context, index) => _LibraryCard(item: items[index]),
+                      (context, index) {
+                        final item = items[index];
+                        return _LibraryCard(
+                          item: item,
+                          onTap: () => _showTitlePopup(context, ref, item),
+                        );
+                      },
                       childCount: items.length,
                     ),
                   ),
@@ -71,6 +80,29 @@ class LibraryScreen extends ConsumerWidget {
           ),
         ),
       ),
+    );
+  }
+
+  Future<void> _showTitlePopup(BuildContext context, WidgetRef ref, LibraryItem item) {
+    return TitlePopupDialog.show(
+      context: context,
+      titleId: item.id,
+      fallbackTitle: item.titleName,
+      fallbackTitleType: item.domain == LibraryContentDomain.anime ? 'ANIME' : 'MOVIE',
+      fallbackPosterUrl: item.posterUrl,
+      fallbackYear: null,
+      supportedActions: const [], // Maybe library items have different actions, but we just use empty
+      feedId: 'library',
+      sectionId: 'library_items',
+      onAskMilo: () {
+        final prompt = 'Milo, what do you think about ${item.titleName}?';
+        ref.read(chatComposerDraftProvider.notifier).state = AskMiloDraft(
+          text: prompt,
+          nonce: DateTime.now().microsecondsSinceEpoch,
+        );
+        Navigator.of(context).pop();
+        context.go('/home/chat');
+      },
     );
   }
 }
@@ -120,13 +152,7 @@ class _Filters extends StatelessWidget {
           spacing: 8,
           runSpacing: 8,
           children: LibraryContentDomain.values
-              .map(
-                (d) => _Chip(
-                  label: _domainLabel(d),
-                  selected: state.domainFilter == d,
-                  onTap: () => controller.setDomainFilter(d),
-                ),
-              )
+              .map((d) => _Chip(label: _domainLabel(d), selected: state.domainFilter == d, onTap: () => controller.setDomainFilter(d)))
               .toList(),
         ),
         const SizedBox(height: 12),
@@ -134,13 +160,7 @@ class _Filters extends StatelessWidget {
           spacing: 8,
           runSpacing: 8,
           children: LibraryStatusFilter.values
-              .map(
-                (s) => _Chip(
-                  label: _statusLabel(s),
-                  selected: state.statusFilter == s,
-                  onTap: () => controller.setStatusFilter(s),
-                ),
-              )
+              .map((s) => _Chip(label: _statusLabel(s), selected: state.statusFilter == s, onTap: () => controller.setStatusFilter(s)))
               .toList(),
         ),
       ],
@@ -162,11 +182,7 @@ class _Filters extends StatelessWidget {
 }
 
 class _Chip extends StatelessWidget {
-  const _Chip({
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
+  const _Chip({required this.label, required this.selected, required this.onTap});
   final String label;
   final bool selected;
   final VoidCallback onTap;
@@ -180,103 +196,100 @@ class _Chip extends StatelessWidget {
     labelStyle: TextStyle(
       color: selected ? MiloColors.onSurface : MiloColors.onSurfaceVariant,
     ),
+    side: BorderSide(
+      color: MiloColors.outlineVariant.withValues(alpha: 0.15),
+    ),
   );
 }
 
 class _LibraryCard extends StatelessWidget {
-  const _LibraryCard({required this.item});
+  const _LibraryCard({required this.item, required this.onTap});
   final LibraryItem item;
+  final VoidCallback onTap;
   @override
-  Widget build(BuildContext context) => Container(
-    decoration: BoxDecoration(
-      color: MiloColors.surfaceContainerLow,
-      borderRadius: BorderRadius.circular(20),
-      border: Border.all(color: MiloColors.outlineVariant),
-    ),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Expanded(
-          child: ClipRRect(
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
-            child: AspectRatio(
-              aspectRatio: 2 / 3,
-              child: item.posterUrl == null
-                  ? Container(
-                      color: MiloColors.surfaceContainer,
-                      child: const Icon(
-                        Icons.local_movies_outlined,
-                        color: MiloColors.onSurfaceVariant,
-                        size: 40,
-                      ),
-                    )
-                  : Image.network(
-                      item.posterUrl!,
-                      fit: BoxFit.cover,
-                      errorBuilder: (_, __, ___) => Container(
+  Widget build(BuildContext context) => InkWell(
+    onTap: onTap,
+    borderRadius: BorderRadius.circular(20),
+    child: Ink(
+      decoration: BoxDecoration(
+        color: MiloColors.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: MiloColors.outlineVariant.withValues(alpha: 0.2)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: ClipRRect(
+              borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+              child: AspectRatio(
+                aspectRatio: 2 / 3,
+                child: item.posterUrl == null
+                    ? Container(
                         color: MiloColors.surfaceContainer,
-                        child: const Icon(
-                          Icons.broken_image_outlined,
-                          color: MiloColors.onSurfaceVariant,
+                        child: const Icon(Icons.local_movies_outlined, color: MiloColors.onSurfaceVariant, size: 40),
+                      )
+                    : Image.network(
+                        item.posterUrl!,
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, __, _) => Container(
+                          color: MiloColors.surfaceContainer,
+                          child: const Icon(Icons.broken_image_outlined, color: MiloColors.onSurfaceVariant),
                         ),
                       ),
-                    ),
+              ),
             ),
           ),
-        ),
-        Padding(
-          padding: const EdgeInsets.all(12),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                item.titleName,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  fontFamily: 'Inter',
-                  fontSize: 14,
-                  fontWeight: FontWeight.w600,
-                  color: MiloColors.onSurface,
-                ),
-              ),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                children: [
-                  _Tag(item.statusLabel),
-                  _Tag(
-                    item.domain == LibraryContentDomain.anime
-                        ? 'Anime'
-                        : 'Western',
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              Text(
-                item.progressLabel,
-                style: const TextStyle(
-                  fontFamily: 'Inter',
-                  fontSize: 12,
-                  color: MiloColors.onSurfaceVariant,
-                ),
-              ),
-              if (item.ratingOutOfFive != null) ...[
-                const SizedBox(height: 6),
+          Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
                 Text(
-                  '★ ${item.ratingOutOfFive!.toStringAsFixed(1)} / 5',
+                  item.titleName,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontFamily: 'Inter',
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: MiloColors.onSurface,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    _Tag(item.statusLabel),
+                    _Tag(item.domain == LibraryContentDomain.anime ? 'Anime' : 'Western'),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  item.progressLabel,
                   style: const TextStyle(
                     fontFamily: 'Inter',
                     fontSize: 12,
-                    color: MiloColors.primary,
+                    color: MiloColors.onSurfaceVariant,
                   ),
                 ),
+                if (item.ratingOutOfFive != null) ...[
+                  const SizedBox(height: 6),
+                  Text(
+                    '★ ${item.ratingOutOfFive!.toStringAsFixed(1)} / 5',
+                    style: const TextStyle(
+                      fontFamily: 'Inter',
+                      fontSize: 12,
+                      color: MiloColors.primary,
+                    ),
+                  ),
+                ],
               ],
-            ],
+            ),
           ),
-        ),
-      ],
+        ],
+      ),
     ),
   );
 }
