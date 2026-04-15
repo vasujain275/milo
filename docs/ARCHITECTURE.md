@@ -1,42 +1,107 @@
 # Milo — System Architecture
 
-**Version:** 0.2
-**Status:** Current implementation + near-term target
+**Version:** 0.3  
+**Status:** Current implementation reality + target AI links  
 **Last Updated:** April 2026
 
 ---
 
-## Overview
+## 1. Purpose
 
-Milo is currently a mobile-first app with:
+This document is Milo's **reality-first architecture map**.
 
-- a Flutter client in `app/`
-- a Go API in `api/`
-- PostgreSQL as the primary store
-- Redis for cache/readiness/supporting async infrastructure
-- provider integrations for Google auth, AniList, TMDB, and Trakt
+It should answer:
 
-Important reality check:
+- what is implemented now
+- where the repo's real boundaries are
+- which runtime owns which responsibility
+- which planned AI pieces are target-state rather than live code
 
-- the Go API and Flutter app are implemented now
-- the Python AI service described in older architecture drafts is not yet present in this repo
-- SSE chat streaming, vector memory, graph memory, and Drift-backed offline persistence are still planned, not live in code today
+This document is intentionally not the full target AI architecture. For that, see:
+
+- `AI_SERVICE.md`
+- `AI_CHAT.md`
+- `AI_DISCOVER.md`
+- `AI_MEMORY.md`
+- `VECTOR_PIPELINE.md`
 
 ---
 
-## Current System Shape
+## 2. Current Reality Summary
+
+Milo currently has two live runtimes:
+
+- Flutter app in `app/`
+- Go API in `api/`
+
+Current reality:
+
+- app shell, onboarding, provider linking, Discover, Library, and Profile are implemented
+- Chat UI exists but uses fake/local repository behavior
+- chat backend routes are not live yet
+- PostgreSQL is the canonical durable store
+- Redis exists for readiness/cache/supporting infra
+- FastAPI AI runtime, PocketFlow runtime, vector retrieval, graph retrieval, and app-side Drift persistence are not live in repo code today
+
+---
+
+## 3. Current System Shape
 
 ```text
 Flutter App
-  -> Go API (chi)
-    -> PostgreSQL
-    -> Redis
-    -> AniList / TMDB / Trakt / Google
+  -> Go API (public edge)
+       -> PostgreSQL
+       -> Redis
+       -> Google / AniList / TMDb / Trakt
 ```
+
+Important reality:
+
+- Flutter does not talk directly to an AI runtime today
+- Go is the only public backend edge
+- chat streaming does not exist end-to-end yet
+
+---
+
+## 4. Repository Layout
 
 ### App
 
-Implemented stack:
+Important paths:
+
+- `app/lib/main.dart` — app entrypoint
+- `app/lib/app/router.dart` — route gating and shell routing
+- `app/lib/app/providers.dart` — top-level provider wiring
+- `app/lib/app/shell/main_shell.dart` — persistent shell wrapper
+- `app/lib/app/shell/milo_bottom_nav.dart` — 4-tab bottom nav
+- `app/lib/features/onboarding/` — onboarding flow
+- `app/lib/features/chat/` — chat UI and fake repository
+- `app/lib/features/discover/` — Discover API-backed UI
+- `app/lib/features/library/` — Library UI
+- `app/lib/features/profile/` — Profile UI
+- `app/lib/features/titles/` — title popup/detail presentation
+
+### API
+
+Important paths:
+
+- `api/cmd/main.go` — bootstrap and env loading
+- `api/cmd/api.go` — route wiring
+- `api/internal/adapters/postgres/` — schema, SQLC output, queries
+- `api/internal/auth/`
+- `api/internal/providers/`
+- `api/internal/entities/`
+- `api/internal/watchhistory/`
+- `api/internal/onboarding/`
+- `api/internal/metadata/`
+- `api/internal/profile/`
+- `api/internal/discover/`
+
+---
+
+## 5. App Runtime Reality
+
+### Implemented app stack
 
 - Flutter
 - Riverpod
@@ -44,26 +109,77 @@ Implemented stack:
 - Dio
 - Freezed / JSON codegen
 
-Implemented app areas:
+### Current app shell
+
+The main authenticated shell is a 4-tab layout:
+
+1. Discover
+2. Chat
+3. Library
+4. Profile
+
+The shell preserves tab state and is the real baseline for documentation and implementation.
+
+### Current app feature reality
+
+#### Implemented or materially present
 
 - auth bootstrap and route gating
-- onboarding flow
-- AniList connect
-- Trakt connect
-- library/watch history UI
-- profile/taste memory UI
-- chat UI shell with fake repository
+- onboarding flow with content-intent branching
+- AniList connect flow
+- Trakt connect flow
+- Discover feed UI backed by API data
+- Library/watch history UI backed by API data
+- Profile UI with provider state and taste-memory surface
+- title popup/detail flow with Ask Milo handoff
 
-Not yet implemented end-to-end:
+#### Not yet implemented end-to-end
 
 - real chat backend integration
-- SSE client flow
+- SSE client/runtime
+- durable chat run/event model in app state
 - Drift-backed local persistence
-- real discover experience beyond placeholder UI
 
-### API
+### Chat reality
 
-Implemented stack:
+Chat is still placeholder behavior in the app:
+
+- fake repository
+- single primary conversation thread feel
+- no real conversation list workflow
+- recommendation cards and graph-style content are UI-level artifacts only today
+
+---
+
+## 6. Routing And Product Gating Reality
+
+### Onboarding policy
+
+Current route and gating behavior aligns with these product rules:
+
+- `western_only` users can continue without AniList
+- `anime_only` users must connect AniList before anime-enabled onboarding/home access
+- `mixed` users must connect AniList before anime-enabled onboarding/home access
+- Trakt is optional and post-onboarding
+
+### Main route shape
+
+Conceptually:
+
+- onboarding/start routes
+- intent selection
+- quiz flow
+- AniList connect flow when required
+- home shell at `/home/*`
+- shell tabs for Discover, Chat, Library, Profile
+
+This matters because docs should not describe a simpler legacy onboarding path that ignores content-intent gating.
+
+---
+
+## 7. API Runtime Reality
+
+### Implemented API stack
 
 - Go
 - chi router
@@ -72,325 +188,192 @@ Implemented stack:
 - goose
 - Redis
 
-Implemented API modules:
+### Current API modules
 
-- `auth`
-- `providers`
-- `entities`
-- `watchhistory`
-- `onboarding`
-- `metadata`
-- `profile`
+- auth
+- providers
+- entities/titles
+- watch history
+- onboarding
+- metadata
+- profile
+- discover
 
-Not yet implemented end-to-end:
+### Chat API reality
 
-- chat routes
-- SSE streaming routes
-- real Redis Streams worker implementation
-
----
-
-## Repository Layout
-
-### App
-
-Important paths:
-
-- `app/lib/app/router.dart` — route gating and shell
-- `app/lib/app/providers.dart` — Riverpod graph
-- `app/lib/core/api/` — API clients
-- `app/lib/features/onboarding/`
-- `app/lib/features/chat/`
-- `app/lib/features/library/`
-- `app/lib/features/profile/`
-
-### API
-
-Important paths:
-
-- `api/cmd/main.go` — process bootstrap and dependency wiring
-- `api/cmd/api.go` — HTTP routes
-- `api/internal/adapters/postgres/` — SQLC + migrations
-- `api/internal/auth/`
-- `api/internal/providers/`
-- `api/internal/entities/`
-- `api/internal/watchhistory/`
-- `api/internal/onboarding/`
-- `api/internal/metadata/`
-- `api/internal/profile/`
+Chat routes are not live. The Go backend does not yet expose the real chat run/event APIs described in `AI_CHAT.md`.
 
 ---
 
-## Runtime Boundaries
+## 8. Runtime Boundaries
 
-### Mobile Client Responsibilities
+### Flutter app owns
 
-- Google sign-in
-- auth token storage and refresh
-- onboarding and provider connect UX
-- library/profile rendering
-- chat UI shell
-- route gating based on auth + onboarding + provider state
+- user-facing onboarding, chat, Discover, Library, and Profile UX
+- auth token handling on device
+- routing and tab shell state
+- rendering of recommendation and title-detail surfaces
 
-### Go API Responsibilities
+### Go API owns
 
-- Google auth verification
-- JWT/session lifecycle
-- provider OAuth flows
-- title creation and provider-ID resolution
-- local-first watch history writes/reads
-- onboarding answer capture and preference derivation
-- metadata caching and provider fetches
-- profile aggregation
+- public backend edge
+- Google auth verification and session lifecycle
+- provider OAuth flows and encrypted provider token handling
+- canonical title/entity resolution
+- watch history persistence
+- onboarding answers and derived preference state
+- metadata fetch/caching rules
+- Discover endpoints and product-state reads
 
-### External Providers
+### External providers own
 
 - Google: identity
-- AniList: canonical anime metadata + anime account link/history import
-- TMDB: canonical western movie/TV metadata
-- Trakt: optional western history import and mapping support
+- AniList: anime metadata and anime account import
+- TMDb: western movie/series metadata
+- Trakt: optional western history import and mappings
 
 ---
 
-## API Surface
-
-Current route groups in `api/cmd/api.go`:
-
-### Public / health
-
-- `GET /health`
-- `GET /ready`
-- `GET /api/v1/health`
-
-### Auth
-
-- `POST /api/v1/auth/google`
-- `POST /api/v1/auth/refresh`
-- protected:
-  - `POST /logout`
-  - `POST /logout-all`
-  - `GET /sessions`
-  - `POST /sessions/{id}/revoke`
-
-### Providers
-
-- protected `GET /api/v1/providers/`
-- `GET /{provider}/auth`
-- `POST /{provider}/callback`
-- `DELETE /{provider}`
-- `GET /{provider}/token`
-- `POST /{provider}/refresh`
-
-### Titles / entities
-
-- protected `GET /api/v1/titles/search`
-- `GET /{id}`
-- `POST /`
-- `GET /provider/{provider}/{provider_id}`
-
-### Watch history
-
-- protected `POST /api/v1/watch/log`
-- `GET /history`
-- `GET /history/{title_id}`
-- `PUT /history/{title_id}`
-- `DELETE /history/{title_id}`
-- `POST /import/{provider}`
-
-### Onboarding
-
-- protected `GET /api/v1/onboarding/status`
-- `PUT /nickname`
-- `PUT /intent`
-- `GET /quiz/questions`
-- `GET /quiz/content/{genre}`
-- `POST /quiz/submit`
-
-### Metadata
-
-- protected `GET /api/v1/metadata/{provider}/{id}`
-- for TMDB, `title_type` can be supplied explicitly; if omitted, the backend preserves compatibility by trying movie first, then TV
-
-### Profile
-
-- protected `GET /api/v1/profile`
-
----
-
-## Data Architecture
+## 9. Data Architecture Reality
 
 ### PostgreSQL
 
-Primary structured store for:
+Canonical durable truth for:
 
-- auth/session state
-- provider tokens and OAuth state
-- conversations/messages schema groundwork
-- unified title identity
-- type-aware provider ID mappings
-- local-first watch history
+- users, sessions, refresh tokens
+- provider token storage and OAuth state
 - onboarding answers and preferences
-- bounded provider metadata cache
+- unified titles and provider mappings
+- watch history and related product state
+- bounded metadata cache
+- conversation/message schema groundwork exists, but no live chat APIs or SSE runtime are wired yet
 
 Schema source of truth:
 
 - `api/internal/adapters/postgres/migrations/00001_initial_schema.sql`
+- `api/internal/adapters/postgres/migrations/00002_discover_actions.sql`
 
 ### Redis
 
-Used today for:
+Currently used for:
 
 - readiness dependency
-- metadata cache warming / hot reads
-- AniList/TMDB client-side cache wrappers
+- hot cache / metadata support
+- supporting infra around metadata clients
 
-Not fully used yet for:
+Not yet fully used for:
 
-- durable background job processing
-- real streaming buffers
-
-### Metadata Layer
-
-Milo uses a three-tier metadata flow:
-
-1. Redis
-2. PostgreSQL `title_metadata_cache`
-3. provider fetch
-
-Important implementation detail:
-
-- cache identity is `(provider, provider_id, title_type)`
-- metadata cache uses provider-native type vocabulary: `movie | tv | anime`
-- `unified_titles` uses Milo's canonical type vocabulary: `movie | series | anime`
-
-This split avoids TMDB movie/TV ID collisions while still keeping the app-facing canonical model clean.
+- durable streaming buffers
+- real worker-driven chat runtime
 
 ---
 
-## Entity Resolution
+## 10. Metadata And Entity Rules
 
-Milo resolves media identity in two layers:
+Important current design rules:
 
-### Canonical entity layer
+- AniList is canonical for anime metadata
+- TMDb is canonical for western movie/series metadata
+- Trakt is mainly import and mapping support, not canonical metadata truth
+- provider identity is type-aware to avoid TMDb movie/TV collisions
+- Milo maintains its own unified title identity above provider-native identifiers
 
-- `unified_titles`
-- `title_provider_ids`
-
-### Provider-native metadata layer
-
-- `title_metadata_cache`
-
-Important design rules:
-
-- AniList anime is canonical for anime metadata
-- TMDB is canonical for western movie/TV metadata
-- Trakt is mainly a history import and mapping source, not the canonical metadata source
-- provider ID mappings are type-aware: `(provider, provider_id, title_type)`
-
-Current behavior on provider ID lookup:
-
-- existing mapping lookup is type-aware
-- TMDB lookups accept `series`, `tv`, or `tv_show` at the API edge and normalize internally
-- cache misses can bootstrap new unified titles from AniList or TMDB by provider ID
+This split is already important in current backend behavior and should remain stable across future AI work.
 
 ---
 
-## Watch History Model
+## 11. Discover And Chat Reality
 
-Milo is explicitly local-first.
+### Discover
 
-Important consequences:
+Discover is not a placeholder anymore.
 
-- one row per `(user_id, unified_title_id)`
-- providers do not own separate watch rows
-- `source` captures how the row was created
-- provider sync timestamps exist for future export/write-back flows
+Current reality:
 
-Current source values:
+- app-facing Discover surface exists
+- backend Discover routes exist
+- UI is API-backed
+- current feed behavior is deterministic baseline behavior; internal AI rerank/narration is not live yet
+- search is not a mature standalone surface yet
 
-- `manual_chat`
-- `manual_ui`
-- `import_trakt`
-- `import_anilist`
-- `import_mal`
+### Chat
 
-Current write/read path:
+Chat is the opposite situation:
 
-- backend writes watch history through SQLC queries in `watch_history.sql`
-- app library screen reads `/api/v1/watch/history`
+- UI exists
+- product importance is high
+- real backend runtime is still missing
 
----
-
-## Onboarding Architecture
-
-Onboarding is real persisted backend state, not temporary UI-only flow state.
-
-State lives in:
-
-- `users.content_intent`
-- `users.nickname`
-- `users.onboarding_completed_at`
-- `taste_quiz_responses`
-- derived `user_preferences`
-
-Current onboarding policy:
-
-- `western_only` can proceed with no provider
-- `anime_only` and `mixed` require AniList before anime-enabled onboarding finishes
-- Trakt is optional and post-onboarding
+This asymmetry is important when reading the repo. Product priority is chat-first, but implementation maturity is currently stronger in non-chat surfaces.
 
 ---
 
-## Security And Auth
+## 12. Target AI Architecture Relationship
 
-Current auth model:
+The agreed target AI shape is:
 
-- Google sign-in for identity
-- short-lived access token + refresh token rotation
-- session rows validated server-side
-- encrypted provider tokens at rest
+```text
+Flutter App
+  -> Go API (public edge, auth boundary, product truth)
+       -> Internal FastAPI AI Service
+            -> PocketFlow
+            -> Model providers
+            -> Vector/graph layers later
+```
 
-Important tables:
+Locked target decisions live in `AI_SERVICE.md`, but the important repo-level consequences are already clear:
 
-- `users`
-- `sessions`
-- `refresh_tokens`
-- `provider_tokens`
-- `oauth_states`
+- Go stays the only public edge
+- FastAPI is internal only
+- PocketFlow belongs in the internal AI runtime, not in the product backend edge
+- app-facing streaming should be SSE first
+- phase-1 tools are read-only
 
----
-
-## What Is Planned But Not In The Repo Yet
-
-These were described in earlier architecture drafts, but are not implemented in this codebase today:
-
-- Python AI service (`FastAPI` / `PocketFlow`)
-- SSE chat streaming end-to-end
-- Qdrant integration in runtime code
-- FalkorDB integration in runtime code
-- Mem0 integration in runtime code
-- Drift-backed offline persistence in app code
-- real Redis Streams workers
-
-Keep those as target architecture, not current implementation assumptions.
+These are **target** decisions, not code-complete implementation claims.
 
 ---
 
-## Practical Read Order
+## 13. What Is Planned But Not Live Yet
 
-If you want to understand the implemented system quickly:
+Not yet present as working end-to-end repo behavior:
+
+- internal FastAPI AI runtime
+- PocketFlow chat orchestration
+- Go-owned chat run/event APIs
+- SSE client/server chat streaming
+- vector retrieval runtime
+- graph retrieval runtime
+- app-side Drift persistence and deep offline queueing
+
+Docs should describe those as phased target architecture, not current code reality.
+
+---
+
+## 14. Practical Read Order
+
+If you need to understand the repo quickly:
 
 1. `MILO.md`
-2. `api/cmd/main.go`
-3. `api/cmd/api.go`
-4. `api/internal/adapters/postgres/migrations/00001_initial_schema.sql`
-5. `api/internal/entities/`
-6. `api/internal/watchhistory/`
-7. `api/internal/onboarding/`
-8. `api/internal/metadata/`
-9. `app/lib/app/router.dart`
-10. `app/lib/app/providers.dart`
+2. `docs/ARCHITECTURE.md`
+3. `docs/AI_SERVICE.md`
+4. `api/cmd/main.go`
+5. `api/cmd/api.go`
+6. `app/lib/app/router.dart`
+7. `app/lib/app/providers.dart`
+8. `app/lib/features/onboarding/`
+9. `app/lib/features/discover/`
+10. `app/lib/features/chat/`
 
 ---
 
-This document intentionally distinguishes between current implementation and planned architecture so it can stay useful while the codebase is still moving.
+## 15. Final Stance
+
+Use this document for **what Milo is today and where ownership lives**.
+
+Use the AI docs for **how Milo's chat-first internal AI runtime should be built next**.
+
+That split keeps reality and target state from collapsing into each other.
+
+---
+
+*If prose here conflicts with executable code, trust the code entrypoints and route wiring first: `api/cmd/main.go`, `api/cmd/api.go`, `app/lib/app/router.dart`, and `app/lib/app/providers.dart`.*

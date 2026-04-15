@@ -1,7 +1,7 @@
 # Milo — Database Schema
 
-**Version:** 0.2
-**Status:** Implemented baseline
+**Version:** 0.3
+**Status:** Implemented schema reality + explicit phase-1 chat gaps
 **Last Updated:** April 2026
 
 ---
@@ -13,9 +13,10 @@ This document describes the schema that is actually implemented today.
 Authoritative sources:
 
 - Migration baseline: `api/internal/adapters/postgres/migrations/00001_initial_schema.sql`
+- Follow-on migration: `api/internal/adapters/postgres/migrations/00002_discover_actions.sql`
 - SQLC queries: `api/internal/adapters/postgres/queries/*.sql`
 
-Milo currently uses a single fresh-install baseline migration. The older multi-step migration chain was intentionally squashed because there is no existing database history to preserve.
+Milo started from a fresh-install baseline migration and now includes a follow-on migration for Discover actions. This document should stay aligned with the migrations that actually exist in repo, not older design-only variants.
 
 ---
 
@@ -25,8 +26,8 @@ PostgreSQL is Milo's source of truth for:
 
 - users and auth/session state
 - unified media identity
-- local-first watch history
-- onboarding answers and explicit taste memory
+- backend-owned watch history and tracking state
+- onboarding answers and structured taste memory
 - provider token state
 - bounded provider metadata cache
 
@@ -48,7 +49,7 @@ Design choices that matter in code:
 | Core | `conversations`, `messages`, `unified_titles`, `title_provider_ids`, `watch_history`, `user_preferences`, `taste_quiz_responses`, `title_metadata_cache` |
 | User Features | `feedback`, `discover_actions`, `blocked_titles`, `watchlist`, `notification_preferences` |
 
-Total tables: `18`
+Total tables: `19`
 
 ---
 
@@ -168,6 +169,11 @@ Important constraints:
 
 User-owned chat threads.
 
+Important reality note:
+
+- this table is schema groundwork today, not evidence of a live chat runtime
+- there are no implemented `chat_runs`, `chat_turns`, or event/replay tables yet
+
 Important fields:
 
 - `title`
@@ -190,6 +196,11 @@ Important fields:
 Important constraints:
 
 - `role IN ('user', 'assistant', 'system')`
+
+Important reality note:
+
+- this table supports basic conversation/message persistence shape only
+- the phase-1 run/event model described in `AI_CHAT.md` is not yet implemented in schema
 
 ### `unified_titles`
 
@@ -240,7 +251,7 @@ Why this matters:
 
 ### `watch_history`
 
-Milo's local-first watch tracking table.
+Milo's backend-owned canonical watch tracking table.
 
 This is one of the most important tables in the system.
 
@@ -276,6 +287,11 @@ Important design note:
 ### `user_preferences`
 
 Structured taste memory.
+
+Important reality note:
+
+- this is Milo's canonical durable memory baseline today
+- automated durable memory extraction from chat is not implemented schema reality yet
 
 Important fields:
 
@@ -337,7 +353,7 @@ Important design note:
 
 ### `feedback`
 
-User feedback attached to either a message or a title.
+User feedback attached to a message, a title, or both.
 
 Important constraints:
 
@@ -366,6 +382,8 @@ Important design note:
 
 - Discover interactions are stored here instead of overloading `feedback`
 - `hide` is modeled as a temporary suppression action using `expires_at`
+- this table was added in `00002_discover_actions.sql`
+- canonical durable state for blocks/watchlist/watch tracking still lives in `blocked_titles`, `watchlist`, and `watch_history`
 
 ### `blocked_titles`
 
@@ -440,6 +458,21 @@ western_only | anime_only | mixed
 
 ---
 
+## Phase-1 Chat Schema Gaps
+
+The current schema includes `conversations` and `messages`, but it does **not** yet include the full phase-1 chat runtime tables described as likely in `AI_CHAT.md`.
+
+Not yet implemented in schema:
+
+- `chat_runs` or equivalent durable run table
+- dedicated `chat_turns` table or explicit turn-grouping layer
+- tool-call audit tables
+- event/replay buffer tables
+
+This document should name those gaps so future readers do not mistake message persistence groundwork for a finished chat runtime schema.
+
+---
+
 ## Query-Layer Notes
 
 Current SQLC query files of interest:
@@ -455,6 +488,7 @@ Current SQLC query files of interest:
 - `user_preferences.sql`
 - `taste_quiz.sql`
 - `metadata_cache.sql`
+- `discover_actions.sql`
 
 Notable query behaviors:
 
@@ -462,6 +496,8 @@ Notable query behaviors:
 - provider ID lookup is type-aware
 - watch history upsert is local-first and keyed by `(user_id, unified_title_id)`
 - onboarding quiz answers upsert by `(user_id, question_id)`
+- Discover actions are persisted separately from generic feedback
+- active hidden Discover suppressions are queried as `hide` actions where `expires_at IS NULL OR expires_at > NOW()`
 
 ---
 
@@ -469,11 +505,11 @@ Notable query behaviors:
 
 Current policy:
 
-- fresh-install baseline only
-- no historical upgrade chain kept in repo
-- if the schema changes materially again before persistent environments exist, the baseline may be rewritten again
+- repo currently has a baseline migration plus a follow-on Discover migration
+- because the project is still early, large baseline rewrites may still happen before long-lived environments exist
+- once persistent environments or production data matter, forward-only migrations should become the default discipline
 
-If Milo starts preserving real environments or production data, this policy should change back to forward-only migrations.
+The important rule is that `docs/SCHEMA.md` must reflect the migrations that actually exist in repo today.
 
 ---
 
@@ -482,12 +518,14 @@ If Milo starts preserving real environments or production data, this policy shou
 If you are trying to understand the schema from code, read in this order:
 
 1. `api/internal/adapters/postgres/migrations/00001_initial_schema.sql`
-2. `api/internal/adapters/postgres/queries/watch_history.sql`
-3. `api/internal/adapters/postgres/queries/title_provider_ids.sql`
-4. `api/internal/adapters/postgres/queries/metadata_cache.sql`
-5. `api/internal/adapters/postgres/queries/users.sql`
-6. `api/internal/adapters/postgres/queries/user_preferences.sql`
+2. `api/internal/adapters/postgres/migrations/00002_discover_actions.sql`
+3. `api/internal/adapters/postgres/queries/watch_history.sql`
+4. `api/internal/adapters/postgres/queries/title_provider_ids.sql`
+5. `api/internal/adapters/postgres/queries/metadata_cache.sql`
+6. `api/internal/adapters/postgres/queries/discover_actions.sql`
+7. `api/internal/adapters/postgres/queries/users.sql`
+8. `api/internal/adapters/postgres/queries/user_preferences.sql`
 
 ---
 
-This document is intentionally shorter than the earlier design draft. It is meant to stay aligned with the implemented schema, not speculate about future tables or pre-development variants.
+This document is intentionally shorter than the earlier design draft. It is meant to stay aligned with the implemented schema, while explicitly naming the most important not-yet-implemented chat schema gaps so readers do not over-assume runtime completeness.
