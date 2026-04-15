@@ -7,6 +7,7 @@ import '../../discover/controller/discover_controller.dart';
 import '../../discover/data/discover_models.dart';
 import '../data/title_detail_models.dart';
 import '../data/title_detail_providers.dart';
+import 'title_motion.dart';
 import 'title_popup_dialog.dart';
 import '../../../core/utils/string_utils.dart';
 
@@ -66,7 +67,7 @@ class _TitleDetailScreenState extends ConsumerState<TitleDetailScreen> {
     final title = detail?.title ?? widget.fallbackTitle;
     final titleType = detail?.titleType ?? widget.fallbackTitleType;
     final posterUrl = detail?.posterUrl ?? widget.fallbackPosterUrl;
-    final String? backdropUrl = null; // No backdrop from api right now
+    final String? backdropUrl = null;
     final year = detail?.year ?? widget.fallbackYear;
     final synopsis = (detail?.synopsis ?? '').cleanHtml();
     final genres = (detail?.genres ?? const [])
@@ -117,7 +118,8 @@ class _TitleDetailScreenState extends ConsumerState<TitleDetailScreen> {
               ),
               flexibleSpace: FlexibleSpaceBar(
                 background: Hero(
-                  tag: 'backdrop_${widget.titleId}',
+                  tag: titleBackdropHeroTag(widget.titleId),
+                  createRectTween: createTitleHeroRectTween,
                   child: _HeroBackdrop(
                     backdropUrl: backdropUrl,
                     posterUrl: posterUrl,
@@ -133,7 +135,9 @@ class _TitleDetailScreenState extends ConsumerState<TitleDetailScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Hero(
-                      tag: 'poster_${widget.titleId}',
+                      tag: titlePosterHeroTag(widget.titleId),
+                      createRectTween: createTitleHeroRectTween,
+                      flightShuttleBuilder: titlePosterFlightShuttleBuilder,
                       child: _DetailPosterArt(
                         posterUrl: posterUrl,
                         title: title,
@@ -199,8 +203,7 @@ class _TitleDetailScreenState extends ConsumerState<TitleDetailScreen> {
                     relatedTitles: relatedTitles,
                     feedId: widget.feedId,
                     sectionId: widget.sectionId,
-                    onAskMilo: widget
-                        .onAskMilo, // Pass through or null? Better to let popup handle it or pass through.
+                    onAskMilo: widget.onAskMilo,
                   ),
                 ),
               ),
@@ -586,8 +589,7 @@ class _RelatedTitlesRail extends ConsumerWidget {
                     supportedActions: const [],
                     feedId: feedId,
                     sectionId: sectionId,
-                    onAskMilo:
-                        onAskMilo, // Ideally we would format a prompt for the related title
+                    onAskMilo: onAskMilo,
                   );
                 },
               );

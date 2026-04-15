@@ -34,7 +34,9 @@ class LibraryScreen extends ConsumerWidget {
               if (state.isLoading)
                 const SliverFillRemaining(
                   hasScrollBody: false,
-                  child: Center(child: CircularProgressIndicator(color: MiloColors.primary)),
+                  child: Center(
+                    child: CircularProgressIndicator(color: MiloColors.primary),
+                  ),
                 )
               else if (state.error != null)
                 SliverFillRemaining(
@@ -58,22 +60,20 @@ class LibraryScreen extends ConsumerWidget {
                 SliverPadding(
                   padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
                   sliver: SliverGrid(
-                    gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                      maxCrossAxisExtent: 220,
-                      mainAxisExtent: 330,
-                      mainAxisSpacing: 14,
-                      crossAxisSpacing: 14,
-                    ),
-                    delegate: SliverChildBuilderDelegate(
-                      (context, index) {
-                        final item = items[index];
-                        return _LibraryCard(
-                          item: item,
-                          onTap: () => _showTitlePopup(context, ref, item),
-                        );
-                      },
-                      childCount: items.length,
-                    ),
+                    gridDelegate:
+                        const SliverGridDelegateWithMaxCrossAxisExtent(
+                          maxCrossAxisExtent: 220,
+                          mainAxisExtent: 330,
+                          mainAxisSpacing: 14,
+                          crossAxisSpacing: 14,
+                        ),
+                    delegate: SliverChildBuilderDelegate((context, index) {
+                      final item = items[index];
+                      return _LibraryCard(
+                        item: item,
+                        onTap: () => _showTitlePopup(context, ref, item),
+                      );
+                    }, childCount: items.length),
                   ),
                 ),
             ],
@@ -83,15 +83,23 @@ class LibraryScreen extends ConsumerWidget {
     );
   }
 
-  Future<void> _showTitlePopup(BuildContext context, WidgetRef ref, LibraryItem item) {
+  Future<void> _showTitlePopup(
+    BuildContext context,
+    WidgetRef ref,
+    LibraryItem item,
+  ) {
     return TitlePopupDialog.show(
       context: context,
       titleId: item.id,
       fallbackTitle: item.titleName,
-      fallbackTitleType: item.domain == LibraryContentDomain.anime ? 'ANIME' : 'MOVIE',
+      fallbackTitleType: item.domain == LibraryContentDomain.anime
+          ? 'ANIME'
+          : 'MOVIE',
       fallbackPosterUrl: item.posterUrl,
       fallbackYear: null,
-      supportedActions: const [], // Maybe library items have different actions, but we just use empty
+      // Library items reuse the same detail sheet, but action availability is
+      // intentionally left empty until the backend exposes library-specific intents.
+      supportedActions: const [],
       feedId: 'library',
       sectionId: 'library_items',
       onAskMilo: () {
@@ -100,6 +108,7 @@ class LibraryScreen extends ConsumerWidget {
           text: prompt,
           nonce: DateTime.now().microsecondsSinceEpoch,
         );
+        // Close the sheet first so the chat route becomes the visible target.
         Navigator.of(context).pop();
         context.go('/home/chat');
       },
@@ -152,7 +161,13 @@ class _Filters extends StatelessWidget {
           spacing: 8,
           runSpacing: 8,
           children: LibraryContentDomain.values
-              .map((d) => _Chip(label: _domainLabel(d), selected: state.domainFilter == d, onTap: () => controller.setDomainFilter(d)))
+              .map(
+                (d) => _Chip(
+                  label: _domainLabel(d),
+                  selected: state.domainFilter == d,
+                  onTap: () => controller.setDomainFilter(d),
+                ),
+              )
               .toList(),
         ),
         const SizedBox(height: 12),
@@ -160,7 +175,13 @@ class _Filters extends StatelessWidget {
           spacing: 8,
           runSpacing: 8,
           children: LibraryStatusFilter.values
-              .map((s) => _Chip(label: _statusLabel(s), selected: state.statusFilter == s, onTap: () => controller.setStatusFilter(s)))
+              .map(
+                (s) => _Chip(
+                  label: _statusLabel(s),
+                  selected: state.statusFilter == s,
+                  onTap: () => controller.setStatusFilter(s),
+                ),
+              )
               .toList(),
         ),
       ],
@@ -182,7 +203,11 @@ class _Filters extends StatelessWidget {
 }
 
 class _Chip extends StatelessWidget {
-  const _Chip({required this.label, required this.selected, required this.onTap});
+  const _Chip({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
   final String label;
   final bool selected;
   final VoidCallback onTap;
@@ -196,9 +221,7 @@ class _Chip extends StatelessWidget {
     labelStyle: TextStyle(
       color: selected ? MiloColors.onSurface : MiloColors.onSurfaceVariant,
     ),
-    side: BorderSide(
-      color: MiloColors.outlineVariant.withValues(alpha: 0.15),
-    ),
+    side: BorderSide(color: MiloColors.outlineVariant.withValues(alpha: 0.15)),
   );
 }
 
@@ -214,27 +237,38 @@ class _LibraryCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: MiloColors.surfaceContainerLow,
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: MiloColors.outlineVariant.withValues(alpha: 0.2)),
+        border: Border.all(
+          color: MiloColors.outlineVariant.withValues(alpha: 0.2),
+        ),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Expanded(
             child: ClipRRect(
-              borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+              borderRadius: const BorderRadius.vertical(
+                top: Radius.circular(20),
+              ),
               child: AspectRatio(
                 aspectRatio: 2 / 3,
                 child: item.posterUrl == null
                     ? Container(
                         color: MiloColors.surfaceContainer,
-                        child: const Icon(Icons.local_movies_outlined, color: MiloColors.onSurfaceVariant, size: 40),
+                        child: const Icon(
+                          Icons.local_movies_outlined,
+                          color: MiloColors.onSurfaceVariant,
+                          size: 40,
+                        ),
                       )
                     : Image.network(
                         item.posterUrl!,
                         fit: BoxFit.cover,
-                        errorBuilder: (_, __, _) => Container(
+                        errorBuilder: (context, error, stackTrace) => Container(
                           color: MiloColors.surfaceContainer,
-                          child: const Icon(Icons.broken_image_outlined, color: MiloColors.onSurfaceVariant),
+                          child: const Icon(
+                            Icons.broken_image_outlined,
+                            color: MiloColors.onSurfaceVariant,
+                          ),
                         ),
                       ),
               ),
@@ -262,7 +296,11 @@ class _LibraryCard extends StatelessWidget {
                   runSpacing: 6,
                   children: [
                     _Tag(item.statusLabel),
-                    _Tag(item.domain == LibraryContentDomain.anime ? 'Anime' : 'Western'),
+                    _Tag(
+                      item.domain == LibraryContentDomain.anime
+                          ? 'Anime'
+                          : 'Western',
+                    ),
                   ],
                 ),
                 const SizedBox(height: 10),

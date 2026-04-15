@@ -1,15 +1,9 @@
+// ignore_for_file: invalid_annotation_target
+
 import 'package:freezed_annotation/freezed_annotation.dart';
 
 part 'provider_models.freezed.dart';
 part 'provider_models.g.dart';
-
-/// Supported provider types
-enum ProviderType {
-  @JsonValue('anilist')
-  anilist,
-  @JsonValue('trakt')
-  trakt,
-}
 
 @freezed
 class AuthUrlResponse with _$AuthUrlResponse {

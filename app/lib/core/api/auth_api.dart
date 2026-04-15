@@ -8,7 +8,6 @@ class AuthApi {
 
   AuthApi(this._client);
 
-  /// Exchange Google ID token for Milo tokens
   Future<AuthResponse> googleAuth({
     required String idToken,
     String? deviceName,
@@ -27,7 +26,6 @@ class AuthApi {
     return AuthResponse.fromJson(response.data['data']);
   }
 
-  /// Refresh tokens
   Future<AuthResponse> refresh(String refreshToken) async {
     final response = await _client.dio.post(
       '/auth/refresh',
@@ -37,18 +35,15 @@ class AuthApi {
     return AuthResponse.fromJson(response.data['data']);
   }
 
-  /// Logout current session
   Future<void> logout() async {
     await _client.dio.post('/auth/logout');
   }
 
-  /// Logout all sessions
   Future<void> logoutAll() async {
     await _client.dio.post('/auth/logout-all');
   }
 
   String _getDeviceName() {
-    // Could use device_info_plus for real device name
     return Platform.isAndroid ? 'Android Device' : 'iOS Device';
   }
 }

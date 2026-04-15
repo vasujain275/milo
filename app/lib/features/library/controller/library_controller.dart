@@ -154,8 +154,9 @@ class LibraryRepository {
   LibraryContentDomain _mapDomain(String source, String titleType) {
     final s = source.toLowerCase();
     final t = titleType.toLowerCase();
-    if (s.contains('anilist') || t.contains('anime'))
+    if (s.contains('anilist') || t.contains('anime')) {
       return LibraryContentDomain.anime;
+    }
     return LibraryContentDomain.western;
   }
 

@@ -4,8 +4,6 @@ import '../widgets/poster_background.dart';
 import '../widgets/google_sign_in_button.dart';
 import '../../../app/theme/colors.dart';
 
-/// Start Screen - The entry point for new users
-/// Features grayscale poster background, logo, and Google Sign-In
 class StartScreen extends ConsumerWidget {
   const StartScreen({super.key});
 
@@ -15,7 +13,6 @@ class StartScreen extends ConsumerWidget {
       body: Stack(
         fit: StackFit.expand,
         children: [
-          // Poster background grid
           Transform.scale(
             scale: 1.15,
             child: Transform.rotate(
@@ -24,7 +21,6 @@ class StartScreen extends ConsumerWidget {
             ),
           ),
 
-          // Scrim gradient overlay
           Container(
             decoration: BoxDecoration(
               gradient: LinearGradient(
@@ -40,7 +36,6 @@ class StartScreen extends ConsumerWidget {
             ),
           ),
 
-          // Content
           SafeArea(
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 24),
@@ -48,7 +43,6 @@ class StartScreen extends ConsumerWidget {
                 children: [
                   const Spacer(flex: 3),
 
-                  // Logo
                   Text(
                     'milo',
                     style: TextStyle(
@@ -63,7 +57,6 @@ class StartScreen extends ConsumerWidget {
 
                   const SizedBox(height: 12),
 
-                  // Tagline
                   Text(
                     'YOUR CINEMATIC COMPANION',
                     style: TextStyle(
@@ -77,7 +70,6 @@ class StartScreen extends ConsumerWidget {
 
                   const Spacer(flex: 2),
 
-                  // Google Sign-In button
                   const GoogleSignInButton(),
 
                   const SizedBox(height: 32),

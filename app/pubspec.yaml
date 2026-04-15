@@ -15,10 +15,6 @@ dependencies:
   flutter_riverpod: ^2.5.0
   riverpod_annotation: ^2.3.0
 
-  # Database
-  drift: ^2.15.0
-  drift_flutter: ^0.1.0
-
   # Networking
   dio: ^5.4.0
   device_info_plus: ^11.2.0
@@ -57,10 +53,8 @@ dev_dependencies:
   freezed: ^2.4.0
   json_serializable: ^6.7.0
   riverpod_generator: ^2.3.0
-  drift_dev: ^2.15.0
 
   # Testing
-  mocktail: ^1.0.0
 
 flutter:
   uses-material-design: true

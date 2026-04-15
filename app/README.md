@@ -4,15 +4,16 @@ Flutter frontend for Milo.
 
 ## Active scope
 
-- Chat: bounded slice implemented
-- Profile: real backend-backed slice in progress via `GET /api/v1/profile`
-- Discover: deferred for now
-- Library: not in active scope
-- Search / title detail: deferred
+- Chat: still fake/in-memory, wired through the app shell
+- Discover: live API-backed feed and title actions
+- Library: live synced history view
+- Profile: live backend-backed slice via `GET /api/v1/profile`
+- Search / title detail: live app surfaces used by Discover and Library
 
 ## Notes
 
 - Uses the existing API/auth/provider plumbing
+- Onboarding still gates shell access by intent and AniList connection rules
 - Frontend and docs only
 
 ## Local backend for Android

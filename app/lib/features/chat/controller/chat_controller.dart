@@ -13,6 +13,7 @@ class AskMiloDraft {
   const AskMiloDraft({required this.text, required this.nonce});
 
   final String text;
+  // Forces Riverpod listeners to treat repeated same-text drafts as new events.
   final int nonce;
 }
 

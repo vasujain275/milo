@@ -16,14 +16,12 @@ import '../features/library/presentation/library_screen.dart';
 import 'providers.dart';
 import 'shell/main_shell.dart';
 
-/// Navigator keys for each branch
 final _rootNavigatorKey = GlobalKey<NavigatorState>(debugLabel: 'root');
 final _discoverNavigatorKey = GlobalKey<NavigatorState>(debugLabel: 'discover');
 final _chatNavigatorKey = GlobalKey<NavigatorState>(debugLabel: 'chat');
 final _libraryNavigatorKey = GlobalKey<NavigatorState>(debugLabel: 'library');
 final _profileNavigatorKey = GlobalKey<NavigatorState>(debugLabel: 'profile');
 
-/// Router provider
 final routerProvider = Provider<GoRouter>((ref) {
   ref.watch(authProvider);
 
@@ -63,6 +61,8 @@ final routerProvider = Provider<GoRouter>((ref) {
       final isAniListConnected = providerConnections.isConnected('anilist');
       final contentIntent = onboardingStatus.contentIntent;
 
+      // Gate rules: western_only skips AniList and goes straight to quiz;
+      // anime_only/mixed must connect AniList before quiz or home access.
       String? nextOnboardingRoute() {
         if (contentIntent == null) return '/intent';
         if (contentIntent == 'western_only') return '/quiz';
@@ -104,7 +104,6 @@ final routerProvider = Provider<GoRouter>((ref) {
       return null;
     },
     routes: [
-      // Onboarding routes (outside shell)
       GoRoute(
         path: '/splash',
         name: 'splash',
@@ -195,7 +194,6 @@ final routerProvider = Provider<GoRouter>((ref) {
         name: 'anilist-connect',
         parentNavigatorKey: _rootNavigatorKey,
         pageBuilder: (context, state) {
-          // Check if accessed from profile via query param
           final fromProfile = state.uri.queryParameters['from'] == 'profile';
           return CustomTransitionPage(
             key: state.pageKey,
@@ -225,7 +223,6 @@ final routerProvider = Provider<GoRouter>((ref) {
           );
         },
       ),
-      // Trakt connection (accessed from Profile)
       GoRoute(
         path: '/trakt-connect',
         name: 'trakt-connect',
@@ -260,7 +257,7 @@ final routerProvider = Provider<GoRouter>((ref) {
           return MainShell(navigationShell: navigationShell);
         },
         branches: [
-          // Branch 0: Discover
+          // Branch 0: Discover stays as a dedicated tab route.
           StatefulShellBranch(
             navigatorKey: _discoverNavigatorKey,
             routes: [
@@ -272,7 +269,7 @@ final routerProvider = Provider<GoRouter>((ref) {
               ),
             ],
           ),
-          // Branch 1: Chat (default)
+          // Branch 1: Chat is the default landing surface after onboarding.
           StatefulShellBranch(
             navigatorKey: _chatNavigatorKey,
             routes: [
@@ -296,7 +293,7 @@ final routerProvider = Provider<GoRouter>((ref) {
               ),
             ],
           ),
-          // Branch 2: Library
+          // Branch 2: Library mirrors synced watch history.
           StatefulShellBranch(
             navigatorKey: _libraryNavigatorKey,
             routes: [
@@ -308,7 +305,7 @@ final routerProvider = Provider<GoRouter>((ref) {
               ),
             ],
           ),
-          // Branch 3: Profile
+          // Branch 3: Profile contains account/provider settings.
           StatefulShellBranch(
             navigatorKey: _profileNavigatorKey,
             routes: [
@@ -325,17 +322,3 @@ final routerProvider = Provider<GoRouter>((ref) {
     ],
   );
 });
-
-/// Route names for type-safe navigation
-abstract final class Routes {
-  static const splash = 'splash';
-  static const start = 'start';
-  static const intent = 'intent';
-  static const anilistConnect = 'anilist-connect';
-  static const traktConnect = 'trakt-connect';
-  static const quiz = 'quiz';
-  static const chat = 'chat';
-  static const discover = 'discover';
-  static const library = 'library';
-  static const profile = 'profile';
-}

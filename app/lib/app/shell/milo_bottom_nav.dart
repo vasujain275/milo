@@ -39,8 +39,6 @@ const kNavTabs = [
   ),
 ];
 
-const kDefaultTabIndex = 1;
-
 /// Glassmorphic bottom navigation bar for main app tabs.
 class MiloBottomNav extends StatelessWidget {
   const MiloBottomNav({

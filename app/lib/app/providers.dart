@@ -215,8 +215,6 @@ class ProviderConnectionsState {
 
   bool isConnected(String provider) =>
       connections.any((c) => c.provider == provider);
-
-  bool get hasAnyConnection => connections.isNotEmpty;
 }
 
 /// Provider connections notifier

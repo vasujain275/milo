@@ -5,6 +5,7 @@ abstract class ChatRepository {
   Future<ChatMessage> sendUserMessage(String text);
 }
 
+// Intentional fake chat until backend chat routes exist.
 class FakeChatRepository implements ChatRepository {
   FakeChatRepository()
     : _conversation = [

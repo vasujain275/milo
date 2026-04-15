@@ -140,8 +140,6 @@ class _TitlePopupDialogState extends ConsumerState<TitlePopupDialog> {
                     widget.discoverContext?.rationale) ??
                 '')
             .cleanHtml();
-    // Optional backdrop if available, otherwise fallback. For now we use the hero gradient fallback inside if needed.
-    // In the real model there is no backdropUrl in TitleDetail yet (as fixed in previous run), so we use poster/fallback.
 
     final screenHeight = MediaQuery.of(context).size.height;
 
@@ -212,7 +210,8 @@ class _TitlePopupDialogState extends ConsumerState<TitlePopupDialog> {
                                     right: 0,
                                     height: 200,
                                     child: Hero(
-                                      tag: 'backdrop_${widget.titleId}',
+                                      tag: titleBackdropHeroTag(widget.titleId),
+                                      createRectTween: createTitleHeroRectTween,
                                       child: _PopupBackdrop(
                                         posterUrl: posterUrl,
                                       ),
@@ -235,7 +234,13 @@ class _TitlePopupDialogState extends ConsumerState<TitlePopupDialog> {
                                                 CrossAxisAlignment.start,
                                             children: [
                                               Hero(
-                                                tag: 'poster_${widget.titleId}',
+                                                tag: titlePosterHeroTag(
+                                                  widget.titleId,
+                                                ),
+                                                createRectTween:
+                                                    createTitleHeroRectTween,
+                                                flightShuttleBuilder:
+                                                    titlePosterFlightShuttleBuilder,
                                                 child: _PosterArt(
                                                   posterUrl: posterUrl,
                                                   title: title,
@@ -470,11 +475,11 @@ class _PopupBackdrop extends StatelessWidget {
               begin: Alignment.topCenter,
               end: Alignment.bottomCenter,
               colors: [
-                Colors.black.withValues(alpha: 0.2),
-                MiloColors.surfaceContainerLow.withValues(alpha: 0.8),
-                MiloColors.surfaceContainerLow.withValues(alpha: 0.95),
+                Colors.black.withValues(alpha: 0.3),
+                MiloColors.surface.withValues(alpha: 0.1),
+                MiloColors.surface,
               ],
-              stops: const [0.0, 0.7, 1.0],
+              stops: const [0.0, 0.6, 1.0],
             ),
           ),
         ),
