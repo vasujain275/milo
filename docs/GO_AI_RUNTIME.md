@@ -1,0 +1,169 @@
+# Milo — Go AI Runtime
+
+**Version:** 1.0  
+**Status:** Target state, aligned to final AI plan  
+**Last Updated:** April 2026
+
+---
+
+## 1. Purpose
+
+This document defines the target Go AI runtime for Milo.
+
+It is the runtime plan for Phase 1 and beyond, but it is not a claim that the code already exists.
+
+Related docs:
+
+- `MILO.md` — product intent and phased behavior
+- `ARCHITECTURE.md` — current repo/runtime reality
+- `CHAT_EXPERIENCE.md` — chat run model and confirm cards
+- `DISCOVER_SURFACE.md` — Discover behavior
+- `MEMORY_AND_RETRIEVAL.md` — retrieval, memory, and ranking rules
+- `SCHEMA.md` — current schema reality and target concerns
+
+---
+
+## 2. Locked Runtime Decisions
+
+- Pure Go AI runtime
+- One Go deploy first, modular internals
+- No FastAPI target
+- `goai` is the model/provider abstraction layer
+- PocketFlow-Go is required for bounded flows
+- One bounded agent with tools
+- No supervisor
+- No multi-agent system
+- No planner/executor split
+- Postgres remains Milo's product truth
+- pgvector in Postgres is the Phase 1 semantic retrieval layer
+- No graph DB now; typed-graph-in-Postgres stays the model for later if needed
+
+---
+
+## 3. Runtime Responsibilities
+
+The Go AI runtime owns orchestration only.
+
+It should:
+
+- build prompts and structured handoffs
+- call `goai` for model/provider access
+- use PocketFlow-Go for bounded tool flow execution
+- read canonical product state from Postgres
+- write back only through explicit product rules
+- emit structured outputs for Chat and Discover
+
+It should not become product truth.
+
+---
+
+## 4. Ownership Split
+
+### Go AI runtime owns
+
+- model selection and provider abstraction
+- prompt assembly
+- bounded flow orchestration
+- explainability generation
+- event shaping for chat and Discover
+
+### Milo Go API + Postgres own
+
+- durability
+- user/session state
+- watchlist/history state
+- explicit preference writes
+- blocked/hide state
+- title identity and product truth
+
+### The model does not own
+
+- canonical user data
+- canonical title data
+- long-term state by itself
+
+---
+
+## 5. Execution Model
+
+The runtime should follow a bounded loop:
+
+1. receive a product request
+2. load canonical context from Postgres
+3. choose the smallest useful flow
+4. call tools if needed
+5. rank deterministic candidates first
+6. ask the model to explain, not to invent truth
+7. emit a structured response
+
+This keeps the runtime grounded and debuggable.
+
+---
+
+## 6. Tooling Shape
+
+Tools should stay narrow and product-owned.
+
+Examples:
+
+- fetch canonical title facts
+- fetch memory summaries
+- fetch candidate pools
+- resolve provider fallbacks when Milo catalog is qualitatively weak or missing
+- prepare explicit write confirmations
+
+The runtime should avoid broad autonomous tool freedom.
+
+---
+
+## 7. Query And Retrieval Rules
+
+- Postgres is canonical product truth
+- pgvector handles Phase 1 semantic retrieval
+- retrieval scope is title facts plus memory summaries, not raw transcripts
+- candidate pool comes from Milo catalog first
+- live provider fetch happens only when the catalog is weak or missing
+- fetched provider data should be stored back into the Milo catalog
+
+---
+
+## 8. Quality And Latency Stance
+
+The runtime should be quality-first.
+
+That means:
+
+- prefer grounded answers over fast but shaky ones
+- keep candidate pools finite
+- avoid speculative retrieval chains
+- use deterministic rankers where possible
+- use the model for explanation and synthesis, not raw truth invention
+
+---
+
+## 9. Target Module Boundaries
+
+Suggested modular internals for the single Go deploy:
+
+- request parsing
+- canonical context loading
+- candidate retrieval
+- deterministic ranking
+- model explanation
+- explicit write confirmation
+- persistence adapters
+
+This is modular internals inside one deploy, not separate services.
+
+---
+
+## 10. Cross-Doc Alignment
+
+This runtime plan is the source for:
+
+- `CHAT_EXPERIENCE.md`
+- `DISCOVER_SURFACE.md`
+- `MEMORY_AND_RETRIEVAL.md`
+- `UX_SURFACES.md`
+
+If those docs conflict with this one, this document sets the runtime assumptions.

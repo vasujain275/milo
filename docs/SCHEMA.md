@@ -1,12 +1,12 @@
 # Milo — Database Schema
 
-**Version:** 0.3
-**Status:** Implemented schema reality + explicit phase-1 chat gaps
+**Version:** 0.4  
+**Status:** Implemented schema reality + explicit target-runtime gaps  
 **Last Updated:** April 2026
 
 ---
 
-## Source Of Truth
+## 1. Source Of Truth
 
 This document describes the schema that is actually implemented today.
 
@@ -18,9 +18,16 @@ Authoritative sources:
 
 Milo started from a fresh-install baseline migration and now includes a follow-on migration for Discover actions. This document should stay aligned with the migrations that actually exist in repo, not older design-only variants.
 
+Target runtime docs that may outpace the current schema:
+
+- `GO_AI_RUNTIME.md`
+- `CHAT_EXPERIENCE.md`
+- `DISCOVER_SURFACE.md`
+- `MEMORY_AND_RETRIEVAL.md`
+
 ---
 
-## Philosophy
+## 2. Philosophy
 
 PostgreSQL is Milo's source of truth for:
 
@@ -41,7 +48,7 @@ Design choices that matter in code:
 
 ---
 
-## Schema Summary
+## 3. Schema Summary
 
 | Domain | Tables |
 |---|---|
@@ -53,7 +60,7 @@ Total tables: `19`
 
 ---
 
-## High-Level Relationships
+## 4. High-Level Relationships
 
 ```text
 users
@@ -90,7 +97,7 @@ That split is intentional.
 
 ---
 
-## Auth Domain
+## 5. Auth Domain
 
 ### `users`
 
@@ -163,7 +170,7 @@ Important constraints:
 
 ---
 
-## Core Domain
+## 6. Core Domain
 
 ### `conversations`
 
@@ -173,6 +180,7 @@ Important reality note:
 
 - this table is schema groundwork today, not evidence of a live chat runtime
 - there are no implemented `chat_runs`, `chat_turns`, or event/replay tables yet
+- the target runtime shape is documented in `CHAT_EXPERIENCE.md` and `GO_AI_RUNTIME.md`
 
 Important fields:
 
@@ -200,7 +208,7 @@ Important constraints:
 Important reality note:
 
 - this table supports basic conversation/message persistence shape only
-- the phase-1 run/event model described in `AI_CHAT.md` is not yet implemented in schema
+- the phase-1 run/event model described in `CHAT_EXPERIENCE.md` is not yet implemented in schema
 
 ### `unified_titles`
 
@@ -247,17 +255,14 @@ Important constraints:
 Why this matters:
 
 - TMDB movie IDs and TV IDs are treated as separate typed namespaces
-- provider lookups in the entities module are now type-aware end-to-end
+- provider lookups in the entities module are type-aware end-to-end
 
 ### `watch_history`
 
 Milo's backend-owned canonical watch tracking table.
 
-This is one of the most important tables in the system.
-
 Important fields:
 
-- `user_id`
 - `unified_title_id`
 - `source`
 - `provider_entry_id`
@@ -268,8 +273,6 @@ Important fields:
 - `started_at`
 - `completed_at`
 - `last_watched_at`
-- `provider_trakt_synced_at`
-- `provider_anilist_synced_at`
 
 Important constraints:
 
@@ -291,6 +294,7 @@ Structured taste memory.
 Important reality note:
 
 - this is Milo's canonical durable memory baseline today
+- memory summaries are persisted compact summaries, not full transcript recall
 - automated durable memory extraction from chat is not implemented schema reality yet
 
 Important fields:
@@ -349,7 +353,22 @@ Important design note:
 
 ---
 
-## User Features Domain
+## 7. Planned Runtime Concerns
+
+These are target-state concerns, not claims about current tables.
+
+| Concern | Doc |
+|---|---|
+| Go AI runtime ownership | `GO_AI_RUNTIME.md` |
+| Chat run/event persistence | `CHAT_EXPERIENCE.md` |
+| Discover candidate/rank behavior | `DISCOVER_SURFACE.md` |
+| Memory summaries and retrieval scope | `MEMORY_AND_RETRIEVAL.md` |
+
+Current schema may partially support some of these concerns already, but this document should not overstate implementation completeness.
+
+---
+
+## 8. User Features Domain
 
 ### `feedback`
 
@@ -382,7 +401,6 @@ Important design note:
 
 - Discover interactions are stored here instead of overloading `feedback`
 - `hide` is modeled as a temporary suppression action using `expires_at`
-- this table was added in `00002_discover_actions.sql`
 - canonical durable state for blocks/watchlist/watch tracking still lives in `blocked_titles`, `watchlist`, and `watch_history`
 
 ### `blocked_titles`
@@ -420,7 +438,7 @@ Important constraints:
 
 ---
 
-## Key Enums And Type Vocabularies
+## 9. Key Enums And Type Vocabularies
 
 ### Unified title types
 
@@ -438,94 +456,15 @@ Used by `title_metadata_cache` and the metadata module.
 anime | movie | tv
 ```
 
-### Watch history sources
-
-```text
-manual_chat | manual_ui | import_trakt | import_anilist | import_mal
-```
-
-### Watch history statuses
-
-```text
-watching | completed | on_hold | dropped | plan_to_watch | unknown
-```
-
-### Onboarding content intent
-
-```text
-western_only | anime_only | mixed
-```
-
 ---
 
-## Phase-1 Chat Schema Gaps
+## 10. Final Stance
 
-The current schema includes `conversations` and `messages`, but it does **not** yet include the full phase-1 chat runtime tables described as likely in `AI_CHAT.md`.
+The current schema is honest about current reality:
 
-Not yet implemented in schema:
+- canonical product truth lives in Postgres
+- the chat runtime is not fully wired yet
+- target AI runtime tables and concerns are described here, but not all implemented yet
+- Phase 1 memory and retrieval should stay scoped to explicit prefs, direct corrections, title facts, and memory summaries
 
-- `chat_runs` or equivalent durable run table
-- dedicated `chat_turns` table or explicit turn-grouping layer
-- tool-call audit tables
-- event/replay buffer tables
-
-This document should name those gaps so future readers do not mistake message persistence groundwork for a finished chat runtime schema.
-
----
-
-## Query-Layer Notes
-
-Current SQLC query files of interest:
-
-- `users.sql`
-- `sessions.sql`
-- `refresh_tokens.sql`
-- `provider_tokens.sql`
-- `oauth_states.sql`
-- `unified_titles.sql`
-- `title_provider_ids.sql`
-- `watch_history.sql`
-- `user_preferences.sql`
-- `taste_quiz.sql`
-- `metadata_cache.sql`
-- `discover_actions.sql`
-
-Notable query behaviors:
-
-- metadata cache lookups are type-aware
-- provider ID lookup is type-aware
-- watch history upsert is local-first and keyed by `(user_id, unified_title_id)`
-- onboarding quiz answers upsert by `(user_id, question_id)`
-- Discover actions are persisted separately from generic feedback
-- active hidden Discover suppressions are queried as `hide` actions where `expires_at IS NULL OR expires_at > NOW()`
-
----
-
-## Migration Strategy
-
-Current policy:
-
-- repo currently has a baseline migration plus a follow-on Discover migration
-- because the project is still early, large baseline rewrites may still happen before long-lived environments exist
-- once persistent environments or production data matter, forward-only migrations should become the default discipline
-
-The important rule is that `docs/SCHEMA.md` must reflect the migrations that actually exist in repo today.
-
----
-
-## Practical Read Order
-
-If you are trying to understand the schema from code, read in this order:
-
-1. `api/internal/adapters/postgres/migrations/00001_initial_schema.sql`
-2. `api/internal/adapters/postgres/migrations/00002_discover_actions.sql`
-3. `api/internal/adapters/postgres/queries/watch_history.sql`
-4. `api/internal/adapters/postgres/queries/title_provider_ids.sql`
-5. `api/internal/adapters/postgres/queries/metadata_cache.sql`
-6. `api/internal/adapters/postgres/queries/discover_actions.sql`
-7. `api/internal/adapters/postgres/queries/users.sql`
-8. `api/internal/adapters/postgres/queries/user_preferences.sql`
-
----
-
-This document is intentionally shorter than the earlier design draft. It is meant to stay aligned with the implemented schema, while explicitly naming the most important not-yet-implemented chat schema gaps so readers do not over-assume runtime completeness.
+That keeps the schema docs aligned with the final AI plan without pretending the target already shipped.

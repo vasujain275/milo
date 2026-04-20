@@ -15,11 +15,11 @@ This document is the product spec. It defines product intent, UX rules, and phas
 Related documents:
 
 - `docs/ARCHITECTURE.md` — current system reality and service boundaries
-- `docs/AI_SERVICE.md` — target AI architecture
-- `docs/AI_CHAT.md` — chat run model and SSE streaming behavior
-- `docs/AI_DISCOVER.md` — Discover as a bounded secondary AI surface
-- `docs/AI_MEMORY.md` — phased memory model
-- `docs/screens/SCREENS.md` — screen-level UX behavior
+- `docs/GO_AI_RUNTIME.md` — target Go AI runtime and deploy shape
+- `docs/CHAT_EXPERIENCE.md` — chat run model, confirm cards, and streaming behavior
+- `docs/DISCOVER_SURFACE.md` — Discover as a bounded secondary surface
+- `docs/MEMORY_AND_RETRIEVAL.md` — phased memory, retrieval, and ranking rules
+- `docs/UX_SURFACES.md` — screen-level UX behavior
 
 ---
 
@@ -60,18 +60,20 @@ This repo needs clear separation between product ambition and shipping reality.
 
 First real AI runtime target:
 
-- chat runs through Go-backed APIs
+- chat runs through a single Go deploy with modular internals
 - assistant responses stream over SSE
-- chat uses internal FastAPI + PocketFlow behind Go
-- tools are read-only
+- one bounded agent uses tools, with no supervisor / multi-agent / planner-executor layer
+- tools are bounded and deterministic where possible
+- write actions require explicit confirm flows
 - stop-and-replace interruptions are supported
+- Chat and Discover share the same recommendation brain
 - Discover remains a bounded secondary surface
 
 ### Later target state
 
 - stronger memory extraction and promotion workflows
 - richer Discover narration/reranking
-- vector and graph retrieval
+- deeper Postgres-backed graph semantics and retrieval layers
 - voice and richer realtime control
 
 ---
@@ -166,6 +168,8 @@ Milo should do a smaller set of recommendation tasks well before pretending to b
 
 User data, watch history, provider links, metadata, and durable state stay product-owned. The model runtime should assist, not become the source of truth.
 
+Phase 1 watch history, provider imports, ratings, and behavioral data may improve recommendations as inputs or signals, but durable Phase 1 AI memory writes stay limited to explicit preferences and direct corrections.
+
 ---
 
 ## 8. Core Surfaces
@@ -180,18 +184,22 @@ Users should be able to:
 - refine recommendations through follow-up questions
 - ask about specific titles
 - continue from Discover or title-detail context
+- act on confirmed writes when the user explicitly approves
 
 **Phase-1 expectation:**
 
 - streaming responses
 - embedded recommendation cards
-- bounded read-only tool use
+- bounded tool use from one agent
+- short rationale by default, with expandable why-on-demand UX
 - visible interruption handling
+
+Chat is the primary home for write confirmations and should be the only primary thread surface in MVP.
 
 **Later target state:**
 
 - stronger memory-backed continuity
-- better graph-style explanation snippets
+- better grounded explanation snippets
 - richer multimodal interaction
 
 ### 8.2 Discover
@@ -204,6 +212,8 @@ Its role is to:
 - give users something to react to without typing first
 - hand off naturally into chat
 
+Discover uses the same recommendation brain as Chat; only the presentation differs.
+
 **Phase stance:** Discover may begin more deterministic and become more narrated and AI-shaped over time.
 
 ### 8.3 Library
@@ -215,6 +225,7 @@ Its role is to:
 - show watched and tracked titles
 - reflect imports and manual watch logging
 - provide stable product truth for recommendation grounding
+- emit structured handoff context into Chat when users start from a title or library item
 
 ### 8.4 Profile
 
@@ -238,6 +249,7 @@ Profile is important for trust, but it is not the emotional center of the produc
 - Milo responds in natural language
 - recommendation cards can appear inline inside the conversation
 - title-specific follow-ups continue in chat, not a detached result page
+- confirm cards handle writes inline before the backend commits them
 
 #### Onboarding with intent gating
 
@@ -245,6 +257,14 @@ Profile is important for trust, but it is not the emotional center of the produc
 - `western_only` users can continue without AniList
 - `anime_only` and `mixed` users must connect AniList before anime-enabled onboarding completes
 - Trakt remains optional and post-onboarding
+
+#### Confirmed writes in Phase 1
+
+- watchlist add/remove
+- watched/progress updates
+- taste preference updates
+- hide/block actions
+- all writes require inline chat confirm cards before commit
 
 #### Provider linking
 
@@ -256,17 +276,22 @@ Profile is important for trust, but it is not the emotional center of the produc
 
 - Milo stores canonical watch/history and preference-related product data in its own backend/database
 - provider data is imported and normalized; providers are not product truth
+- Postgres is the canonical source of truth
+- pgvector in Postgres powers Phase 1 semantic retrieval
+- a typed graph layer lives in Postgres; no graph DB is part of the plan now
 
 #### Discover as bounded recommendation surface
 
 - finite sections
 - rationale-bearing cards
 - easy handoff into chat
+- shared recommendation brain with Chat
 
 #### Taste memory visibility
 
 - user can see some of what Milo knows about their taste
 - memory visibility supports trust even before full editing controls exist
+- Phase 1 memory writes come only from explicit preferences and direct corrections
 
 ### 9.2 Explicitly phased AI behavior
 
@@ -274,15 +299,22 @@ Profile is important for trust, but it is not the emotional center of the produc
 
 - real backend chat runtime
 - SSE streaming
-- read-only tools
+- one bounded agent with tools
 - bounded recommendation and title-context workflows
+- deterministic ranker with LLM explanation
+- candidate pool starts with Milo catalog entries; live provider fetch happens only when catalog coverage is weak or missing, then results are stored back into the Milo catalog
+- semantic retrieval is scoped to title facts and memory summaries, not raw transcripts
+- cross-media analogies are allowed only as light LLM reasoning over grounded metadata
+- explicit writes are allowed only through confirm flows for watchlist add/remove, watched/progress, taste prefs updates, and hide/block actions
 - best-effort continuity and reconnect behavior
+
+Note: Phase 1 memory writes come only from explicit preferences and direct corrections, and Phase 1 memory summaries are persisted compact summaries.
 
 #### Later phases
 
 - stronger automatic memory extraction/promotion
 - richer Discover narration/reranking
-- graph-grounded explanation
+- broader Postgres graph-layer usage for explanation and routing
 - voice and richer realtime interaction
 
 ### 9.3 Out of scope for MVP
@@ -319,9 +351,11 @@ Rules:
 
 - every recommendation should be grounded in a visible signal
 - Milo should be honest about uncertainty
-- negative signals matter as much as positive ones
-- Milo should avoid lazy popularity defaults when a better match exists
-- recommendations should be explainable in plain language
+- negative signals mean an explicit hard block; otherwise apply a strong penalty
+- recommendations should prefer the Milo catalog first
+- live provider fetch is fallback behavior for weak or missing catalog coverage, and fetched results must be written back into the Milo catalog
+- recommendations should be explainable in plain language, with short rationale first and a deeper why on demand
+- deterministic ranking comes first; LLMs explain, they do not silently invent rank
 - bounded surprise is good; randomness without reasoning is not
 
 ---
@@ -335,7 +369,11 @@ Memory is one of Milo's differentiators, but the product language should stay ho
 - Milo can use onboarding answers, watch history, linked-provider data, and stable preference data
 - Milo should show signs of continuity where grounded data exists
 - users can see some memory/preference output in Profile
-- Phase-1 memory is structured-first: onboarding, provider imports, watch history, and explicit preferences. Automatic durable memory extraction from chat is later-phase.
+- Phase-1 memory is structured-first: onboarding, explicit preferences, direct corrections, and persisted compact memory summaries
+- Phase-1 watch history, imports, and ratings may improve recommendations as inputs, but they do not become durable AI memory writes
+- Phase-1 memory summaries are persisted compact summaries, not full transcript recall
+- semantic retrieval uses title facts and memory summaries, not raw transcripts
+- memory is stored and interpreted in Postgres; no separate graph DB is part of MVP
 
 ### Later target behavior
 
@@ -370,8 +408,8 @@ Memory should feel helpful and grounded, not mystical. If Milo references a pref
 ### 13.3 Discover to chat handoff
 
 1. User sees a recommendation in Discover
-2. User taps a title or “Ask Milo” style action
-3. Context carries into Chat
+2. User taps a title, Library item, or “Ask Milo” style action
+3. Structured context and prompt carry into Chat
 4. Conversation continues there
 
 ---
@@ -385,6 +423,8 @@ Surfaces should feel alive and guided, not blank and command-line-like.
 ### 14.2 Conversation carries the product identity
 
 Cards, snippets, and title actions should feel like parts of dialogue, not separate product silos.
+
+Chat and Discover should feel like two surfaces over the same recommendation brain.
 
 ### 14.3 Interface chrome recedes
 
@@ -426,6 +466,7 @@ Milo should not:
 | Provider unavailable | degrade gracefully, prefer stale/partial over fabricated |
 | Chat stream interrupted | attempt best-effort resume or recover durable end state |
 | User corrects a preference | correction should take precedence over stale inference |
+| User asks to write state | require an inline confirm card before committing |
 | Discover is weak for a new user | steer naturally toward chat and onboarding signal |
 | No provider history found | acknowledge it and keep going with available signal |
 
@@ -439,10 +480,12 @@ That means:
 
 - Chat is home
 - Discover is secondary and finite
+- both surfaces share one recommendation brain
 - Library and Profile support trust and continuity
 - recommendations stay grounded in product truth
 - AI behavior is phased honestly instead of being overstated as already shipped
+- the product stays honest about what is product reality versus roadmap intent
 
 ---
 
-*This document defines product intent and phased behavior. For implementation reality, see `docs/ARCHITECTURE.md`. For target AI boundaries, see `docs/AI_SERVICE.md`.*
+*This document defines product intent and phased behavior. For implementation reality, see `docs/ARCHITECTURE.md`. For target AI/runtime boundaries, see `docs/GO_AI_RUNTIME.md`.*

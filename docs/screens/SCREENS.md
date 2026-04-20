@@ -1,7 +1,7 @@
 # Milo — Screen Specifications
 
-**Version:** 0.2  
-**Status:** Current screen inventory + phase-1 chat UX target  
+**Version:** 0.3  
+**Status:** Current screen inventory + target AI UX rules  
 **Last Updated:** April 2026
 
 ---
@@ -13,7 +13,7 @@ This document describes Milo's user-facing screens and interaction rules.
 It is intentionally more concrete than `MILO.md`, but it should still distinguish:
 
 - what screens exist now
-- what UX behavior is phase-1 target
+- what UX behavior is target state
 - what richer behavior belongs later
 
 Related documents:
@@ -21,9 +21,11 @@ Related documents:
 - `../../MILO.md`
 - `../ARCHITECTURE.md`
 - `../MOBILE.md`
-- `../AI_CHAT.md`
-- `../AI_DISCOVER.md`
-- `../DESIGN.md`
+- `../GO_AI_RUNTIME.md`
+- `../CHAT_EXPERIENCE.md`
+- `../DISCOVER_SURFACE.md`
+- `../UX_SURFACES.md`
+- `../UX_SURFACES.md`
 
 ---
 
@@ -37,12 +39,14 @@ Related documents:
 - title popup/detail flow exists
 - chat backend streaming does not exist yet
 
-### Phase 1
+### Target AI UX
 
 - chat becomes Go-backed and SSE-streamed
 - chat exposes visible stop/cancel behavior during active runs
 - reconnect/recovery messaging becomes part of the UX
 - Discover remains secondary and finite
+- short rationale is the default, with expandable why-on-demand behavior
+- explicit confirm cards gate allowed writes
 
 ### Later target state
 
@@ -71,6 +75,7 @@ This is the baseline screen model for the product.
 - Discover is a secondary recommendation surface
 - Library is product truth for tracked viewing
 - Profile is account/provider/memory visibility
+- title detail is a handoff surface, not a destination that competes with chat
 
 ### 3.3 Global chrome
 
@@ -118,7 +123,7 @@ Required behavior:
 - `anime_only` and `mixed` users do hit this before anime-enabled quiz/home access
 - success returns user to the right continuation point
 
-Provider auth should be described as a **generic auth handoff** rather than a hard promise of full in-app WebView.
+Provider auth should be described as a generic auth handoff rather than a hard promise of full in-app WebView.
 
 ### 4.4 Quiz / Taste Seeding
 
@@ -161,8 +166,9 @@ What is already directionally true:
 - assistant messages can show inline recommendation cards
 - graph-style snippets can be rendered inline
 - these graph-style snippets are UI artifacts today and do not imply a live graph retrieval runtime
+- short rationale is preferred by default, with expandable why-on-demand behavior
 
-### 5.3 Phase-1 target behavior
+### 5.3 Target behavior
 
 When real chat ships:
 
@@ -172,11 +178,11 @@ When real chat ships:
 - recommendation cards and similar artifacts appear inline
 - active run shows visible stop/cancel control
 - new user message interrupts and replaces the prior active run
-- phase-1 chat remains read-only from a tooling perspective; no write-confirmation or provider write-back UI is assumed
+- explicit confirm cards handle approved writes
 
 ### 5.4 Primary thread stance
 
-For MVP/phase-1, the chat UX should be documented as a **primary ongoing thread experience**, not as a fully mature multi-thread conversation manager.
+For MVP/Phase 1, the chat UX should be documented as a primary ongoing thread experience, not as a fully mature multi-thread conversation manager.
 
 If conversation history/list UI comes later, document it as later-target behavior.
 
@@ -202,7 +208,7 @@ This is separate from sending a new message. Both may exist:
 
 ### 5.7 Reconnect and resume
 
-User-facing promise is **best-effort resume**, not guaranteed perfect replay.
+User-facing promise is best-effort resume, not guaranteed perfect replay.
 
 UX rules:
 
@@ -232,13 +238,21 @@ Must include:
 - basic metadata
 - short rationale
 
-Nice-to-have confidence phrasing is allowed, but rationale is mandatory.
+### Confirm card
+
+Used for explicit approved writes.
+
+Must include:
+
+- action summary
+- affected title or preference
+- confirm / cancel affordance
 
 ### Graph/relationship snippet
 
 May appear inline when grounded context exists.
 
-Treat this as phase-1 optional and later stronger, not as something that must always appear.
+Treat this as optional and later stronger, not as something that must always appear.
 
 ### Composer
 
@@ -267,9 +281,7 @@ It should feel like:
 
 Discover is a real implemented surface with backend data.
 
-That means docs should stop describing it like a future placeholder.
-
-Current Discover behavior is implemented and API-backed, but still deterministic baseline behavior rather than live AI rerank/narration.
+Current behavior is deterministic baseline behavior rather than live AI rerank/narration.
 
 ### 6.3 Content shape
 
@@ -278,10 +290,11 @@ Discover should present:
 - a finite set of sections or recommendation groups
 - rationale-bearing title cards
 - easy entry into title detail or Ask Milo handoff
+- the same recommendation brain as Chat, with presentation differences only
 
 ### 6.4 Search stance
 
-Search should be documented as **secondary/stretch**.
+Search should be documented as secondary/stretch.
 
 Current doc stance:
 
@@ -355,7 +368,7 @@ Profile is real and includes:
 
 Title detail exists as popup/detail presentation with Ask Milo handoff.
 
-### 9.2 Phase-1 expectations
+### 9.2 Target expectations
 
 Title detail should prioritize:
 
@@ -467,7 +480,7 @@ Do not document as if already settled or shipped:
 - guaranteed exact stream replay after every disconnect
 - deep offline-first message queueing
 - full search-centric product structure
-- rich title-detail exploration as phase-1 certainty
+- rich title-detail exploration as Phase 1 certainty
 
 ---
 

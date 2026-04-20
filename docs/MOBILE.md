@@ -1,14 +1,14 @@
 # Milo — Mobile Architecture
 
-**Version:** 0.2  
-**Status:** Current mobile reality + phase-1 chat target  
+**Version:** 0.3  
+**Status:** Current mobile reality + target AI-aligned mobile behavior  
 **Last Updated:** April 2026
 
 ---
 
 ## 1. Purpose
 
-This document describes the Flutter app as it exists today and the near-term mobile behavior needed for the first real chat runtime.
+This document describes the Flutter app as it exists today and the target mobile behavior for Milo's AI plan.
 
 It should not be read as a promise that all target-state mobile ideas are already implemented.
 
@@ -16,7 +16,11 @@ Related documents:
 
 - `../MILO.md` — product intent
 - `ARCHITECTURE.md` — repo/runtime ownership
-- `AI_CHAT.md` — target chat run model and SSE behavior
+- `GO_AI_RUNTIME.md` — Go-side AI runtime shape
+- `CHAT_EXPERIENCE.md` — chat run model and SSE behavior
+- `DISCOVER_SURFACE.md` — Discover recommendation behavior
+- `MEMORY_AND_RETRIEVAL.md` — memory and retrieval rules
+- `UX_SURFACES.md` — UX map and screen index
 - `screens/SCREENS.md` — screen-level UX rules
 
 ---
@@ -32,15 +36,14 @@ Related documents:
 - there is no end-to-end SSE chat runtime yet
 - there is no app-side Drift persistence in active repo reality
 
-### Phase 1
-
-First real chat runtime target on mobile:
+### Target AI-aligned mobile state
 
 - Go-backed chat APIs
 - SSE streaming for chat responses
 - durable run-aware app state
 - visible stop/cancel affordance during active runs
 - best-effort reconnect/recovery behavior
+- explicit confirm cards for allowed writes
 
 ### Later target state
 
@@ -120,7 +123,7 @@ At a high level the app has:
 
 ### Tab baseline
 
-All mobile and screen docs should now assume the 4-tab shell, not an older simplified 3-tab model.
+All mobile and screen docs should assume the 4-tab shell, not an older simplified 3-tab model.
 
 ---
 
@@ -141,7 +144,7 @@ All mobile and screen docs should now assume the 4-tab shell, not an older simpl
 
 ### Provider auth presentation
 
-Docs should describe a **generic auth handoff** rather than overcommitting to full in-app WebView.
+Docs should describe a generic auth handoff rather than overcommitting to full in-app WebView.
 
 What matters for mobile UX:
 
@@ -174,7 +177,7 @@ Do **not** treat the following as current mobile truth:
 - full local conversation cache and merge logic
 - conflict-resolution machinery for offline message mutation
 
-Those may exist later, but they should not be documented as current or phase-1 guarantees.
+Those may exist later, but they should not be documented as current or Phase 1 guarantees.
 
 ### Phase-1 app state additions
 
@@ -203,9 +206,9 @@ Current characteristics:
 - no real backend persistence/streaming
 - graph-style snippets are UI-only artifacts today, not graph-runtime-backed output
 
-### Phase-1 chat target
+### Target chat behavior
 
-Mobile should move to a **run-aware SSE client model**.
+Mobile should move to a run-aware SSE client model.
 
 Key behaviors:
 
@@ -216,11 +219,11 @@ Key behaviors:
 - cards/snippets appear inline as conversation artifacts
 - active run can be stopped by the user
 - new user message supersedes the old active run
-- phase-1 chat artifacts/actions are read-only; write approvals, provider write-back, and in-run mutation flows are out of scope
+- phase-1 chat supports explicit confirm cards for allowed writes
 
 ### Conversation model stance
 
-For MVP and phase-1 docs, assume **one primary ongoing chat thread experience first**.
+For MVP and Phase 1 docs, assume one primary ongoing chat thread experience first.
 
 Do not over-document a rich multi-conversation list UX as if it is already settled.
 
@@ -240,7 +243,7 @@ During active streaming, mobile UX should support:
 
 ### Phase-1 transport
 
-App-facing realtime chat should use **HTTP + SSE**.
+App-facing realtime chat should use HTTP + SSE.
 
 ### Mobile responsibilities
 
@@ -251,7 +254,7 @@ App-facing realtime chat should use **HTTP + SSE**.
 
 ### Resume promise
 
-User-facing docs should promise **best-effort resume**, not perfect replay.
+User-facing docs should promise best-effort resume, not perfect replay.
 
 That means:
 
@@ -308,14 +311,14 @@ Current reality:
 
 Documentation stance:
 
-- keep basic title detail flow in phase-1 docs
+- keep basic title detail flow in Phase 1 docs
 - richer detail such as heavy cast/crew/related-graph sections can remain later-target behavior
 
 ---
 
 ## 11. Search Stance
 
-Search should be documented as **stretch or secondary**, not as the primary organizing surface of the app.
+Search should be documented as stretch or secondary, not as the primary organizing surface of the app.
 
 Current practical meaning:
 
@@ -328,7 +331,7 @@ Current practical meaning:
 
 ### Current stance
 
-The app should tolerate transient network issues, but it is **not** currently an offline-first chat system.
+The app should tolerate transient network issues, but it is not currently an offline-first chat system.
 
 ### Phase-1 stance
 
@@ -375,9 +378,9 @@ Those belong in phased planning, not false-present tense architecture.
 
 ## 15. Final Stance
 
-Milo's mobile architecture today is a **real 4-tab Flutter app with strong non-chat surfaces and a placeholder chat runtime**.
+Milo's mobile architecture today is a real 4-tab Flutter app with strong non-chat surfaces and a placeholder chat runtime.
 
-The next mobile step is **not** “become fully offline-first.”
+The next mobile step is not “become fully offline-first.”
 
 The next mobile step is:
 

@@ -1,6 +1,6 @@
 # Milo — System Architecture
 
-**Version:** 0.3  
+**Version:** 0.4  
 **Status:** Current implementation reality + target AI links  
 **Last Updated:** April 2026
 
@@ -8,22 +8,22 @@
 
 ## 1. Purpose
 
-This document is Milo's **reality-first architecture map**.
+This document is Milo's reality-first architecture map.
 
-It should answer:
+It answers:
 
-- what is implemented now
-- where the repo's real boundaries are
+- what exists now
+- where the repo boundaries are
 - which runtime owns which responsibility
-- which planned AI pieces are target-state rather than live code
+- which AI pieces are target-state rather than live code
 
-This document is intentionally not the full target AI architecture. For that, see:
+Target AI docs:
 
-- `AI_SERVICE.md`
-- `AI_CHAT.md`
-- `AI_DISCOVER.md`
-- `AI_MEMORY.md`
-- `VECTOR_PIPELINE.md`
+- `GO_AI_RUNTIME.md`
+- `CHAT_EXPERIENCE.md`
+- `DISCOVER_SURFACE.md`
+- `MEMORY_AND_RETRIEVAL.md`
+- `UX_SURFACES.md`
 
 ---
 
@@ -41,7 +41,7 @@ Current reality:
 - chat backend routes are not live yet
 - PostgreSQL is the canonical durable store
 - Redis exists for readiness/cache/supporting infra
-- FastAPI AI runtime, PocketFlow runtime, vector retrieval, graph retrieval, and app-side Drift persistence are not live in repo code today
+- pure-Go AI runtime, PocketFlow-Go orchestration, pgvector retrieval, typed-graph-in-Postgres logic, and app-side Drift persistence are target-state, not live repo code today
 
 ---
 
@@ -111,14 +111,14 @@ Important paths:
 
 ### Current app shell
 
-The main authenticated shell is a 4-tab layout:
+The authenticated shell is a 4-tab layout:
 
 1. Discover
 2. Chat
 3. Library
 4. Profile
 
-The shell preserves tab state and is the real baseline for documentation and implementation.
+The shell preserves tab state and is the real baseline for docs and implementation.
 
 ### Current app feature reality
 
@@ -173,7 +173,7 @@ Conceptually:
 - home shell at `/home/*`
 - shell tabs for Discover, Chat, Library, Profile
 
-This matters because docs should not describe a simpler legacy onboarding path that ignores content-intent gating.
+Docs should not describe a simpler legacy onboarding path that ignores content-intent gating.
 
 ---
 
@@ -201,7 +201,7 @@ This matters because docs should not describe a simpler legacy onboarding path t
 
 ### Chat API reality
 
-Chat routes are not live. The Go backend does not yet expose the real chat run/event APIs described in `AI_CHAT.md`.
+Chat routes are not live. The Go backend does not yet expose the real chat run/event APIs described in `CHAT_EXPERIENCE.md`.
 
 ---
 
@@ -246,7 +246,7 @@ Canonical durable truth for:
 - unified titles and provider mappings
 - watch history and related product state
 - bounded metadata cache
-- conversation/message schema groundwork exists, but no live chat APIs or SSE runtime are wired yet
+- conversation/message schema groundwork, but no live chat run/event runtime yet
 
 Schema source of truth:
 
@@ -286,15 +286,15 @@ This split is already important in current backend behavior and should remain st
 
 ### Discover
 
-Discover is not a placeholder anymore.
+Discover is implemented and API-backed.
 
 Current reality:
 
 - app-facing Discover surface exists
 - backend Discover routes exist
-- UI is API-backed
-- current feed behavior is deterministic baseline behavior; internal AI rerank/narration is not live yet
-- search is not a mature standalone surface yet
+- current feed behavior is deterministic baseline behavior
+- AI rerank/narration is not live yet
+- Chat and Discover are intended to share the same recommendation brain in target state
 
 ### Chat
 
@@ -304,32 +304,44 @@ Chat is the opposite situation:
 - product importance is high
 - real backend runtime is still missing
 
-This asymmetry is important when reading the repo. Product priority is chat-first, but implementation maturity is currently stronger in non-chat surfaces.
+This asymmetry matters: product priority is chat-first, but implementation maturity is currently stronger in non-chat surfaces.
 
 ---
 
 ## 12. Target AI Architecture Relationship
 
-The agreed target AI shape is:
+The locked target AI shape is:
 
 ```text
 Flutter App
   -> Go API (public edge, auth boundary, product truth)
-       -> Internal FastAPI AI Service
-            -> PocketFlow
-            -> Model providers
-            -> Vector/graph layers later
+       -> Go AI runtime (same deploy first, modular internals)
+            -> goai model/provider abstraction
+            -> PocketFlow-Go bounded orchestration for bounded flows
+            -> Postgres + pgvector retrieval
+            -> provider APIs when needed
 ```
 
-Locked target decisions live in `AI_SERVICE.md`, but the important repo-level consequences are already clear:
+Locked target decisions live in `GO_AI_RUNTIME.md`, `CHAT_EXPERIENCE.md`, `DISCOVER_SURFACE.md`, and `MEMORY_AND_RETRIEVAL.md`.
+
+Repo-level consequences:
 
 - Go stays the only public edge
-- FastAPI is internal only
-- PocketFlow belongs in the internal AI runtime, not in the product backend edge
-- app-facing streaming should be SSE first
-- phase-1 tools are read-only
+- no FastAPI target in the final plan
+- PocketFlow-Go belongs in the Go AI runtime, not in the product backend edge
+- one bounded agent with tools; no supervisor, no multi-agent system, no planner/executor split
+- Postgres is canonical product truth
+- pgvector in Postgres is the Phase 1 semantic retrieval layer
+- candidate pools prefer Milo catalog first; live provider fetch only when weak or missing, then store back into Milo catalog
+- memory writes in Phase 1 are limited to explicit prefs and direct corrections
+- semantic retrieval scope is title facts + memory summaries, not raw transcripts
+- writes allowed only with explicit confirm cards for watchlist add/remove, watched/progress, taste prefs, hide/block
+- short rationale by default, expandable why on demand
+- structured handoff + prompt from Discover, Title, and Library into chat
+- single primary thread
+- quality-first latency stance
 
-These are **target** decisions, not code-complete implementation claims.
+These are target decisions, not code-complete implementation claims.
 
 ---
 
@@ -337,12 +349,12 @@ These are **target** decisions, not code-complete implementation claims.
 
 Not yet present as working end-to-end repo behavior:
 
-- internal FastAPI AI runtime
-- PocketFlow chat orchestration
+- Go AI runtime
+- PocketFlow-Go chat orchestration
 - Go-owned chat run/event APIs
 - SSE client/server chat streaming
-- vector retrieval runtime
-- graph retrieval runtime
+- vector retrieval runtime beyond Postgres/pgvector planning
+- typed-graph-in-Postgres runtime as a separate service/database is not part of MVP
 - app-side Drift persistence and deep offline queueing
 
 Docs should describe those as phased target architecture, not current code reality.
@@ -355,22 +367,22 @@ If you need to understand the repo quickly:
 
 1. `MILO.md`
 2. `docs/ARCHITECTURE.md`
-3. `docs/AI_SERVICE.md`
-4. `api/cmd/main.go`
-5. `api/cmd/api.go`
-6. `app/lib/app/router.dart`
-7. `app/lib/app/providers.dart`
-8. `app/lib/features/onboarding/`
-9. `app/lib/features/discover/`
-10. `app/lib/features/chat/`
+3. `docs/GO_AI_RUNTIME.md`
+4. `docs/CHAT_EXPERIENCE.md`
+5. `docs/DISCOVER_SURFACE.md`
+6. `docs/MEMORY_AND_RETRIEVAL.md`
+7. `api/cmd/main.go`
+8. `api/cmd/api.go`
+9. `app/lib/app/router.dart`
+10. `app/lib/app/providers.dart`
 
 ---
 
 ## 15. Final Stance
 
-Use this document for **what Milo is today and where ownership lives**.
+Use this document for what Milo is today and where ownership lives.
 
-Use the AI docs for **how Milo's chat-first internal AI runtime should be built next**.
+Use the AI docs for how Milo's chat-first internal AI runtime should be built next.
 
 That split keeps reality and target state from collapsing into each other.
 
