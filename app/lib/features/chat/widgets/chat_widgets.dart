@@ -13,7 +13,9 @@ class ChatBubblelessAssistantText extends StatelessWidget {
         fontFamily: 'Inter',
         color: MiloColors.onSurface,
         fontSize: 16,
-        height: 1.55,
+        fontWeight: FontWeight.w400,
+        height: 1.6,
+        letterSpacing: 0.2,
       ),
     ),
   );
@@ -26,18 +28,20 @@ class ChatUserBubble extends StatelessWidget {
   Widget build(BuildContext context) => Align(
     alignment: Alignment.centerRight,
     child: Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      margin: const EdgeInsets.only(left: 40),
+      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
       decoration: BoxDecoration(
-        color: MiloColors.primary,
-        borderRadius: BorderRadius.circular(4),
+        color: MiloColors.surfaceContainerHigh.withValues(alpha: 0.5),
+        borderRadius: BorderRadius.circular(20),
       ),
       child: Text(
         text,
         style: const TextStyle(
           fontFamily: 'Inter',
-          color: MiloColors.onPrimary,
+          color: MiloColors.onSurface,
           fontSize: 15,
-          height: 1.35,
+          fontWeight: FontWeight.w400,
+          height: 1.5,
         ),
       ),
     ),
@@ -56,51 +60,64 @@ class RecommendationCard extends StatelessWidget {
   final String rationale;
   @override
   Widget build(BuildContext context) => Container(
-    margin: const EdgeInsets.only(top: 14),
+    margin: const EdgeInsets.only(top: 16),
     decoration: BoxDecoration(
-      gradient: const LinearGradient(
+      gradient: LinearGradient(
         begin: Alignment.topLeft,
         end: Alignment.bottomRight,
-        colors: [Color(0xFF131313), Color(0xFF101010)],
+        colors: [
+          MiloColors.surfaceContainerHigh.withValues(alpha: 0.6),
+          MiloColors.surfaceContainerLow.withValues(alpha: 0.8),
+        ],
       ),
-      borderRadius: BorderRadius.circular(4),
-      border: Border.all(
-        color: MiloColors.outlineVariant.withValues(alpha: 0.15),
-      ),
+      borderRadius: BorderRadius.circular(16),
     ),
     child: Padding(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(20),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
-            'RECOMMENDATION',
-            style: TextStyle(
-              fontFamily: 'Inter',
-              color: MiloColors.onSurfaceVariant,
-              fontSize: 10,
-              fontWeight: FontWeight.w600,
-              letterSpacing: 1.5,
-            ),
+          Row(
+            children: [
+              Container(
+                width: 4,
+                height: 12,
+                decoration: BoxDecoration(
+                  color: MiloColors.primary,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+              const SizedBox(width: 8),
+              const Text(
+                'RECOMMENDATION',
+                style: TextStyle(
+                  fontFamily: 'Inter',
+                  color: MiloColors.primary,
+                  fontSize: 10,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 1.5,
+                ),
+              ),
+            ],
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 12),
           Text(
             title,
             style: const TextStyle(
               fontFamily: 'Manrope',
               color: MiloColors.onSurface,
-              fontSize: 18,
+              fontSize: 20,
               fontWeight: FontWeight.w600,
-              letterSpacing: 0.5,
+              letterSpacing: -0.5,
             ),
           ),
-          const SizedBox(height: 4),
+          const SizedBox(height: 6),
           Text(
             metadata,
             style: const TextStyle(
               fontFamily: 'Inter',
               color: MiloColors.onSurfaceVariant,
-              fontSize: 12,
+              fontSize: 13,
             ),
           ),
           const SizedBox(height: 16),
@@ -109,8 +126,8 @@ class RecommendationCard extends StatelessWidget {
             style: const TextStyle(
               fontFamily: 'Inter',
               color: MiloColors.onSurface,
-              fontSize: 14,
-              height: 1.5,
+              fontSize: 15,
+              height: 1.6,
             ),
           ),
         ],
@@ -124,14 +141,11 @@ class GraphSnippet extends StatelessWidget {
   final String snippet;
   @override
   Widget build(BuildContext context) => Container(
-    margin: const EdgeInsets.only(top: 10),
-    padding: const EdgeInsets.all(14),
+    margin: const EdgeInsets.only(top: 12),
+    padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
     decoration: BoxDecoration(
-      color: MiloColors.surfaceContainerLowest,
-      borderRadius: BorderRadius.circular(4),
-      border: Border.all(
-        color: MiloColors.outlineVariant.withValues(alpha: 0.15),
-      ),
+      color: MiloColors.surfaceContainerLow.withValues(alpha: 0.5),
+      borderRadius: BorderRadius.circular(12),
     ),
     child: Text(
       snippet,
@@ -139,7 +153,7 @@ class GraphSnippet extends StatelessWidget {
         fontFamily: 'Inter',
         color: MiloColors.onSurfaceVariant,
         fontSize: 13,
-        height: 1.45,
+        height: 1.5,
       ),
     ),
   );
@@ -150,9 +164,11 @@ class ChatComposer extends StatefulWidget {
     super.key,
     required this.controller,
     required this.onSend,
+    this.isSending = false,
   });
   final TextEditingController controller;
   final ValueChanged<String> onSend;
+  final bool isSending;
 
   @override
   State<ChatComposer> createState() => _ChatComposerState();
@@ -180,29 +196,30 @@ class _ChatComposerState extends State<ChatComposer> {
 
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.fromLTRB(16, 10, 16, 24),
+    padding: const EdgeInsets.fromLTRB(20, 10, 20, 24),
     child: Row(
       crossAxisAlignment: CrossAxisAlignment.end,
       children: [
         Expanded(
           child: AnimatedContainer(
-            duration: const Duration(milliseconds: 200),
+            duration: const Duration(milliseconds: 300),
+            curve: Curves.easeOutExpo,
             padding: const EdgeInsets.symmetric(horizontal: 0),
             decoration: BoxDecoration(
               border: Border(
                 bottom: BorderSide(
                   color: _isFocused
                       ? MiloColors.primary
-                      : MiloColors.outlineVariant.withValues(alpha: 0.5),
-                  width: _isFocused ? 1.5 : 0.5,
+                      : MiloColors.outlineVariant.withValues(alpha: 0.8),
+                  width: _isFocused ? 1.0 : 0.5,
                 ),
               ),
               boxShadow: _isFocused
                   ? [
                       BoxShadow(
-                        color: MiloColors.primary.withValues(alpha: 0.15),
-                        blurRadius: 8,
-                        offset: const Offset(0, 4),
+                        color: MiloColors.primary.withValues(alpha: 0.2),
+                        blurRadius: 12,
+                        offset: const Offset(0, 2),
                       ),
                     ]
                   : [],
@@ -213,18 +230,22 @@ class _ChatComposerState extends State<ChatComposer> {
               minLines: 1,
               maxLines: 4,
               style: const TextStyle(
+                fontFamily: 'Inter',
                 color: MiloColors.onSurface,
                 fontSize: 16,
+                height: 1.4,
                 letterSpacing: 0,
               ),
               decoration: const InputDecoration(
                 border: InputBorder.none,
                 isDense: true,
-                contentPadding: EdgeInsets.symmetric(vertical: 12),
-                hintText: 'Ask Milo anything…',
+                contentPadding: EdgeInsets.symmetric(vertical: 14),
+                hintText: 'Message Milo...',
                 hintStyle: TextStyle(
-                  color: MiloColors.onSurfaceVariant,
+                  fontFamily: 'Inter',
+                  color: MiloColors.outline,
                   fontSize: 16,
+                  fontWeight: FontWeight.w400,
                 ),
               ),
             ),
@@ -232,17 +253,45 @@ class _ChatComposerState extends State<ChatComposer> {
         ),
         const SizedBox(width: 16),
         GestureDetector(
-          onTap: () => widget.onSend(widget.controller.text),
-          child: Container(
-            padding: const EdgeInsets.all(12),
-            decoration: const BoxDecoration(
-              color: Colors.transparent,
-              shape: BoxShape.circle,
-            ),
-            child: const Icon(
-              Icons.send_rounded,
-              size: 20,
-              color: MiloColors.primary,
+          onTap: () {
+            if (widget.isSending) return;
+            if (widget.controller.text.trim().isNotEmpty) {
+              widget.onSend(widget.controller.text);
+            }
+          },
+          child: Padding(
+            padding: const EdgeInsets.only(bottom: 6),
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 200),
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: (_isFocused && !widget.isSending)
+                    ? MiloColors.primary
+                    : Colors.transparent,
+                shape: BoxShape.circle,
+                border: Border.all(
+                  color: (_isFocused && !widget.isSending)
+                      ? Colors.transparent
+                      : MiloColors.outlineVariant,
+                  width: 0.5,
+                ),
+              ),
+              child: widget.isSending
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: MiloColors.primary,
+                      ),
+                    )
+                  : Icon(
+                      Icons.arrow_upward_rounded,
+                      size: 18,
+                      color: _isFocused
+                          ? MiloColors.onPrimary
+                          : MiloColors.onSurfaceVariant,
+                    ),
             ),
           ),
         ),

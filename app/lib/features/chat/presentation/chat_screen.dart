@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../app/theme/colors.dart';
 import '../controller/chat_controller.dart';
 import '../models/chat_models.dart';
 import '../widgets/chat_widgets.dart';
@@ -33,7 +34,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     }
 
     return Scaffold(
-      backgroundColor: const Color(0xFF0E0E0E),
+      backgroundColor: MiloColors.surface,
       resizeToAvoidBottomInset: false,
       body: SafeArea(
         bottom: false,
@@ -41,19 +42,45 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
           children: [
             Expanded(
               child: ListView.separated(
-                padding: EdgeInsets.fromLTRB(16, 16, 16, 16),
+                padding: const EdgeInsets.fromLTRB(20, 24, 20, 100),
                 itemCount: state.messages.length,
-                separatorBuilder: (_, _) => const SizedBox(height: 18),
+                separatorBuilder: (_, _) => const SizedBox(height: 32),
                 itemBuilder: (context, index) =>
                     _MessageView(message: state.messages[index]),
               ),
             ),
             if (state.error != null)
               Padding(
-                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-                child: Text(
-                  state.error!,
-                  style: const TextStyle(color: Colors.redAccent, fontSize: 12),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 20,
+                  vertical: 8,
+                ),
+                child: Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: MiloColors.error.withValues(alpha: 0.1),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(
+                        Icons.error_outline,
+                        color: MiloColors.error,
+                        size: 16,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          state.error!,
+                          style: const TextStyle(
+                            fontFamily: 'Inter',
+                            color: MiloColors.error,
+                            fontSize: 13,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             AnimatedPadding(
@@ -65,11 +92,21 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
               ),
               child: ChatComposer(
                 controller: _composerController,
+                isSending: state.isSending,
                 onSend: (text) async {
+                  final currentText = text;
+                  _composerController.clear();
                   await ref
                       .read(chatControllerProvider.notifier)
-                      .sendMessage(text);
-                  _composerController.clear();
+                      .sendMessage(currentText);
+
+                  // Restore draft if the request failed
+                  if (ref.read(chatControllerProvider).error != null &&
+                      mounted) {
+                    if (_composerController.text.isEmpty) {
+                      _composerController.text = currentText;
+                    }
+                  }
                 },
               ),
             ),
