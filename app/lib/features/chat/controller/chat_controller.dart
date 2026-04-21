@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/providers.dart';
 import '../data/chat_api_repository.dart';
@@ -55,6 +57,11 @@ class ChatController extends StateNotifier<ChatState> {
     loadConversation();
   }
   final ChatRepository _repository;
+  Timer? _flushTimer;
+  String _pendingAssistantDelta = '';
+  String _assistantText = '';
+  String? _activeAssistantId;
+
   Future<void> loadConversation() async {
     state = state.copyWith(isLoading: true);
     final messages = await _repository.loadConversation();
@@ -84,28 +91,54 @@ class ChatController extends StateNotifier<ChatState> {
       error: null,
     );
 
-    var assistantText = '';
+    _activeAssistantId = assistantId;
+    _assistantText = '';
+    _pendingAssistantDelta = '';
     try {
       await _repository.streamAssistantReply(
         text.trim(),
         onDelta: (chunk) {
-          assistantText += chunk;
-          final updated = state.messages.map((message) {
-            if (message.id != assistantId) return message;
-            return ChatMessage(
-              id: assistantId,
-              role: ChatMessageRole.assistant,
-              createdAt: message.createdAt,
-              contents: [ChatTextContent(assistantText)],
-            );
-          }).toList();
-          state = state.copyWith(messages: updated);
+          _pendingAssistantDelta += chunk;
+          _flushTimer ??= Timer(const Duration(milliseconds: 40), _flushAssistantDelta);
         },
       );
+      _flushAssistantDelta();
     } catch (e) {
+      _flushAssistantDelta();
       state = state.copyWith(error: e.toString());
     } finally {
+      _flushTimer?.cancel();
+      _flushTimer = null;
+      _activeAssistantId = null;
       state = state.copyWith(isSending: false);
     }
+  }
+
+  void _flushAssistantDelta() {
+    _flushTimer?.cancel();
+    _flushTimer = null;
+    if (_pendingAssistantDelta.isEmpty || _activeAssistantId == null) return;
+
+    _assistantText += _pendingAssistantDelta;
+    _pendingAssistantDelta = '';
+    final assistantId = _activeAssistantId;
+    if (assistantId == null || !mounted) return;
+
+    final updated = state.messages.map((message) {
+      if (message.id != assistantId) return message;
+      return ChatMessage(
+        id: assistantId,
+        role: ChatMessageRole.assistant,
+        createdAt: message.createdAt,
+        contents: [ChatTextContent(_assistantText)],
+      );
+    }).toList();
+    state = state.copyWith(messages: updated);
+  }
+
+  @override
+  void dispose() {
+    _flushTimer?.cancel();
+    super.dispose();
   }
 }

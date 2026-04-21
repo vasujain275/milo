@@ -318,7 +318,11 @@ func main() {
 	discoverHandler := discover.NewHandler(discoverService)
 
 	// Chat service and handler (bounded SSE model loop)
-	chatService := chat.NewService(env.GetString("GOAI_MODEL", "gpt-5-mini"), env.GetString("OPENAI_API_KEY", ""))
+	openAIAPIKey := env.GetString("OPENAI_API_KEY", "")
+	if openAIAPIKey == "" {
+		logger.Warn("OPENAI_API_KEY is missing; chat will return a clear provider-not-configured error")
+	}
+	chatService := chat.NewService(env.GetString("GOAI_MODEL", "gpt-5-mini"), openAIAPIKey)
 	chatHandler := chat.NewHandler(chatService)
 
 	// Start metadata refresher in background

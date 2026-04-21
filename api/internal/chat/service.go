@@ -27,6 +27,9 @@ func (s *Service) Stream(ctx context.Context, req StreamRequest, emit func(Strea
 	if message == "" {
 		return fmt.Errorf("message is required")
 	}
+	if strings.TrimSpace(s.apiKey) == "" {
+		return fmt.Errorf("chat provider not configured: OPENAI_API_KEY is missing")
+	}
 
 	start := pf.NewNode().
 		SetPrep(func(_ *pf.PfContext, params map[string]any) (any, error) {

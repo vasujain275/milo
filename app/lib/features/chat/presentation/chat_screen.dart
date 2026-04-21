@@ -88,7 +88,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
               padding: EdgeInsets.only(
                 bottom: MediaQuery.viewInsetsOf(context).bottom > 0
                     ? MediaQuery.viewInsetsOf(context).bottom
-                    : MediaQuery.paddingOf(context).bottom,
+                    : (MediaQuery.paddingOf(context).bottom == 0
+                          ? 84.0
+                          : MediaQuery.paddingOf(context).bottom + 72.0),
               ),
               child: ChatComposer(
                 controller: _composerController,

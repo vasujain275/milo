@@ -1,3 +1,4 @@
+import 'dart:ui';
 import 'package:flutter/material.dart';
 import '../../../app/theme/colors.dart';
 
@@ -197,105 +198,120 @@ class _ChatComposerState extends State<ChatComposer> {
   @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.fromLTRB(20, 10, 20, 24),
-    child: Row(
-      crossAxisAlignment: CrossAxisAlignment.end,
-      children: [
-        Expanded(
+    child: AnimatedContainer(
+      duration: const Duration(milliseconds: 300),
+      curve: Curves.easeOutCubic,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(30),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.25),
+            blurRadius: 24,
+            offset: const Offset(0, 8),
+          ),
+        ],
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(30),
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 300),
-            curve: Curves.easeOutExpo,
-            padding: const EdgeInsets.symmetric(horizontal: 0),
+            curve: Curves.easeOutCubic,
+            padding: const EdgeInsets.only(
+              left: 20,
+              right: 8,
+              top: 4,
+              bottom: 4,
+            ),
             decoration: BoxDecoration(
-              border: Border(
-                bottom: BorderSide(
-                  color: _isFocused
-                      ? MiloColors.primary
-                      : MiloColors.outlineVariant.withValues(alpha: 0.8),
-                  width: _isFocused ? 1.0 : 0.5,
+              color: _isFocused
+                  ? MiloColors.surfaceContainerHigh.withValues(alpha: 0.65)
+                  : MiloColors.surfaceContainerLow.withValues(alpha: 0.45),
+              borderRadius: BorderRadius.circular(30),
+              // Subtle unified glass rim instead of a harsh line
+              border: Border.all(
+                color: MiloColors.onSurface.withValues(
+                  alpha: _isFocused ? 0.08 : 0.04,
                 ),
-              ),
-              boxShadow: _isFocused
-                  ? [
-                      BoxShadow(
-                        color: MiloColors.primary.withValues(alpha: 0.2),
-                        blurRadius: 12,
-                        offset: const Offset(0, 2),
-                      ),
-                    ]
-                  : [],
-            ),
-            child: TextField(
-              controller: widget.controller,
-              focusNode: _focusNode,
-              minLines: 1,
-              maxLines: 4,
-              style: const TextStyle(
-                fontFamily: 'Inter',
-                color: MiloColors.onSurface,
-                fontSize: 16,
-                height: 1.4,
-                letterSpacing: 0,
-              ),
-              decoration: const InputDecoration(
-                border: InputBorder.none,
-                isDense: true,
-                contentPadding: EdgeInsets.symmetric(vertical: 14),
-                hintText: 'Message Milo...',
-                hintStyle: TextStyle(
-                  fontFamily: 'Inter',
-                  color: MiloColors.outline,
-                  fontSize: 16,
-                  fontWeight: FontWeight.w400,
-                ),
+                width: 1,
               ),
             ),
-          ),
-        ),
-        const SizedBox(width: 16),
-        GestureDetector(
-          onTap: () {
-            if (widget.isSending) return;
-            if (widget.controller.text.trim().isNotEmpty) {
-              widget.onSend(widget.controller.text);
-            }
-          },
-          child: Padding(
-            padding: const EdgeInsets.only(bottom: 6),
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 200),
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: (_isFocused && !widget.isSending)
-                    ? MiloColors.primary
-                    : Colors.transparent,
-                shape: BoxShape.circle,
-                border: Border.all(
-                  color: (_isFocused && !widget.isSending)
-                      ? Colors.transparent
-                      : MiloColors.outlineVariant,
-                  width: 0.5,
-                ),
-              ),
-              child: widget.isSending
-                  ? const SizedBox(
-                      width: 18,
-                      height: 18,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: MiloColors.primary,
-                      ),
-                    )
-                  : Icon(
-                      Icons.arrow_upward_rounded,
-                      size: 18,
-                      color: _isFocused
-                          ? MiloColors.onPrimary
-                          : MiloColors.onSurfaceVariant,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: widget.controller,
+                    focusNode: _focusNode,
+                    minLines: 1,
+                    maxLines: 5,
+                    style: const TextStyle(
+                      fontFamily: 'Inter',
+                      color: MiloColors.onSurface,
+                      fontSize: 16,
+                      height: 1.4,
+                      letterSpacing: 0,
                     ),
+                    decoration: const InputDecoration(
+                      border: InputBorder.none,
+                      isDense: true,
+                      contentPadding: EdgeInsets.symmetric(vertical: 14),
+                      hintText: 'Message Milo...',
+                      hintStyle: TextStyle(
+                        fontFamily: 'Inter',
+                        color: MiloColors.onSurfaceVariant,
+                        fontSize: 16,
+                        fontWeight: FontWeight.w400,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 2),
+                  child: GestureDetector(
+                    onTap: () {
+                      if (widget.isSending) return;
+                      if (widget.controller.text.trim().isNotEmpty) {
+                        widget.onSend(widget.controller.text);
+                      }
+                    },
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 200),
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: (_isFocused && !widget.isSending)
+                            ? MiloColors.onSurface.withValues(alpha: 0.08)
+                            : Colors.transparent,
+                        shape: BoxShape.circle,
+                      ),
+                      child: widget.isSending
+                          ? const SizedBox(
+                              width: 20,
+                              height: 20,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: MiloColors.onSurface,
+                              ),
+                            )
+                          : Icon(
+                              Icons.arrow_upward_rounded,
+                              size: 20,
+                              color: _isFocused
+                                  ? MiloColors.onSurface
+                                  : MiloColors.onSurfaceVariant.withValues(
+                                      alpha: 0.5,
+                                    ),
+                            ),
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
         ),
-      ],
+      ),
     ),
   );
 }
