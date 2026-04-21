@@ -23,6 +23,11 @@ func NewService(model, apiKey string) *Service {
 }
 
 func (s *Service) Stream(ctx context.Context, req StreamRequest, emit func(StreamEvent) error) error {
+	message := strings.TrimSpace(req.Message)
+	if message == "" {
+		return fmt.Errorf("message is required")
+	}
+
 	start := pf.NewNode().
 		SetPrep(func(_ *pf.PfContext, params map[string]any) (any, error) {
 			message, _ := params["message"].(string)
@@ -63,6 +68,7 @@ func (s *Service) Stream(ctx context.Context, req StreamRequest, emit func(Strea
 		})
 
 	flowRunner := pf.NewFlow(start)
-	_, err := flowRunner.Run(pf.WithParam(ctx, map[any]any{"message": req.Message}))
+	flowRunner.SetParams(map[string]any{"message": message})
+	_, err := flowRunner.Run(pf.WithParam(ctx, nil))
 	return err
 }

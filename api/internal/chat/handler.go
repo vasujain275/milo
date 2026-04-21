@@ -3,6 +3,7 @@ package chat
 import (
 	"encoding/json"
 	"net/http"
+	"strings"
 
 	"github.com/vasujain275/milo/internal/auth"
 	"github.com/vasujain275/milo/internal/utils"
@@ -36,6 +37,10 @@ func (h *Handler) StreamChat(w http.ResponseWriter, r *http.Request) {
 	var req StreamRequest
 	if err := utils.DecodeJSON(r, &req); err != nil {
 		utils.WriteError(w, http.StatusBadRequest, "Invalid request body")
+		return
+	}
+	if strings.TrimSpace(req.Message) == "" {
+		utils.WriteError(w, http.StatusBadRequest, "message is required")
 		return
 	}
 
