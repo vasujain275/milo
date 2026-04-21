@@ -22,6 +22,7 @@ import (
 	"github.com/vasujain275/milo/internal/adapters/postgres/migrations"
 	"github.com/vasujain275/milo/internal/anilist"
 	"github.com/vasujain275/milo/internal/auth"
+	"github.com/vasujain275/milo/internal/chat"
 	"github.com/vasujain275/milo/internal/crypto"
 	"github.com/vasujain275/milo/internal/discover"
 	"github.com/vasujain275/milo/internal/entities"
@@ -316,12 +317,16 @@ func main() {
 	discoverService := discover.NewService(queries, dbPool, entitiesService, metadataService, cachedTMDBClient, cachedAniListClient, logger)
 	discoverHandler := discover.NewHandler(discoverService)
 
+	// Chat service and handler (bounded SSE model loop)
+	chatService := chat.NewService(env.GetString("GOAI_MODEL", "gpt-5-mini"), env.GetString("OPENAI_API_KEY", ""))
+	chatHandler := chat.NewHandler(chatService)
+
 	// Start metadata refresher in background
 	metadataRefresher := metadata.NewRefresher(metadataService, queries, logger)
 	go metadataRefresher.Start(ctx)
 
 	// Create API
-	api := NewAPI(logger, queries, redisClient, authHandler, authMiddleware, providerHandler, profileHandler, entitiesHandler, watchHistoryHandler, onboardingHandler, metadataHandler, discoverHandler)
+	api := NewAPI(logger, queries, redisClient, authHandler, authMiddleware, providerHandler, profileHandler, entitiesHandler, watchHistoryHandler, onboardingHandler, metadataHandler, discoverHandler, chatHandler)
 
 	// Create HTTP server
 	port := env.GetString("PORT", "8080")

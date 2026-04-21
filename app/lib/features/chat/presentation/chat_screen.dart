@@ -48,6 +48,14 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                     _MessageView(message: state.messages[index]),
               ),
             ),
+            if (state.error != null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                child: Text(
+                  state.error!,
+                  style: const TextStyle(color: Colors.redAccent, fontSize: 12),
+                ),
+              ),
             AnimatedPadding(
               duration: const Duration(milliseconds: 180),
               padding: EdgeInsets.only(

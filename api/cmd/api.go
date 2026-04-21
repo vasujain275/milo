@@ -10,6 +10,7 @@ import (
 
 	"github.com/vasujain275/milo/internal/adapters/postgres"
 	"github.com/vasujain275/milo/internal/auth"
+	"github.com/vasujain275/milo/internal/chat"
 	"github.com/vasujain275/milo/internal/discover"
 	"github.com/vasujain275/milo/internal/entities"
 	"github.com/vasujain275/milo/internal/logging"
@@ -35,6 +36,7 @@ type API struct {
 	onboardingHandler   *onboarding.Handler
 	metadataHandler     *metadata.Handler
 	discoverHandler     *discover.Handler
+	chatHandler         *chat.Handler
 	router              *chi.Mux
 }
 
@@ -52,6 +54,7 @@ func NewAPI(
 	onboardingHandler *onboarding.Handler,
 	metadataHandler *metadata.Handler,
 	discoverHandler *discover.Handler,
+	chatHandler *chat.Handler,
 ) *API {
 	api := &API{
 		logger:              logger,
@@ -66,6 +69,7 @@ func NewAPI(
 		onboardingHandler:   onboardingHandler,
 		metadataHandler:     metadataHandler,
 		discoverHandler:     discoverHandler,
+		chatHandler:         chatHandler,
 	}
 	api.setupRouter()
 	return api
@@ -85,7 +89,6 @@ func (a *API) setupRouter() {
 	r.Use(middleware.RealIP)
 	r.Use(middleware.Logger)
 	r.Use(middleware.Recoverer)
-	r.Use(middleware.Compress(5))
 
 	// CORS configuration
 	r.Use(cors.Handler(cors.Options{
@@ -189,6 +192,12 @@ func (a *API) setupRouter() {
 			r.Get("/discover", a.discoverHandler.GetDiscover)
 			r.Post("/discover/actions", a.discoverHandler.PostAction)
 			r.Post("/discover/refresh", a.discoverHandler.RefreshDiscover)
+		})
+
+		// Chat route (authenticated SSE)
+		r.Group(func(r chi.Router) {
+			r.Use(a.authMiddleware.RequireAuth)
+			r.Post("/chat/stream", a.chatHandler.StreamChat)
 		})
 
 		// Protected routes (to be implemented)
