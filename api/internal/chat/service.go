@@ -119,12 +119,19 @@ func (s *Service) streamRecommendationFeed(ctx context.Context, emit func(Stream
 
 	for _, card := range cards {
 		if err := emit(StreamEvent{
-			Type:           "recommendation_card",
-			UnifiedTitleID: card.UnifiedTitleID,
-			TitleType:      card.TitleType,
-			Title:          card.CanonicalName,
-			Metadata:       recommendationCardMetadata(card),
-			Rationale:      recommendationCardRationale(card),
+			Type:             "recommendation_card",
+			UnifiedTitleID:   card.UnifiedTitleID,
+			TitleType:        card.TitleType,
+			Title:            card.CanonicalName,
+			Metadata:         recommendationCardMetadata(card),
+			Rationale:        recommendationCardRationale(card),
+			PosterURL:        card.PosterURL,
+			Year:             card.Year,
+			MatchedSignals:   card.MatchedSignals,
+			AvailableActions: card.AvailableActions,
+			FeedID:           feed.FeedID,
+			SectionID:        section.SectionID,
+			SectionNarration: section.Narration,
 		}); err != nil {
 			return false, err
 		}
