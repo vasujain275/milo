@@ -13,6 +13,7 @@ import (
 	"github.com/vasujain275/milo/internal/profile"
 	"github.com/vasujain275/milo/internal/recommendation"
 	"github.com/vasujain275/milo/internal/watchhistory"
+	"github.com/vasujain275/milo/internal/watchlist"
 )
 
 type DiscoverFeedProvider interface {
@@ -39,6 +40,10 @@ type WatchHistoryReader interface {
 	GetHistory(context.Context, uuid.UUID, watchhistory.HistoryFilters) ([]watchhistory.WatchEntry, error)
 }
 
+type WatchlistReader interface {
+	GetWatchlist(context.Context, uuid.UUID) ([]watchlist.Entry, error)
+}
+
 type ReadOnlyToolDeps struct {
 	FeedProvider              DiscoverFeedProvider
 	RecommendationFeedBuilder RecommendationFeedBuilder
@@ -46,6 +51,7 @@ type ReadOnlyToolDeps struct {
 	TitleDetailer             TitleDetailer
 	UserProfiler              UserProfiler
 	WatchHistoryReader        WatchHistoryReader
+	WatchlistReader           WatchlistReader
 }
 
 type searchTitlesInput struct {
@@ -109,6 +115,10 @@ type watchHistoryInput struct {
 
 type watchHistoryOutput struct {
 	Items []watchhistory.WatchEntry `yaml:"items"`
+}
+
+type watchlistOutput struct {
+	Items []watchlist.Entry `yaml:"items"`
 }
 
 func NewReadOnlyRegistry(deps ReadOnlyToolDeps) (*Registry, error) {
@@ -334,6 +344,34 @@ func readOnlyTools(deps ReadOnlyToolDeps) []Tool {
 				}
 
 				return marshalToolResultYAML(watchHistoryOutput{Items: items})
+			},
+		},
+		{
+			Name:        "get_watchlist",
+			Description: "Get the authenticated user's watchlist.",
+			InputSchema: json.RawMessage(`{"type":"object","properties":{},"additionalProperties":false}`),
+			Execute: func(ctx context.Context, input json.RawMessage) (string, error) {
+				var req struct{}
+				if len(input) > 0 {
+					if err := json.Unmarshal(input, &req); err != nil {
+						return "", fmt.Errorf("invalid input: %w", err)
+					}
+				}
+
+				userID, ok := auth.GetUserID(ctx)
+				if !ok {
+					return "", fmt.Errorf("authenticated user is required")
+				}
+				if deps.WatchlistReader == nil {
+					return "", fmt.Errorf("watchlist service is not configured")
+				}
+
+				items, err := deps.WatchlistReader.GetWatchlist(ctx, userID)
+				if err != nil {
+					return "", err
+				}
+
+				return marshalToolResultYAML(watchlistOutput{Items: items})
 			},
 		},
 		{

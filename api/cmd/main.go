@@ -37,6 +37,7 @@ import (
 	"github.com/vasujain275/milo/internal/stream"
 	"github.com/vasujain275/milo/internal/tmdb"
 	"github.com/vasujain275/milo/internal/watchhistory"
+	"github.com/vasujain275/milo/internal/watchlist"
 )
 
 // entitiesAdapter adapts the entities.Service to watchhistory.EntitiesService
@@ -309,6 +310,8 @@ func main() {
 	watchHistoryService := watchhistory.NewService(queries, entitiesAdapter, streamProducer)
 	watchHistoryHandler := watchhistory.NewHandler(watchHistoryService)
 
+	watchlistService := watchlist.NewService(queries, entitiesService)
+
 	// Onboarding service and handler
 	onboardingService := onboarding.NewService(queries, cachedTMDBClient, cachedAniListClient, logger)
 	onboardingHandler := onboarding.NewHandler(onboardingService, logger)
@@ -331,6 +334,7 @@ func main() {
 		TitleDetailer:             entitiesService,
 		UserProfiler:              profileService,
 		WatchHistoryReader:        watchHistoryService,
+		WatchlistReader:           watchlistService,
 	})
 	if err != nil {
 		logger.Fatal("Failed to build agent tool registry", "error", err)

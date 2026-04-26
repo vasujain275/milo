@@ -14,6 +14,7 @@ import (
 	"github.com/vasujain275/milo/internal/profile"
 	"github.com/vasujain275/milo/internal/recommendation"
 	"github.com/vasujain275/milo/internal/watchhistory"
+	"github.com/vasujain275/milo/internal/watchlist"
 	"gopkg.in/yaml.v3"
 )
 
@@ -82,6 +83,19 @@ func (f *fakeWatchHistoryReader) GetHistory(_ context.Context, userID uuid.UUID,
 	f.calls++
 	f.userID = userID
 	f.filters = filters
+	return f.items, f.err
+}
+
+type fakeWatchlistReader struct {
+	userID uuid.UUID
+	items  []watchlist.Entry
+	err    error
+	calls  int
+}
+
+func (f *fakeWatchlistReader) GetWatchlist(_ context.Context, userID uuid.UUID) ([]watchlist.Entry, error) {
+	f.calls++
+	f.userID = userID
 	return f.items, f.err
 }
 
@@ -574,6 +588,73 @@ func TestGetWatchHistoryToolPropagatesError(t *testing.T) {
 	tool, _ := reg.Get("get_watch_history")
 	if _, err := tool.Execute(auth.WithUserID(context.Background(), uuid.New()), json.RawMessage(`{}`)); !errors.Is(err, wantErr) {
 		t.Fatalf("Execute() error = %v, want %v", err, wantErr)
+	}
+}
+
+func TestGetWatchlistToolSuccess(t *testing.T) {
+	userID := uuid.New()
+	want := []watchlist.Entry{{ID: "entry-1", UnifiedTitleID: "title-1", TitleName: "Inception", TitleType: entities.TitleTypeMovie, Priority: 9, Source: "recommendation", AddedAt: "2026-01-02T03:04:05Z", CreatedAt: "2026-01-02T03:04:05Z", UpdatedAt: "2026-01-02T03:04:05Z"}}
+	reader := &fakeWatchlistReader{items: want}
+	reg, err := NewReadOnlyRegistry(ReadOnlyToolDeps{WatchlistReader: reader})
+	if err != nil {
+		t.Fatalf("NewReadOnlyRegistry() error = %v", err)
+	}
+	tool, ok := reg.Get("get_watchlist")
+	if !ok {
+		t.Fatal("tool not registered")
+	}
+
+	got, err := tool.Execute(auth.WithUserID(context.Background(), userID), json.RawMessage(`{}`))
+	if err != nil {
+		t.Fatalf("Execute() error = %v", err)
+	}
+	if reader.calls != 1 {
+		t.Fatalf("calls = %d, want 1", reader.calls)
+	}
+	if reader.userID != userID {
+		t.Fatalf("userID = %s, want %s", reader.userID, userID)
+	}
+	var decoded struct {
+		Items []watchlist.Entry `yaml:"items"`
+	}
+	if err := yaml.Unmarshal([]byte(got), &decoded); err != nil {
+		t.Fatalf("yaml.Unmarshal() error = %v", err)
+	}
+	if len(decoded.Items) != 1 || decoded.Items[0].UnifiedTitleID != want[0].UnifiedTitleID || decoded.Items[0].TitleName != want[0].TitleName {
+		t.Fatalf("decoded output = %+v", decoded)
+	}
+}
+
+func TestGetWatchlistToolMissingAuth(t *testing.T) {
+	reg, err := NewReadOnlyRegistry(ReadOnlyToolDeps{WatchlistReader: &fakeWatchlistReader{}})
+	if err != nil {
+		t.Fatalf("NewReadOnlyRegistry() error = %v", err)
+	}
+	tool, _ := reg.Get("get_watchlist")
+	if _, err := tool.Execute(context.Background(), json.RawMessage(`{}`)); err == nil {
+		t.Fatal("Execute() error = nil, want auth error")
+	}
+}
+
+func TestGetWatchlistToolPropagatesError(t *testing.T) {
+	wantErr := errors.New("boom")
+	reg, err := NewReadOnlyRegistry(ReadOnlyToolDeps{WatchlistReader: &fakeWatchlistReader{err: wantErr}})
+	if err != nil {
+		t.Fatalf("NewReadOnlyRegistry() error = %v", err)
+	}
+	tool, _ := reg.Get("get_watchlist")
+	if _, err := tool.Execute(auth.WithUserID(context.Background(), uuid.New()), json.RawMessage(`{}`)); !errors.Is(err, wantErr) {
+		t.Fatalf("Execute() error = %v, want %v", err, wantErr)
+	}
+}
+
+func TestGetWatchlistToolRegistered(t *testing.T) {
+	reg, err := NewReadOnlyRegistry(ReadOnlyToolDeps{})
+	if err != nil {
+		t.Fatalf("NewReadOnlyRegistry() error = %v", err)
+	}
+	if _, ok := reg.Get("get_watchlist"); !ok {
+		t.Fatal("tool not registered")
 	}
 }
 
