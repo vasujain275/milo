@@ -339,6 +339,7 @@ func main() {
 		UserProfiler:              profileService,
 		WatchHistoryReader:        watchHistoryService,
 		WatchlistReader:           watchlistService,
+		TMDBClient:                cachedTMDBClient,
 	})
 	if err != nil {
 		logger.Fatal("Failed to build agent tool registry", "error", err)
