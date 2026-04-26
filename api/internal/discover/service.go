@@ -19,6 +19,7 @@ import (
 	"github.com/vasujain275/milo/internal/logging"
 	"github.com/vasujain275/milo/internal/metadata"
 	"github.com/vasujain275/milo/internal/onboarding"
+	"github.com/vasujain275/milo/internal/recommendation"
 	"github.com/vasujain275/milo/internal/tmdb"
 )
 
@@ -233,13 +234,16 @@ func (s *Service) buildFeed(ctx context.Context, userID uuid.UUID) (*FeedRespons
 		return nil, err
 	}
 
-	popularPool := s.rankPopularNow(state)
-	used := make(map[uuid.UUID]struct{}, sectionCount*cardsPerRail)
-	sections := make([]Section, 0, sectionCount)
-
-	sections = append(sections, s.buildSection("picked-for-you", "picked_for_you", "Picked for you", popularPool, used, s.rankPickedForYou(state)))
-	sections = append(sections, s.buildSection("based-on-your-taste", "based_on_your_taste", "Based on your taste", popularPool, used, s.rankBasedOnTaste(state)))
-	sections = append(sections, s.buildSection("outside-your-usual", "outside_your_usual", "Try something a bit outside your usual", popularPool, used, s.rankOutsideYourUsual(state)))
+	sections := recommendation.BuildFeed(recommendation.Input{
+		User:          state.user,
+		Preferences:   state.preferences,
+		WatchHistory:  state.watchHistory,
+		Watchlist:     state.watchlist,
+		Blocked:       state.blocked,
+		Hidden:        state.hidden,
+		RecentActions: state.recentActions,
+		LocalTitles:   state.localTitles,
+	})
 
 	now := s.now()
 	feed := &FeedResponse{
@@ -248,7 +252,10 @@ func (s *Service) buildFeed(ctx context.Context, userID uuid.UUID) (*FeedRespons
 		GeneratedAt: now.Format(time.RFC3339),
 		ExpiresAt:   now.Add(feedTTL).Format(time.RFC3339),
 		IsStale:     false,
-		Sections:    sections,
+		Sections:    make([]Section, 0, len(sections)),
+	}
+	for _, section := range sections {
+		feed.Sections = append(feed.Sections, toDiscoverSection(section))
 	}
 	return feed, nil
 }
@@ -304,11 +311,6 @@ func (s *Service) loadUserState(ctx context.Context, userID uuid.UUID) (*userSta
 		s.ensureTitleLoaded(ctx, titleByID, action.UnifiedTitleID)
 	}
 
-	profiles := make(map[uuid.UUID]titleProfile, len(titleByID))
-	for id, title := range titleByID {
-		profiles[id] = titleProfile{title: title, signalSet: makeTitleSignals(title)}
-	}
-
 	state := &userState{
 		user:          user,
 		preferences:   preferences,
@@ -318,13 +320,11 @@ func (s *Service) loadUserState(ctx context.Context, userID uuid.UUID) (*userSta
 		hidden:        hidden,
 		recentActions: recentActions,
 		titleByID:     titleByID,
-		profiles:      profiles,
-		excludedIDs:   make(map[uuid.UUID]struct{}),
 		intent:        string(onboarding.ContentIntentMixed),
 	}
-	state.localTitles = make([]postgres.UnifiedTitle, 0, len(profiles))
-	for _, profile := range profiles {
-		state.localTitles = append(state.localTitles, profile.title)
+	state.localTitles = make([]postgres.UnifiedTitle, 0, len(titleByID))
+	for _, title := range titleByID {
+		state.localTitles = append(state.localTitles, title)
 	}
 	sort.Slice(state.localTitles, func(i, j int) bool {
 		if state.localTitles[i].CreatedAt.Time.Equal(state.localTitles[j].CreatedAt.Time) {
@@ -336,10 +336,6 @@ func (s *Service) loadUserState(ctx context.Context, userID uuid.UUID) (*userSta
 	if user.ContentIntent.Valid && user.ContentIntent.String != "" {
 		state.intent = user.ContentIntent.String
 	}
-	s.buildExcludedSet(state)
-	state.positivePrefs = s.buildPreferenceWeights(preferences)
-	state.consumedPrefs = s.buildConsumedWeights(state)
-	state.moreLikePrefs, state.lessLikePrefs = s.buildActionAffinityWeights(state)
 	return state, nil
 }
 
@@ -375,116 +371,31 @@ func (s *Service) buildExcludedSet(state *userState) {
 }
 
 func (s *Service) buildPreferenceWeights(preferences []postgres.UserPreference) map[string]float64 {
-	weights := map[string]float64{}
-	for _, pref := range preferences {
-		key := signalKey(pref.PreferenceType, pref.Value)
-		weights[key] += preferenceSignalWeight*float64(pref.Confidence) + float64(pref.ObservationCount)*0.25
-	}
-	return weights
+	return recommendation.BuildPreferenceWeights(preferences)
 }
 
 func (s *Service) buildConsumedWeights(state *userState) map[string]float64 {
-	weights := map[string]float64{}
-	for _, item := range state.watchHistory {
-		profile, ok := state.profiles[uuidFromPgtype(item.UnifiedTitleID)]
-		if !ok {
-			continue
-		}
-		for signal := range profile.signalSet {
-			weights[signal] += consumedSignalWeight
-		}
-	}
-	for _, item := range state.watchlist {
-		profile, ok := state.profiles[uuidFromPgtype(item.UnifiedTitleID)]
-		if !ok {
-			continue
-		}
-		for signal := range profile.signalSet {
-			weights[signal] += consumedSignalWeight / 2
-		}
-	}
-	return weights
+	return recommendation.BuildConsumedWeights(recommendation.BuildState(toRecommendationInput(state)))
 }
 
 func (s *Service) buildActionAffinityWeights(state *userState) (map[string]float64, map[string]float64) {
-	more := map[string]float64{}
-	less := map[string]float64{}
-	for index, action := range state.recentActions {
-		profile, ok := state.profiles[uuidFromPgtype(action.UnifiedTitleID)]
-		if !ok {
-			continue
-		}
-		weight := float64(recentActionLimit-index) / float64(recentActionLimit)
-		target := more
-		scale := recentBoostWeight
-		switch action.ActionType {
-		case ActionMoreLikeThis:
-		case ActionLessLikeThis:
-			target = less
-			scale = recentPenaltyWeight
-		default:
-			continue
-		}
-		for signal := range profile.signalSet {
-			target[signal] += scale * weight
-		}
-	}
-	return more, less
+	return recommendation.BuildActionAffinityWeights(recommendation.BuildState(toRecommendationInput(state)))
 }
 
 func (s *Service) rankPickedForYou(state *userState) []candidateScore {
-	return s.rankCandidates(state, sectionWeights{
-		name:             "picked_for_you",
-		preferSignal:     1.25,
-		preferConsumed:   0.8,
-		preferMoreLike:   1.1,
-		penalizeLessLike: 1.2,
-		intentWeight:     1.0,
-		explorePenalty:   0,
-	})
+	return toDiscoverCandidateScores(recommendation.RankPickedForYou(recommendation.BuildState(toRecommendationInput(state))))
 }
 
 func (s *Service) rankBasedOnTaste(state *userState) []candidateScore {
-	return s.rankCandidates(state, sectionWeights{
-		name:             "based_on_your_taste",
-		preferSignal:     1.05,
-		preferConsumed:   1.2,
-		preferMoreLike:   0.9,
-		penalizeLessLike: 1.25,
-		intentWeight:     0.8,
-		explorePenalty:   0.25,
-	})
+	return toDiscoverCandidateScores(recommendation.RankBasedOnTaste(recommendation.BuildState(toRecommendationInput(state))))
 }
 
 func (s *Service) rankOutsideYourUsual(state *userState) []candidateScore {
-	return s.rankCandidates(state, sectionWeights{
-		name:             "outside_your_usual",
-		preferSignal:     0.65,
-		preferConsumed:   0.45,
-		preferMoreLike:   0.25,
-		penalizeLessLike: 1.1,
-		intentWeight:     0.6,
-		explorePenalty:   -0.9,
-	})
+	return toDiscoverCandidateScores(recommendation.RankOutsideYourUsual(recommendation.BuildState(toRecommendationInput(state))))
 }
 
 func (s *Service) rankPopularNow(state *userState) []candidateScore {
-	ranked := make([]candidateScore, 0, len(state.localTitles))
-	for idx, title := range state.localTitles {
-		id := uuidFromPgtype(title.ID)
-		if !s.isAllowedForFeed(state, id) {
-			continue
-		}
-		matchedSignals := topSignalLabels(state.profiles[id].signalSet, nil, 2)
-		ranked = append(ranked, candidateScore{
-			title:          title,
-			score:          float64(len(state.localTitles)-idx) + float64(localPopularityScore(title))*popularityTieBreak,
-			matchedSignals: matchedSignals,
-			shortRationale: buildPopularRationale(title, matchedSignals),
-			popularityRank: idx,
-		})
-	}
-	return ranked
+	return toDiscoverCandidateScores(recommendation.RankPopularNow(recommendation.BuildState(toRecommendationInput(state))))
 }
 
 type sectionWeights struct {
@@ -498,83 +409,11 @@ type sectionWeights struct {
 }
 
 func (s *Service) rankCandidates(state *userState, weights sectionWeights) []candidateScore {
-	ranked := make([]candidateScore, 0, len(state.localTitles))
-	for idx, title := range state.localTitles {
-		id := uuidFromPgtype(title.ID)
-		if !s.isAllowedForFeed(state, id) {
-			continue
-		}
-		profile := state.profiles[id]
-		matched, signalScore, consumedScore, moreScore, lessScore := scoreSignals(profile.signalSet, state)
-		if len(matched) == 0 && weights.name != "outside_your_usual" {
-			continue
-		}
-		score := signalScore*weights.preferSignal + consumedScore*weights.preferConsumed + moreScore*weights.preferMoreLike - lessScore*weights.penalizeLessLike
-		score += titleIntentBoost(title, state.intent) * weights.intentWeight
-		score -= float64(len(matched)) * weights.explorePenalty
-		score += float64(localPopularityScore(title)) * popularityTieBreak
-		if weights.name == "outside_your_usual" {
-			if len(matched) == 0 {
-				score -= 6
-			}
-			if len(matched) >= 4 {
-				score -= 8
-			}
-		}
-		ranked = append(ranked, candidateScore{
-			title:          title,
-			score:          score,
-			matchedSignals: matched,
-			shortRationale: buildCardRationale(title, matched),
-			popularityRank: idx,
-		})
-	}
-	sort.SliceStable(ranked, func(i, j int) bool {
-		if ranked[i].score == ranked[j].score {
-			return compareTitles(ranked[i].title, ranked[j].title)
-		}
-		return ranked[i].score > ranked[j].score
-	})
-	for i := range ranked {
-		ranked[i].sectionRank = i
-	}
-	return ranked
+	return toDiscoverCandidateScores(recommendation.RankCandidates(recommendation.BuildState(toRecommendationInput(state)), recommendationSectionWeights(weights)))
 }
 
 func scoreSignals(signalSet map[string]struct{}, state *userState) ([]string, float64, float64, float64, float64) {
-	matched := make([]rankedSignal, 0, len(signalSet))
-	var signalScore float64
-	var consumedScore float64
-	var moreScore float64
-	var lessScore float64
-	for signal := range signalSet {
-		base := state.positivePrefs[signal]
-		consumed := state.consumedPrefs[signal]
-		more := state.moreLikePrefs[signal]
-		less := state.lessLikePrefs[signal]
-		if base == 0 && consumed == 0 && more == 0 && less == 0 {
-			continue
-		}
-		signalScore += base
-		consumedScore += consumed
-		moreScore += more
-		lessScore += less
-		matched = append(matched, rankedSignal{key: signal, weight: base + consumed + more - less})
-	}
-	sort.Slice(matched, func(i, j int) bool {
-		if matched[i].weight == matched[j].weight {
-			return matched[i].key < matched[j].key
-		}
-		return matched[i].weight > matched[j].weight
-	})
-	labels := make([]string, 0, minInt(3, len(matched)))
-	for _, item := range matched {
-		if len(labels) == 3 {
-			break
-		}
-		labels = append(labels, displaySignal(item.key))
-	}
-	return labels, signalScore, consumedScore, moreScore, lessScore
+	return recommendation.ScoreSignals(signalSet, recommendation.BuildState(toRecommendationInput(state)))
 }
 
 func (s *Service) isAllowedForFeed(state *userState, id uuid.UUID) bool {
@@ -585,292 +424,161 @@ func (s *Service) isAllowedForFeed(state *userState, id uuid.UUID) bool {
 	if !ok {
 		return false
 	}
-	return titleAllowedForIntent(title.TitleType, state.intent)
+	return recommendation.TitleAllowedForIntent(title.TitleType, state.intent)
 }
 
 func (s *Service) buildSection(sectionID, desiredType, title string, popularPool []candidateScore, used map[uuid.UUID]struct{}, ranked []candidateScore) Section {
-	tentativeUsed := make(map[uuid.UUID]struct{}, len(used)+cardsPerRail)
-	for id := range used {
-		tentativeUsed[id] = struct{}{}
-	}
-	selected := pickCards(ranked, tentativeUsed, cardsPerRail)
-	sectionType := desiredType
-	sectionTitle := title
-	if len(selected) < minimumCardsForPersonalized {
-		selected = pickCards(popularPool, used, cardsPerRail)
-		sectionType = "popular_now"
-		sectionTitle = "Popular now"
-	} else {
-		for _, item := range selected {
-			used[uuidFromPgtype(item.title.ID)] = struct{}{}
-		}
-	}
-	return Section{
-		SectionID:   sectionID,
-		SectionType: sectionType,
-		Title:       sectionTitle,
-		Narration:   buildSectionNarration(sectionType, selected),
-		Cards:       toCards(selected),
-	}
+	section := recommendation.BuildSection(sectionID, desiredType, title, toRecommendationCandidateScores(popularPool), used, toRecommendationCandidateScores(ranked))
+	return toDiscoverSection(section)
 }
 
 func pickCards(ranked []candidateScore, used map[uuid.UUID]struct{}, limit int) []candidateScore {
-	selected := make([]candidateScore, 0, limit)
-	for _, item := range ranked {
-		id := uuidFromPgtype(item.title.ID)
-		if _, exists := used[id]; exists {
-			continue
-		}
-		used[id] = struct{}{}
-		selected = append(selected, item)
-		if len(selected) == limit {
-			break
-		}
-	}
-	return selected
+	return toDiscoverCandidateScores(recommendation.PickCards(toRecommendationCandidateScores(ranked), used, limit))
 }
 
 func toCards(selected []candidateScore) []Card {
-	cards := make([]Card, 0, len(selected))
-	for _, item := range selected {
-		year := 0
-		if item.title.Year.Valid {
-			year = int(item.title.Year.Int32)
-		}
-		posterURL := ""
-		if item.title.PosterUrl.Valid {
-			posterURL = item.title.PosterUrl.String
-		}
-		cards = append(cards, Card{
-			UnifiedTitleID:   uuidFromPgtype(item.title.ID).String(),
-			TitleType:        item.title.TitleType,
-			CanonicalName:    item.title.CanonicalName,
-			PosterURL:        posterURL,
-			Year:             year,
-			ShortRationale:   item.shortRationale,
-			MatchedSignals:   append([]string(nil), item.matchedSignals...),
-			AvailableActions: append([]string(nil), defaultActions...),
-		})
-	}
-	return cards
+	return toDiscoverCards(recommendation.ToCards(toRecommendationCandidateScores(selected)))
 }
 
 func buildSectionNarration(sectionType string, selected []candidateScore) string {
-	signals := collectTopSectionSignals(selected, 2)
-	signalText := joinNatural(signals)
-	switch sectionType {
-	case "picked_for_you":
-		if signalText == "" {
-			return "A deterministic first pass built from your strongest local Milo taste signals."
-		}
-		return fmt.Sprintf("A deterministic first pass leaning into %s from your local Milo history.", signalText)
-	case "based_on_your_taste":
-		if signalText == "" {
-			return "These picks mirror patterns from the genres, themes, and titles you already reinforce in Milo."
-		}
-		return fmt.Sprintf("These picks stay close to the patterns you reinforce most, especially %s.", signalText)
-	case "outside_your_usual":
-		if signalText == "" {
-			return "A controlled stretch section that stays adjacent to your profile without repeating the same lane."
-		}
-		return fmt.Sprintf("A controlled stretch section with lighter overlap through %s.", signalText)
-	default:
-		if signalText == "" {
-			return "Best-effort local picks from Milo's current catalog."
-		}
-		return fmt.Sprintf("Best-effort local picks with recent local strength around %s.", signalText)
-	}
+	return recommendation.BuildSectionNarration(sectionType, toRecommendationCandidateScores(selected))
 }
 
 func buildCardRationale(title postgres.UnifiedTitle, matchedSignals []string) string {
-	parts := make([]string, 0, 2)
-	if len(matchedSignals) > 0 {
-		parts = append(parts, fmt.Sprintf("Matches your %s signals", joinNatural(matchedSignals[:minInt(2, len(matchedSignals))])))
-	}
-	if len(title.Genres) > 0 {
-		parts = append(parts, fmt.Sprintf("with %s", joinNatural(normalizeValues(title.Genres[:minInt(2, len(title.Genres))]))))
-	} else if len(title.Themes) > 0 {
-		parts = append(parts, fmt.Sprintf("with %s themes", joinNatural(normalizeValues(title.Themes[:minInt(2, len(title.Themes))]))))
-	}
-	if len(parts) == 0 {
-		return fmt.Sprintf("A deterministic local pick from Milo's %s catalog.", readableTitleType(title.TitleType))
-	}
-	return strings.TrimSuffix(strings.Join(parts, " "), ".") + "."
+	return recommendation.BuildCardRationale(title, matchedSignals)
 }
 
 func buildPopularRationale(title postgres.UnifiedTitle, matchedSignals []string) string {
-	if len(matchedSignals) > 0 {
-		return fmt.Sprintf("Popular in Milo's local %s pool, with nearby signals like %s.", readableTitleType(title.TitleType), joinNatural(matchedSignals))
-	}
-	return fmt.Sprintf("Popular in Milo's local %s pool and kept as a deterministic fallback.", readableTitleType(title.TitleType))
+	return recommendation.BuildPopularRationale(title, matchedSignals)
 }
 
 func collectTopSectionSignals(selected []candidateScore, limit int) []string {
-	counts := map[string]int{}
-	for _, item := range selected {
-		for _, signal := range item.matchedSignals {
-			counts[signal]++
-		}
-	}
-	type pair struct {
-		label string
-		count int
-	}
-	pairs := make([]pair, 0, len(counts))
-	for label, count := range counts {
-		pairs = append(pairs, pair{label: label, count: count})
-	}
-	sort.Slice(pairs, func(i, j int) bool {
-		if pairs[i].count == pairs[j].count {
-			return pairs[i].label < pairs[j].label
-		}
-		return pairs[i].count > pairs[j].count
-	})
-	result := make([]string, 0, minInt(limit, len(pairs)))
-	for _, item := range pairs {
-		if len(result) == limit {
-			break
-		}
-		result = append(result, item.label)
-	}
-	return result
+	return recommendation.CollectTopSectionSignals(toRecommendationCandidateScores(selected), limit)
 }
 
 func topSignalLabels(signalSet map[string]struct{}, weights map[string]float64, limit int) []string {
-	type pair struct {
-		key    string
-		weight float64
-	}
-	pairs := make([]pair, 0, len(signalSet))
-	for signal := range signalSet {
-		weight := 0.0
-		if weights != nil {
-			weight = weights[signal]
-		}
-		pairs = append(pairs, pair{key: signal, weight: weight})
-	}
-	sort.Slice(pairs, func(i, j int) bool {
-		if pairs[i].weight == pairs[j].weight {
-			return pairs[i].key < pairs[j].key
-		}
-		return pairs[i].weight > pairs[j].weight
-	})
-	labels := make([]string, 0, minInt(limit, len(pairs)))
-	for _, item := range pairs {
-		if len(labels) == limit {
-			break
-		}
-		labels = append(labels, displaySignal(item.key))
-	}
-	return labels
+	return recommendation.TopSignalLabels(signalSet, weights, limit)
 }
 
 func makeTitleSignals(title postgres.UnifiedTitle) map[string]struct{} {
-	signals := map[string]struct{}{
-		signalKey("title_type", title.TitleType): {},
-	}
-	for _, genre := range title.Genres {
-		signals[signalKey("genre", genre)] = struct{}{}
-	}
-	for _, theme := range title.Themes {
-		signals[signalKey("theme", theme)] = struct{}{}
-	}
-	return signals
+	return recommendation.MakeTitleSignals(title)
 }
 
 func signalKey(kind, value string) string {
-	return strings.ToLower(strings.TrimSpace(kind)) + ":" + strings.ToLower(strings.TrimSpace(value))
+	return recommendation.SignalKey(kind, value)
 }
 
 func displaySignal(signal string) string {
-	parts := strings.SplitN(signal, ":", 2)
-	if len(parts) != 2 {
-		return signal
-	}
-	value := strings.ReplaceAll(parts[1], "_", " ")
-	value = strings.ReplaceAll(value, "-", " ")
-	value = strings.TrimSpace(value)
-	return value
+	return recommendation.DisplaySignal(signal)
 }
 
 func joinNatural(items []string) string {
-	switch len(items) {
-	case 0:
-		return ""
-	case 1:
-		return items[0]
-	case 2:
-		return items[0] + " and " + items[1]
-	default:
-		return strings.Join(items[:len(items)-1], ", ") + ", and " + items[len(items)-1]
-	}
+	return recommendation.JoinNatural(items)
 }
 
 func normalizeValues(values []string) []string {
-	out := make([]string, 0, len(values))
-	for _, value := range values {
-		out = append(out, displaySignal("v:"+value))
+	return recommendation.NormalizeValues(values)
+}
+
+func readableTitleType(titleType string) string {
+	return recommendation.ReadableTitleType(titleType)
+}
+
+func compareTitles(left, right postgres.UnifiedTitle) bool {
+	return recommendation.CompareTitles(left, right)
+}
+
+func localPopularityScore(title postgres.UnifiedTitle) int64 {
+	return recommendation.LocalPopularityScore(title)
+}
+
+func titleAllowedForIntent(titleType, intent string) bool {
+	return recommendation.TitleAllowedForIntent(titleType, intent)
+}
+
+func titleIntentBoost(title postgres.UnifiedTitle, intent string) float64 {
+	return recommendation.TitleIntentBoost(title, intent)
+}
+
+func toRecommendationInput(state *userState) recommendation.Input {
+	return recommendation.Input{
+		User:          state.user,
+		Preferences:   state.preferences,
+		WatchHistory:  state.watchHistory,
+		Watchlist:     state.watchlist,
+		Blocked:       state.blocked,
+		Hidden:        state.hidden,
+		RecentActions: state.recentActions,
+		LocalTitles:   state.localTitles,
+	}
+}
+
+func toRecommendationCandidateScores(items []candidateScore) []recommendation.CandidateScore {
+	out := make([]recommendation.CandidateScore, 0, len(items))
+	for _, item := range items {
+		out = append(out, recommendation.CandidateScore{
+			Title:          item.title,
+			Score:          item.score,
+			MatchedSignals: append([]string(nil), item.matchedSignals...),
+			ShortRationale: item.shortRationale,
+			PopularityRank: item.popularityRank,
+			SectionRank:    item.sectionRank,
+		})
 	}
 	return out
 }
 
-func readableTitleType(titleType string) string {
-	switch titleType {
-	case "anime":
-		return "anime"
-	case "series":
-		return "series"
-	default:
-		return "movie"
+func toDiscoverCandidateScores(items []recommendation.CandidateScore) []candidateScore {
+	out := make([]candidateScore, 0, len(items))
+	for _, item := range items {
+		out = append(out, candidateScore{
+			title:          item.Title,
+			score:          item.Score,
+			matchedSignals: append([]string(nil), item.MatchedSignals...),
+			shortRationale: item.ShortRationale,
+			popularityRank: item.PopularityRank,
+			sectionRank:    item.SectionRank,
+		})
+	}
+	return out
+}
+
+func toDiscoverCards(items []recommendation.Card) []Card {
+	out := make([]Card, 0, len(items))
+	for _, item := range items {
+		out = append(out, Card{
+			UnifiedTitleID:   item.UnifiedTitleID,
+			TitleType:        item.TitleType,
+			CanonicalName:    item.CanonicalName,
+			PosterURL:        item.PosterURL,
+			Year:             item.Year,
+			ShortRationale:   item.ShortRationale,
+			MatchedSignals:   append([]string(nil), item.MatchedSignals...),
+			AvailableActions: append([]string(nil), item.AvailableActions...),
+		})
+	}
+	return out
+}
+
+func toDiscoverSection(item recommendation.Section) Section {
+	return Section{
+		SectionID:   item.SectionID,
+		SectionType: item.SectionType,
+		Title:       item.Title,
+		Narration:   item.Narration,
+		Cards:       toDiscoverCards(item.Cards),
 	}
 }
 
-func compareTitles(left, right postgres.UnifiedTitle) bool {
-	if left.CreatedAt.Time.Equal(right.CreatedAt.Time) {
-		if left.CanonicalName == right.CanonicalName {
-			return uuidFromPgtype(left.ID).String() < uuidFromPgtype(right.ID).String()
-		}
-		return left.CanonicalName < right.CanonicalName
-	}
-	return left.CreatedAt.Time.After(right.CreatedAt.Time)
-}
-
-func localPopularityScore(title postgres.UnifiedTitle) int64 {
-	return title.CreatedAt.Time.Unix()
-}
-
-func titleAllowedForIntent(titleType, intent string) bool {
-	switch intent {
-	case string(onboarding.ContentIntentAnimeOnly):
-		return titleType == "anime"
-	case string(onboarding.ContentIntentWesternOnly):
-		return titleType == "movie" || titleType == "series"
-	default:
-		return titleType == "anime" || titleType == "movie" || titleType == "series"
-	}
-}
-
-func titleIntentBoost(title postgres.UnifiedTitle, intent string) float64 {
-	if !titleAllowedForIntent(title.TitleType, intent) {
-		return -1000
-	}
-	switch intent {
-	case string(onboarding.ContentIntentAnimeOnly):
-		return 12
-	case string(onboarding.ContentIntentWesternOnly):
-		if title.TitleType == "movie" || title.TitleType == "series" {
-			return 10
-		}
-		return -1000
-	default:
-		switch title.TitleType {
-		case "anime":
-			return 4
-		case "series":
-			return 3
-		default:
-			return 2
-		}
+func recommendationSectionWeights(weights sectionWeights) recommendation.SectionWeights {
+	return recommendation.SectionWeights{
+		Name:             weights.name,
+		PreferSignal:     weights.preferSignal,
+		PreferConsumed:   weights.preferConsumed,
+		PreferMoreLike:   weights.preferMoreLike,
+		PenalizeLessLike: weights.penalizeLessLike,
+		IntentWeight:     weights.intentWeight,
+		ExplorePenalty:   weights.explorePenalty,
 	}
 }
 
