@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/providers.dart';
+import '../../discover/data/discover_models.dart';
 import '../data/chat_api_repository.dart';
 import '../models/chat_models.dart';
 
@@ -150,6 +151,98 @@ class ChatController extends StateNotifier<ChatState> {
       );
     }).toList();
     state = state.copyWith(messages: updated);
+  }
+
+  void recordRecommendationAction({
+    required ChatRecommendationContent target,
+    required String actionType,
+  }) {
+    if (!mounted || target.actedActions.contains(actionType)) return;
+
+    final updatedTarget = target.copyWith(
+      actedActions: [...target.actedActions, actionType],
+    );
+    _replaceRecommendationContentInStreamingBuffer(target, updatedTarget);
+
+    var replaced = false;
+    final updatedMessages = state.messages.map((message) {
+      if (replaced) return message;
+
+      final updatedContents = message.contents.map((content) {
+        if (!replaced &&
+            content is ChatRecommendationContent &&
+            _sameRecommendationContent(content, target)) {
+          replaced = true;
+          return updatedTarget;
+        }
+        return content;
+      }).toList();
+
+      if (!replaced) return message;
+      return ChatMessage(
+        id: message.id,
+        role: message.role,
+        createdAt: message.createdAt,
+        contents: updatedContents,
+      );
+    }).toList();
+
+    if (!replaced) return;
+
+    state = state.copyWith(
+      messages: [
+        ...updatedMessages,
+        ChatMessage(
+          id: 'assistant-action-${DateTime.now().microsecondsSinceEpoch}',
+          role: ChatMessageRole.assistant,
+          createdAt: DateTime.now(),
+          contents: [ChatTextContent(_actionConfirmation(target, actionType))],
+        ),
+      ],
+    );
+  }
+
+  void _replaceRecommendationContentInStreamingBuffer(
+    ChatRecommendationContent target,
+    ChatRecommendationContent replacement,
+  ) {
+    final index = _assistantRecommendationCards.indexWhere(
+      (content) => _sameRecommendationContent(content, target),
+    );
+    if (index == -1) return;
+    _assistantRecommendationCards[index] = replacement;
+  }
+
+  bool _sameRecommendationContent(
+    ChatRecommendationContent current,
+    ChatRecommendationContent target,
+  ) {
+    return current.card.unifiedTitleId == target.card.unifiedTitleId &&
+        current.feedId == target.feedId &&
+        current.sectionId == target.sectionId;
+  }
+
+  String _actionConfirmation(
+    ChatRecommendationContent target,
+    String actionType,
+  ) {
+    final title = target.card.canonicalName;
+    switch (actionType) {
+      case DiscoverActionTypes.addToWatchlist:
+        return 'Added $title to your watchlist.';
+      case DiscoverActionTypes.markWatched:
+        return 'Marked $title as watched.';
+      case DiscoverActionTypes.hide:
+        return 'Hidden $title from future recommendations.';
+      case DiscoverActionTypes.blockTitle:
+        return 'Blocked $title from future recommendations.';
+      case DiscoverActionTypes.moreLikeThis:
+        return 'I’ll show more like $title.';
+      case DiscoverActionTypes.lessLikeThis:
+        return 'I’ll show fewer like $title.';
+      default:
+        return 'Saved your feedback for $title.';
+    }
   }
 
   @override

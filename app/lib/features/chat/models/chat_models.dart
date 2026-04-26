@@ -39,12 +39,30 @@ class ChatRecommendationContent extends ChatMessageContent {
     this.feedId,
     this.sectionId,
     this.sectionNarration,
+    this.actedActions = const [],
   });
 
   final ChatRecommendationCard card;
   final String? feedId;
   final String? sectionId;
   final String? sectionNarration;
+  final List<String> actedActions;
+
+  ChatRecommendationContent copyWith({
+    ChatRecommendationCard? card,
+    String? feedId,
+    String? sectionId,
+    String? sectionNarration,
+    List<String>? actedActions,
+  }) {
+    return ChatRecommendationContent(
+      card: card ?? this.card,
+      feedId: feedId ?? this.feedId,
+      sectionId: sectionId ?? this.sectionId,
+      sectionNarration: sectionNarration ?? this.sectionNarration,
+      actedActions: actedActions ?? this.actedActions,
+    );
+  }
 }
 
 class ChatGraphSnippetContent extends ChatMessageContent {
