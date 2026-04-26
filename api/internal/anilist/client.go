@@ -20,17 +20,17 @@ const (
 	retryBaseDelay  = 500 * time.Millisecond
 )
 
-// Client implements AniListClient for the AniList GraphQL API
+// Client implements AniListClient for the AniList GraphQL API.
 type Client struct {
 	endpoint   string
 	httpClient *http.Client
 	logger     *logging.Logger
 }
 
-// Ensure Client implements AniListClient
+// Ensure Client implements AniListClient.
 var _ AniListClient = (*Client)(nil)
 
-// NewClient creates a new AniList API client
+// NewClient creates a new AniList API client.
 func NewClient(logger *logging.Logger) *Client {
 	return &Client{
 		endpoint: defaultEndpoint,
@@ -41,13 +41,30 @@ func NewClient(logger *logging.Logger) *Client {
 	}
 }
 
-// graphqlRequest represents a GraphQL request body
+// graphqlRequest represents a GraphQL request body.
 type graphqlRequest struct {
 	Query     string                 `json:"query"`
 	Variables map[string]interface{} `json:"variables,omitempty"`
 }
 
-// doQuery executes a GraphQL query
+func decodeGraphQLValue[T any](value any) (*T, error) {
+	if value == nil {
+		return nil, nil
+	}
+
+	payload, err := json.Marshal(value)
+	if err != nil {
+		return nil, fmt.Errorf("failed to marshal GraphQL value: %w", err)
+	}
+
+	var out T
+	if err := json.Unmarshal(payload, &out); err != nil {
+		return nil, fmt.Errorf("failed to unmarshal GraphQL value: %w", err)
+	}
+	return &out, nil
+}
+
+// doQuery executes a GraphQL query.
 func (c *Client) doQuery(ctx context.Context, query string, variables map[string]interface{}) (*GraphQLResponse, error) {
 	reqBody := graphqlRequest{
 		Query:     query,
@@ -182,39 +199,141 @@ func valueOrDash(v string) string {
 	return v
 }
 
-// GetAnimeByID fetches anime metadata by AniList ID
-func (c *Client) GetAnimeByID(ctx context.Context, id int) (*Media, error) {
-	c.logger.Debug("Fetching anime by ID", "id", id)
+func normalizePageParams(page, perPage int) (int, int) {
+	if page < 1 {
+		page = 1
+	}
+	if perPage < 1 || perPage > 50 {
+		perPage = 20
+	}
+	return page, perPage
+}
 
-	resp, err := c.doQuery(ctx, mediaByIDQuery, map[string]interface{}{
-		"id": id,
+func normalizeMediaType(mediaType string) string {
+	if mediaType == "" {
+		return MediaTypeAnime
+	}
+	return mediaType
+}
+
+func normalizeBrowseKind(kind string) string {
+	if kind == "" {
+		return BrowsePopular
+	}
+	return kind
+}
+
+// GetAnimeByID fetches anime metadata by AniList ID.
+func (c *Client) GetAnimeByID(ctx context.Context, id int) (*Media, error) {
+	return c.GetMedia(ctx, MediaRequest{Type: MediaTypeAnime, ID: &id})
+}
+
+// SearchAnime searches for anime by query string.
+func (c *Client) SearchAnime(ctx context.Context, query string, page, perPage int) (*Page, error) {
+	return c.SearchMedia(ctx, MediaSearchRequest{Type: MediaTypeAnime, Query: query, Page: page, PerPage: perPage, Sort: []string{"POPULARITY_DESC"}})
+}
+
+// GetPopularAnime fetches popular anime.
+func (c *Client) GetPopularAnime(ctx context.Context, page, perPage int) (*Page, error) {
+	return c.BrowseMedia(ctx, BrowseRequest{Type: MediaTypeAnime, Kind: BrowsePopular, Page: page, PerPage: perPage, Sort: []string{"POPULARITY_DESC"}})
+}
+
+// GetSeasonalAnime fetches anime for a specific season.
+func (c *Client) GetSeasonalAnime(ctx context.Context, year int, season string, page, perPage int) (*Page, error) {
+	return c.BrowseMedia(ctx, BrowseRequest{Type: MediaTypeAnime, Kind: BrowseSeasonal, SeasonYear: &year, Season: season, Page: page, PerPage: perPage, Sort: []string{"POPULARITY_DESC"}})
+}
+
+// GetTrendingAnime fetches currently trending anime.
+func (c *Client) GetTrendingAnime(ctx context.Context, page, perPage int) (*Page, error) {
+	return c.BrowseMedia(ctx, BrowseRequest{Type: MediaTypeAnime, Kind: BrowseTrending, Page: page, PerPage: perPage, Sort: []string{"TRENDING_DESC"}})
+}
+
+// SearchMedia searches for AniList media.
+func (c *Client) SearchMedia(ctx context.Context, req MediaSearchRequest) (*Page, error) {
+	req.Page, req.PerPage = normalizePageParams(req.Page, req.PerPage)
+	req.Type = normalizeMediaType(req.Type)
+	if len(req.Sort) == 0 {
+		req.Sort = []string{"POPULARITY_DESC"}
+	}
+
+	resp, err := c.doQuery(ctx, searchMediaQuery, map[string]interface{}{
+		"type":           req.Type,
+		"query":          req.Query,
+		"page":           req.Page,
+		"perPage":        req.PerPage,
+		"format":         req.Format,
+		"status":         req.Status,
+		"season":         req.Season,
+		"seasonYear":     req.SeasonYear,
+		"genres":         req.Genres,
+		"excludedGenres": req.ExcludedGenres,
+		"tags":           req.Tags,
+		"sort":           req.Sort,
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	if resp.Data == nil || resp.Data.Page == nil {
+		return &Page{}, nil
+	}
+	return resp.Data.Page, nil
+}
+
+// GetMedia fetches a single media entry by AniList or MAL ID.
+func (c *Client) GetMedia(ctx context.Context, req MediaRequest) (*Media, error) {
+	req.Type = normalizeMediaType(req.Type)
+	if req.ID == nil && req.IDMal == nil {
+		return nil, fmt.Errorf("media request requires id or idMal")
+	}
+
+	resp, err := c.doQuery(ctx, mediaDetailQuery, map[string]interface{}{
+		"type":  req.Type,
+		"id":    req.ID,
+		"idMal": req.IDMal,
 	})
 	if err != nil {
 		return nil, err
 	}
 
 	if resp.Data == nil || resp.Data.Media == nil {
-		return nil, fmt.Errorf("anime not found with ID %d", id)
+		return nil, fmt.Errorf("media not found")
 	}
-
 	return resp.Data.Media, nil
 }
 
-// SearchAnime searches for anime by query string
-func (c *Client) SearchAnime(ctx context.Context, query string, page, perPage int) (*Page, error) {
-	c.logger.Debug("Searching anime", "query", query, "page", page)
+// BrowseMedia fetches broad browse results.
+func (c *Client) BrowseMedia(ctx context.Context, req BrowseRequest) (*Page, error) {
+	req.Page, req.PerPage = normalizePageParams(req.Page, req.PerPage)
+	req.Type = normalizeMediaType(req.Type)
+	req.Kind = normalizeBrowseKind(req.Kind)
 
-	if page < 1 {
-		page = 1
+	if len(req.Sort) == 0 {
+		switch req.Kind {
+		case BrowseTrending:
+			req.Sort = []string{"TRENDING_DESC"}
+		case BrowseTopRated:
+			req.Sort = []string{"SCORE_DESC"}
+		default:
+			req.Sort = []string{"POPULARITY_DESC"}
+		}
 	}
-	if perPage < 1 || perPage > 50 {
-		perPage = 20
+	if req.Kind == BrowseUpcoming && req.Status == "" {
+		req.Status = StatusNotYetReleased
 	}
 
-	resp, err := c.doQuery(ctx, searchAnimeQuery, map[string]interface{}{
-		"search":  query,
-		"page":    page,
-		"perPage": perPage,
+	resp, err := c.doQuery(ctx, browseMediaQuery, map[string]interface{}{
+		"type":           req.Type,
+		"page":           req.Page,
+		"perPage":        req.PerPage,
+		"format":         req.Format,
+		"status":         req.Status,
+		"season":         req.Season,
+		"seasonYear":     req.SeasonYear,
+		"genres":         req.Genres,
+		"excludedGenres": req.ExcludedGenres,
+		"tags":           req.Tags,
+		"sort":           req.Sort,
 	})
 	if err != nil {
 		return nil, err
@@ -223,86 +342,139 @@ func (c *Client) SearchAnime(ctx context.Context, query string, page, perPage in
 	if resp.Data == nil || resp.Data.Page == nil {
 		return &Page{}, nil
 	}
-
 	return resp.Data.Page, nil
 }
 
-// GetPopularAnime fetches popular anime
-func (c *Client) GetPopularAnime(ctx context.Context, page, perPage int) (*Page, error) {
-	c.logger.Debug("Fetching popular anime", "page", page)
+// SearchCharacters searches AniList characters.
+func (c *Client) SearchCharacters(ctx context.Context, req CharacterSearchRequest) (*Page, error) {
+	req.Page, req.PerPage = normalizePageParams(req.Page, req.PerPage)
 
-	if page < 1 {
-		page = 1
-	}
-	if perPage < 1 || perPage > 50 {
-		perPage = 20
-	}
-
-	resp, err := c.doQuery(ctx, popularAnimeQuery, map[string]interface{}{
-		"page":    page,
-		"perPage": perPage,
+	resp, err := c.doQuery(ctx, searchCharactersQuery, map[string]interface{}{
+		"query":   req.Query,
+		"page":    req.Page,
+		"perPage": req.PerPage,
 	})
 	if err != nil {
 		return nil, err
 	}
-
 	if resp.Data == nil || resp.Data.Page == nil {
 		return &Page{}, nil
 	}
-
 	return resp.Data.Page, nil
 }
 
-// GetSeasonalAnime fetches anime for a specific season
-func (c *Client) GetSeasonalAnime(ctx context.Context, year int, season string, page, perPage int) (*Page, error) {
-	c.logger.Debug("Fetching seasonal anime", "year", year, "season", season, "page", page)
-
-	if page < 1 {
-		page = 1
-	}
-	if perPage < 1 || perPage > 50 {
-		perPage = 20
+// GetCharacter fetches a single character by ID.
+func (c *Client) GetCharacter(ctx context.Context, req CharacterRequest) (*Character, error) {
+	if req.ID <= 0 {
+		return nil, fmt.Errorf("character id is required")
 	}
 
-	resp, err := c.doQuery(ctx, seasonalAnimeQuery, map[string]interface{}{
-		"season":     season,
-		"seasonYear": year,
-		"page":       page,
-		"perPage":    perPage,
+	resp, err := c.doQuery(ctx, characterDetailQuery, map[string]interface{}{
+		"id": req.ID,
 	})
 	if err != nil {
 		return nil, err
 	}
+	if resp.Data == nil || resp.Data.Character == nil {
+		return nil, fmt.Errorf("character not found")
+	}
+	return resp.Data.Character, nil
+}
 
+// SearchStaff searches AniList staff.
+func (c *Client) SearchStaff(ctx context.Context, req StaffSearchRequest) (*Page, error) {
+	req.Page, req.PerPage = normalizePageParams(req.Page, req.PerPage)
+
+	resp, err := c.doQuery(ctx, searchStaffQuery, map[string]interface{}{
+		"query":   req.Query,
+		"page":    req.Page,
+		"perPage": req.PerPage,
+	})
+	if err != nil {
+		return nil, err
+	}
 	if resp.Data == nil || resp.Data.Page == nil {
 		return &Page{}, nil
 	}
-
 	return resp.Data.Page, nil
 }
 
-// GetTrendingAnime fetches currently trending anime
-func (c *Client) GetTrendingAnime(ctx context.Context, page, perPage int) (*Page, error) {
-	c.logger.Debug("Fetching trending anime", "page", page)
-
-	if page < 1 {
-		page = 1
-	}
-	if perPage < 1 || perPage > 50 {
-		perPage = 20
+// GetStaff fetches a single staff member by ID.
+func (c *Client) GetStaff(ctx context.Context, req StaffRequest) (*Staff, error) {
+	if req.ID <= 0 {
+		return nil, fmt.Errorf("staff id is required")
 	}
 
-	resp, err := c.doQuery(ctx, trendingAnimeQuery, map[string]interface{}{
-		"page":    page,
-		"perPage": perPage,
+	resp, err := c.doQuery(ctx, staffDetailQuery, map[string]interface{}{
+		"id": req.ID,
 	})
 	if err != nil {
 		return nil, err
 	}
+	if resp.Data == nil || resp.Data.Staff == nil {
+		return nil, fmt.Errorf("staff not found")
+	}
+	return resp.Data.Staff, nil
+}
 
+// SearchStudios searches AniList studios.
+func (c *Client) SearchStudios(ctx context.Context, req StudioSearchRequest) (*Page, error) {
+	req.Page, req.PerPage = normalizePageParams(req.Page, req.PerPage)
+
+	resp, err := c.doQuery(ctx, searchStudiosQuery, map[string]interface{}{
+		"query":   req.Query,
+		"page":    req.Page,
+		"perPage": req.PerPage,
+	})
+	if err != nil {
+		return nil, err
+	}
 	if resp.Data == nil || resp.Data.Page == nil {
 		return &Page{}, nil
 	}
+	return resp.Data.Page, nil
+}
 
+// GetStudio fetches a single studio by ID.
+func (c *Client) GetStudio(ctx context.Context, req StudioRequest) (*Studio, error) {
+	if req.ID <= 0 {
+		return nil, fmt.Errorf("studio id is required")
+	}
+
+	resp, err := c.doQuery(ctx, studioDetailQuery, map[string]interface{}{
+		"id": req.ID,
+	})
+	if err != nil {
+		return nil, err
+	}
+	if resp.Data == nil || resp.Data.Studio == nil {
+		return nil, fmt.Errorf("studio not found")
+	}
+	return resp.Data.Studio, nil
+}
+
+// GetPublicUserList fetches a public user's media list snapshot.
+func (c *Client) GetPublicUserList(ctx context.Context, req PublicUserListRequest) (*Page, error) {
+	if req.Username == "" && req.UserID == nil {
+		return nil, fmt.Errorf("public user list requires username or userId")
+	}
+	if req.Limit < 1 || req.Limit > 50 {
+		req.Limit = 20
+	}
+
+	resp, err := c.doQuery(ctx, publicUserListQuery, map[string]interface{}{
+		"username": req.Username,
+		"userId":   req.UserID,
+		"type":     normalizeMediaType(req.Type),
+		"status":   req.Status,
+		"page":     1,
+		"perPage":  req.Limit,
+	})
+	if err != nil {
+		return nil, err
+	}
+	if resp.Data == nil || resp.Data.Page == nil {
+		return &Page{}, nil
+	}
 	return resp.Data.Page, nil
 }

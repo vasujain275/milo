@@ -78,6 +78,36 @@ func (f *posterFeedAniListClient) GetSeasonalAnime(context.Context, int, string,
 func (f *posterFeedAniListClient) GetTrendingAnime(context.Context, int, int) (*anilist.Page, error) {
 	return f.trending, nil
 }
+func (f *posterFeedAniListClient) SearchMedia(context.Context, anilist.MediaSearchRequest) (*anilist.Page, error) {
+	return nil, nil
+}
+func (f *posterFeedAniListClient) GetMedia(context.Context, anilist.MediaRequest) (*anilist.Media, error) {
+	return nil, nil
+}
+func (f *posterFeedAniListClient) BrowseMedia(context.Context, anilist.BrowseRequest) (*anilist.Page, error) {
+	return nil, nil
+}
+func (f *posterFeedAniListClient) SearchCharacters(context.Context, anilist.CharacterSearchRequest) (*anilist.Page, error) {
+	return nil, nil
+}
+func (f *posterFeedAniListClient) GetCharacter(context.Context, anilist.CharacterRequest) (*anilist.Character, error) {
+	return nil, nil
+}
+func (f *posterFeedAniListClient) SearchStaff(context.Context, anilist.StaffSearchRequest) (*anilist.Page, error) {
+	return nil, nil
+}
+func (f *posterFeedAniListClient) GetStaff(context.Context, anilist.StaffRequest) (*anilist.Staff, error) {
+	return nil, nil
+}
+func (f *posterFeedAniListClient) SearchStudios(context.Context, anilist.StudioSearchRequest) (*anilist.Page, error) {
+	return nil, nil
+}
+func (f *posterFeedAniListClient) GetStudio(context.Context, anilist.StudioRequest) (*anilist.Studio, error) {
+	return nil, nil
+}
+func (f *posterFeedAniListClient) GetPublicUserList(context.Context, anilist.PublicUserListRequest) (*anilist.Page, error) {
+	return nil, nil
+}
 
 func TestGetPosterFeedMixedDedupesAndCapsLimit(t *testing.T) {
 	service := &Service{

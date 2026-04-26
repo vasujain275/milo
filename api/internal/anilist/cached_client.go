@@ -55,19 +55,102 @@ type animeListRequestParams struct {
 	AdultPolicy string `json:"adult_policy"`
 }
 
-func normalizePageParams(page, perPage int) (int, int) {
-	if page < 1 {
-		page = 1
+type mediaSearchRequestParams struct {
+	Type           string   `json:"type"`
+	Query          string   `json:"query,omitempty"`
+	Page           int      `json:"page"`
+	PerPage        int      `json:"per_page"`
+	Format         string   `json:"format,omitempty"`
+	Status         string   `json:"status,omitempty"`
+	Season         string   `json:"season,omitempty"`
+	SeasonYear     *int     `json:"season_year,omitempty"`
+	Genres         []string `json:"genres,omitempty"`
+	ExcludedGenres []string `json:"excluded_genres,omitempty"`
+	Tags           []string `json:"tags,omitempty"`
+	Sort           []string `json:"sort,omitempty"`
+	AdultPolicy    string   `json:"adult_policy"`
+}
+
+type mediaRequestParams struct {
+	Type        string `json:"type"`
+	ID          *int   `json:"id,omitempty"`
+	IDMal       *int   `json:"idMal,omitempty"`
+	AdultPolicy string `json:"adult_policy"`
+}
+
+type browseRequestParams struct {
+	Type           string   `json:"type"`
+	Kind           string   `json:"kind"`
+	Page           int      `json:"page"`
+	PerPage        int      `json:"per_page"`
+	Season         string   `json:"season,omitempty"`
+	SeasonYear     *int     `json:"season_year,omitempty"`
+	Format         string   `json:"format,omitempty"`
+	Status         string   `json:"status,omitempty"`
+	Genres         []string `json:"genres,omitempty"`
+	ExcludedGenres []string `json:"excluded_genres,omitempty"`
+	Tags           []string `json:"tags,omitempty"`
+	Sort           []string `json:"sort,omitempty"`
+	AdultPolicy    string   `json:"adult_policy"`
+}
+
+type characterSearchRequestParams struct {
+	Query   string `json:"query,omitempty"`
+	Page    int    `json:"page"`
+	PerPage int    `json:"per_page"`
+}
+
+type characterRequestParams struct {
+	ID int `json:"id"`
+}
+
+type staffSearchRequestParams struct {
+	Query   string `json:"query,omitempty"`
+	Page    int    `json:"page"`
+	PerPage int    `json:"per_page"`
+}
+
+type staffRequestParams struct {
+	ID int `json:"id"`
+}
+
+type studioSearchRequestParams struct {
+	Query   string `json:"query,omitempty"`
+	Page    int    `json:"page"`
+	PerPage int    `json:"per_page"`
+}
+
+type studioRequestParams struct {
+	ID int `json:"id"`
+}
+
+type publicUserListRequestParams struct {
+	Username string `json:"username,omitempty"`
+	UserID   *int   `json:"user_id,omitempty"`
+	Type     string `json:"type"`
+	Status   string `json:"status,omitempty"`
+	Limit    int    `json:"limit"`
+}
+
+func normalizeLimit(limit int) int {
+	if limit < 1 || limit > 50 {
+		return 20
 	}
-	if perPage < 1 || perPage > 50 {
-		perPage = 20
+	return limit
+}
+
+func (cc *CachedClient) cached(ctx context.Context, req providercache.Request, fetch func(context.Context) (any, error), target any) error {
+	raw, err := cc.cache.GetOrFetch(ctx, req, fetch)
+	if err != nil {
+		return err
 	}
-	return page, perPage
+	return json.Unmarshal(raw, target)
 }
 
 // GetAnimeByID fetches anime metadata by AniList ID with provider cache lookup.
 func (cc *CachedClient) GetAnimeByID(ctx context.Context, id int) (*Media, error) {
-	raw, err := cc.cache.GetOrFetch(ctx, providercache.Request{
+	var media Media
+	err := cc.cached(ctx, providercache.Request{
 		Provider:  providercache.ProviderAniList,
 		Operation: "anime.detail",
 		Params:    animeDetailRequestParams{ID: id},
@@ -75,23 +158,15 @@ func (cc *CachedClient) GetAnimeByID(ctx context.Context, id int) (*Media, error
 		StaleTTL:  &anilistCacheStaleTTL,
 	}, func(ctx context.Context) (any, error) {
 		return cc.raw.GetAnimeByID(ctx, id)
-	})
-	if err != nil {
-		return nil, err
-	}
-
-	var media Media
-	if err := json.Unmarshal(raw, &media); err != nil {
-		return nil, err
-	}
-	return &media, nil
+	}, &media)
+	return &media, err
 }
 
 // SearchAnime searches for anime by query string with provider cache lookup.
 func (cc *CachedClient) SearchAnime(ctx context.Context, query string, page, perPage int) (*Page, error) {
 	page, perPage = normalizePageParams(page, perPage)
-
-	raw, err := cc.cache.GetOrFetch(ctx, providercache.Request{
+	var pageData Page
+	err := cc.cached(ctx, providercache.Request{
 		Provider:  providercache.ProviderAniList,
 		Operation: "anime.search",
 		Params: animeSearchRequestParams{
@@ -104,23 +179,15 @@ func (cc *CachedClient) SearchAnime(ctx context.Context, query string, page, per
 		StaleTTL: &anilistCacheStaleTTL,
 	}, func(ctx context.Context) (any, error) {
 		return cc.raw.SearchAnime(ctx, query, page, perPage)
-	})
-	if err != nil {
-		return nil, err
-	}
-
-	var pageData Page
-	if err := json.Unmarshal(raw, &pageData); err != nil {
-		return nil, err
-	}
-	return &pageData, nil
+	}, &pageData)
+	return &pageData, err
 }
 
 // GetPopularAnime fetches popular anime with provider cache lookup.
 func (cc *CachedClient) GetPopularAnime(ctx context.Context, page, perPage int) (*Page, error) {
 	page, perPage = normalizePageParams(page, perPage)
-
-	raw, err := cc.cache.GetOrFetch(ctx, providercache.Request{
+	var pageData Page
+	err := cc.cached(ctx, providercache.Request{
 		Provider:  providercache.ProviderAniList,
 		Operation: "anime.popular",
 		Params: animeListRequestParams{
@@ -132,23 +199,15 @@ func (cc *CachedClient) GetPopularAnime(ctx context.Context, page, perPage int) 
 		StaleTTL: &anilistCacheStaleTTL,
 	}, func(ctx context.Context) (any, error) {
 		return cc.raw.GetPopularAnime(ctx, page, perPage)
-	})
-	if err != nil {
-		return nil, err
-	}
-
-	var pageData Page
-	if err := json.Unmarshal(raw, &pageData); err != nil {
-		return nil, err
-	}
-	return &pageData, nil
+	}, &pageData)
+	return &pageData, err
 }
 
 // GetSeasonalAnime fetches anime for a specific season with provider cache lookup.
 func (cc *CachedClient) GetSeasonalAnime(ctx context.Context, year int, season string, page, perPage int) (*Page, error) {
 	page, perPage = normalizePageParams(page, perPage)
-
-	raw, err := cc.cache.GetOrFetch(ctx, providercache.Request{
+	var pageData Page
+	err := cc.cached(ctx, providercache.Request{
 		Provider:  providercache.ProviderAniList,
 		Operation: "anime.seasonal",
 		Params: animeSeasonalRequestParams{
@@ -162,23 +221,15 @@ func (cc *CachedClient) GetSeasonalAnime(ctx context.Context, year int, season s
 		StaleTTL: &anilistCacheStaleTTL,
 	}, func(ctx context.Context) (any, error) {
 		return cc.raw.GetSeasonalAnime(ctx, year, season, page, perPage)
-	})
-	if err != nil {
-		return nil, err
-	}
-
-	var pageData Page
-	if err := json.Unmarshal(raw, &pageData); err != nil {
-		return nil, err
-	}
-	return &pageData, nil
+	}, &pageData)
+	return &pageData, err
 }
 
 // GetTrendingAnime fetches currently trending anime with provider cache lookup.
 func (cc *CachedClient) GetTrendingAnime(ctx context.Context, page, perPage int) (*Page, error) {
 	page, perPage = normalizePageParams(page, perPage)
-
-	raw, err := cc.cache.GetOrFetch(ctx, providercache.Request{
+	var pageData Page
+	err := cc.cached(ctx, providercache.Request{
 		Provider:  providercache.ProviderAniList,
 		Operation: "anime.trending",
 		Params: animeListRequestParams{
@@ -190,37 +241,238 @@ func (cc *CachedClient) GetTrendingAnime(ctx context.Context, page, perPage int)
 		StaleTTL: &anilistCacheStaleTTL,
 	}, func(ctx context.Context) (any, error) {
 		return cc.raw.GetTrendingAnime(ctx, page, perPage)
-	})
-	if err != nil {
-		return nil, err
+	}, &pageData)
+	return &pageData, err
+}
+
+// SearchMedia searches AniList media with provider cache lookup.
+func (cc *CachedClient) SearchMedia(ctx context.Context, req MediaSearchRequest) (*Page, error) {
+	req.Page, req.PerPage = normalizePageParams(req.Page, req.PerPage)
+	req.Type = normalizeMediaType(req.Type)
+	req.AdultPolicy = "allow"
+	if len(req.Sort) == 0 {
+		req.Sort = []string{"POPULARITY_DESC"}
 	}
 
 	var pageData Page
-	if err := json.Unmarshal(raw, &pageData); err != nil {
-		return nil, err
-	}
-	return &pageData, nil
+	err := cc.cached(ctx, providercache.Request{
+		Provider:  providercache.ProviderAniList,
+		Operation: "media.search",
+		Params: mediaSearchRequestParams{
+			Type:           req.Type,
+			Query:          req.Query,
+			Page:           req.Page,
+			PerPage:        req.PerPage,
+			Format:         req.Format,
+			Status:         req.Status,
+			Season:         req.Season,
+			SeasonYear:     req.SeasonYear,
+			Genres:         req.Genres,
+			ExcludedGenres: req.ExcludedGenres,
+			Tags:           req.Tags,
+			Sort:           req.Sort,
+			AdultPolicy:    req.AdultPolicy,
+		},
+		TTL:      TTLMediaSearch,
+		StaleTTL: &anilistCacheStaleTTL,
+	}, func(ctx context.Context) (any, error) {
+		return cc.raw.SearchMedia(ctx, req)
+	}, &pageData)
+	return &pageData, err
 }
 
-// WarmCache pre-fetches popular, trending, and seasonal anime to populate the cache.
-func (cc *CachedClient) WarmCache(ctx context.Context) error {
-	cc.logger.Info("warming AniList cache")
+// GetMedia fetches AniList media with provider cache lookup.
+func (cc *CachedClient) GetMedia(ctx context.Context, req MediaRequest) (*Media, error) {
+	req.Type = normalizeMediaType(req.Type)
+	req.AdultPolicy = "allow"
+	var media Media
+	err := cc.cached(ctx, providercache.Request{
+		Provider:  providercache.ProviderAniList,
+		Operation: "media.detail",
+		Params: mediaRequestParams{
+			Type:        req.Type,
+			ID:          req.ID,
+			IDMal:       req.IDMal,
+			AdultPolicy: req.AdultPolicy,
+		},
+		TTL:      TTLMediaDetail,
+		StaleTTL: &anilistCacheStaleTTL,
+	}, func(ctx context.Context) (any, error) {
+		return cc.raw.GetMedia(ctx, req)
+	}, &media)
+	return &media, err
+}
 
-	if _, err := cc.GetPopularAnime(ctx, 1, 20); err != nil {
-		cc.logger.Warn("failed to warm cache for popular anime", "error", err)
+// BrowseMedia fetches AniList browse results with provider cache lookup.
+func (cc *CachedClient) BrowseMedia(ctx context.Context, req BrowseRequest) (*Page, error) {
+	req.Page, req.PerPage = normalizePageParams(req.Page, req.PerPage)
+	req.Type = normalizeMediaType(req.Type)
+	req.Kind = normalizeBrowseKind(req.Kind)
+	req.AdultPolicy = "allow"
+	if len(req.Sort) == 0 {
+		switch req.Kind {
+		case BrowseTrending:
+			req.Sort = []string{"TRENDING_DESC"}
+		case BrowseTopRated:
+			req.Sort = []string{"SCORE_DESC"}
+		default:
+			req.Sort = []string{"POPULARITY_DESC"}
+		}
 	}
 
-	if _, err := cc.GetTrendingAnime(ctx, 1, 20); err != nil {
-		cc.logger.Warn("failed to warm cache for trending anime", "error", err)
-	}
+	var pageData Page
+	err := cc.cached(ctx, providercache.Request{
+		Provider:  providercache.ProviderAniList,
+		Operation: "media.browse",
+		Params: browseRequestParams{
+			Type:           req.Type,
+			Kind:           req.Kind,
+			Page:           req.Page,
+			PerPage:        req.PerPage,
+			Season:         req.Season,
+			SeasonYear:     req.SeasonYear,
+			Format:         req.Format,
+			Status:         req.Status,
+			Genres:         req.Genres,
+			ExcludedGenres: req.ExcludedGenres,
+			Tags:           req.Tags,
+			Sort:           req.Sort,
+			AdultPolicy:    req.AdultPolicy,
+		},
+		TTL:      TTLMediaBrowse,
+		StaleTTL: &anilistCacheStaleTTL,
+	}, func(ctx context.Context) (any, error) {
+		return cc.raw.BrowseMedia(ctx, req)
+	}, &pageData)
+	return &pageData, err
+}
 
-	year, season := CurrentSeason()
-	if _, err := cc.GetSeasonalAnime(ctx, year, season, 1, 20); err != nil {
-		cc.logger.Warn("failed to warm cache for seasonal anime", "year", year, "season", season, "error", err)
-	}
+// SearchCharacters searches AniList characters with provider cache lookup.
+func (cc *CachedClient) SearchCharacters(ctx context.Context, req CharacterSearchRequest) (*Page, error) {
+	req.Page, req.PerPage = normalizePageParams(req.Page, req.PerPage)
+	var pageData Page
+	err := cc.cached(ctx, providercache.Request{
+		Provider:  providercache.ProviderAniList,
+		Operation: "character.search",
+		Params: characterSearchRequestParams{
+			Query:   req.Query,
+			Page:    req.Page,
+			PerPage: req.PerPage,
+		},
+		TTL:      TTLCharacterSearch,
+		StaleTTL: &anilistCacheStaleTTL,
+	}, func(ctx context.Context) (any, error) {
+		return cc.raw.SearchCharacters(ctx, req)
+	}, &pageData)
+	return &pageData, err
+}
 
-	cc.logger.Info("cache warming complete")
-	return nil
+// GetCharacter fetches a character with provider cache lookup.
+func (cc *CachedClient) GetCharacter(ctx context.Context, req CharacterRequest) (*Character, error) {
+	var character Character
+	err := cc.cached(ctx, providercache.Request{
+		Provider:  providercache.ProviderAniList,
+		Operation: "character.detail",
+		Params:    characterRequestParams{ID: req.ID},
+		TTL:       TTLCharacterDetail,
+		StaleTTL:  &anilistCacheStaleTTL,
+	}, func(ctx context.Context) (any, error) {
+		return cc.raw.GetCharacter(ctx, req)
+	}, &character)
+	return &character, err
+}
+
+// SearchStaff searches AniList staff with provider cache lookup.
+func (cc *CachedClient) SearchStaff(ctx context.Context, req StaffSearchRequest) (*Page, error) {
+	req.Page, req.PerPage = normalizePageParams(req.Page, req.PerPage)
+	var pageData Page
+	err := cc.cached(ctx, providercache.Request{
+		Provider:  providercache.ProviderAniList,
+		Operation: "staff.search",
+		Params: staffSearchRequestParams{
+			Query:   req.Query,
+			Page:    req.Page,
+			PerPage: req.PerPage,
+		},
+		TTL:      TTLStaffSearch,
+		StaleTTL: &anilistCacheStaleTTL,
+	}, func(ctx context.Context) (any, error) {
+		return cc.raw.SearchStaff(ctx, req)
+	}, &pageData)
+	return &pageData, err
+}
+
+// GetStaff fetches a staff member with provider cache lookup.
+func (cc *CachedClient) GetStaff(ctx context.Context, req StaffRequest) (*Staff, error) {
+	var staff Staff
+	err := cc.cached(ctx, providercache.Request{
+		Provider:  providercache.ProviderAniList,
+		Operation: "staff.detail",
+		Params:    staffRequestParams{ID: req.ID},
+		TTL:       TTLStaffDetail,
+		StaleTTL:  &anilistCacheStaleTTL,
+	}, func(ctx context.Context) (any, error) {
+		return cc.raw.GetStaff(ctx, req)
+	}, &staff)
+	return &staff, err
+}
+
+// SearchStudios searches AniList studios with provider cache lookup.
+func (cc *CachedClient) SearchStudios(ctx context.Context, req StudioSearchRequest) (*Page, error) {
+	req.Page, req.PerPage = normalizePageParams(req.Page, req.PerPage)
+	var pageData Page
+	err := cc.cached(ctx, providercache.Request{
+		Provider:  providercache.ProviderAniList,
+		Operation: "studio.search",
+		Params: studioSearchRequestParams{
+			Query:   req.Query,
+			Page:    req.Page,
+			PerPage: req.PerPage,
+		},
+		TTL:      TTLStudioSearch,
+		StaleTTL: &anilistCacheStaleTTL,
+	}, func(ctx context.Context) (any, error) {
+		return cc.raw.SearchStudios(ctx, req)
+	}, &pageData)
+	return &pageData, err
+}
+
+// GetStudio fetches a studio with provider cache lookup.
+func (cc *CachedClient) GetStudio(ctx context.Context, req StudioRequest) (*Studio, error) {
+	var studio Studio
+	err := cc.cached(ctx, providercache.Request{
+		Provider:  providercache.ProviderAniList,
+		Operation: "studio.detail",
+		Params:    studioRequestParams{ID: req.ID},
+		TTL:       TTLStudioDetail,
+		StaleTTL:  &anilistCacheStaleTTL,
+	}, func(ctx context.Context) (any, error) {
+		return cc.raw.GetStudio(ctx, req)
+	}, &studio)
+	return &studio, err
+}
+
+// GetPublicUserList fetches a public user list snapshot with provider cache lookup.
+func (cc *CachedClient) GetPublicUserList(ctx context.Context, req PublicUserListRequest) (*Page, error) {
+	req.Type = normalizeMediaType(req.Type)
+	req.Limit = normalizeLimit(req.Limit)
+	var pageData Page
+	err := cc.cached(ctx, providercache.Request{
+		Provider:  providercache.ProviderAniList,
+		Operation: "user.media_list",
+		Params: publicUserListRequestParams{
+			Username: req.Username,
+			UserID:   req.UserID,
+			Type:     req.Type,
+			Status:   req.Status,
+			Limit:    req.Limit,
+		},
+		TTL:      TTLUserMediaList,
+		StaleTTL: &anilistCacheStaleTTL,
+	}, func(ctx context.Context) (any, error) {
+		return cc.raw.GetPublicUserList(ctx, req)
+	}, &pageData)
+	return &pageData, err
 }
 
 func CurrentSeason() (int, string) {

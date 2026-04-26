@@ -210,3 +210,231 @@ func TestCachedClient_GetTrendingAnime(t *testing.T) {
 	}
 	assertAniListCachedRequest(t, fakeCache, "anime.trending", `{"page":4,"per_page":30,"adult_policy":"allow"}`, TTLTrendingAnime)
 }
+
+func TestCachedClient_NewOperations(t *testing.T) {
+	type testCase struct {
+		name      string
+		call      func(context.Context, *CachedClient) (any, error)
+		handler   func(http.ResponseWriter, *http.Request)
+		operation string
+		params    string
+		ttl       time.Duration
+		verify    func(*testing.T, any)
+	}
+
+	cases := []testCase{
+		{
+			name: "media search",
+			call: func(ctx context.Context, c *CachedClient) (any, error) {
+				return c.SearchMedia(ctx, MediaSearchRequest{Type: MediaTypeAnime, Query: "hero", Page: 2, PerPage: 15, Sort: []string{"POPULARITY_DESC"}})
+			},
+			handler: func(w http.ResponseWriter, r *http.Request) {
+				var req struct {
+					Query string `json:"query"`
+				}
+				if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+					t.Fatalf("decode request: %v", err)
+				}
+				assertQueryIncludesAdultField(t, req.Query)
+				_, _ = w.Write([]byte(`{"data":{"Page":{"pageInfo":{"total":1,"currentPage":2,"lastPage":2,"hasNextPage":false,"perPage":15},"media":[{"id":1,"title":{"romaji":"Media Search"},"description":"desc","coverImage":{"large":"l","extraLarge":"xl","medium":"m"},"bannerImage":"b","genres":["Action"],"status":"RELEASING","isAdult":true,"popularity":11}]}}}`))
+			},
+			operation: "media.search",
+			params:    `{"type":"ANIME","query":"hero","page":2,"per_page":15,"sort":["POPULARITY_DESC"],"adult_policy":"allow"}`,
+			ttl:       TTLMediaSearch,
+			verify: func(t *testing.T, got any) {
+				page := got.(*Page)
+				if len(page.Media) != 1 || page.Media[0].ID != 1 || !page.Media[0].IsAdult {
+					t.Fatalf("page = %+v", page)
+				}
+			},
+		},
+		{
+			name: "media detail",
+			call: func(ctx context.Context, c *CachedClient) (any, error) {
+				id := 2
+				return c.GetMedia(ctx, MediaRequest{Type: MediaTypeAnime, ID: &id})
+			},
+			handler: func(w http.ResponseWriter, r *http.Request) {
+				var req struct {
+					Query string `json:"query"`
+				}
+				if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+					t.Fatalf("decode request: %v", err)
+				}
+				assertQueryIncludesAdultField(t, req.Query)
+				_, _ = w.Write([]byte(`{"data":{"Media":{"id":2,"title":{"romaji":"Media Detail"},"description":"desc","coverImage":{"large":"l","extraLarge":"xl","medium":"m"},"bannerImage":"b","genres":["Drama"],"status":"FINISHED","isAdult":false,"popularity":22,"studios":{"nodes":[{"id":1,"name":"Studio","isAnimationStudio":true,"favourites":5,"siteUrl":"u"}]}}}}`))
+			},
+			operation: "media.detail",
+			params:    `{"type":"ANIME","id":2,"adult_policy":"allow"}`,
+			ttl:       TTLMediaDetail,
+			verify: func(t *testing.T, got any) {
+				media := got.(*Media)
+				if media.ID != 2 || media.Title.Romaji != "Media Detail" {
+					t.Fatalf("media = %+v", media)
+				}
+			},
+		},
+		{
+			name: "media browse",
+			call: func(ctx context.Context, c *CachedClient) (any, error) {
+				return c.BrowseMedia(ctx, BrowseRequest{Type: MediaTypeAnime, Kind: BrowseTrending, Page: 1, PerPage: 20})
+			},
+			handler: func(w http.ResponseWriter, r *http.Request) {
+				var req struct {
+					Query string `json:"query"`
+				}
+				if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+					t.Fatalf("decode request: %v", err)
+				}
+				assertQueryIncludesAdultField(t, req.Query)
+				_, _ = w.Write([]byte(`{"data":{"Page":{"pageInfo":{"total":1,"currentPage":1,"lastPage":1,"hasNextPage":false,"perPage":20},"media":[{"id":3,"title":{"romaji":"Browse"},"description":"desc","coverImage":{"large":"l","extraLarge":"xl","medium":"m"},"bannerImage":"b","genres":["Action"],"status":"RELEASING","isAdult":false,"popularity":33}]}}}`))
+			},
+			operation: "media.browse",
+			params:    `{"type":"ANIME","kind":"TRENDING","page":1,"per_page":20,"sort":["TRENDING_DESC"],"adult_policy":"allow"}`,
+			ttl:       TTLMediaBrowse,
+			verify: func(t *testing.T, got any) {
+				page := got.(*Page)
+				if len(page.Media) != 1 || page.Media[0].ID != 3 {
+					t.Fatalf("page = %+v", page)
+				}
+			},
+		},
+		{
+			name: "character search",
+			call: func(ctx context.Context, c *CachedClient) (any, error) {
+				return c.SearchCharacters(ctx, CharacterSearchRequest{Query: "hero", Page: 1, PerPage: 10})
+			},
+			handler: func(w http.ResponseWriter, r *http.Request) {
+				_, _ = w.Write([]byte(`{"data":{"Page":{"pageInfo":{"total":1,"currentPage":1,"lastPage":1,"hasNextPage":false,"perPage":10},"characters":[{"id":4,"name":{"full":"Character Search","native":"Character Search","userPreferred":"Character Search"},"image":{"large":"l","medium":"m"},"favourites":4,"siteUrl":"u"}]}}}`))
+			},
+			operation: "character.search",
+			params:    `{"query":"hero","page":1,"per_page":10}`,
+			ttl:       TTLCharacterSearch,
+			verify: func(t *testing.T, got any) {
+				page := got.(*Page)
+				if len(page.Characters) != 1 || page.Characters[0].ID != 4 {
+					t.Fatalf("page = %+v", page)
+				}
+			},
+		},
+		{
+			name: "character detail",
+			call: func(ctx context.Context, c *CachedClient) (any, error) {
+				return c.GetCharacter(ctx, CharacterRequest{ID: 5})
+			},
+			handler: func(w http.ResponseWriter, r *http.Request) {
+				_, _ = w.Write([]byte(`{"data":{"Character":{"id":5,"name":{"full":"Character Detail","native":"Character Detail","userPreferred":"Character Detail"},"image":{"large":"l","medium":"m"},"favourites":5,"siteUrl":"u","media":{"nodes":[{"id":51,"title":{"romaji":"Related"},"description":"desc","coverImage":{"large":"l","extraLarge":"xl","medium":"m"},"bannerImage":"b","genres":["Drama"],"status":"FINISHED","isAdult":false,"popularity":51}]}}}}`))
+			},
+			operation: "character.detail",
+			params:    `{"id":5}`,
+			ttl:       TTLCharacterDetail,
+			verify: func(t *testing.T, got any) {
+				character := got.(*Character)
+				if character.ID != 5 || character.Name.Full != "Character Detail" {
+					t.Fatalf("character = %+v", character)
+				}
+			},
+		},
+		{
+			name: "staff search",
+			call: func(ctx context.Context, c *CachedClient) (any, error) {
+				return c.SearchStaff(ctx, StaffSearchRequest{Query: "staff", Page: 1, PerPage: 10})
+			},
+			handler: func(w http.ResponseWriter, r *http.Request) {
+				_, _ = w.Write([]byte(`{"data":{"Page":{"pageInfo":{"total":1,"currentPage":1,"lastPage":1,"hasNextPage":false,"perPage":10},"staff":[{"id":6,"name":{"full":"Staff Search","native":"Staff Search","userPreferred":"Staff Search"},"image":{"large":"l","medium":"m"},"favourites":6,"siteUrl":"u"}]}}}`))
+			},
+			operation: "staff.search",
+			params:    `{"query":"staff","page":1,"per_page":10}`,
+			ttl:       TTLStaffSearch,
+			verify: func(t *testing.T, got any) {
+				page := got.(*Page)
+				if len(page.Staff) != 1 || page.Staff[0].ID != 6 {
+					t.Fatalf("page = %+v", page)
+				}
+			},
+		},
+		{
+			name: "staff detail",
+			call: func(ctx context.Context, c *CachedClient) (any, error) { return c.GetStaff(ctx, StaffRequest{ID: 7}) },
+			handler: func(w http.ResponseWriter, r *http.Request) {
+				_, _ = w.Write([]byte(`{"data":{"Staff":{"id":7,"name":{"full":"Staff Detail","native":"Staff Detail","userPreferred":"Staff Detail"},"image":{"large":"l","medium":"m"},"favourites":7,"siteUrl":"u","staffMedia":{"nodes":[{"id":71,"title":{"romaji":"Staff Media"},"description":"desc","coverImage":{"large":"l","extraLarge":"xl","medium":"m"},"bannerImage":"b","genres":["Comedy"],"status":"RELEASING","isAdult":true,"popularity":71}]}}}}`))
+			},
+			operation: "staff.detail",
+			params:    `{"id":7}`,
+			ttl:       TTLStaffDetail,
+			verify: func(t *testing.T, got any) {
+				staff := got.(*Staff)
+				if staff.ID != 7 || staff.Name.Full != "Staff Detail" {
+					t.Fatalf("staff = %+v", staff)
+				}
+			},
+		},
+		{
+			name: "studio search",
+			call: func(ctx context.Context, c *CachedClient) (any, error) {
+				return c.SearchStudios(ctx, StudioSearchRequest{Query: "studio", Page: 1, PerPage: 10})
+			},
+			handler: func(w http.ResponseWriter, r *http.Request) {
+				_, _ = w.Write([]byte(`{"data":{"Page":{"pageInfo":{"total":1,"currentPage":1,"lastPage":1,"hasNextPage":false,"perPage":10},"studios":[{"id":8,"name":"Studio Search","isAnimationStudio":true,"favourites":8,"siteUrl":"u"}]}}}`))
+			},
+			operation: "studio.search",
+			params:    `{"query":"studio","page":1,"per_page":10}`,
+			ttl:       TTLStudioSearch,
+			verify: func(t *testing.T, got any) {
+				page := got.(*Page)
+				if len(page.Studios) != 1 || page.Studios[0].ID != 8 {
+					t.Fatalf("page = %+v", page)
+				}
+			},
+		},
+		{
+			name: "studio detail",
+			call: func(ctx context.Context, c *CachedClient) (any, error) { return c.GetStudio(ctx, StudioRequest{ID: 9}) },
+			handler: func(w http.ResponseWriter, r *http.Request) {
+				_, _ = w.Write([]byte(`{"data":{"Studio":{"id":9,"name":"Studio Detail","isAnimationStudio":false,"favourites":9,"siteUrl":"u","media":{"nodes":[{"id":91,"title":{"romaji":"Studio Media"},"description":"desc","coverImage":{"large":"l","extraLarge":"xl","medium":"m"},"bannerImage":"b","genres":["Drama"],"status":"FINISHED","isAdult":false,"popularity":91}]}}}}`))
+			},
+			operation: "studio.detail",
+			params:    `{"id":9}`,
+			ttl:       TTLStudioDetail,
+			verify: func(t *testing.T, got any) {
+				studio := got.(*Studio)
+				if studio.ID != 9 || studio.Name != "Studio Detail" {
+					t.Fatalf("studio = %+v", studio)
+				}
+			},
+		},
+		{
+			name: "public user list",
+			call: func(ctx context.Context, c *CachedClient) (any, error) {
+				uid := 123
+				return c.GetPublicUserList(ctx, PublicUserListRequest{UserID: &uid, Type: MediaTypeAnime, Status: StatusReleasing, Limit: 12})
+			},
+			handler: func(w http.ResponseWriter, r *http.Request) {
+				_, _ = w.Write([]byte(`{"data":{"Page":{"pageInfo":{"total":1,"currentPage":1,"lastPage":1,"hasNextPage":false,"perPage":12},"mediaList":[{"id":10,"status":"CURRENT","score":8.5,"progress":5,"updatedAt":1234,"media":{"id":101,"title":{"romaji":"List Media"},"description":"desc","coverImage":{"large":"l","extraLarge":"xl","medium":"m"},"bannerImage":"b","genres":["Action"],"status":"RELEASING","isAdult":true,"popularity":101}}]}}}`))
+			},
+			operation: "user.media_list",
+			params:    `{"user_id":123,"type":"ANIME","status":"RELEASING","limit":12}`,
+			ttl:       TTLUserMediaList,
+			verify: func(t *testing.T, got any) {
+				page := got.(*Page)
+				if len(page.MediaList) != 1 || page.MediaList[0].ID != 10 || page.MediaList[0].Media == nil || !page.MediaList[0].Media.IsAdult {
+					t.Fatalf("page = %+v", page)
+				}
+			},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			client := newTestClient(t, tc.handler)
+			fakeCache := &fakeProviderCache{}
+			cached := NewCachedClient(client, fakeCache, logging.New("development"))
+			got, err := tc.call(context.Background(), cached)
+			if err != nil {
+				t.Fatalf("call returned error: %v", err)
+			}
+			tc.verify(t, got)
+			assertAniListCachedRequest(t, fakeCache, tc.operation, tc.params, tc.ttl)
+		})
+	}
+}

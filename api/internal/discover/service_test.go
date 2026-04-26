@@ -164,6 +164,36 @@ func (f *fakeAniListClient) GetSeasonalAnime(context.Context, int, string, int, 
 func (f *fakeAniListClient) GetTrendingAnime(context.Context, int, int) (*anilist.Page, error) {
 	return f.trending, nil
 }
+func (f *fakeAniListClient) SearchMedia(context.Context, anilist.MediaSearchRequest) (*anilist.Page, error) {
+	return nil, nil
+}
+func (f *fakeAniListClient) GetMedia(context.Context, anilist.MediaRequest) (*anilist.Media, error) {
+	return nil, nil
+}
+func (f *fakeAniListClient) BrowseMedia(context.Context, anilist.BrowseRequest) (*anilist.Page, error) {
+	return nil, nil
+}
+func (f *fakeAniListClient) SearchCharacters(context.Context, anilist.CharacterSearchRequest) (*anilist.Page, error) {
+	return nil, nil
+}
+func (f *fakeAniListClient) GetCharacter(context.Context, anilist.CharacterRequest) (*anilist.Character, error) {
+	return nil, nil
+}
+func (f *fakeAniListClient) SearchStaff(context.Context, anilist.StaffSearchRequest) (*anilist.Page, error) {
+	return nil, nil
+}
+func (f *fakeAniListClient) GetStaff(context.Context, anilist.StaffRequest) (*anilist.Staff, error) {
+	return nil, nil
+}
+func (f *fakeAniListClient) SearchStudios(context.Context, anilist.StudioSearchRequest) (*anilist.Page, error) {
+	return nil, nil
+}
+func (f *fakeAniListClient) GetStudio(context.Context, anilist.StudioRequest) (*anilist.Studio, error) {
+	return nil, nil
+}
+func (f *fakeAniListClient) GetPublicUserList(context.Context, anilist.PublicUserListRequest) (*anilist.Page, error) {
+	return nil, nil
+}
 
 type fakeTMDBClient struct {
 	moviesByGenre map[int][]tmdb.Movie

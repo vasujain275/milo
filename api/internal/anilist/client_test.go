@@ -1,0 +1,72 @@
+package anilist
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/vasujain275/milo/internal/logging"
+)
+
+func TestClient_SearchMedia(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Query     string         `json:"query"`
+			Variables map[string]any `json:"variables"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			t.Fatalf("decode request: %v", err)
+		}
+		if !strings.Contains(req.Query, "isAdult") {
+			t.Fatalf("expected media query to include isAdult field")
+		}
+		if got := req.Variables["type"]; got != MediaTypeAnime {
+			t.Fatalf("unexpected type var: %v", got)
+		}
+		if got := req.Variables["query"]; got != "hero" {
+			t.Fatalf("unexpected query var: %v", got)
+		}
+		_, _ = w.Write([]byte(`{"data":{"Page":{"pageInfo":{"total":1,"currentPage":1,"lastPage":1,"hasNextPage":false,"perPage":10},"media":[{"id":101,"title":{"romaji":"Hero Show","english":"Hero Show","native":"Hero Show"},"description":"desc","coverImage":{"large":"l","extraLarge":"xl","medium":"m"},"bannerImage":"banner","genres":["Action"],"status":"RELEASING","isAdult":true,"popularity":123}]}}}`))
+	}))
+	defer server.Close()
+
+	client := &Client{endpoint: server.URL, httpClient: server.Client(), logger: logging.New("development")}
+	page, err := client.SearchMedia(t.Context(), MediaSearchRequest{Type: MediaTypeAnime, Query: "hero", Page: 1, PerPage: 10})
+	if err != nil {
+		t.Fatalf("SearchMedia returned error: %v", err)
+	}
+	if len(page.Media) != 1 || page.Media[0].ID != 101 || !page.Media[0].IsAdult {
+		t.Fatalf("page = %+v", page)
+	}
+}
+
+func TestClient_GetCharacter(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Query     string         `json:"query"`
+			Variables map[string]any `json:"variables"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			t.Fatalf("decode request: %v", err)
+		}
+		if !strings.Contains(req.Query, "Character(id:") {
+			t.Fatalf("expected character query")
+		}
+		if got := req.Variables["id"]; got != float64(55) {
+			t.Fatalf("unexpected id var: %v", got)
+		}
+		_, _ = w.Write([]byte(`{"data":{"Character":{"id":55,"name":{"first":"","middle":"","last":"","full":"Character 55","native":"Character 55 JP","userPreferred":"Character 55"},"image":{"large":"large","medium":"medium"},"description":"char desc","gender":"Female","age":"18","favourites":7,"siteUrl":"https://anilist.co/character/55"}}}`))
+	}))
+	defer server.Close()
+
+	client := &Client{endpoint: server.URL, httpClient: server.Client(), logger: logging.New("development")}
+	character, err := client.GetCharacter(t.Context(), CharacterRequest{ID: 55})
+	if err != nil {
+		t.Fatalf("GetCharacter returned error: %v", err)
+	}
+	if character.ID != 55 || character.Name.Full != "Character 55" {
+		t.Fatalf("character = %+v", character)
+	}
+}
