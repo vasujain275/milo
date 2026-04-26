@@ -56,6 +56,8 @@ Semantic retrieval in Phase 1 should use:
 
 It should not depend on raw transcripts as the primary retrieval source.
 
+Provider-backed lookups may refresh factual context, but they are not the primary memory surface.
+
 ---
 
 ## 5. Storage And Retrieval Layer
@@ -63,6 +65,9 @@ It should not depend on raw transcripts as the primary retrieval source.
 - Postgres stores the canonical data
 - pgvector in Postgres handles Phase 1 semantic retrieval
 - typed-graph-in-Postgres layers should stay in Postgres, not a separate graph DB for now
+- `provider_api_cache` stores raw TMDb/AniList request/response snapshots for bounded, read-only provider knowledge tools
+- `title_metadata_cache` stores normalized provider-native title projections cached from provider responses
+- provider cache keys and request JSON must not expose secrets or OAuth tokens
 
 ---
 

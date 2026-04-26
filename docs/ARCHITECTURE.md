@@ -245,20 +245,22 @@ Canonical durable truth for:
 - onboarding answers and preferences
 - unified titles and provider mappings
 - watch history and related product state
-- bounded metadata cache
+- `provider_api_cache` raw TMDb/AniList request/response snapshots
+- `title_metadata_cache` normalized provider-native title projections
 - conversation/message schema groundwork, but no live chat run/event runtime yet
 
 Schema source of truth:
 
 - `api/internal/adapters/postgres/migrations/00001_initial_schema.sql`
 - `api/internal/adapters/postgres/migrations/00002_discover_actions.sql`
+- `api/internal/adapters/postgres/migrations/00003_provider_api_cache.sql`
 
 ### Redis
 
 Currently used for:
 
 - readiness dependency
-- hot cache / metadata support
+- hot cache front for provider metadata reads
 - supporting infra around metadata clients
 
 Not yet fully used for:
@@ -277,6 +279,10 @@ Important current design rules:
 - Trakt is mainly import and mapping support, not canonical metadata truth
 - provider identity is type-aware to avoid TMDb movie/TV collisions
 - Milo maintains its own unified title identity above provider-native identifiers
+- provider knowledge tools are read-only, bounded, and trimmed
+- provider cache flow is hot Redis -> Postgres `provider_api_cache` -> provider -> Postgres -> Redis
+- `title_metadata_cache` remains the normalized title projection/cache layered on top of provider responses
+- provider request JSON and cache keys must not expose secrets or OAuth tokens
 
 This split is already important in current backend behavior and should remain stable across future AI work.
 

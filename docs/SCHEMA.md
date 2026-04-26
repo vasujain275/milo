@@ -53,10 +53,10 @@ Design choices that matter in code:
 | Domain | Tables |
 |---|---|
 | Auth | `users`, `sessions`, `refresh_tokens`, `provider_tokens`, `oauth_states` |
-| Core | `conversations`, `messages`, `unified_titles`, `title_provider_ids`, `watch_history`, `user_preferences`, `taste_quiz_responses`, `title_metadata_cache` |
+| Core | `conversations`, `messages`, `unified_titles`, `title_provider_ids`, `watch_history`, `user_preferences`, `taste_quiz_responses`, `provider_api_cache`, `title_metadata_cache` |
 | User Features | `feedback`, `discover_actions`, `blocked_titles`, `watchlist`, `notification_preferences` |
 
-Total tables: `19`
+Total tables: `20`
 
 ---
 
@@ -325,9 +325,35 @@ Important constraints:
 
 This is the raw capture layer. `user_preferences` is the normalized preference layer.
 
+### `provider_api_cache`
+
+Raw provider request/response cache for TMDb and AniList lookups.
+
+Important fields:
+
+- `provider`
+- `operation`
+- `request_hash`
+- `request JSONB`
+- `response JSONB`
+- `status_code`
+- `fetched_at`
+- `expires_at`
+- `stale_until`
+
+Important constraints:
+
+- unique `(provider, operation, request_hash)`
+- `provider IN ('tmdb', 'anilist')`
+
+Important design note:
+
+- this table stores raw provider payloads for cache-backed tools
+- request JSON and cache keys should not contain secrets or OAuth tokens
+
 ### `title_metadata_cache`
 
-Bounded persisted cache of provider metadata.
+Bounded persisted cache of normalized provider metadata.
 
 Important fields:
 
@@ -348,7 +374,7 @@ Important constraints:
 
 Important design note:
 
-- this table stores provider-native snapshots for caching and refresh logic
+- this table stores normalized provider-native snapshots for caching and refresh logic
 - it is not Milo's canonical media identity table
 
 ---

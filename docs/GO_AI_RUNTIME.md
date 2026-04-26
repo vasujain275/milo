@@ -128,6 +128,49 @@ Examples:
 - fetch candidate pools
 - resolve provider fallbacks when Milo catalog is qualitatively weak or missing
 - prepare explicit write confirmations
+- fetch bounded provider knowledge for TMDb and AniList
+
+### Provider Knowledge Tools
+
+Provider knowledge tools are read-only, bounded, and trimmed.
+
+They should:
+
+- keep tool args and payloads in machine-boundary JSON
+- keep model-facing summaries in YAML
+- return the smallest useful response shape
+- back live reads with the provider cache first
+- avoid exposing secrets or OAuth tokens in cache keys or request JSON
+
+TMDb knowledge tools source:
+
+- movie metadata
+- tv metadata
+- person metadata
+- watch metadata
+- provider reference metadata
+
+AniList knowledge tools source:
+
+- anime metadata
+- manga metadata
+- character metadata
+- staff metadata
+- studio metadata
+- public list metadata
+
+Adult policy:
+
+- TMDb `include_adult` defaults to `true`
+- AniList does not expose an adult filter yet
+- AniList outputs `isAdult` when available and does not pre-filter adult content
+
+Cache architecture:
+
+- Redis is the hot cache front
+- Postgres `provider_api_cache` stores raw provider request/response snapshots
+- on miss or stale hit, fetch the provider, write the raw response back to Postgres, then warm Redis
+- `title_metadata_cache` remains the normalized title projection/cache layered on top of provider responses
 
 The runtime should avoid broad autonomous tool freedom.
 

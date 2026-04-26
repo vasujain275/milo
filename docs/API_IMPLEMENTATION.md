@@ -115,6 +115,8 @@ Used to fetch provider-backed metadata through Milo's server-side cache.
 
 Important note:
 
+- `provider_api_cache` stores raw TMDb/AniList request/response snapshots
+- `title_metadata_cache` remains the normalized title projection/cache
 - metadata cache identity is type-aware
 - TMDB lookups can use `title_type`
 - if `title_type` is omitted for TMDB, the backend preserves compatibility by trying movie first, then TV
