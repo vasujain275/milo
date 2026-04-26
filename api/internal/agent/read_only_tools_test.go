@@ -5,12 +5,15 @@ import (
 	"encoding/json"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/vasujain275/milo/internal/auth"
 	"github.com/vasujain275/milo/internal/discover"
 	"github.com/vasujain275/milo/internal/entities"
+	"github.com/vasujain275/milo/internal/profile"
 	"github.com/vasujain275/milo/internal/recommendation"
+	"github.com/vasujain275/milo/internal/watchhistory"
 	"gopkg.in/yaml.v3"
 )
 
@@ -54,6 +57,32 @@ type fakeRecommendationFeedBuilder struct {
 	sections []recommendation.Section
 	err      error
 	calls    int
+}
+
+type fakeUserProfiler struct {
+	userID uuid.UUID
+	resp   *profile.ProfileResponse
+	err    error
+}
+
+func (f *fakeUserProfiler) GetProfile(_ context.Context, userID uuid.UUID) (*profile.ProfileResponse, error) {
+	f.userID = userID
+	return f.resp, f.err
+}
+
+type fakeWatchHistoryReader struct {
+	userID  uuid.UUID
+	filters watchhistory.HistoryFilters
+	items   []watchhistory.WatchEntry
+	err     error
+	calls   int
+}
+
+func (f *fakeWatchHistoryReader) GetHistory(_ context.Context, userID uuid.UUID, filters watchhistory.HistoryFilters) ([]watchhistory.WatchEntry, error) {
+	f.calls++
+	f.userID = userID
+	f.filters = filters
+	return f.items, f.err
 }
 
 func (f *fakeRecommendationFeedBuilder) BuildFeed(_ context.Context, userID uuid.UUID) ([]recommendation.Section, error) {
@@ -416,5 +445,146 @@ func TestSearchTitlesToolPropagatesError(t *testing.T) {
 	tool, _ := reg.Get("search_titles")
 	if _, err := tool.Execute(context.Background(), json.RawMessage(`{"query":"inception"}`)); !errors.Is(err, wantErr) {
 		t.Fatalf("Execute() error = %v, want %v", err, wantErr)
+	}
+}
+
+func TestGetUserProfileToolSuccess(t *testing.T) {
+	userID := uuid.New()
+	want := &profile.ProfileResponse{User: profile.UserProfile{ID: userID.String(), Email: "user@example.com", Name: "User"}}
+	profiler := &fakeUserProfiler{resp: want}
+	reg, err := NewReadOnlyRegistry(ReadOnlyToolDeps{UserProfiler: profiler})
+	if err != nil {
+		t.Fatalf("NewReadOnlyRegistry() error = %v", err)
+	}
+	tool, ok := reg.Get("get_user_profile")
+	if !ok {
+		t.Fatal("tool not registered")
+	}
+
+	got, err := tool.Execute(auth.WithUserID(context.Background(), userID), json.RawMessage(`{}`))
+	if err != nil {
+		t.Fatalf("Execute() error = %v", err)
+	}
+	if profiler.userID != userID {
+		t.Fatalf("userID = %s, want %s", profiler.userID, userID)
+	}
+	var decoded profile.ProfileResponse
+	if err := yaml.Unmarshal([]byte(got), &decoded); err != nil {
+		t.Fatalf("yaml.Unmarshal() error = %v", err)
+	}
+	if decoded.User.ID != want.User.ID || decoded.User.Email != want.User.Email || decoded.User.Name != want.User.Name {
+		t.Fatalf("decoded output = %+v", decoded)
+	}
+}
+
+func TestGetUserProfileToolMissingAuth(t *testing.T) {
+	reg, err := NewReadOnlyRegistry(ReadOnlyToolDeps{UserProfiler: &fakeUserProfiler{}})
+	if err != nil {
+		t.Fatalf("NewReadOnlyRegistry() error = %v", err)
+	}
+	tool, _ := reg.Get("get_user_profile")
+	if _, err := tool.Execute(context.Background(), json.RawMessage(`{}`)); err == nil {
+		t.Fatal("Execute() error = nil, want auth error")
+	}
+}
+
+func TestGetUserProfileToolPropagatesError(t *testing.T) {
+	wantErr := errors.New("boom")
+	reg, err := NewReadOnlyRegistry(ReadOnlyToolDeps{UserProfiler: &fakeUserProfiler{err: wantErr}})
+	if err != nil {
+		t.Fatalf("NewReadOnlyRegistry() error = %v", err)
+	}
+	tool, _ := reg.Get("get_user_profile")
+	if _, err := tool.Execute(auth.WithUserID(context.Background(), uuid.New()), json.RawMessage(`{}`)); !errors.Is(err, wantErr) {
+		t.Fatalf("Execute() error = %v, want %v", err, wantErr)
+	}
+}
+
+func TestGetWatchHistoryToolSuccess(t *testing.T) {
+	userID := uuid.New()
+	now := time.Now().UTC().Format(time.RFC3339)
+	reader := &fakeWatchHistoryReader{items: []watchhistory.WatchEntry{{ID: "entry-1", TitleID: "title-1", TitleName: "Inception", TitleType: "movie", Status: "completed", Progress: 10, Source: "manual_ui", CreatedAt: now, UpdatedAt: now}}}
+	reg, err := NewReadOnlyRegistry(ReadOnlyToolDeps{WatchHistoryReader: reader})
+	if err != nil {
+		t.Fatalf("NewReadOnlyRegistry() error = %v", err)
+	}
+	tool, ok := reg.Get("get_watch_history")
+	if !ok {
+		t.Fatal("tool not registered")
+	}
+
+	got, err := tool.Execute(auth.WithUserID(context.Background(), userID), json.RawMessage(`{"status":"completed","limit":25,"offset":7}`))
+	if err != nil {
+		t.Fatalf("Execute() error = %v", err)
+	}
+	if reader.calls != 1 {
+		t.Fatalf("calls = %d, want 1", reader.calls)
+	}
+	if reader.userID != userID {
+		t.Fatalf("userID = %s, want %s", reader.userID, userID)
+	}
+	if reader.filters.Status == nil || *reader.filters.Status != "completed" {
+		t.Fatalf("status = %#v, want completed", reader.filters.Status)
+	}
+	if reader.filters.Limit != 20 {
+		t.Fatalf("limit = %d, want 20", reader.filters.Limit)
+	}
+	if reader.filters.Offset != 7 {
+		t.Fatalf("offset = %d, want 7", reader.filters.Offset)
+	}
+	var decoded struct {
+		Items []watchhistory.WatchEntry `yaml:"items"`
+	}
+	if err := yaml.Unmarshal([]byte(got), &decoded); err != nil {
+		t.Fatalf("yaml.Unmarshal() error = %v", err)
+	}
+	if len(decoded.Items) != 1 || decoded.Items[0].ID != "entry-1" || decoded.Items[0].Status != "completed" {
+		t.Fatalf("decoded output = %+v", decoded)
+	}
+}
+
+func TestGetWatchHistoryToolMissingAuth(t *testing.T) {
+	reg, err := NewReadOnlyRegistry(ReadOnlyToolDeps{WatchHistoryReader: &fakeWatchHistoryReader{}})
+	if err != nil {
+		t.Fatalf("NewReadOnlyRegistry() error = %v", err)
+	}
+	tool, _ := reg.Get("get_watch_history")
+	if _, err := tool.Execute(context.Background(), json.RawMessage(`{}`)); err == nil {
+		t.Fatal("Execute() error = nil, want auth error")
+	}
+}
+
+func TestGetWatchHistoryToolRejectsInvalidStatus(t *testing.T) {
+	reg, err := NewReadOnlyRegistry(ReadOnlyToolDeps{WatchHistoryReader: &fakeWatchHistoryReader{}})
+	if err != nil {
+		t.Fatalf("NewReadOnlyRegistry() error = %v", err)
+	}
+	tool, _ := reg.Get("get_watch_history")
+	if _, err := tool.Execute(auth.WithUserID(context.Background(), uuid.New()), json.RawMessage(`{"status":"invalid"}`)); err == nil {
+		t.Fatal("Execute() error = nil, want validation error")
+	}
+}
+
+func TestGetWatchHistoryToolPropagatesError(t *testing.T) {
+	wantErr := errors.New("boom")
+	reg, err := NewReadOnlyRegistry(ReadOnlyToolDeps{WatchHistoryReader: &fakeWatchHistoryReader{err: wantErr}})
+	if err != nil {
+		t.Fatalf("NewReadOnlyRegistry() error = %v", err)
+	}
+	tool, _ := reg.Get("get_watch_history")
+	if _, err := tool.Execute(auth.WithUserID(context.Background(), uuid.New()), json.RawMessage(`{}`)); !errors.Is(err, wantErr) {
+		t.Fatalf("Execute() error = %v, want %v", err, wantErr)
+	}
+}
+
+func TestReadOnlyRegistryIncludesPersonalContextTools(t *testing.T) {
+	reg, err := NewReadOnlyRegistry(ReadOnlyToolDeps{})
+	if err != nil {
+		t.Fatalf("NewReadOnlyRegistry() error = %v", err)
+	}
+	for _, name := range []string{"get_user_profile", "get_watch_history"} {
+		if _, ok := reg.Get(name); !ok {
+			t.Fatalf("tool %q not registered", name)
+		}
 	}
 }

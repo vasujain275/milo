@@ -10,7 +10,9 @@ import (
 	"github.com/vasujain275/milo/internal/auth"
 	"github.com/vasujain275/milo/internal/discover"
 	"github.com/vasujain275/milo/internal/entities"
+	"github.com/vasujain275/milo/internal/profile"
 	"github.com/vasujain275/milo/internal/recommendation"
+	"github.com/vasujain275/milo/internal/watchhistory"
 )
 
 type DiscoverFeedProvider interface {
@@ -29,11 +31,21 @@ type TitleDetailer interface {
 	GetTitleDetailByID(context.Context, uuid.UUID) (*entities.TitleDetail, error)
 }
 
+type UserProfiler interface {
+	GetProfile(context.Context, uuid.UUID) (*profile.ProfileResponse, error)
+}
+
+type WatchHistoryReader interface {
+	GetHistory(context.Context, uuid.UUID, watchhistory.HistoryFilters) ([]watchhistory.WatchEntry, error)
+}
+
 type ReadOnlyToolDeps struct {
 	FeedProvider              DiscoverFeedProvider
 	RecommendationFeedBuilder RecommendationFeedBuilder
 	TitleSearcher             TitleSearcher
 	TitleDetailer             TitleDetailer
+	UserProfiler              UserProfiler
+	WatchHistoryReader        WatchHistoryReader
 }
 
 type searchTitlesInput struct {
@@ -87,6 +99,16 @@ type recommendationExplanationOutput struct {
 	ShortRationale   string   `yaml:"short_rationale"`
 	MatchedSignals   []string `yaml:"matched_signals"`
 	AvailableActions []string `yaml:"available_actions"`
+}
+
+type watchHistoryInput struct {
+	Status *string `json:"status,omitempty"`
+	Limit  *int    `json:"limit,omitempty"`
+	Offset *int    `json:"offset,omitempty"`
+}
+
+type watchHistoryOutput struct {
+	Items []watchhistory.WatchEntry `yaml:"items"`
 }
 
 func NewReadOnlyRegistry(deps ReadOnlyToolDeps) (*Registry, error) {
@@ -241,6 +263,80 @@ func readOnlyTools(deps ReadOnlyToolDeps) []Tool {
 			},
 		},
 		{
+			Name:        "get_user_profile",
+			Description: "Get the authenticated user's profile.",
+			InputSchema: json.RawMessage(`{"type":"object","properties":{},"additionalProperties":false}`),
+			Execute: func(ctx context.Context, input json.RawMessage) (string, error) {
+				var req struct{}
+				if len(input) > 0 {
+					if err := json.Unmarshal(input, &req); err != nil {
+						return "", fmt.Errorf("invalid input: %w", err)
+					}
+				}
+
+				userID, ok := auth.GetUserID(ctx)
+				if !ok {
+					return "", fmt.Errorf("authenticated user is required")
+				}
+				if deps.UserProfiler == nil {
+					return "", fmt.Errorf("user profile service is not configured")
+				}
+
+				resp, err := deps.UserProfiler.GetProfile(ctx, userID)
+				if err != nil {
+					return "", err
+				}
+
+				return marshalToolResultYAML(resp)
+			},
+		},
+		{
+			Name:        "get_watch_history",
+			Description: "Get the authenticated user's watch history.",
+			InputSchema: json.RawMessage(`{"type":"object","properties":{"status":{"type":"string","enum":["watching","completed","on_hold","dropped","plan_to_watch"]},"limit":{"type":"integer","minimum":1,"maximum":20},"offset":{"type":"integer","minimum":0}},"additionalProperties":false}`),
+			Execute: func(ctx context.Context, input json.RawMessage) (string, error) {
+				var req watchHistoryInput
+				if len(input) > 0 {
+					if err := json.Unmarshal(input, &req); err != nil {
+						return "", fmt.Errorf("invalid input: %w", err)
+					}
+				}
+
+				userID, ok := auth.GetUserID(ctx)
+				if !ok {
+					return "", fmt.Errorf("authenticated user is required")
+				}
+				if deps.WatchHistoryReader == nil {
+					return "", fmt.Errorf("watch history service is not configured")
+				}
+
+				filters := watchhistory.HistoryFilters{Limit: 10, Offset: 0}
+				if req.Status != nil {
+					status := strings.TrimSpace(*req.Status)
+					if status == "" {
+						return "", fmt.Errorf("status is invalid")
+					}
+					if !validWatchHistoryStatus(status) {
+						return "", fmt.Errorf("invalid status: %s", status)
+					}
+					filters.Status = &status
+				}
+				if req.Limit != nil {
+					filters.Limit = clampWatchHistoryLimit(*req.Limit)
+				}
+				if req.Offset != nil {
+					filters.Offset = clampWatchHistoryOffset(*req.Offset)
+				}
+
+				items, err := deps.WatchHistoryReader.GetHistory(ctx, userID, filters)
+				if err != nil {
+					return "", err
+				}
+
+				return marshalToolResultYAML(watchHistoryOutput{Items: items})
+			},
+		},
+		{
 			Name:        "get_title_details",
 			Description: "Get a title's details by unified title ID.",
 			InputSchema: json.RawMessage(`{"type":"object","properties":{"unified_title_id":{"type":"string"}},"required":["unified_title_id"],"additionalProperties":false}`),
@@ -333,4 +429,30 @@ func clampSearchLimit(limit *int32) int32 {
 		return maxSearchLimit
 	}
 	return *limit
+}
+
+func validWatchHistoryStatus(status string) bool {
+	switch status {
+	case "watching", "completed", "on_hold", "dropped", "plan_to_watch":
+		return true
+	default:
+		return false
+	}
+}
+
+func clampWatchHistoryLimit(limit int) int32 {
+	if limit <= 0 {
+		return 10
+	}
+	if limit > 20 {
+		return 20
+	}
+	return int32(limit)
+}
+
+func clampWatchHistoryOffset(offset int) int32 {
+	if offset < 0 {
+		return 0
+	}
+	return int32(offset)
 }

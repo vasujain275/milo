@@ -329,6 +329,8 @@ func main() {
 		RecommendationFeedBuilder: recommendation.NewFacade(discoverService),
 		TitleSearcher:             entitiesService,
 		TitleDetailer:             entitiesService,
+		UserProfiler:              profileService,
+		WatchHistoryReader:        watchHistoryService,
 	})
 	if err != nil {
 		logger.Fatal("Failed to build agent tool registry", "error", err)
