@@ -340,6 +340,7 @@ func main() {
 		WatchHistoryReader:        watchHistoryService,
 		WatchlistReader:           watchlistService,
 		TMDBClient:                cachedTMDBClient,
+		AniListClient:             cachedAniListClient,
 	})
 	if err != nil {
 		logger.Fatal("Failed to build agent tool registry", "error", err)

@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+	"github.com/vasujain275/milo/internal/anilist"
 	"github.com/vasujain275/milo/internal/auth"
 	"github.com/vasujain275/milo/internal/discover"
 	"github.com/vasujain275/milo/internal/entities"
@@ -55,6 +56,7 @@ type ReadOnlyToolDeps struct {
 	WatchHistoryReader        WatchHistoryReader
 	WatchlistReader           WatchlistReader
 	TMDBClient                tmdb.TMDBClient
+	AniListClient             anilist.AniListClient
 }
 
 type searchTitlesInput struct {
@@ -217,7 +219,7 @@ func NewReadOnlyRegistry(deps ReadOnlyToolDeps) (*Registry, error) {
 }
 
 func readOnlyTools(deps ReadOnlyToolDeps) []Tool {
-	return []Tool{
+	tools := []Tool{
 		{
 			Name:        "get_discover_feed",
 			Description: "Get the current discover feed.",
@@ -778,6 +780,8 @@ func readOnlyTools(deps ReadOnlyToolDeps) []Tool {
 			},
 		},
 	}
+	tools = append(tools, anilistTools(deps)...)
+	return tools
 }
 
 func clampRecommendationFeedLimit(limit *int) int {

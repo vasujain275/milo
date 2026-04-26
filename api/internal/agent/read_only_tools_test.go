@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/vasujain275/milo/internal/anilist"
 	"github.com/vasujain275/milo/internal/auth"
 	"github.com/vasujain275/milo/internal/discover"
 	"github.com/vasujain275/milo/internal/entities"
@@ -173,6 +174,110 @@ func (f *fakeTMDBClient) DiscoverTitles(_ context.Context, req tmdb.DiscoverRequ
 func (f *fakeTMDBClient) GetReferenceData(_ context.Context, req tmdb.ReferenceRequest) (*tmdb.ReferenceData, error) {
 	f.referenceReq = req
 	return f.referenceResp, f.err
+}
+
+type fakeAniListClient struct {
+	searchMediaReq      anilist.MediaSearchRequest
+	mediaReq            anilist.MediaRequest
+	browseReq           anilist.BrowseRequest
+	searchCharactersReq anilist.CharacterSearchRequest
+	characterReq        anilist.CharacterRequest
+	searchStaffReq      anilist.StaffSearchRequest
+	staffReq            anilist.StaffRequest
+	searchStudiosReq    anilist.StudioSearchRequest
+	studioReq           anilist.StudioRequest
+	publicUserListReq   anilist.PublicUserListRequest
+
+	searchMediaResp      *anilist.Page
+	mediaResp            *anilist.Media
+	browseResp           *anilist.Page
+	searchCharactersResp *anilist.Page
+	characterResp        *anilist.Character
+	searchStaffResp      *anilist.Page
+	staffResp            *anilist.Staff
+	searchStudiosResp    *anilist.Page
+	studioResp           *anilist.Studio
+	publicUserListResp   *anilist.Page
+	searchMediaErr       error
+	mediaErr             error
+	browseErr            error
+	searchCharactersErr  error
+	characterErr         error
+	searchStaffErr       error
+	staffErr             error
+	searchStudiosErr     error
+	studioErr            error
+	publicUserListErr    error
+}
+
+func (f *fakeAniListClient) GetAnimeByID(ctx context.Context, id int) (*anilist.Media, error) {
+	return f.GetMedia(ctx, anilist.MediaRequest{Type: anilist.MediaTypeAnime, ID: &id})
+}
+
+func (f *fakeAniListClient) SearchAnime(ctx context.Context, query string, page, perPage int) (*anilist.Page, error) {
+	return f.SearchMedia(ctx, anilist.MediaSearchRequest{Type: anilist.MediaTypeAnime, Query: query, Page: page, PerPage: perPage})
+}
+
+func (f *fakeAniListClient) GetPopularAnime(ctx context.Context, page, perPage int) (*anilist.Page, error) {
+	return f.BrowseMedia(ctx, anilist.BrowseRequest{Type: anilist.MediaTypeAnime, Kind: anilist.BrowsePopular, Page: page, PerPage: perPage})
+}
+
+func (f *fakeAniListClient) GetSeasonalAnime(ctx context.Context, year int, season string, page, perPage int) (*anilist.Page, error) {
+	return f.BrowseMedia(ctx, anilist.BrowseRequest{Type: anilist.MediaTypeAnime, Kind: anilist.BrowseSeasonal, SeasonYear: &year, Season: season, Page: page, PerPage: perPage})
+}
+
+func (f *fakeAniListClient) GetTrendingAnime(ctx context.Context, page, perPage int) (*anilist.Page, error) {
+	return f.BrowseMedia(ctx, anilist.BrowseRequest{Type: anilist.MediaTypeAnime, Kind: anilist.BrowseTrending, Page: page, PerPage: perPage})
+}
+
+func (f *fakeAniListClient) SearchMedia(_ context.Context, req anilist.MediaSearchRequest) (*anilist.Page, error) {
+	f.searchMediaReq = req
+	return f.searchMediaResp, f.searchMediaErr
+}
+
+func (f *fakeAniListClient) GetMedia(_ context.Context, req anilist.MediaRequest) (*anilist.Media, error) {
+	f.mediaReq = req
+	return f.mediaResp, f.mediaErr
+}
+
+func (f *fakeAniListClient) BrowseMedia(_ context.Context, req anilist.BrowseRequest) (*anilist.Page, error) {
+	f.browseReq = req
+	return f.browseResp, f.browseErr
+}
+
+func (f *fakeAniListClient) SearchCharacters(_ context.Context, req anilist.CharacterSearchRequest) (*anilist.Page, error) {
+	f.searchCharactersReq = req
+	return f.searchCharactersResp, f.searchCharactersErr
+}
+
+func (f *fakeAniListClient) GetCharacter(_ context.Context, req anilist.CharacterRequest) (*anilist.Character, error) {
+	f.characterReq = req
+	return f.characterResp, f.characterErr
+}
+
+func (f *fakeAniListClient) SearchStaff(_ context.Context, req anilist.StaffSearchRequest) (*anilist.Page, error) {
+	f.searchStaffReq = req
+	return f.searchStaffResp, f.searchStaffErr
+}
+
+func (f *fakeAniListClient) GetStaff(_ context.Context, req anilist.StaffRequest) (*anilist.Staff, error) {
+	f.staffReq = req
+	return f.staffResp, f.staffErr
+}
+
+func (f *fakeAniListClient) SearchStudios(_ context.Context, req anilist.StudioSearchRequest) (*anilist.Page, error) {
+	f.searchStudiosReq = req
+	return f.searchStudiosResp, f.searchStudiosErr
+}
+
+func (f *fakeAniListClient) GetStudio(_ context.Context, req anilist.StudioRequest) (*anilist.Studio, error) {
+	f.studioReq = req
+	return f.studioResp, f.studioErr
+}
+
+func (f *fakeAniListClient) GetPublicUserList(_ context.Context, req anilist.PublicUserListRequest) (*anilist.Page, error) {
+	f.publicUserListReq = req
+	return f.publicUserListResp, f.publicUserListErr
 }
 
 func makeTMDBSearchResults(prefix string, n int) []tmdb.SearchResult {
@@ -1085,4 +1190,453 @@ func TestTMDBReadOnlyToolsMissingDependency(t *testing.T) {
 	if _, err := tool.Execute(context.Background(), json.RawMessage(`{"query":"x","media_type":"movie"}`)); err == nil {
 		t.Fatal("Execute() error = nil, want dependency error")
 	}
+}
+
+func TestAniListReadOnlyToolsRegistryContainsAllTools(t *testing.T) {
+	reg, err := NewReadOnlyRegistry(ReadOnlyToolDeps{AniListClient: &fakeAniListClient{}})
+	if err != nil {
+		t.Fatalf("NewReadOnlyRegistry() error = %v", err)
+	}
+	for _, name := range []string{
+		"anilist_search_media",
+		"anilist_get_media",
+		"anilist_browse_media",
+		"anilist_search_characters",
+		"anilist_get_character",
+		"anilist_search_staff",
+		"anilist_get_staff",
+		"anilist_search_studios",
+		"anilist_get_studio",
+		"anilist_get_public_user_list",
+	} {
+		if _, ok := reg.Get(name); !ok {
+			t.Fatalf("tool %q not registered", name)
+		}
+	}
+}
+
+func TestAniListSearchMediaToolSuccess(t *testing.T) {
+	client := &fakeAniListClient{searchMediaResp: makeAniListMediaPage("search", 12)}
+	reg, err := NewReadOnlyRegistry(ReadOnlyToolDeps{AniListClient: client})
+	if err != nil {
+		t.Fatalf("NewReadOnlyRegistry() error = %v", err)
+	}
+	tool, _ := reg.Get("anilist_search_media")
+
+	got, err := tool.Execute(context.Background(), json.RawMessage(`{"query":"  hero  "}`))
+	if err != nil {
+		t.Fatalf("Execute() error = %v", err)
+	}
+	if client.searchMediaReq.Query != "hero" || client.searchMediaReq.Type != anilist.MediaTypeAnime || client.searchMediaReq.Page != 1 || client.searchMediaReq.PerPage != 10 {
+		t.Fatalf("request = %+v", client.searchMediaReq)
+	}
+	var decoded anilist.Page
+	if err := yaml.Unmarshal([]byte(got), &decoded); err != nil {
+		t.Fatalf("yaml.Unmarshal() error = %v", err)
+	}
+	if len(decoded.Media) != 10 || decoded.Media[0].ID != 1 || !decoded.Media[0].IsAdult {
+		t.Fatalf("decoded output = %+v", decoded)
+	}
+}
+
+func TestAniListGetMediaToolSuccess(t *testing.T) {
+	client := &fakeAniListClient{mediaResp: makeAniListMediaDetail()}
+	reg, err := NewReadOnlyRegistry(ReadOnlyToolDeps{AniListClient: client})
+	if err != nil {
+		t.Fatalf("NewReadOnlyRegistry() error = %v", err)
+	}
+	tool, _ := reg.Get("anilist_get_media")
+
+	got, err := tool.Execute(context.Background(), json.RawMessage(`{"id":42}`))
+	if err != nil {
+		t.Fatalf("Execute() error = %v", err)
+	}
+	if client.mediaReq.ID == nil || *client.mediaReq.ID != 42 || client.mediaReq.Type != anilist.MediaTypeAnime {
+		t.Fatalf("request = %+v", client.mediaReq)
+	}
+	var decoded anilist.Media
+	if err := yaml.Unmarshal([]byte(got), &decoded); err != nil {
+		t.Fatalf("yaml.Unmarshal() error = %v", err)
+	}
+	if len(decoded.Tags) != 20 || len(decoded.Relations.Nodes) != 10 || len(decoded.Recommendations.Nodes) != 10 || len(decoded.Characters.Nodes) != 10 || len(decoded.Staff.Nodes) != 10 || len(decoded.Studios.Nodes) != 10 || len(decoded.ExternalLinks) != 10 || len(decoded.StreamingEpisodes) != 10 || len(decoded.Rankings) != 10 {
+		t.Fatalf("decoded output = %+v", decoded)
+	}
+}
+
+func TestAniListBrowseMediaToolSuccess(t *testing.T) {
+	client := &fakeAniListClient{browseResp: makeAniListMediaPage("browse", 14)}
+	reg, err := NewReadOnlyRegistry(ReadOnlyToolDeps{AniListClient: client})
+	if err != nil {
+		t.Fatalf("NewReadOnlyRegistry() error = %v", err)
+	}
+	tool, _ := reg.Get("anilist_browse_media")
+
+	got, err := tool.Execute(context.Background(), json.RawMessage(`{"kind":"top_rated","status":"FINISHED"}`))
+	if err != nil {
+		t.Fatalf("Execute() error = %v", err)
+	}
+	if client.browseReq.Kind != anilist.BrowseTopRated || client.browseReq.Type != anilist.MediaTypeAnime || client.browseReq.Page != 1 || client.browseReq.PerPage != 10 || client.browseReq.Status != anilist.StatusFinished {
+		t.Fatalf("request = %+v", client.browseReq)
+	}
+	var decoded anilist.Page
+	if err := yaml.Unmarshal([]byte(got), &decoded); err != nil {
+		t.Fatalf("yaml.Unmarshal() error = %v", err)
+	}
+	if len(decoded.Media) != 10 || decoded.Media[0].Title.Romaji != "browse-1" {
+		t.Fatalf("decoded output = %+v", decoded)
+	}
+}
+
+func TestAniListSearchCharactersToolSuccess(t *testing.T) {
+	client := &fakeAniListClient{searchCharactersResp: makeAniListCharactersPage("char", 12)}
+	reg, err := NewReadOnlyRegistry(ReadOnlyToolDeps{AniListClient: client})
+	if err != nil {
+		t.Fatalf("NewReadOnlyRegistry() error = %v", err)
+	}
+	tool, _ := reg.Get("anilist_search_characters")
+
+	got, err := tool.Execute(context.Background(), json.RawMessage(`{"query":"  rei  "}`))
+	if err != nil {
+		t.Fatalf("Execute() error = %v", err)
+	}
+	if client.searchCharactersReq.Query != "rei" || client.searchCharactersReq.Page != 1 || client.searchCharactersReq.PerPage != 10 {
+		t.Fatalf("request = %+v", client.searchCharactersReq)
+	}
+	var decoded anilist.Page
+	if err := yaml.Unmarshal([]byte(got), &decoded); err != nil {
+		t.Fatalf("yaml.Unmarshal() error = %v", err)
+	}
+	if len(decoded.Characters) != 10 || decoded.Characters[0].ID != 1 {
+		t.Fatalf("decoded output = %+v", decoded)
+	}
+}
+
+func TestAniListGetCharacterToolSuccess(t *testing.T) {
+	client := &fakeAniListClient{characterResp: makeAniListCharacterDetail()}
+	reg, err := NewReadOnlyRegistry(ReadOnlyToolDeps{AniListClient: client})
+	if err != nil {
+		t.Fatalf("NewReadOnlyRegistry() error = %v", err)
+	}
+	tool, _ := reg.Get("anilist_get_character")
+
+	got, err := tool.Execute(context.Background(), json.RawMessage(`{"id":7}`))
+	if err != nil {
+		t.Fatalf("Execute() error = %v", err)
+	}
+	if client.characterReq.ID != 7 {
+		t.Fatalf("request = %+v", client.characterReq)
+	}
+	var decoded anilist.Character
+	if err := yaml.Unmarshal([]byte(got), &decoded); err != nil {
+		t.Fatalf("yaml.Unmarshal() error = %v", err)
+	}
+	if len(decoded.Media.Nodes) != 10 {
+		t.Fatalf("decoded output = %+v", decoded)
+	}
+}
+
+func TestAniListSearchStaffToolSuccess(t *testing.T) {
+	client := &fakeAniListClient{searchStaffResp: makeAniListStaffPage("staff", 12)}
+	reg, err := NewReadOnlyRegistry(ReadOnlyToolDeps{AniListClient: client})
+	if err != nil {
+		t.Fatalf("NewReadOnlyRegistry() error = %v", err)
+	}
+	tool, _ := reg.Get("anilist_search_staff")
+
+	got, err := tool.Execute(context.Background(), json.RawMessage(`{"query":"  shoji  "}`))
+	if err != nil {
+		t.Fatalf("Execute() error = %v", err)
+	}
+	if client.searchStaffReq.Query != "shoji" || client.searchStaffReq.Page != 1 || client.searchStaffReq.PerPage != 10 {
+		t.Fatalf("request = %+v", client.searchStaffReq)
+	}
+	var decoded anilist.Page
+	if err := yaml.Unmarshal([]byte(got), &decoded); err != nil {
+		t.Fatalf("yaml.Unmarshal() error = %v", err)
+	}
+	if len(decoded.Staff) != 10 || decoded.Staff[0].ID != 1 {
+		t.Fatalf("decoded output = %+v", decoded)
+	}
+}
+
+func TestAniListGetStaffToolSuccess(t *testing.T) {
+	client := &fakeAniListClient{staffResp: makeAniListStaffDetail()}
+	reg, err := NewReadOnlyRegistry(ReadOnlyToolDeps{AniListClient: client})
+	if err != nil {
+		t.Fatalf("NewReadOnlyRegistry() error = %v", err)
+	}
+	tool, _ := reg.Get("anilist_get_staff")
+
+	got, err := tool.Execute(context.Background(), json.RawMessage(`{"id":8}`))
+	if err != nil {
+		t.Fatalf("Execute() error = %v", err)
+	}
+	if client.staffReq.ID != 8 {
+		t.Fatalf("request = %+v", client.staffReq)
+	}
+	var decoded anilist.Staff
+	if err := yaml.Unmarshal([]byte(got), &decoded); err != nil {
+		t.Fatalf("yaml.Unmarshal() error = %v", err)
+	}
+	if len(decoded.StaffMedia.Nodes) != 10 {
+		t.Fatalf("decoded output = %+v", decoded)
+	}
+}
+
+func TestAniListSearchStudiosToolSuccess(t *testing.T) {
+	client := &fakeAniListClient{searchStudiosResp: makeAniListStudiosPage("studio", 12)}
+	reg, err := NewReadOnlyRegistry(ReadOnlyToolDeps{AniListClient: client})
+	if err != nil {
+		t.Fatalf("NewReadOnlyRegistry() error = %v", err)
+	}
+	tool, _ := reg.Get("anilist_search_studios")
+
+	got, err := tool.Execute(context.Background(), json.RawMessage(`{"query":"  ghibli  "}`))
+	if err != nil {
+		t.Fatalf("Execute() error = %v", err)
+	}
+	if client.searchStudiosReq.Query != "ghibli" || client.searchStudiosReq.Page != 1 || client.searchStudiosReq.PerPage != 10 {
+		t.Fatalf("request = %+v", client.searchStudiosReq)
+	}
+	var decoded anilist.Page
+	if err := yaml.Unmarshal([]byte(got), &decoded); err != nil {
+		t.Fatalf("yaml.Unmarshal() error = %v", err)
+	}
+	if len(decoded.Studios) != 10 || decoded.Studios[0].ID != 1 {
+		t.Fatalf("decoded output = %+v", decoded)
+	}
+}
+
+func TestAniListGetStudioToolSuccess(t *testing.T) {
+	client := &fakeAniListClient{studioResp: makeAniListStudioDetail()}
+	reg, err := NewReadOnlyRegistry(ReadOnlyToolDeps{AniListClient: client})
+	if err != nil {
+		t.Fatalf("NewReadOnlyRegistry() error = %v", err)
+	}
+	tool, _ := reg.Get("anilist_get_studio")
+
+	got, err := tool.Execute(context.Background(), json.RawMessage(`{"id":9}`))
+	if err != nil {
+		t.Fatalf("Execute() error = %v", err)
+	}
+	if client.studioReq.ID != 9 {
+		t.Fatalf("request = %+v", client.studioReq)
+	}
+	var decoded anilist.Studio
+	if err := yaml.Unmarshal([]byte(got), &decoded); err != nil {
+		t.Fatalf("yaml.Unmarshal() error = %v", err)
+	}
+	if len(decoded.Media.Nodes) != 10 {
+		t.Fatalf("decoded output = %+v", decoded)
+	}
+}
+
+func TestAniListGetPublicUserListToolSuccess(t *testing.T) {
+	client := &fakeAniListClient{publicUserListResp: makeAniListMediaListPage("list", 13)}
+	reg, err := NewReadOnlyRegistry(ReadOnlyToolDeps{AniListClient: client})
+	if err != nil {
+		t.Fatalf("NewReadOnlyRegistry() error = %v", err)
+	}
+	tool, _ := reg.Get("anilist_get_public_user_list")
+
+	got, err := tool.Execute(context.Background(), json.RawMessage(`{"username":"milo","status":"FINISHED"}`))
+	if err != nil {
+		t.Fatalf("Execute() error = %v", err)
+	}
+	if client.publicUserListReq.Username != "milo" || client.publicUserListReq.Type != anilist.MediaTypeAnime || client.publicUserListReq.Status != "FINISHED" || client.publicUserListReq.Limit != 10 {
+		t.Fatalf("request = %+v", client.publicUserListReq)
+	}
+	var decoded anilist.Page
+	if err := yaml.Unmarshal([]byte(got), &decoded); err != nil {
+		t.Fatalf("yaml.Unmarshal() error = %v", err)
+	}
+	if len(decoded.MediaList) != 10 || decoded.MediaList[0].ID != 1 {
+		t.Fatalf("decoded output = %+v", decoded)
+	}
+}
+
+func TestAniListReadOnlyToolsValidation(t *testing.T) {
+	client := &fakeAniListClient{}
+	reg, err := NewReadOnlyRegistry(ReadOnlyToolDeps{AniListClient: client})
+	if err != nil {
+		t.Fatalf("NewReadOnlyRegistry() error = %v", err)
+	}
+
+	tests := []struct {
+		name  string
+		tool  string
+		input string
+	}{
+		{name: "bad media type", tool: "anilist_search_media", input: `{"query":"x","type":"VIDEO"}`},
+		{name: "bad kind", tool: "anilist_browse_media", input: `{"kind":"wrong"}`},
+		{name: "bad season", tool: "anilist_search_media", input: `{"query":"x","season":"RAINY"}`},
+		{name: "bad status", tool: "anilist_search_media", input: `{"query":"x","status":"ARCHIVED"}`},
+		{name: "bad sort", tool: "anilist_search_media", input: `{"query":"x","sort":["BAD_SORT"]}`},
+		{name: "missing identity", tool: "anilist_get_public_user_list", input: `{}`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tool, _ := reg.Get(tt.tool)
+			if _, err := tool.Execute(context.Background(), json.RawMessage(tt.input)); err == nil {
+				t.Fatal("Execute() error = nil, want validation error")
+			}
+		})
+	}
+}
+
+func TestAniListReadOnlyToolsMissingDependency(t *testing.T) {
+	reg, err := NewReadOnlyRegistry(ReadOnlyToolDeps{})
+	if err != nil {
+		t.Fatalf("NewReadOnlyRegistry() error = %v", err)
+	}
+	tool, _ := reg.Get("anilist_search_media")
+	if _, err := tool.Execute(context.Background(), json.RawMessage(`{"query":"x"}`)); err == nil {
+		t.Fatal("Execute() error = nil, want dependency error")
+	}
+}
+
+func makeAniListMediaPage(prefix string, n int) *anilist.Page {
+	items := make([]anilist.Media, 0, n)
+	for i := 0; i < n; i++ {
+		items = append(items, anilist.Media{ID: i + 1, Title: anilist.Title{Romaji: fmt.Sprintf("%s-%d", prefix, i+1)}, IsAdult: true})
+	}
+	return &anilist.Page{Media: items, PageInfo: anilist.PageInfo{Total: n, CurrentPage: 1, LastPage: 1, HasNextPage: false, PerPage: n}}
+}
+
+func makeAniListCharactersPage(prefix string, n int) *anilist.Page {
+	items := make([]anilist.Character, 0, n)
+	for i := 0; i < n; i++ {
+		items = append(items, anilist.Character{ID: i + 1, Name: anilist.Name{Full: fmt.Sprintf("%s-%d", prefix, i+1)}})
+	}
+	return &anilist.Page{Characters: items, PageInfo: anilist.PageInfo{Total: n, CurrentPage: 1, LastPage: 1, HasNextPage: false, PerPage: n}}
+}
+
+func makeAniListStaffPage(prefix string, n int) *anilist.Page {
+	items := make([]anilist.Staff, 0, n)
+	for i := 0; i < n; i++ {
+		items = append(items, anilist.Staff{ID: i + 1, Name: anilist.Name{Full: fmt.Sprintf("%s-%d", prefix, i+1)}})
+	}
+	return &anilist.Page{Staff: items, PageInfo: anilist.PageInfo{Total: n, CurrentPage: 1, LastPage: 1, HasNextPage: false, PerPage: n}}
+}
+
+func makeAniListStudiosPage(prefix string, n int) *anilist.Page {
+	items := make([]anilist.Studio, 0, n)
+	for i := 0; i < n; i++ {
+		items = append(items, anilist.Studio{ID: i + 1, Name: fmt.Sprintf("%s-%d", prefix, i+1)})
+	}
+	return &anilist.Page{Studios: items, PageInfo: anilist.PageInfo{Total: n, CurrentPage: 1, LastPage: 1, HasNextPage: false, PerPage: n}}
+}
+
+func makeAniListMediaListPage(prefix string, n int) *anilist.Page {
+	items := make([]anilist.MediaList, 0, n)
+	for i := 0; i < n; i++ {
+		media := anilist.Media{ID: 100 + i, Title: anilist.Title{Romaji: fmt.Sprintf("%s-media-%d", prefix, i+1)}}
+		items = append(items, anilist.MediaList{ID: i + 1, Status: "CURRENT", Progress: ptrInt(i), UpdatedAt: ptrInt(1700000000 + i), Media: &media})
+	}
+	return &anilist.Page{MediaList: items, PageInfo: anilist.PageInfo{Total: n, CurrentPage: 1, LastPage: 1, HasNextPage: false, PerPage: n}}
+}
+
+func makeAniListMediaNodes(n int) []anilist.Media {
+	items := make([]anilist.Media, 0, n)
+	for i := 0; i < n; i++ {
+		items = append(items, anilist.Media{ID: i + 1, Title: anilist.Title{Romaji: fmt.Sprintf("node-%d", i+1)}})
+	}
+	return items
+}
+
+func makeAniListMediaDetail() *anilist.Media {
+	return &anilist.Media{
+		ID:                1,
+		Title:             anilist.Title{Romaji: "Inception"},
+		IsAdult:           true,
+		Tags:              makeAniListTags(25),
+		Rankings:          makeAniListRankings(15),
+		ExternalLinks:     makeAniListExternalLinks(15),
+		StreamingEpisodes: makeAniListStreamingEpisodes(15),
+		Relations:         anilist.MediaConnection{Nodes: makeAniListMediaNodes(15)},
+		Recommendations:   anilist.RecommendationConnection{Nodes: makeAniListRecommendations(15)},
+		Characters:        anilist.CharacterConnection{Nodes: makeAniListCharacters(15)},
+		Staff:             anilist.StaffConnection{Nodes: makeAniListStaffs(15)},
+		Studios:           anilist.Studios{Nodes: makeAniListStudios(15)},
+	}
+}
+
+func makeAniListCharacterDetail() *anilist.Character {
+	return &anilist.Character{ID: 1, Name: anilist.Name{Full: "Character"}, Media: anilist.MediaConnection{Nodes: makeAniListMediaNodes(12)}}
+}
+
+func makeAniListStaffDetail() *anilist.Staff {
+	return &anilist.Staff{ID: 1, Name: anilist.Name{Full: "Staff"}, StaffMedia: anilist.MediaConnection{Nodes: makeAniListMediaNodes(12)}}
+}
+
+func makeAniListStudioDetail() *anilist.Studio {
+	return &anilist.Studio{ID: 1, Name: "Studio", Media: anilist.MediaConnection{Nodes: makeAniListMediaNodes(12)}}
+}
+
+func makeAniListTags(n int) []anilist.MediaTag {
+	items := make([]anilist.MediaTag, 0, n)
+	for i := 0; i < n; i++ {
+		items = append(items, anilist.MediaTag{Name: fmt.Sprintf("tag-%d", i+1)})
+	}
+	return items
+}
+
+func makeAniListRankings(n int) []anilist.Ranking {
+	items := make([]anilist.Ranking, 0, n)
+	for i := 0; i < n; i++ {
+		items = append(items, anilist.Ranking{Rank: i + 1})
+	}
+	return items
+}
+
+func makeAniListExternalLinks(n int) []anilist.ExternalLink {
+	items := make([]anilist.ExternalLink, 0, n)
+	for i := 0; i < n; i++ {
+		items = append(items, anilist.ExternalLink{ID: i + 1, Site: fmt.Sprintf("site-%d", i+1)})
+	}
+	return items
+}
+
+func makeAniListStreamingEpisodes(n int) []anilist.StreamingEpisode {
+	items := make([]anilist.StreamingEpisode, 0, n)
+	for i := 0; i < n; i++ {
+		items = append(items, anilist.StreamingEpisode{Title: fmt.Sprintf("episode-%d", i+1)})
+	}
+	return items
+}
+
+func makeAniListRecommendations(n int) []anilist.Recommendation {
+	items := make([]anilist.Recommendation, 0, n)
+	for i := 0; i < n; i++ {
+		items = append(items, anilist.Recommendation{Rating: i + 1, Media: &anilist.Media{ID: 200 + i, Title: anilist.Title{Romaji: fmt.Sprintf("rec-%d", i+1)}}})
+	}
+	return items
+}
+
+func makeAniListCharacters(n int) []anilist.Character {
+	items := make([]anilist.Character, 0, n)
+	for i := 0; i < n; i++ {
+		items = append(items, anilist.Character{ID: i + 1, Name: anilist.Name{Full: fmt.Sprintf("character-%d", i+1)}})
+	}
+	return items
+}
+
+func makeAniListStaffs(n int) []anilist.Staff {
+	items := make([]anilist.Staff, 0, n)
+	for i := 0; i < n; i++ {
+		items = append(items, anilist.Staff{ID: i + 1, Name: anilist.Name{Full: fmt.Sprintf("staff-%d", i+1)}})
+	}
+	return items
+}
+
+func makeAniListStudios(n int) []anilist.Studio {
+	items := make([]anilist.Studio, 0, n)
+	for i := 0; i < n; i++ {
+		items = append(items, anilist.Studio{ID: i + 1, Name: fmt.Sprintf("studio-%d", i+1)})
+	}
+	return items
+}
+
+func ptrInt(v int) *int {
+	return &v
 }
