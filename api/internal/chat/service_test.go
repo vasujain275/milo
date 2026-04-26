@@ -24,6 +24,7 @@ type fakeRuntime struct {
 	req    agent.Request
 	err    error
 	stream func(context.Context, agent.Request, func(agent.Event) error) error
+	setReg *agent.Registry
 }
 
 func (f *fakeRuntime) Stream(ctx context.Context, req agent.Request, emit func(agent.Event) error) error {
@@ -33,6 +34,10 @@ func (f *fakeRuntime) Stream(ctx context.Context, req agent.Request, emit func(a
 		return f.stream(ctx, req, emit)
 	}
 	return f.err
+}
+
+func (f *fakeRuntime) SetRegistry(registry *agent.Registry) {
+	f.setReg = registry
 }
 
 func TestIsRecommendationRequest(t *testing.T) {
@@ -59,6 +64,23 @@ func TestNewServiceCreatesRuntimeWhenAPIKeyExists(t *testing.T) {
 	svc := NewService("", "secret")
 	if svc.runtime == nil {
 		t.Fatal("NewService() runtime = nil, want runtime when api key exists")
+	}
+}
+
+func TestNewServiceWithRegistryAttachesRegistry(t *testing.T) {
+	oldFactory := runtimeFactory
+	defer func() { runtimeFactory = oldFactory }()
+
+	fake := &fakeRuntime{}
+	runtimeFactory = func(string, string) runtimeStreamer { return fake }
+
+	reg := agent.NewRegistry()
+	svc := NewServiceWithRegistry("", "secret", reg)
+	if svc.runtime == nil {
+		t.Fatal("NewServiceWithRegistry() runtime = nil, want runtime")
+	}
+	if fake.setReg != reg {
+		t.Fatal("NewServiceWithRegistry() did not attach registry")
 	}
 }
 

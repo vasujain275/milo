@@ -20,6 +20,7 @@ import (
 
 	"github.com/vasujain275/milo/internal/adapters/postgres"
 	"github.com/vasujain275/milo/internal/adapters/postgres/migrations"
+	"github.com/vasujain275/milo/internal/agent"
 	"github.com/vasujain275/milo/internal/anilist"
 	"github.com/vasujain275/milo/internal/auth"
 	"github.com/vasujain275/milo/internal/chat"
@@ -322,7 +323,15 @@ func main() {
 	if openAIAPIKey == "" {
 		logger.Warn("OPENAI_API_KEY is missing; chat will return a clear provider-not-configured error")
 	}
-	chatService := chat.NewService(env.GetString("GOAI_MODEL", "gpt-5-mini"), openAIAPIKey, discoverService)
+	toolRegistry, err := agent.NewReadOnlyRegistry(agent.ReadOnlyToolDeps{
+		FeedProvider:  discoverService,
+		TitleSearcher: entitiesService,
+		TitleDetailer: entitiesService,
+	})
+	if err != nil {
+		logger.Fatal("Failed to build agent tool registry", "error", err)
+	}
+	chatService := chat.NewServiceWithRegistry(env.GetString("GOAI_MODEL", "gpt-5-mini"), openAIAPIKey, toolRegistry, discoverService)
 	chatHandler := chat.NewHandler(chatService)
 
 	// Start metadata refresher in background

@@ -22,7 +22,19 @@ type Service struct {
 	runtime      runtimeStreamer
 }
 
+var runtimeFactory = func(model, apiKey string) runtimeStreamer {
+	return agent.NewRuntime(model, apiKey)
+}
+
 func NewService(model, apiKey string, feedProvider ...FeedProvider) *Service {
+	return newService(model, apiKey, nil, feedProvider...)
+}
+
+func NewServiceWithRegistry(model, apiKey string, registry *agent.Registry, feedProvider ...FeedProvider) *Service {
+	return newService(model, apiKey, registry, feedProvider...)
+}
+
+func newService(model, apiKey string, registry *agent.Registry, feedProvider ...FeedProvider) *Service {
 	if model == "" {
 		model = "gpt-5-mini"
 	}
@@ -33,7 +45,12 @@ func NewService(model, apiKey string, feedProvider ...FeedProvider) *Service {
 
 	svc := &Service{feedProvider: provider}
 	if strings.TrimSpace(apiKey) != "" {
-		svc.runtime = agent.NewRuntime(model, apiKey)
+		svc.runtime = runtimeFactory(model, apiKey)
+		if registry != nil {
+			if setter, ok := svc.runtime.(interface{ SetRegistry(*agent.Registry) }); ok {
+				setter.SetRegistry(registry)
+			}
+		}
 	}
 	return svc
 }
