@@ -5,6 +5,7 @@ import '../../../app/theme/colors.dart';
 import '../../titles/data/title_detail_models.dart';
 import '../../titles/presentation/title_popup_dialog.dart';
 import '../controller/chat_controller.dart';
+import '../models/chat_models.dart';
 
 class ChatBubblelessAssistantText extends StatelessWidget {
   const ChatBubblelessAssistantText({super.key, required this.text});
@@ -54,40 +55,16 @@ class ChatUserBubble extends StatelessWidget {
 }
 
 class RecommendationCard extends ConsumerWidget {
-  const RecommendationCard({
-    super.key,
-    this.unifiedTitleId,
-    this.titleType,
-    required this.title,
-    required this.metadata,
-    required this.rationale,
-    this.posterUrl,
-    this.year,
-    this.matchedSignals = const [],
-    this.availableActions = const [],
-    this.feedId,
-    this.sectionId,
-    this.sectionNarration,
-  });
-  final String? unifiedTitleId;
-  final String? titleType;
-  final String title;
-  final String metadata;
-  final String rationale;
-  final String? posterUrl;
-  final int? year;
-  final List<String> matchedSignals;
-  final List<String> availableActions;
-  final String? feedId;
-  final String? sectionId;
-  final String? sectionNarration;
+  const RecommendationCard({super.key, required this.content});
+  final ChatRecommendationContent content;
 
   String get _displayMetadata {
-    final value = metadata.trim();
-    if (value.isNotEmpty) return value;
+    final titleType = content.card.titleType;
+    final year = content.card.year;
+
     final parts = <String>[
-      if (titleType != null && titleType!.trim().isNotEmpty)
-        _readableTitleType(titleType!),
+      if (titleType != null && titleType.trim().isNotEmpty)
+        _readableTitleType(titleType),
       if (year != null) year.toString(),
     ].where((part) => part.isNotEmpty).toList();
     return parts.join(' • ');
@@ -95,7 +72,9 @@ class RecommendationCard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final canOpen = unifiedTitleId != null && unifiedTitleId!.isNotEmpty;
+    final canOpen =
+        content.card.unifiedTitleId != null &&
+        content.card.unifiedTitleId!.isNotEmpty;
     final displayMetadata = _displayMetadata;
     return GestureDetector(
       onTap: canOpen ? () => _openTitle(context, ref) : null,
@@ -113,11 +92,12 @@ class RecommendationCard extends ConsumerWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            if (posterUrl != null && posterUrl!.isNotEmpty)
+            if (content.card.posterUrl != null &&
+                content.card.posterUrl!.isNotEmpty)
               AspectRatio(
                 aspectRatio: 16 / 9,
                 child: Image.network(
-                  posterUrl!,
+                  content.card.posterUrl!,
                   fit: BoxFit.cover,
                   errorBuilder: (context, error, stackTrace) => Container(
                     color: MiloColors.surfaceContainerHigh,
@@ -161,7 +141,7 @@ class RecommendationCard extends ConsumerWidget {
                   ),
                   const SizedBox(height: 12),
                   Text(
-                    title,
+                    content.card.canonicalName,
                     style: const TextStyle(
                       fontFamily: 'Manrope',
                       color: MiloColors.onSurface,
@@ -183,7 +163,7 @@ class RecommendationCard extends ConsumerWidget {
                   ],
                   const SizedBox(height: 16),
                   Text(
-                    rationale,
+                    content.card.shortRationale,
                     style: const TextStyle(
                       fontFamily: 'Inter',
                       color: MiloColors.onSurface,
@@ -201,27 +181,27 @@ class RecommendationCard extends ConsumerWidget {
   }
 
   void _openTitle(BuildContext context, WidgetRef ref) {
-    final id = unifiedTitleId;
+    final id = content.card.unifiedTitleId;
     if (id == null || id.isEmpty) return;
     TitlePopupDialog.show(
       context: context,
       titleId: id,
-      fallbackTitle: title,
-      fallbackTitleType: titleType ?? '',
-      fallbackPosterUrl: posterUrl,
-      fallbackYear: year,
-      supportedActions: availableActions,
-      feedId: feedId ?? '',
-      sectionId: sectionId ?? '',
+      fallbackTitle: content.card.canonicalName,
+      fallbackTitleType: content.card.titleType ?? '',
+      fallbackPosterUrl: content.card.posterUrl,
+      fallbackYear: content.card.year,
+      supportedActions: content.card.availableActions,
+      feedId: content.feedId ?? '',
+      sectionId: content.sectionId ?? '',
       discoverContext: TitleRecommendationContext(
-        rationale: rationale,
-        matchedSignals: matchedSignals,
-        sectionNarration: sectionNarration ?? '',
+        rationale: content.card.shortRationale,
+        matchedSignals: content.card.matchedSignals,
+        sectionNarration: content.sectionNarration ?? '',
       ),
       onAskMilo: () {
         Navigator.of(context).pop();
         ref.read(chatComposerDraftProvider.notifier).state = AskMiloDraft(
-          text: 'Tell me more about $title',
+          text: 'Tell me more about ${content.card.canonicalName}',
           nonce: DateTime.now().millisecondsSinceEpoch,
         );
       },

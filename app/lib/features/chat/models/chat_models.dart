@@ -11,31 +11,37 @@ class ChatTextContent extends ChatMessageContent {
   final String text;
 }
 
-class ChatRecommendationContent extends ChatMessageContent {
-  const ChatRecommendationContent({
+class ChatRecommendationCard {
+  const ChatRecommendationCard({
     this.unifiedTitleId,
     this.titleType,
-    required this.title,
-    required this.metadata,
-    required this.rationale,
+    required this.canonicalName,
     this.posterUrl,
     this.year,
+    required this.shortRationale,
     this.matchedSignals = const [],
     this.availableActions = const [],
+  });
+
+  final String? unifiedTitleId;
+  final String? titleType;
+  final String canonicalName;
+  final String? posterUrl;
+  final int? year;
+  final String shortRationale;
+  final List<String> matchedSignals;
+  final List<String> availableActions;
+}
+
+class ChatRecommendationContent extends ChatMessageContent {
+  const ChatRecommendationContent({
+    required this.card,
     this.feedId,
     this.sectionId,
     this.sectionNarration,
   });
 
-  final String? unifiedTitleId;
-  final String? titleType;
-  final String title;
-  final String metadata;
-  final String rationale;
-  final String? posterUrl;
-  final int? year;
-  final List<String> matchedSignals;
-  final List<String> availableActions;
+  final ChatRecommendationCard card;
   final String? feedId;
   final String? sectionId;
   final String? sectionNarration;

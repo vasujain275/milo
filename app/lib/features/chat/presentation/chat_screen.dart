@@ -134,20 +134,7 @@ class _MessageView extends StatelessWidget {
               : ChatBubblelessAssistantText(text: content.text);
         }
         if (content is ChatRecommendationContent) {
-          return RecommendationCard(
-            unifiedTitleId: content.unifiedTitleId,
-            titleType: content.titleType,
-            title: content.title,
-            metadata: content.metadata,
-            rationale: content.rationale,
-            posterUrl: content.posterUrl,
-            year: content.year,
-            matchedSignals: content.matchedSignals,
-            availableActions: content.availableActions,
-            feedId: content.feedId,
-            sectionId: content.sectionId,
-            sectionNarration: content.sectionNarration,
-          );
+          return RecommendationCard(content: content);
         }
         if (content is ChatGraphSnippetContent) {
           return GraphSnippet(snippet: content.snippet);

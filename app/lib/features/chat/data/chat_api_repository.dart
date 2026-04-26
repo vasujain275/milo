@@ -59,17 +59,19 @@ class ChatApiRepository implements ChatRepository {
           }
           break;
         case 'recommendation_card':
+          final cardData = decoded['card'] as Map<String, dynamic>? ?? {};
           onRecommendationCard(
             ChatRecommendationContent(
-              unifiedTitleId: decoded['unified_title_id'] as String?,
-              titleType: decoded['title_type'] as String?,
-              title: (decoded['title'] as String?) ?? '',
-              metadata: (decoded['metadata'] as String?) ?? '',
-              rationale: (decoded['rationale'] as String?) ?? '',
-              posterUrl: decoded['poster_url'] as String?,
-              year: _parseInt(decoded['year']),
-              matchedSignals: _stringList(decoded['matched_signals']),
-              availableActions: _stringList(decoded['available_actions']),
+              card: ChatRecommendationCard(
+                unifiedTitleId: cardData['unified_title_id'] as String?,
+                titleType: cardData['title_type'] as String?,
+                canonicalName: (cardData['canonical_name'] as String?) ?? '',
+                posterUrl: cardData['poster_url'] as String?,
+                year: _parseInt(cardData['year']),
+                shortRationale: (cardData['short_rationale'] as String?) ?? '',
+                matchedSignals: _stringList(cardData['matched_signals']),
+                availableActions: _stringList(cardData['available_actions']),
+              ),
               feedId: decoded['feed_id'] as String?,
               sectionId: decoded['section_id'] as String?,
               sectionNarration: decoded['section_narration'] as String?,
