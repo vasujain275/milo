@@ -89,89 +89,108 @@ class RecommendationCard extends ConsumerWidget {
           borderRadius: BorderRadius.circular(16),
         ),
         clipBehavior: Clip.antiAlias,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             if (content.card.posterUrl != null &&
                 content.card.posterUrl!.isNotEmpty)
-              AspectRatio(
-                aspectRatio: 16 / 9,
-                child: Image.network(
-                  content.card.posterUrl!,
-                  fit: BoxFit.cover,
-                  errorBuilder: (context, error, stackTrace) => Container(
-                    color: MiloColors.surfaceContainerHigh,
-                    child: const Center(
-                      child: Icon(
-                        Icons.movie_creation_outlined,
-                        color: MiloColors.onSurfaceVariant,
-                        size: 32,
+              Container(
+                width: 100,
+                margin: const EdgeInsets.all(16),
+                child: AspectRatio(
+                  aspectRatio: 2 / 3,
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(8),
+                    child: Image.network(
+                      content.card.posterUrl!,
+                      fit: BoxFit.cover,
+                      alignment: Alignment.topCenter,
+                      errorBuilder: (context, error, stackTrace) => Container(
+                        color: MiloColors.surfaceContainerHigh,
+                        child: const Center(
+                          child: Icon(
+                            Icons.movie_creation_outlined,
+                            color: MiloColors.onSurfaceVariant,
+                            size: 32,
+                          ),
+                        ),
                       ),
                     ),
                   ),
                 ),
               ),
-            Padding(
-              padding: const EdgeInsets.all(20),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Container(
-                        width: 4,
-                        height: 12,
-                        decoration: BoxDecoration(
-                          color: MiloColors.primary,
-                          borderRadius: BorderRadius.circular(2),
+            Expanded(
+              child: Padding(
+                padding: EdgeInsets.only(
+                  top: 16,
+                  right: 16,
+                  bottom: 16,
+                  left:
+                      (content.card.posterUrl != null &&
+                          content.card.posterUrl!.isNotEmpty)
+                      ? 0
+                      : 16,
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Container(
+                          width: 4,
+                          height: 12,
+                          decoration: BoxDecoration(
+                            color: MiloColors.primary,
+                            borderRadius: BorderRadius.circular(2),
+                          ),
                         ),
+                        const SizedBox(width: 8),
+                        const Text(
+                          'RECOMMENDATION',
+                          style: TextStyle(
+                            fontFamily: 'Inter',
+                            color: MiloColors.primary,
+                            fontSize: 10,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 1.5,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    Text(
+                      content.card.canonicalName,
+                      style: const TextStyle(
+                        fontFamily: 'Manrope',
+                        color: MiloColors.onSurface,
+                        fontSize: 20,
+                        fontWeight: FontWeight.w600,
+                        letterSpacing: -0.5,
                       ),
-                      const SizedBox(width: 8),
-                      const Text(
-                        'RECOMMENDATION',
-                        style: TextStyle(
+                    ),
+                    if (displayMetadata.isNotEmpty) ...[
+                      const SizedBox(height: 6),
+                      Text(
+                        displayMetadata,
+                        style: const TextStyle(
                           fontFamily: 'Inter',
-                          color: MiloColors.primary,
-                          fontSize: 10,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: 1.5,
+                          color: MiloColors.onSurfaceVariant,
+                          fontSize: 13,
                         ),
                       ),
                     ],
-                  ),
-                  const SizedBox(height: 12),
-                  Text(
-                    content.card.canonicalName,
-                    style: const TextStyle(
-                      fontFamily: 'Manrope',
-                      color: MiloColors.onSurface,
-                      fontSize: 20,
-                      fontWeight: FontWeight.w600,
-                      letterSpacing: -0.5,
-                    ),
-                  ),
-                  if (displayMetadata.isNotEmpty) ...[
-                    const SizedBox(height: 6),
+                    const SizedBox(height: 12),
                     Text(
-                      displayMetadata,
+                      content.card.shortRationale,
                       style: const TextStyle(
                         fontFamily: 'Inter',
-                        color: MiloColors.onSurfaceVariant,
-                        fontSize: 13,
+                        color: MiloColors.onSurface,
+                        fontSize: 15,
+                        height: 1.6,
                       ),
                     ),
                   ],
-                  const SizedBox(height: 16),
-                  Text(
-                    content.card.shortRationale,
-                    style: const TextStyle(
-                      fontFamily: 'Inter',
-                      color: MiloColors.onSurface,
-                      fontSize: 15,
-                      height: 1.6,
-                    ),
-                  ),
-                ],
+                ),
               ),
             ),
           ],
