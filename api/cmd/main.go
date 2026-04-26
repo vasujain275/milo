@@ -32,6 +32,7 @@ import (
 	"github.com/vasujain275/milo/internal/metadata"
 	"github.com/vasujain275/milo/internal/onboarding"
 	"github.com/vasujain275/milo/internal/profile"
+	"github.com/vasujain275/milo/internal/providercache"
 	"github.com/vasujain275/milo/internal/providers"
 	"github.com/vasujain275/milo/internal/recommendation"
 	"github.com/vasujain275/milo/internal/stream"
@@ -173,7 +174,8 @@ func main() {
 	// Initialize TMDB client with caching
 	tmdbAPIKey := env.GetString("TMDB_API_KEY", "")
 	tmdbClient := tmdb.NewClient(tmdbAPIKey, logger)
-	cachedTMDBClient := tmdb.NewCachedClient(tmdbClient, redisClient, logger)
+	tmdbProviderCache := providercache.NewService(providercache.NewGoRedisCache(redisClient), queries)
+	cachedTMDBClient := tmdb.NewCachedClient(tmdbClient, tmdbProviderCache, logger)
 
 	// Initialize AniList client
 	anilistClient := anilist.NewClient(logger)
