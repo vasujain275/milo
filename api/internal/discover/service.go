@@ -225,25 +225,10 @@ func (s *Service) RefreshFeed(ctx context.Context) (*FeedResponse, error) {
 }
 
 func (s *Service) buildFeed(ctx context.Context, userID uuid.UUID) (*FeedResponse, error) {
-	if s.store == nil {
-		return nil, fmt.Errorf("discover store is not configured")
-	}
-
-	state, err := s.loadUserState(ctx, userID)
+	sections, err := recommendation.NewFacade(s).BuildFeed(ctx, userID)
 	if err != nil {
 		return nil, err
 	}
-
-	sections := recommendation.BuildFeed(recommendation.Input{
-		User:          state.user,
-		Preferences:   state.preferences,
-		WatchHistory:  state.watchHistory,
-		Watchlist:     state.watchlist,
-		Blocked:       state.blocked,
-		Hidden:        state.hidden,
-		RecentActions: state.recentActions,
-		LocalTitles:   state.localTitles,
-	})
 
 	now := s.now()
 	feed := &FeedResponse{
@@ -258,6 +243,18 @@ func (s *Service) buildFeed(ctx context.Context, userID uuid.UUID) (*FeedRespons
 		feed.Sections = append(feed.Sections, toDiscoverSection(section))
 	}
 	return feed, nil
+}
+
+func (s *Service) LoadRecommendationInput(ctx context.Context, userID uuid.UUID) (recommendation.Input, error) {
+	if s.store == nil {
+		return recommendation.Input{}, fmt.Errorf("discover store is not configured")
+	}
+
+	state, err := s.loadUserState(ctx, userID)
+	if err != nil {
+		return recommendation.Input{}, err
+	}
+	return toRecommendationInput(state), nil
 }
 
 func (s *Service) loadUserState(ctx context.Context, userID uuid.UUID) (*userState, error) {
