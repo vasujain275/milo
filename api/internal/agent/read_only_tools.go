@@ -72,6 +72,23 @@ type recommendationFeedCard struct {
 	AvailableActions []string `json:"available_actions"`
 }
 
+type recommendationExplanationInput struct {
+	UnifiedTitleID string `json:"unified_title_id"`
+}
+
+type recommendationExplanationOutput struct {
+	UnifiedTitleID   string   `yaml:"unified_title_id"`
+	CanonicalName    string   `yaml:"canonical_name"`
+	TitleType        string   `yaml:"title_type"`
+	Year             int      `yaml:"year"`
+	SectionID        string   `yaml:"section_id"`
+	SectionTitle     string   `yaml:"section_title"`
+	SectionNarration string   `yaml:"section_narration"`
+	ShortRationale   string   `yaml:"short_rationale"`
+	MatchedSignals   []string `yaml:"matched_signals"`
+	AvailableActions []string `yaml:"available_actions"`
+}
+
 func NewReadOnlyRegistry(deps ReadOnlyToolDeps) (*Registry, error) {
 	registry := NewRegistry()
 	for _, tool := range readOnlyTools(deps) {
@@ -128,6 +145,61 @@ func readOnlyTools(deps ReadOnlyToolDeps) []Tool {
 					return "", err
 				}
 				return marshalToolResultYAML(recommendationFeedOutput{Sections: trimRecommendationSections(sections, clampRecommendationFeedLimit(req.LimitPerSection))})
+			},
+		},
+		{
+			Name:        "explain_recommendation",
+			Description: "Explain why a title is recommended.",
+			InputSchema: json.RawMessage(`{"type":"object","properties":{"unified_title_id":{"type":"string"}},"required":["unified_title_id"],"additionalProperties":false}`),
+			Execute: func(ctx context.Context, input json.RawMessage) (string, error) {
+				var req recommendationExplanationInput
+				if err := json.Unmarshal(input, &req); err != nil {
+					return "", fmt.Errorf("invalid input: %w", err)
+				}
+
+				id := strings.TrimSpace(req.UnifiedTitleID)
+				if id == "" {
+					return "", fmt.Errorf("unified_title_id is required")
+				}
+				uuidValue, err := uuid.Parse(id)
+				if err != nil {
+					return "", fmt.Errorf("invalid unified_title_id: %w", err)
+				}
+
+				userID, ok := auth.GetUserID(ctx)
+				if !ok {
+					return "", fmt.Errorf("authenticated user is required")
+				}
+				if deps.RecommendationFeedBuilder == nil {
+					return "", fmt.Errorf("recommendation feed builder is not configured")
+				}
+
+				sections, err := deps.RecommendationFeedBuilder.BuildFeed(ctx, userID)
+				if err != nil {
+					return "", err
+				}
+
+				for _, section := range sections {
+					for _, card := range section.Cards {
+						if card.UnifiedTitleID != uuidValue.String() {
+							continue
+						}
+						return marshalToolResultYAML(recommendationExplanationOutput{
+							UnifiedTitleID:   card.UnifiedTitleID,
+							CanonicalName:    card.CanonicalName,
+							TitleType:        card.TitleType,
+							Year:             card.Year,
+							SectionID:        section.SectionID,
+							SectionTitle:     section.Title,
+							SectionNarration: section.Narration,
+							ShortRationale:   card.ShortRationale,
+							MatchedSignals:   append([]string(nil), card.MatchedSignals...),
+							AvailableActions: append([]string(nil), card.AvailableActions...),
+						})
+					}
+				}
+
+				return "", fmt.Errorf("recommendation not found for title: %s", uuidValue.String())
 			},
 		},
 		{

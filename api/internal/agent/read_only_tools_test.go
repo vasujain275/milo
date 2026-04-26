@@ -239,6 +239,137 @@ func TestGetRecommendationFeedToolPropagatesError(t *testing.T) {
 	}
 }
 
+func TestExplainRecommendationToolSuccess(t *testing.T) {
+	userID := uuid.New()
+	targetID := uuid.MustParse("550e8400-e29b-41d4-a716-446655440000")
+	builder := &fakeRecommendationFeedBuilder{sections: []recommendation.Section{
+		{
+			SectionID: "section-1",
+			Title:     "Warm Up",
+			Narration: "Other picks.",
+			Cards:     []recommendation.Card{{UnifiedTitleID: uuid.New().String(), TitleType: "movie", CanonicalName: "Other", ShortRationale: "Other reason."}},
+		},
+		{
+			SectionID: "section-2",
+			Title:     "Because you liked similar stories",
+			Narration: "Based on your recent watches.",
+			Cards: []recommendation.Card{{
+				UnifiedTitleID:   targetID.String(),
+				TitleType:        "movie",
+				CanonicalName:    "Inception",
+				Year:             2010,
+				ShortRationale:   "Mind-bending sci-fi with strong momentum.",
+				MatchedSignals:   []string{"mind-bending", "sci-fi"},
+				AvailableActions: []string{"add_to_watchlist", "more_like_this"},
+			}},
+		},
+	}}
+	reg, err := NewReadOnlyRegistry(ReadOnlyToolDeps{RecommendationFeedBuilder: builder})
+	if err != nil {
+		t.Fatalf("NewReadOnlyRegistry() error = %v", err)
+	}
+	tool, ok := reg.Get("explain_recommendation")
+	if !ok {
+		t.Fatal("tool not registered")
+	}
+
+	got, err := tool.Execute(auth.WithUserID(context.Background(), userID), json.RawMessage(`{"unified_title_id":"550e8400-e29b-41d4-a716-446655440000"}`))
+	if err != nil {
+		t.Fatalf("Execute() error = %v", err)
+	}
+	if builder.calls != 1 {
+		t.Fatalf("calls = %d, want 1", builder.calls)
+	}
+	if builder.userID != userID {
+		t.Fatalf("userID = %s, want %s", builder.userID, userID)
+	}
+	var decoded struct {
+		UnifiedTitleID   string   `yaml:"unified_title_id"`
+		CanonicalName    string   `yaml:"canonical_name"`
+		TitleType        string   `yaml:"title_type"`
+		Year             int      `yaml:"year"`
+		SectionID        string   `yaml:"section_id"`
+		SectionTitle     string   `yaml:"section_title"`
+		SectionNarration string   `yaml:"section_narration"`
+		ShortRationale   string   `yaml:"short_rationale"`
+		MatchedSignals   []string `yaml:"matched_signals"`
+		AvailableActions []string `yaml:"available_actions"`
+	}
+	if err := yaml.Unmarshal([]byte(got), &decoded); err != nil {
+		t.Fatalf("yaml.Unmarshal() error = %v", err)
+	}
+	if decoded.UnifiedTitleID != targetID.String() || decoded.CanonicalName != "Inception" || decoded.TitleType != "movie" || decoded.Year != 2010 {
+		t.Fatalf("decoded output = %+v", decoded)
+	}
+	if decoded.SectionID != "section-2" || decoded.SectionTitle != "Because you liked similar stories" || decoded.SectionNarration != "Based on your recent watches." {
+		t.Fatalf("decoded section output = %+v", decoded)
+	}
+	if decoded.ShortRationale != "Mind-bending sci-fi with strong momentum." {
+		t.Fatalf("decoded rationale = %+v", decoded)
+	}
+	if got, want := decoded.MatchedSignals, []string{"mind-bending", "sci-fi"}; len(got) != len(want) || got[0] != want[0] || got[1] != want[1] {
+		t.Fatalf("matched_signals = %#v, want %#v", got, want)
+	}
+	if got, want := decoded.AvailableActions, []string{"add_to_watchlist", "more_like_this"}; len(got) != len(want) || got[0] != want[0] || got[1] != want[1] {
+		t.Fatalf("available_actions = %#v, want %#v", got, want)
+	}
+}
+
+func TestExplainRecommendationToolRejectsInvalidUUID(t *testing.T) {
+	reg, err := NewReadOnlyRegistry(ReadOnlyToolDeps{RecommendationFeedBuilder: &fakeRecommendationFeedBuilder{}})
+	if err != nil {
+		t.Fatalf("NewReadOnlyRegistry() error = %v", err)
+	}
+	tool, _ := reg.Get("explain_recommendation")
+	if _, err := tool.Execute(auth.WithUserID(context.Background(), uuid.New()), json.RawMessage(`{"unified_title_id":"not-a-uuid"}`)); err == nil {
+		t.Fatal("Execute() error = nil, want validation error")
+	}
+}
+
+func TestExplainRecommendationToolMissingAuth(t *testing.T) {
+	reg, err := NewReadOnlyRegistry(ReadOnlyToolDeps{RecommendationFeedBuilder: &fakeRecommendationFeedBuilder{}})
+	if err != nil {
+		t.Fatalf("NewReadOnlyRegistry() error = %v", err)
+	}
+	tool, _ := reg.Get("explain_recommendation")
+	if _, err := tool.Execute(context.Background(), json.RawMessage(`{"unified_title_id":"550e8400-e29b-41d4-a716-446655440000"}`)); err == nil {
+		t.Fatal("Execute() error = nil, want auth error")
+	}
+}
+
+func TestExplainRecommendationToolNotFound(t *testing.T) {
+	reg, err := NewReadOnlyRegistry(ReadOnlyToolDeps{RecommendationFeedBuilder: &fakeRecommendationFeedBuilder{sections: []recommendation.Section{{SectionID: "section-1", Cards: []recommendation.Card{{UnifiedTitleID: uuid.New().String()}}}}}})
+	if err != nil {
+		t.Fatalf("NewReadOnlyRegistry() error = %v", err)
+	}
+	tool, _ := reg.Get("explain_recommendation")
+	if _, err := tool.Execute(auth.WithUserID(context.Background(), uuid.New()), json.RawMessage(`{"unified_title_id":"550e8400-e29b-41d4-a716-446655440000"}`)); err == nil || err.Error() != "recommendation not found for title: 550e8400-e29b-41d4-a716-446655440000" {
+		t.Fatalf("Execute() error = %v, want not found error", err)
+	}
+}
+
+func TestExplainRecommendationToolPropagatesError(t *testing.T) {
+	wantErr := errors.New("boom")
+	reg, err := NewReadOnlyRegistry(ReadOnlyToolDeps{RecommendationFeedBuilder: &fakeRecommendationFeedBuilder{err: wantErr}})
+	if err != nil {
+		t.Fatalf("NewReadOnlyRegistry() error = %v", err)
+	}
+	tool, _ := reg.Get("explain_recommendation")
+	if _, err := tool.Execute(auth.WithUserID(context.Background(), uuid.New()), json.RawMessage(`{"unified_title_id":"550e8400-e29b-41d4-a716-446655440000"}`)); !errors.Is(err, wantErr) {
+		t.Fatalf("Execute() error = %v, want %v", err, wantErr)
+	}
+}
+
+func TestExplainRecommendationToolRegistered(t *testing.T) {
+	reg, err := NewReadOnlyRegistry(ReadOnlyToolDeps{})
+	if err != nil {
+		t.Fatalf("NewReadOnlyRegistry() error = %v", err)
+	}
+	if _, ok := reg.Get("explain_recommendation"); !ok {
+		t.Fatal("tool not registered")
+	}
+}
+
 func TestGetTitleDetailsToolSuccess(t *testing.T) {
 	id := uuid.MustParse("550e8400-e29b-41d4-a716-446655440000")
 	detail := &entities.TitleDetail{ID: id.String(), CanonicalName: "Inception", TitleType: entities.TitleTypeMovie}
