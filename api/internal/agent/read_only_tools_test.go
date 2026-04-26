@@ -11,6 +11,7 @@ import (
 	"github.com/vasujain275/milo/internal/discover"
 	"github.com/vasujain275/milo/internal/entities"
 	"github.com/vasujain275/milo/internal/recommendation"
+	"gopkg.in/yaml.v3"
 )
 
 type fakeFeedProvider struct {
@@ -77,8 +78,8 @@ func TestGetDiscoverFeedToolSuccess(t *testing.T) {
 		t.Fatalf("Execute() error = %v", err)
 	}
 	var decoded discover.FeedResponse
-	if err := json.Unmarshal([]byte(got), &decoded); err != nil {
-		t.Fatalf("json.Unmarshal() error = %v", err)
+	if err := yaml.Unmarshal([]byte(got), &decoded); err != nil {
+		t.Fatalf("yaml.Unmarshal() error = %v", err)
 	}
 	if decoded.FeedID != want.FeedID || len(decoded.Sections) != 1 || decoded.Sections[0].SectionID != "section-1" {
 		t.Fatalf("decoded output = %+v", decoded)
@@ -119,10 +120,10 @@ func TestSearchTitlesToolValidatesAndClampsInput(t *testing.T) {
 		t.Fatalf("limit = %d, want clamped limit 20", searcher.limit)
 	}
 	var decoded struct {
-		Items []entities.UnifiedTitle `json:"items"`
+		Items []entities.UnifiedTitle `yaml:"items"`
 	}
-	if err := json.Unmarshal([]byte(got), &decoded); err != nil {
-		t.Fatalf("json.Unmarshal() error = %v", err)
+	if err := yaml.Unmarshal([]byte(got), &decoded); err != nil {
+		t.Fatalf("yaml.Unmarshal() error = %v", err)
 	}
 	if len(decoded.Items) != 1 || decoded.Items[0].ID != "1" || decoded.Items[0].CanonicalName != "Inception" {
 		t.Fatalf("decoded output = %+v", decoded)
@@ -169,16 +170,16 @@ func TestGetRecommendationFeedToolSuccessAndTrimsCards(t *testing.T) {
 	}
 	var decoded struct {
 		Sections []struct {
-			SectionID string `json:"section_id"`
-			Title     string `json:"title"`
-			Narration string `json:"narration"`
+			SectionID string `yaml:"section_id"`
+			Title     string `yaml:"title"`
+			Narration string `yaml:"narration"`
 			Cards     []struct {
-				UnifiedTitleID string `json:"unified_title_id"`
-			} `json:"cards"`
-		} `json:"sections"`
+				UnifiedTitleID string `yaml:"unified_title_id"`
+			} `yaml:"cards"`
+		} `yaml:"sections"`
 	}
-	if err := json.Unmarshal([]byte(got), &decoded); err != nil {
-		t.Fatalf("json.Unmarshal() error = %v", err)
+	if err := yaml.Unmarshal([]byte(got), &decoded); err != nil {
+		t.Fatalf("yaml.Unmarshal() error = %v", err)
 	}
 	if len(decoded.Sections) != 1 || len(decoded.Sections[0].Cards) != 2 {
 		t.Fatalf("decoded output = %+v", decoded)
@@ -214,12 +215,12 @@ func TestGetRecommendationFeedToolClampsLimit(t *testing.T) {
 	var decoded struct {
 		Sections []struct {
 			Cards []struct {
-				UnifiedTitleID string `json:"unified_title_id"`
-			} `json:"cards"`
-		} `json:"sections"`
+				UnifiedTitleID string `yaml:"unified_title_id"`
+			} `yaml:"cards"`
+		} `yaml:"sections"`
 	}
-	if err := json.Unmarshal([]byte(got), &decoded); err != nil {
-		t.Fatalf("json.Unmarshal() error = %v", err)
+	if err := yaml.Unmarshal([]byte(got), &decoded); err != nil {
+		t.Fatalf("yaml.Unmarshal() error = %v", err)
 	}
 	if len(decoded.Sections) != 1 || len(decoded.Sections[0].Cards) != 5 {
 		t.Fatalf("decoded output = %+v", decoded)
@@ -256,8 +257,8 @@ func TestGetTitleDetailsToolSuccess(t *testing.T) {
 		t.Fatalf("id = %s, want %s", detailer.id, id)
 	}
 	var decoded entities.TitleDetail
-	if err := json.Unmarshal([]byte(got), &decoded); err != nil {
-		t.Fatalf("json.Unmarshal() error = %v", err)
+	if err := yaml.Unmarshal([]byte(got), &decoded); err != nil {
+		t.Fatalf("yaml.Unmarshal() error = %v", err)
 	}
 	if decoded.ID != id.String() || decoded.CanonicalName != "Inception" || decoded.TitleType != entities.TitleTypeMovie {
 		t.Fatalf("decoded output = %+v", decoded)

@@ -102,11 +102,7 @@ func readOnlyTools(deps ReadOnlyToolDeps) []Tool {
 				if err != nil {
 					return "", err
 				}
-				payload, err := json.Marshal(feed)
-				if err != nil {
-					return "", fmt.Errorf("marshal discover feed: %w", err)
-				}
-				return string(payload), nil
+				return marshalToolResultYAML(feed)
 			},
 		},
 		{
@@ -131,11 +127,7 @@ func readOnlyTools(deps ReadOnlyToolDeps) []Tool {
 				if err != nil {
 					return "", err
 				}
-				payload, err := json.Marshal(recommendationFeedOutput{Sections: trimRecommendationSections(sections, clampRecommendationFeedLimit(req.LimitPerSection))})
-				if err != nil {
-					return "", fmt.Errorf("marshal recommendation feed: %w", err)
-				}
-				return string(payload), nil
+				return marshalToolResultYAML(recommendationFeedOutput{Sections: trimRecommendationSections(sections, clampRecommendationFeedLimit(req.LimitPerSection))})
 			},
 		},
 		{
@@ -173,11 +165,7 @@ func readOnlyTools(deps ReadOnlyToolDeps) []Tool {
 					return "", err
 				}
 
-				payload, err := json.Marshal(searchTitlesOutput{Items: titles})
-				if err != nil {
-					return "", fmt.Errorf("marshal search titles: %w", err)
-				}
-				return string(payload), nil
+				return marshalToolResultYAML(searchTitlesOutput{Items: titles})
 			},
 		},
 		{
@@ -207,11 +195,7 @@ func readOnlyTools(deps ReadOnlyToolDeps) []Tool {
 				if err != nil {
 					return "", err
 				}
-				payload, err := json.Marshal(detail)
-				if err != nil {
-					return "", fmt.Errorf("marshal title details: %w", err)
-				}
-				return string(payload), nil
+				return marshalToolResultYAML(detail)
 			},
 		},
 	}

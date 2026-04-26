@@ -100,7 +100,24 @@ This keeps the runtime grounded and debuggable.
 
 ---
 
-## 6. Tooling Shape
+## 6. Data Format Policy
+
+Use JSON for machine contracts:
+
+- tool schemas and tool args
+- HTTP request and response payloads
+- SSE/event payloads
+- persisted structured payloads
+
+Use YAML for model-readable text:
+
+- tool result strings consumed by the model
+- handoff blocks
+- contextual summaries meant for prompt injection
+
+This keeps machine boundaries deterministic while making model-facing context easier to read.
+
+## 7. Tooling Shape
 
 Tools should stay narrow and product-owned.
 
@@ -116,7 +133,7 @@ The runtime should avoid broad autonomous tool freedom.
 
 ---
 
-## 7. Query And Retrieval Rules
+## 8. Query And Retrieval Rules
 
 - Postgres is canonical product truth
 - pgvector handles Phase 1 semantic retrieval
@@ -127,7 +144,7 @@ The runtime should avoid broad autonomous tool freedom.
 
 ---
 
-## 8. Quality And Latency Stance
+## 9. Quality And Latency Stance
 
 The runtime should be quality-first.
 
@@ -141,7 +158,7 @@ That means:
 
 ---
 
-## 9. Target Module Boundaries
+## 10. Target Module Boundaries
 
 Suggested modular internals for the single Go deploy:
 
@@ -157,7 +174,7 @@ This is modular internals inside one deploy, not separate services.
 
 ---
 
-## 10. Cross-Doc Alignment
+## 11. Cross-Doc Alignment
 
 This runtime plan is the source for:
 
