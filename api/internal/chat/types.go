@@ -1,5 +1,7 @@
 package chat
 
+import "github.com/vasujain275/milo/internal/agent"
+
 // StreamEvent is the SSE payload contract for Milo chat.
 // event: delta => assistant text chunk
 // event: recommendation_card => structured recommendation card with nested card object
@@ -13,6 +15,8 @@ type StreamEvent struct {
 	FeedID           string              `json:"feed_id,omitempty"`
 	SectionID        string              `json:"section_id,omitempty"`
 	SectionNarration string              `json:"section_narration,omitempty"`
+	ToolCall         *agent.ToolCall     `json:"tool_call,omitempty"`
+	ToolResult       *agent.ToolResult   `json:"tool_result,omitempty"`
 }
 
 type RecommendationCard struct {

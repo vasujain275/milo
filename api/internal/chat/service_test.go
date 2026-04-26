@@ -2,9 +2,11 @@ package chat
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"testing"
 
+	"github.com/vasujain275/milo/internal/agent"
 	"github.com/vasujain275/milo/internal/discover"
 )
 
@@ -15,6 +17,22 @@ type stubFeedProvider struct {
 
 func (s stubFeedProvider) GetFeed(context.Context) (*discover.FeedResponse, error) {
 	return s.feed, s.err
+}
+
+type fakeRuntime struct {
+	called bool
+	req    agent.Request
+	err    error
+	stream func(context.Context, agent.Request, func(agent.Event) error) error
+}
+
+func (f *fakeRuntime) Stream(ctx context.Context, req agent.Request, emit func(agent.Event) error) error {
+	f.called = true
+	f.req = req
+	if f.stream != nil {
+		return f.stream(ctx, req, emit)
+	}
+	return f.err
 }
 
 func TestIsRecommendationRequest(t *testing.T) {
@@ -34,6 +52,114 @@ func TestIsRecommendationRequest(t *testing.T) {
 				t.Fatalf("isRecommendationRequest() = %v, want %v", got, tt.want)
 			}
 		})
+	}
+}
+
+func TestNewServiceCreatesRuntimeWhenAPIKeyExists(t *testing.T) {
+	svc := NewService("", "secret")
+	if svc.runtime == nil {
+		t.Fatal("NewService() runtime = nil, want runtime when api key exists")
+	}
+}
+
+func TestStreamDelegatesToRuntimeForNonRecommendationPrompt(t *testing.T) {
+	runtime := &fakeRuntime{}
+	svc := &Service{runtime: runtime}
+
+	if err := svc.Stream(context.Background(), StreamRequest{Message: "Tell me about this title"}, func(StreamEvent) error { return nil }); err != nil {
+		t.Fatalf("Stream() error = %v", err)
+	}
+	if !runtime.called {
+		t.Fatal("runtime was not called")
+	}
+	if runtime.req.Message != "Tell me about this title" {
+		t.Fatalf("runtime.req.Message = %q, want trimmed message", runtime.req.Message)
+	}
+}
+
+func TestStreamMapsToolEventsForNonRecommendationPrompt(t *testing.T) {
+	runtime := &fakeRuntime{
+		stream: func(_ context.Context, _ agent.Request, emit func(agent.Event) error) error {
+			if err := emit(agent.Event{Type: "tool_call", ToolCall: &agent.ToolCall{ID: "call-1", Name: "lookup_title", Input: json.RawMessage(`{"title":"Inception"}`)}}); err != nil {
+				return err
+			}
+			if err := emit(agent.Event{Type: "tool_result", ToolResult: &agent.ToolResult{ID: "call-1", Name: "lookup_title", Output: "found"}}); err != nil {
+				return err
+			}
+			return nil
+		},
+	}
+	svc := &Service{runtime: runtime}
+
+	var events []StreamEvent
+	if err := svc.Stream(context.Background(), StreamRequest{Message: "Tell me about this title"}, func(event StreamEvent) error {
+		events = append(events, event)
+		return nil
+	}); err != nil {
+		t.Fatalf("Stream() error = %v", err)
+	}
+	if !runtime.called {
+		t.Fatal("runtime was not called")
+	}
+	if got := len(events); got != 2 {
+		t.Fatalf("len(events) = %d, want 2", got)
+	}
+	if events[0].Type != "tool_call" || events[0].ToolCall == nil {
+		t.Fatalf("events[0] = %+v, want tool_call event with payload", events[0])
+	}
+	if events[0].ToolCall.ID != "call-1" || events[0].ToolCall.Name != "lookup_title" || string(events[0].ToolCall.Input) != `{"title":"Inception"}` {
+		t.Fatalf("events[0].ToolCall = %+v, want id/name/input copied", events[0].ToolCall)
+	}
+	if events[1].Type != "tool_result" || events[1].ToolResult == nil {
+		t.Fatalf("events[1] = %+v, want tool_result event with payload", events[1])
+	}
+	if events[1].ToolResult.ID != "call-1" || events[1].ToolResult.Name != "lookup_title" || events[1].ToolResult.Output != "found" {
+		t.Fatalf("events[1].ToolResult = %+v, want id/name/output copied", events[1].ToolResult)
+	}
+}
+
+func TestStreamRecommendationPromptShortCircuitsRuntime(t *testing.T) {
+	runtime := &fakeRuntime{err: errors.New("should not be used")}
+	svc := &Service{
+		runtime: runtime,
+		feedProvider: stubFeedProvider{feed: &discover.FeedResponse{
+			FeedID: "feed-123",
+			Sections: []discover.Section{{
+				SectionID: "section-1",
+				Title:     "Top Picks",
+				Cards:     []discover.Card{{UnifiedTitleID: "1", TitleType: "movie", CanonicalName: "First"}},
+			}},
+		}},
+	}
+
+	var events []StreamEvent
+	if err := svc.Stream(context.Background(), StreamRequest{Message: "Recommend something"}, func(event StreamEvent) error {
+		events = append(events, event)
+		return nil
+	}); err != nil {
+		t.Fatalf("Stream() error = %v", err)
+	}
+	if runtime.called {
+		t.Fatal("runtime should not be called for recommendation prompt")
+	}
+	if len(events) == 0 || events[0].Type != "delta" {
+		t.Fatalf("events[0] = %+v, want recommendation intro", events)
+	}
+}
+
+func TestStreamRuntimeErrorPropagates(t *testing.T) {
+	wantErr := errors.New("boom")
+	svc := &Service{runtime: &fakeRuntime{err: wantErr}}
+	if err := svc.Stream(context.Background(), StreamRequest{Message: "Tell me about this title"}, func(StreamEvent) error { return nil }); !errors.Is(err, wantErr) {
+		t.Fatalf("Stream() error = %v, want %v", err, wantErr)
+	}
+}
+
+func TestStreamMissingProviderErrorUnchanged(t *testing.T) {
+	svc := NewService("", "")
+	err := svc.Stream(context.Background(), StreamRequest{Message: "Tell me about this title"}, func(StreamEvent) error { return nil })
+	if err == nil || err.Error() != "chat provider not configured: OPENAI_API_KEY is missing" {
+		t.Fatalf("Stream() error = %v, want missing provider error", err)
 	}
 }
 

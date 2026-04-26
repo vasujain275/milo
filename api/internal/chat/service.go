@@ -5,20 +5,21 @@ import (
 	"fmt"
 	"strings"
 
-	pf "github.com/The-Pocket/PocketFlow-Go"
+	"github.com/vasujain275/milo/internal/agent"
 	"github.com/vasujain275/milo/internal/discover"
-	"github.com/zendev-sh/goai"
-	"github.com/zendev-sh/goai/provider/openai"
 )
 
 type FeedProvider interface {
 	GetFeed(ctx context.Context) (*discover.FeedResponse, error)
 }
 
+type runtimeStreamer interface {
+	Stream(ctx context.Context, req agent.Request, emit func(agent.Event) error) error
+}
+
 type Service struct {
-	model        string
-	apiKey       string
 	feedProvider FeedProvider
+	runtime      runtimeStreamer
 }
 
 func NewService(model, apiKey string, feedProvider ...FeedProvider) *Service {
@@ -29,7 +30,12 @@ func NewService(model, apiKey string, feedProvider ...FeedProvider) *Service {
 	if len(feedProvider) > 0 {
 		provider = feedProvider[0]
 	}
-	return &Service{model: model, apiKey: apiKey, feedProvider: provider}
+
+	svc := &Service{feedProvider: provider}
+	if strings.TrimSpace(apiKey) != "" {
+		svc.runtime = agent.NewRuntime(model, apiKey)
+	}
+	return svc
 }
 
 func (s *Service) Stream(ctx context.Context, req StreamRequest, emit func(StreamEvent) error) error {
@@ -46,57 +52,19 @@ func (s *Service) Stream(ctx context.Context, req StreamRequest, emit func(Strea
 		}
 	}
 
-	return s.streamLLM(ctx, message, emit)
-}
-
-func (s *Service) streamLLM(ctx context.Context, message string, emit func(StreamEvent) error) error {
-	if strings.TrimSpace(s.apiKey) == "" {
+	if s.runtime == nil {
 		return fmt.Errorf("chat provider not configured: OPENAI_API_KEY is missing")
 	}
 
-	start := pf.NewNode().
-		SetPrep(func(_ *pf.PfContext, params map[string]any) (any, error) {
-			message, _ := params["message"].(string)
-			message = strings.TrimSpace(message)
-			if message == "" {
-				return nil, fmt.Errorf("message is required")
-			}
-			params["message"] = message
-			return nil, nil
-		}).
-		SetExec(func(_ *pf.PfContext, params map[string]any, _ any) (any, error) {
-			message, _ := params["message"].(string)
-			stream, err := goai.StreamText(ctx, openai.Chat(s.model, openai.WithAPIKey(s.apiKey)),
-				goai.WithSystem("You are Milo, a concise movie and anime recommendation assistant. Answer directly and keep it short."),
-				goai.WithPrompt(message),
-			)
-			if err != nil {
-				return nil, err
-			}
-			for text := range stream.TextStream() {
-				if text == "" {
-					continue
-				}
-				if err := emit(StreamEvent{Type: "delta", Text: text}); err != nil {
-					return nil, err
-				}
-			}
-			if err := stream.Err(); err != nil {
-				return nil, err
-			}
-			return nil, nil
-		}).
-		SetPost(func(_ *pf.PfContext, _ map[string]any, _ any, _ any) (string, error) {
-			if err := emit(StreamEvent{Type: "done"}); err != nil {
-				return "", err
-			}
-			return pf.DefaultAction, nil
+	return s.runtime.Stream(ctx, agent.Request{Message: message}, func(event agent.Event) error {
+		return emit(StreamEvent{
+			Type:       event.Type,
+			Text:       event.Text,
+			Message:    event.Message,
+			ToolCall:   event.ToolCall,
+			ToolResult: event.ToolResult,
 		})
-
-	flowRunner := pf.NewFlow(start)
-	flowRunner.SetParams(map[string]any{"message": message})
-	_, err := flowRunner.Run(pf.WithParam(ctx, nil))
-	return err
+	})
 }
 
 func (s *Service) streamRecommendationFeed(ctx context.Context, emit func(StreamEvent) error) (bool, error) {
