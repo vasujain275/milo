@@ -13,11 +13,15 @@ class ChatTextContent extends ChatMessageContent {
 
 class ChatRecommendationContent extends ChatMessageContent {
   const ChatRecommendationContent({
+    this.unifiedTitleId,
+    this.titleType,
     required this.title,
     required this.metadata,
     required this.rationale,
   });
 
+  final String? unifiedTitleId;
+  final String? titleType;
   final String title;
   final String metadata;
   final String rationale;

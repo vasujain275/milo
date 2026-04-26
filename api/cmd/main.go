@@ -322,7 +322,7 @@ func main() {
 	if openAIAPIKey == "" {
 		logger.Warn("OPENAI_API_KEY is missing; chat will return a clear provider-not-configured error")
 	}
-	chatService := chat.NewService(env.GetString("GOAI_MODEL", "gpt-5-mini"), openAIAPIKey)
+	chatService := chat.NewService(env.GetString("GOAI_MODEL", "gpt-5-mini"), openAIAPIKey, discoverService)
 	chatHandler := chat.NewHandler(chatService)
 
 	// Start metadata refresher in background
@@ -335,12 +335,12 @@ func main() {
 	// Create HTTP server
 	port := env.GetString("PORT", "8080")
 	server := &http.Server{
-		Addr:         ":" + port,
-		Handler:      api.Router(),
-		ReadTimeout:  15 * time.Second,
+		Addr:        ":" + port,
+		Handler:     api.Router(),
+		ReadTimeout: 15 * time.Second,
 		// Keep write timeout unset so long-lived SSE chat streams at /api/v1/chat/stream
 		// are not cut off by the server while still preserving the rest of the API behavior.
-		WriteTimeout:  0,
+		WriteTimeout: 0,
 		IdleTimeout:  60 * time.Second,
 	}
 

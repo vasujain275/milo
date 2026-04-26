@@ -10,6 +10,7 @@ abstract class ChatRepository {
   Future<void> streamAssistantReply(
     String text, {
     required void Function(String chunk) onDelta,
+    required void Function(ChatRecommendationContent card) onRecommendationCard,
   });
 }
 
@@ -26,6 +27,7 @@ class ChatApiRepository implements ChatRepository {
   Future<void> streamAssistantReply(
     String text, {
     required void Function(String chunk) onDelta,
+    required void Function(ChatRecommendationContent card) onRecommendationCard,
   }) async {
     final response = await _client.dio.post(
       '/chat/stream',
@@ -46,13 +48,27 @@ class ChatApiRepository implements ChatRepository {
       if (dataLines.isEmpty) return;
       final payload = dataLines.join('\n');
       dataLines.clear();
-      if (eventName == 'error') {
-        final decoded = jsonDecode(payload) as Map<String, dynamic>;
-        throw Exception(decoded['message'] ?? 'Chat stream failed');
-      }
       final decoded = jsonDecode(payload) as Map<String, dynamic>;
-      if (decoded['type'] == 'delta' && decoded['text'] is String) {
-        onDelta(decoded['text'] as String);
+      final eventType = (decoded['type'] as String?) ?? eventName;
+      switch (eventType) {
+        case 'error':
+          throw Exception(decoded['message'] ?? 'Chat stream failed');
+        case 'delta':
+          if (decoded['text'] is String) {
+            onDelta(decoded['text'] as String);
+          }
+          break;
+        case 'recommendation_card':
+          onRecommendationCard(
+            ChatRecommendationContent(
+              unifiedTitleId: decoded['unified_title_id'] as String?,
+              titleType: decoded['title_type'] as String?,
+              title: (decoded['title'] as String?) ?? '',
+              metadata: (decoded['metadata'] as String?) ?? '',
+              rationale: (decoded['rationale'] as String?) ?? '',
+            ),
+          );
+          break;
       }
     }
 

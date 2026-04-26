@@ -43,13 +43,12 @@ class ChatState {
     bool? isLoading,
     bool? isSending,
     Object? error = _unset,
-  }) =>
-      ChatState(
-        messages: messages ?? this.messages,
-        isLoading: isLoading ?? this.isLoading,
-        isSending: isSending ?? this.isSending,
-        error: identical(error, _unset) ? this.error : error as String?,
-      );
+  }) => ChatState(
+    messages: messages ?? this.messages,
+    isLoading: isLoading ?? this.isLoading,
+    isSending: isSending ?? this.isSending,
+    error: identical(error, _unset) ? this.error : error as String?,
+  );
 }
 
 class ChatController extends StateNotifier<ChatState> {
@@ -60,6 +59,7 @@ class ChatController extends StateNotifier<ChatState> {
   Timer? _flushTimer;
   String _pendingAssistantDelta = '';
   String _assistantText = '';
+  final List<ChatRecommendationContent> _assistantRecommendationCards = [];
   String? _activeAssistantId;
 
   Future<void> loadConversation() async {
@@ -93,13 +93,21 @@ class ChatController extends StateNotifier<ChatState> {
 
     _activeAssistantId = assistantId;
     _assistantText = '';
+    _assistantRecommendationCards.clear();
     _pendingAssistantDelta = '';
     try {
       await _repository.streamAssistantReply(
         text.trim(),
         onDelta: (chunk) {
           _pendingAssistantDelta += chunk;
-          _flushTimer ??= Timer(const Duration(milliseconds: 40), _flushAssistantDelta);
+          _flushTimer ??= Timer(
+            const Duration(milliseconds: 40),
+            _flushAssistantDelta,
+          );
+        },
+        onRecommendationCard: (card) {
+          _assistantRecommendationCards.add(card);
+          _syncAssistantMessage();
         },
       );
       _flushAssistantDelta();
@@ -121,16 +129,24 @@ class ChatController extends StateNotifier<ChatState> {
 
     _assistantText += _pendingAssistantDelta;
     _pendingAssistantDelta = '';
+    _syncAssistantMessage();
+  }
+
+  void _syncAssistantMessage() {
     final assistantId = _activeAssistantId;
     if (assistantId == null || !mounted) return;
 
+    final contents = <ChatMessageContent>[
+      ChatTextContent(_assistantText),
+      ..._assistantRecommendationCards,
+    ];
     final updated = state.messages.map((message) {
       if (message.id != assistantId) return message;
       return ChatMessage(
         id: assistantId,
         role: ChatMessageRole.assistant,
         createdAt: message.createdAt,
-        contents: [ChatTextContent(_assistantText)],
+        contents: contents,
       );
     }).toList();
     state = state.copyWith(messages: updated);

@@ -20,6 +20,7 @@ func NewHandler(service *Service) *Handler {
 // StreamChat is the authenticated SSE endpoint for one-turn chat.
 // SSE contract:
 // - event: delta => {"type":"delta","text":"..."}
+// - event: recommendation_card => structured card payload
 // - event: done  => {"type":"done"}
 // - event: error => {"type":"error","message":"..."}
 func (h *Handler) StreamChat(w http.ResponseWriter, r *http.Request) {
