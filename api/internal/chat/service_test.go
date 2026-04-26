@@ -73,17 +73,20 @@ func TestStreamRecommendationFeedEmitsCards(t *testing.T) {
 	if events[0].Type != "delta" {
 		t.Fatalf("events[0].Type = %q, want delta", events[0].Type)
 	}
-	if events[1].Type != "recommendation_card" || events[1].Title != "First" || events[1].Metadata != "Movie • 2024" {
-		t.Fatalf("events[1] = %+v, want first recommendation card", events[1])
+	if events[1].Type != "recommendation_card" || events[1].Card == nil {
+		t.Fatalf("events[1] = %+v, want first recommendation card with nested payload", events[1])
 	}
-	if events[1].PosterURL != "https://example.com/first.jpg" || events[1].Year != 2024 {
-		t.Fatalf("events[1] poster/year = %+v, want poster/year copied", events[1])
+	if card := events[1].Card; card.UnifiedTitleID != "1" || card.TitleType != "movie" || card.CanonicalName != "First" {
+		t.Fatalf("events[1].Card = %+v, want canonical card copied", card)
 	}
-	if got, want := events[1].MatchedSignals, []string{"pace", "style"}; len(got) != len(want) || got[0] != want[0] || got[1] != want[1] {
-		t.Fatalf("events[1].MatchedSignals = %#v, want %#v", got, want)
+	if card := events[1].Card; card.PosterURL != "https://example.com/first.jpg" || card.Year != 2024 || card.ShortRationale != "Fast-paced and stylish." {
+		t.Fatalf("events[1].Card media = %+v, want poster/year/rationale copied", card)
 	}
-	if got, want := events[1].AvailableActions, []string{discover.ActionAddToWatchlist, discover.ActionMoreLikeThis}; len(got) != len(want) || got[0] != want[0] || got[1] != want[1] {
-		t.Fatalf("events[1].AvailableActions = %#v, want %#v", got, want)
+	if got, want := events[1].Card.MatchedSignals, []string{"pace", "style"}; len(got) != len(want) || got[0] != want[0] || got[1] != want[1] {
+		t.Fatalf("events[1].Card.MatchedSignals = %#v, want %#v", got, want)
+	}
+	if got, want := events[1].Card.AvailableActions, []string{discover.ActionAddToWatchlist, discover.ActionMoreLikeThis}; len(got) != len(want) || got[0] != want[0] || got[1] != want[1] {
+		t.Fatalf("events[1].Card.AvailableActions = %#v, want %#v", got, want)
 	}
 	if events[1].FeedID != "feed-123" || events[1].SectionID != "section-1" || events[1].SectionNarration != "A few strong matches from the shared feed." {
 		t.Fatalf("events[1] feed/section payload = %+v, want feed/section copied", events[1])

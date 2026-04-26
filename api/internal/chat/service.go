@@ -119,16 +119,17 @@ func (s *Service) streamRecommendationFeed(ctx context.Context, emit func(Stream
 
 	for _, card := range cards {
 		if err := emit(StreamEvent{
-			Type:             "recommendation_card",
-			UnifiedTitleID:   card.UnifiedTitleID,
-			TitleType:        card.TitleType,
-			Title:            card.CanonicalName,
-			Metadata:         recommendationCardMetadata(card),
-			Rationale:        recommendationCardRationale(card),
-			PosterURL:        card.PosterURL,
-			Year:             card.Year,
-			MatchedSignals:   card.MatchedSignals,
-			AvailableActions: card.AvailableActions,
+			Type: "recommendation_card",
+			Card: &RecommendationCard{
+				UnifiedTitleID:   card.UnifiedTitleID,
+				TitleType:        card.TitleType,
+				CanonicalName:    card.CanonicalName,
+				PosterURL:        card.PosterURL,
+				Year:             card.Year,
+				ShortRationale:   recommendationCardRationale(card),
+				MatchedSignals:   card.MatchedSignals,
+				AvailableActions: card.AvailableActions,
+			},
 			FeedID:           feed.FeedID,
 			SectionID:        section.SectionID,
 			SectionNarration: section.Narration,
@@ -199,35 +200,11 @@ func recommendationIntro(section *discover.Section) string {
 	return strings.Join(parts, "\n\n")
 }
 
-func recommendationCardMetadata(card discover.Card) string {
-	parts := make([]string, 0, 2)
-	if titleType := readableTitleType(card.TitleType); titleType != "" {
-		parts = append(parts, titleType)
-	}
-	if card.Year > 0 {
-		parts = append(parts, fmt.Sprintf("%d", card.Year))
-	}
-	return strings.Join(parts, " • ")
-}
-
 func recommendationCardRationale(card discover.Card) string {
 	if rationale := strings.TrimSpace(card.ShortRationale); rationale != "" {
 		return rationale
 	}
 	return "Pulled from your shared discover feed."
-}
-
-func readableTitleType(titleType string) string {
-	switch strings.ToLower(strings.TrimSpace(titleType)) {
-	case "anime":
-		return "Anime"
-	case "movie":
-		return "Movie"
-	case "series", "tv", "show":
-		return "Series"
-	default:
-		return strings.TrimSpace(titleType)
-	}
 }
 
 func minInt(a, b int) int {
