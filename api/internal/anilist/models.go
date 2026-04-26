@@ -37,6 +37,7 @@ type Media struct {
 	Episodes          *int               `json:"episodes"`
 	Duration          *int               `json:"duration"`
 	Status            string             `json:"status"`
+	IsAdult           bool               `json:"isAdult"`
 	Season            string             `json:"season"`
 	SeasonYear        *int               `json:"seasonYear"`
 	Studios           Studios            `json:"studios"`

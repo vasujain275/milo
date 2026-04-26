@@ -171,15 +171,17 @@ func main() {
 	// Stream producer (NoOp for now - real Redis Streams implementation is POST-MVP)
 	streamProducer := stream.NewNoopProducer()
 
+	// Initialize provider cache service shared by TMDB and AniList
+	providerCache := providercache.NewService(providercache.NewGoRedisCache(redisClient), queries)
+
 	// Initialize TMDB client with caching
 	tmdbAPIKey := env.GetString("TMDB_API_KEY", "")
 	tmdbClient := tmdb.NewClient(tmdbAPIKey, logger)
-	tmdbProviderCache := providercache.NewService(providercache.NewGoRedisCache(redisClient), queries)
-	cachedTMDBClient := tmdb.NewCachedClient(tmdbClient, tmdbProviderCache, logger)
+	cachedTMDBClient := tmdb.NewCachedClient(tmdbClient, providerCache, logger)
 
 	// Initialize AniList client
 	anilistClient := anilist.NewClient(logger)
-	cachedAniListClient := anilist.NewCachedClient(anilistClient, redisClient, logger)
+	cachedAniListClient := anilist.NewCachedClient(anilistClient, providerCache, logger)
 
 	sourceRefresher := discover.NewSourceCacheRefresher(redisClient, logger, []discover.SourceCacheSpec{
 		{

@@ -21,6 +21,7 @@ query ($id: Int!) {
     episodes
     duration
     status
+    isAdult
     season
     seasonYear
     studios {
@@ -79,6 +80,7 @@ query ($search: String!, $page: Int, $perPage: Int) {
       genres
       episodes
       status
+      isAdult
       season
       seasonYear
       averageScore
@@ -119,6 +121,7 @@ query ($page: Int, $perPage: Int) {
       genres
       episodes
       status
+      isAdult
       season
       seasonYear
       averageScore
@@ -159,6 +162,7 @@ query ($season: MediaSeason!, $seasonYear: Int!, $page: Int, $perPage: Int) {
       genres
       episodes
       status
+      isAdult
       season
       seasonYear
       averageScore
@@ -199,6 +203,7 @@ query ($page: Int, $perPage: Int) {
       genres
       episodes
       status
+      isAdult
       season
       seasonYear
       averageScore
