@@ -32,6 +32,30 @@ func (f *posterFeedTMDBClient) GetMovieByID(context.Context, int) (*tmdb.MovieDe
 func (f *posterFeedTMDBClient) GetTVShowByID(context.Context, int) (*tmdb.TVShowDetails, error) {
 	return nil, nil
 }
+func (f *posterFeedTMDBClient) Search(context.Context, tmdb.SearchRequest) (*tmdb.SearchResponse, error) {
+	return nil, nil
+}
+func (f *posterFeedTMDBClient) GetTitle(context.Context, tmdb.TitleRequest) (*tmdb.TitleDetails, error) {
+	return nil, nil
+}
+func (f *posterFeedTMDBClient) GetPerson(context.Context, tmdb.PersonRequest) (*tmdb.PersonDetails, error) {
+	return nil, nil
+}
+func (f *posterFeedTMDBClient) FindExternalID(context.Context, tmdb.ExternalIDRequest) (*tmdb.FindResults, error) {
+	return nil, nil
+}
+func (f *posterFeedTMDBClient) GetWatchProviders(context.Context, tmdb.WatchProviderRequest) (*tmdb.WatchProviderResults, error) {
+	return nil, nil
+}
+func (f *posterFeedTMDBClient) GetRelatedTitles(context.Context, tmdb.RelatedRequest) (*tmdb.TitlePage, error) {
+	return nil, nil
+}
+func (f *posterFeedTMDBClient) DiscoverTitles(context.Context, tmdb.DiscoverRequest) (*tmdb.TitlePage, error) {
+	return nil, nil
+}
+func (f *posterFeedTMDBClient) GetReferenceData(context.Context, tmdb.ReferenceRequest) (*tmdb.ReferenceData, error) {
+	return nil, nil
+}
 
 type posterFeedAniListClient struct {
 	trending *anilist.Page

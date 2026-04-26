@@ -183,6 +183,30 @@ func (f *fakeTMDBClient) GetMovieByID(context.Context, int) (*tmdb.MovieDetails,
 func (f *fakeTMDBClient) GetTVShowByID(context.Context, int) (*tmdb.TVShowDetails, error) {
 	return nil, nil
 }
+func (f *fakeTMDBClient) Search(context.Context, tmdb.SearchRequest) (*tmdb.SearchResponse, error) {
+	return nil, nil
+}
+func (f *fakeTMDBClient) GetTitle(context.Context, tmdb.TitleRequest) (*tmdb.TitleDetails, error) {
+	return nil, nil
+}
+func (f *fakeTMDBClient) GetPerson(context.Context, tmdb.PersonRequest) (*tmdb.PersonDetails, error) {
+	return nil, nil
+}
+func (f *fakeTMDBClient) FindExternalID(context.Context, tmdb.ExternalIDRequest) (*tmdb.FindResults, error) {
+	return nil, nil
+}
+func (f *fakeTMDBClient) GetWatchProviders(context.Context, tmdb.WatchProviderRequest) (*tmdb.WatchProviderResults, error) {
+	return nil, nil
+}
+func (f *fakeTMDBClient) GetRelatedTitles(context.Context, tmdb.RelatedRequest) (*tmdb.TitlePage, error) {
+	return nil, nil
+}
+func (f *fakeTMDBClient) DiscoverTitles(context.Context, tmdb.DiscoverRequest) (*tmdb.TitlePage, error) {
+	return nil, nil
+}
+func (f *fakeTMDBClient) GetReferenceData(context.Context, tmdb.ReferenceRequest) (*tmdb.ReferenceData, error) {
+	return nil, nil
+}
 
 func TestGetFeedBuildsDeterministicDBBackedSections(t *testing.T) {
 	userID := uuid.New()

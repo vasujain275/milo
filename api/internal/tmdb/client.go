@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
+	"strings"
 	"time"
 
 	"github.com/vasujain275/milo/internal/logging"
@@ -192,6 +194,189 @@ func (c *Client) GetTVShowByID(ctx context.Context, id int) (*TVShowDetails, err
 	return &show, nil
 }
 
+// Search executes a TMDB search request.
+func (c *Client) Search(ctx context.Context, req SearchRequest) (*SearchResponse, error) {
+	if err := validateMediaType(req.MediaType, MediaTypeMovie, MediaTypeTV, MediaTypeMulti, MediaTypePerson); err != nil {
+		return nil, err
+	}
+
+	q := url.Values{}
+	q.Set("query", req.Query)
+	q.Set("page", fmt.Sprintf("%d", normalizePage(req.Page)))
+	q.Set("language", normalizeLanguage(req.Language))
+	if req.IncludeAdult {
+		q.Set("include_adult", "true")
+	} else {
+		q.Set("include_adult", "false")
+	}
+	if req.Year != nil {
+		q.Set("year", fmt.Sprintf("%d", *req.Year))
+	}
+
+	path := fmt.Sprintf("search/%s", req.MediaType)
+	var resp SearchResponse
+	if err := c.getJSON(ctx, path, q, &resp); err != nil {
+		return nil, fmt.Errorf("failed to search TMDB: %w", err)
+	}
+	return &resp, nil
+}
+
+// GetTitle fetches movie or TV title details.
+func (c *Client) GetTitle(ctx context.Context, req TitleRequest) (*TitleDetails, error) {
+	if err := validateMediaType(req.MediaType, MediaTypeMovie, MediaTypeTV); err != nil {
+		return nil, err
+	}
+
+	q := url.Values{}
+	q.Set("language", normalizeLanguage(req.Language))
+	if req.Region != "" {
+		q.Set("region", req.Region)
+	}
+	if include := normalizeSlice(req.Include); len(include) > 0 {
+		q.Set("append_to_response", strings.Join(include, ","))
+	}
+
+	var details TitleDetails
+	if err := c.getJSON(ctx, fmt.Sprintf("%s/%d", req.MediaType, req.ID), q, &details); err != nil {
+		return nil, fmt.Errorf("failed to fetch title %d: %w", req.ID, err)
+	}
+	return &details, nil
+}
+
+// GetPerson fetches person details.
+func (c *Client) GetPerson(ctx context.Context, req PersonRequest) (*PersonDetails, error) {
+	q := url.Values{}
+	q.Set("language", normalizeLanguage(req.Language))
+	if include := normalizeSlice(req.Include); len(include) > 0 {
+		q.Set("append_to_response", strings.Join(include, ","))
+	}
+
+	var details PersonDetails
+	if err := c.getJSON(ctx, fmt.Sprintf("person/%d", req.ID), q, &details); err != nil {
+		return nil, fmt.Errorf("failed to fetch person %d: %w", req.ID, err)
+	}
+	return &details, nil
+}
+
+// FindExternalID resolves external IDs through TMDB find.
+func (c *Client) FindExternalID(ctx context.Context, req ExternalIDRequest) (*FindResults, error) {
+	if req.ExternalID == "" {
+		return nil, fmt.Errorf("external id is required")
+	}
+	if req.ExternalSource == "" {
+		return nil, fmt.Errorf("external source is required")
+	}
+
+	q := url.Values{}
+	q.Set("external_source", req.ExternalSource)
+	if req.Language != "" {
+		q.Set("language", req.Language)
+	}
+
+	var results FindResults
+	if err := c.getJSON(ctx, fmt.Sprintf("find/%s", req.ExternalID), q, &results); err != nil {
+		return nil, fmt.Errorf("failed to resolve external id %q: %w", req.ExternalID, err)
+	}
+	return &results, nil
+}
+
+// GetWatchProviders fetches title watch provider availability.
+func (c *Client) GetWatchProviders(ctx context.Context, req WatchProviderRequest) (*WatchProviderResults, error) {
+	if err := validateMediaType(req.MediaType, MediaTypeMovie, MediaTypeTV); err != nil {
+		return nil, err
+	}
+
+	q := url.Values{}
+	if req.Region != "" {
+		q.Set("region", req.Region)
+	}
+
+	var results WatchProviderResults
+	if err := c.getJSON(ctx, fmt.Sprintf("%s/%d/watch/providers", req.MediaType, req.ID), q, &results); err != nil {
+		return nil, fmt.Errorf("failed to fetch watch providers for %d: %w", req.ID, err)
+	}
+	return &results, nil
+}
+
+// GetRelatedTitles fetches recommendations or similar titles.
+func (c *Client) GetRelatedTitles(ctx context.Context, req RelatedRequest) (*TitlePage, error) {
+	if err := validateMediaType(req.MediaType, MediaTypeMovie, MediaTypeTV); err != nil {
+		return nil, err
+	}
+	if err := validateRelation(req.Relation); err != nil {
+		return nil, err
+	}
+
+	q := url.Values{}
+	q.Set("language", normalizeLanguage(req.Language))
+	q.Set("page", fmt.Sprintf("%d", normalizePage(req.Page)))
+
+	var results TitlePage
+	if err := c.getJSON(ctx, fmt.Sprintf("%s/%d/%s", req.MediaType, req.ID, req.Relation), q, &results); err != nil {
+		return nil, fmt.Errorf("failed to fetch related titles for %d: %w", req.ID, err)
+	}
+	return &results, nil
+}
+
+// DiscoverTitles fetches discover results.
+func (c *Client) DiscoverTitles(ctx context.Context, req DiscoverRequest) (*TitlePage, error) {
+	if err := validateMediaType(req.MediaType, MediaTypeMovie, MediaTypeTV); err != nil {
+		return nil, err
+	}
+
+	q := url.Values{}
+	q.Set("page", fmt.Sprintf("%d", normalizePage(req.Page)))
+	q.Set("language", normalizeLanguage(req.Language))
+	if req.Region != "" {
+		q.Set("region", req.Region)
+	}
+	if req.SortBy == "" {
+		q.Set("sort_by", defaultDiscoverSortBy)
+	} else {
+		q.Set("sort_by", req.SortBy)
+	}
+	q.Set("include_adult", fmt.Sprintf("%t", req.IncludeAdult))
+	if req.Year != nil {
+		q.Set("year", fmt.Sprintf("%d", *req.Year))
+	}
+	queryWithIntList(q, "with_genres", req.WithGenres)
+	queryWithIntList(q, "with_people", req.WithPeople)
+	queryWithIntList(q, "with_keywords", req.WithKeywords)
+
+	var results TitlePage
+	if err := c.getJSON(ctx, fmt.Sprintf("discover/%s", req.MediaType), q, &results); err != nil {
+		return nil, fmt.Errorf("failed to discover titles: %w", err)
+	}
+	return &results, nil
+}
+
+// GetReferenceData fetches genre lists and configuration data.
+func (c *Client) GetReferenceData(ctx context.Context, req ReferenceRequest) (*ReferenceData, error) {
+	if err := validateReferenceKind(req.Kind); err != nil {
+		return nil, err
+	}
+
+	q := url.Values{}
+	q.Set("language", normalizeLanguage(req.Language))
+
+	path := req.Kind
+	switch req.Kind {
+	case referenceGenres:
+		if err := validateMediaType(req.MediaType, MediaTypeMovie, MediaTypeTV); err != nil {
+			return nil, err
+		}
+		path = fmt.Sprintf("genre/%s/list", req.MediaType)
+	case referenceConfiguration:
+		path = "configuration"
+	}
+
+	var data ReferenceData
+	if err := c.getJSON(ctx, path, q, &data); err != nil {
+		return nil, fmt.Errorf("failed to fetch reference data %q: %w", req.Kind, err)
+	}
+	return &data, nil
+}
+
 // makeRequest makes an HTTP request with retries
 func (c *Client) makeRequest(ctx context.Context, url string, target interface{}) error {
 	var lastErr error
@@ -237,6 +422,32 @@ func (c *Client) makeRequest(ctx context.Context, url string, target interface{}
 	}
 
 	return fmt.Errorf("request failed after %d attempts: %w", maxRetries, lastErr)
+}
+
+func (c *Client) getJSON(ctx context.Context, path string, query url.Values, target interface{}) error {
+	reqURL, err := c.buildURL(path, query)
+	if err != nil {
+		return err
+	}
+	return c.makeRequest(ctx, reqURL, target)
+}
+
+func (c *Client) buildURL(path string, query url.Values) (string, error) {
+	if c.apiKey == "" {
+		return "", fmt.Errorf("TMDB API key is not configured")
+	}
+
+	u, err := url.Parse(baseURL)
+	if err != nil {
+		return "", err
+	}
+	u.Path = strings.TrimRight(u.Path, "/") + "/" + strings.TrimLeft(path, "/")
+	if query == nil {
+		query = url.Values{}
+	}
+	query.Set("api_key", c.apiKey)
+	u.RawQuery = query.Encode()
+	return u.String(), nil
 }
 
 // GetPosterURL returns the full poster URL for a poster path
