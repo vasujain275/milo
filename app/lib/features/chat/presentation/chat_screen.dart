@@ -140,6 +140,13 @@ class _MessageView extends StatelessWidget {
             title: content.title,
             metadata: content.metadata,
             rationale: content.rationale,
+            posterUrl: content.posterUrl,
+            year: content.year,
+            matchedSignals: content.matchedSignals,
+            availableActions: content.availableActions,
+            feedId: content.feedId,
+            sectionId: content.sectionId,
+            sectionNarration: content.sectionNarration,
           );
         }
         if (content is ChatGraphSnippetContent) {

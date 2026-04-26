@@ -18,6 +18,13 @@ class ChatRecommendationContent extends ChatMessageContent {
     required this.title,
     required this.metadata,
     required this.rationale,
+    this.posterUrl,
+    this.year,
+    this.matchedSignals = const [],
+    this.availableActions = const [],
+    this.feedId,
+    this.sectionId,
+    this.sectionNarration,
   });
 
   final String? unifiedTitleId;
@@ -25,6 +32,13 @@ class ChatRecommendationContent extends ChatMessageContent {
   final String title;
   final String metadata;
   final String rationale;
+  final String? posterUrl;
+  final int? year;
+  final List<String> matchedSignals;
+  final List<String> availableActions;
+  final String? feedId;
+  final String? sectionId;
+  final String? sectionNarration;
 }
 
 class ChatGraphSnippetContent extends ChatMessageContent {

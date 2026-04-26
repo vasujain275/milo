@@ -66,6 +66,13 @@ class ChatApiRepository implements ChatRepository {
               title: (decoded['title'] as String?) ?? '',
               metadata: (decoded['metadata'] as String?) ?? '',
               rationale: (decoded['rationale'] as String?) ?? '',
+              posterUrl: decoded['poster_url'] as String?,
+              year: _parseInt(decoded['year']),
+              matchedSignals: _stringList(decoded['matched_signals']),
+              availableActions: _stringList(decoded['available_actions']),
+              feedId: decoded['feed_id'] as String?,
+              sectionId: decoded['section_id'] as String?,
+              sectionNarration: decoded['section_narration'] as String?,
             ),
           );
           break;
@@ -89,4 +96,19 @@ class ChatApiRepository implements ChatRepository {
 
     await flush();
   }
+}
+
+int? _parseInt(Object? value) {
+  if (value is num) return value.toInt();
+  if (value is String) return int.tryParse(value);
+  return null;
+}
+
+List<String> _stringList(Object? value) {
+  if (value is! List) return const [];
+  return value
+      .whereType<Object>()
+      .map((item) => item.toString())
+      .where((item) => item.isNotEmpty)
+      .toList();
 }

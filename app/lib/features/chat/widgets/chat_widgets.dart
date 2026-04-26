@@ -2,6 +2,7 @@ import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/theme/colors.dart';
+import '../../titles/data/title_detail_models.dart';
 import '../../titles/presentation/title_popup_dialog.dart';
 import '../controller/chat_controller.dart';
 
@@ -60,111 +61,187 @@ class RecommendationCard extends ConsumerWidget {
     required this.title,
     required this.metadata,
     required this.rationale,
+    this.posterUrl,
+    this.year,
+    this.matchedSignals = const [],
+    this.availableActions = const [],
+    this.feedId,
+    this.sectionId,
+    this.sectionNarration,
   });
   final String? unifiedTitleId;
   final String? titleType;
   final String title;
   final String metadata;
   final String rationale;
+  final String? posterUrl;
+  final int? year;
+  final List<String> matchedSignals;
+  final List<String> availableActions;
+  final String? feedId;
+  final String? sectionId;
+  final String? sectionNarration;
+
+  String get _displayMetadata {
+    final value = metadata.trim();
+    if (value.isNotEmpty) return value;
+    final parts = <String>[
+      if (titleType != null && titleType!.trim().isNotEmpty)
+        _readableTitleType(titleType!),
+      if (year != null) year.toString(),
+    ].where((part) => part.isNotEmpty).toList();
+    return parts.join(' • ');
+  }
+
   @override
-  Widget build(BuildContext context, WidgetRef ref) => GestureDetector(
-    onTap: () {
-      if (unifiedTitleId == null || unifiedTitleId!.isEmpty) return;
-      TitlePopupDialog.show(
-        context: context,
-        titleId: unifiedTitleId!,
-        fallbackTitle: title,
-        fallbackTitleType: titleType ?? '',
-        fallbackPosterUrl: null,
-        fallbackYear: null,
-        supportedActions: [],
-        feedId: '',
-        sectionId: '',
-        onAskMilo: () {
-          Navigator.of(context).pop();
-          ref.read(chatComposerDraftProvider.notifier).state = AskMiloDraft(
-            text: 'Tell me more about $title',
-            nonce: DateTime.now().millisecondsSinceEpoch,
-          );
-        },
-      );
-    },
-    child: Container(
-      margin: const EdgeInsets.only(top: 16),
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            MiloColors.surfaceContainerHigh.withValues(alpha: 0.6),
-            MiloColors.surfaceContainerLow.withValues(alpha: 0.8),
-          ],
+  Widget build(BuildContext context, WidgetRef ref) {
+    final canOpen = unifiedTitleId != null && unifiedTitleId!.isNotEmpty;
+    final displayMetadata = _displayMetadata;
+    return GestureDetector(
+      onTap: canOpen ? () => _openTitle(context, ref) : null,
+      child: Container(
+        margin: const EdgeInsets.only(top: 16),
+        decoration: BoxDecoration(
+          color: MiloColors.surfaceContainerHigh.withValues(alpha: 0.6),
+          border: Border.all(
+            color: MiloColors.onSurface.withValues(alpha: 0.08),
+            width: 1,
+          ),
+          borderRadius: BorderRadius.circular(16),
         ),
-        borderRadius: BorderRadius.circular(16),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(20),
+        clipBehavior: Clip.antiAlias,
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Row(
-              children: [
-                Container(
-                  width: 4,
-                  height: 12,
-                  decoration: BoxDecoration(
-                    color: MiloColors.primary,
-                    borderRadius: BorderRadius.circular(2),
+            if (posterUrl != null && posterUrl!.isNotEmpty)
+              AspectRatio(
+                aspectRatio: 16 / 9,
+                child: Image.network(
+                  posterUrl!,
+                  fit: BoxFit.cover,
+                  errorBuilder: (context, error, stackTrace) => Container(
+                    color: MiloColors.surfaceContainerHigh,
+                    child: const Center(
+                      child: Icon(
+                        Icons.movie_creation_outlined,
+                        color: MiloColors.onSurfaceVariant,
+                        size: 32,
+                      ),
+                    ),
                   ),
                 ),
-                const SizedBox(width: 8),
-                const Text(
-                  'RECOMMENDATION',
-                  style: TextStyle(
-                    fontFamily: 'Inter',
-                    color: MiloColors.primary,
-                    fontSize: 10,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 1.5,
+              ),
+            Padding(
+              padding: const EdgeInsets.all(20),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Container(
+                        width: 4,
+                        height: 12,
+                        decoration: BoxDecoration(
+                          color: MiloColors.primary,
+                          borderRadius: BorderRadius.circular(2),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      const Text(
+                        'RECOMMENDATION',
+                        style: TextStyle(
+                          fontFamily: 'Inter',
+                          color: MiloColors.primary,
+                          fontSize: 10,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: 1.5,
+                        ),
+                      ),
+                    ],
                   ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Text(
-              title,
-              style: const TextStyle(
-                fontFamily: 'Manrope',
-                color: MiloColors.onSurface,
-                fontSize: 20,
-                fontWeight: FontWeight.w600,
-                letterSpacing: -0.5,
-              ),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              metadata,
-              style: const TextStyle(
-                fontFamily: 'Inter',
-                color: MiloColors.onSurfaceVariant,
-                fontSize: 13,
-              ),
-            ),
-            const SizedBox(height: 16),
-            Text(
-              rationale,
-              style: const TextStyle(
-                fontFamily: 'Inter',
-                color: MiloColors.onSurface,
-                fontSize: 15,
-                height: 1.6,
+                  const SizedBox(height: 12),
+                  Text(
+                    title,
+                    style: const TextStyle(
+                      fontFamily: 'Manrope',
+                      color: MiloColors.onSurface,
+                      fontSize: 20,
+                      fontWeight: FontWeight.w600,
+                      letterSpacing: -0.5,
+                    ),
+                  ),
+                  if (displayMetadata.isNotEmpty) ...[
+                    const SizedBox(height: 6),
+                    Text(
+                      displayMetadata,
+                      style: const TextStyle(
+                        fontFamily: 'Inter',
+                        color: MiloColors.onSurfaceVariant,
+                        fontSize: 13,
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 16),
+                  Text(
+                    rationale,
+                    style: const TextStyle(
+                      fontFamily: 'Inter',
+                      color: MiloColors.onSurface,
+                      fontSize: 15,
+                      height: 1.6,
+                    ),
+                  ),
+                ],
               ),
             ),
           ],
         ),
       ),
-    ),
-  );
+    );
+  }
+
+  void _openTitle(BuildContext context, WidgetRef ref) {
+    final id = unifiedTitleId;
+    if (id == null || id.isEmpty) return;
+    TitlePopupDialog.show(
+      context: context,
+      titleId: id,
+      fallbackTitle: title,
+      fallbackTitleType: titleType ?? '',
+      fallbackPosterUrl: posterUrl,
+      fallbackYear: year,
+      supportedActions: availableActions,
+      feedId: feedId ?? '',
+      sectionId: sectionId ?? '',
+      discoverContext: TitleRecommendationContext(
+        rationale: rationale,
+        matchedSignals: matchedSignals,
+        sectionNarration: sectionNarration ?? '',
+      ),
+      onAskMilo: () {
+        Navigator.of(context).pop();
+        ref.read(chatComposerDraftProvider.notifier).state = AskMiloDraft(
+          text: 'Tell me more about $title',
+          nonce: DateTime.now().millisecondsSinceEpoch,
+        );
+      },
+    );
+  }
+}
+
+String _readableTitleType(String titleType) {
+  switch (titleType.trim().toLowerCase()) {
+    case 'anime':
+      return 'Anime';
+    case 'movie':
+      return 'Movie';
+    case 'series':
+    case 'tv':
+    case 'show':
+      return 'Series';
+    default:
+      return titleType.trim();
+  }
 }
 
 class GraphSnippet extends StatelessWidget {
