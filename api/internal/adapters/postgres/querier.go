@@ -26,6 +26,7 @@ type Querier interface {
 	CreateUser(ctx context.Context, arg CreateUserParams) (User, error)
 	CreateWatchEntry(ctx context.Context, arg CreateWatchEntryParams) (WatchHistory, error)
 	DeleteCachedMetadata(ctx context.Context, arg DeleteCachedMetadataParams) error
+	DeleteExpiredProviderAPICache(ctx context.Context) error
 	DeleteOAuthState(ctx context.Context, id pgtype.UUID) error
 	DeleteProviderToken(ctx context.Context, arg DeleteProviderTokenParams) error
 	DeleteTasteQuizResponses(ctx context.Context, userID pgtype.UUID) error
@@ -41,6 +42,7 @@ type Querier interface {
 	GetAndDeleteOAuthState(ctx context.Context, arg GetAndDeleteOAuthStateParams) (OauthState, error)
 	GetBlockedTitle(ctx context.Context, arg GetBlockedTitleParams) (BlockedTitle, error)
 	GetCachedMetadata(ctx context.Context, arg GetCachedMetadataParams) (TitleMetadataCache, error)
+	GetFreshProviderAPICache(ctx context.Context, arg GetFreshProviderAPICacheParams) (ProviderApiCache, error)
 	GetLatestTokenInFamily(ctx context.Context, familyID pgtype.UUID) (RefreshToken, error)
 	GetOAuthStateByState(ctx context.Context, state string) (OauthState, error)
 	GetOldestActiveSession(ctx context.Context, userID pgtype.UUID) (Session, error)
@@ -51,6 +53,7 @@ type Querier interface {
 	GetRefreshTokenByHash(ctx context.Context, tokenHash string) (RefreshToken, error)
 	GetSession(ctx context.Context, id pgtype.UUID) (Session, error)
 	GetStaleAiringMetadata(ctx context.Context, limit int32) ([]TitleMetadataCache, error)
+	GetStaleProviderAPICache(ctx context.Context, arg GetStaleProviderAPICacheParams) (ProviderApiCache, error)
 	GetTasteQuizResponse(ctx context.Context, arg GetTasteQuizResponseParams) (TasteQuizResponse, error)
 	GetTasteQuizResponses(ctx context.Context, userID pgtype.UUID) ([]TasteQuizResponse, error)
 	GetTitleProviderIDs(ctx context.Context, unifiedTitleID pgtype.UUID) ([]TitleProviderID, error)
@@ -91,6 +94,7 @@ type Querier interface {
 	UpsertBlockedTitle(ctx context.Context, arg UpsertBlockedTitleParams) (BlockedTitle, error)
 	UpsertCachedMetadata(ctx context.Context, arg UpsertCachedMetadataParams) (TitleMetadataCache, error)
 	UpsertPreference(ctx context.Context, arg UpsertPreferenceParams) error
+	UpsertProviderAPICache(ctx context.Context, arg UpsertProviderAPICacheParams) (ProviderApiCache, error)
 	UpsertProviderToken(ctx context.Context, arg UpsertProviderTokenParams) (ProviderToken, error)
 	UpsertTasteQuizResponse(ctx context.Context, arg UpsertTasteQuizResponseParams) error
 	UpsertTitleProviderID(ctx context.Context, arg UpsertTitleProviderIDParams) (TitleProviderID, error)

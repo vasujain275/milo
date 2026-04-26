@@ -87,6 +87,21 @@ type OauthState struct {
 	CreatedAt    pgtype.Timestamptz `json:"created_at"`
 }
 
+type ProviderApiCache struct {
+	ID          pgtype.UUID        `json:"id"`
+	Provider    string             `json:"provider"`
+	Operation   string             `json:"operation"`
+	RequestHash string             `json:"request_hash"`
+	Request     []byte             `json:"request"`
+	Response    []byte             `json:"response"`
+	StatusCode  pgtype.Int4        `json:"status_code"`
+	FetchedAt   pgtype.Timestamptz `json:"fetched_at"`
+	ExpiresAt   pgtype.Timestamptz `json:"expires_at"`
+	StaleUntil  pgtype.Timestamptz `json:"stale_until"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
+}
+
 type ProviderToken struct {
 	ID                    pgtype.UUID        `json:"id"`
 	UserID                pgtype.UUID        `json:"user_id"`
