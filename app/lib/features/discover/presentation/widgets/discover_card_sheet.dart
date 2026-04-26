@@ -27,6 +27,9 @@ class DiscoverCardSheet extends ConsumerWidget {
     final discoverState = ref.watch(discoverControllerProvider);
     final activeAction = discoverState.activeAction;
     final isSubmittingAnyAction = activeAction != null;
+    final availableActions = card.availableActions.isNotEmpty
+        ? card.availableActions
+        : _defaultDiscoverActions;
 
     return Padding(
       padding: EdgeInsets.fromLTRB(20, 20, 20, 20 + bottomInset),
@@ -103,7 +106,7 @@ class DiscoverCardSheet extends ConsumerWidget {
                   spacing: 10,
                   runSpacing: 10,
                   children: [
-                    for (final action in card.availableActions)
+                    for (final action in availableActions)
                       _ActionButton(
                         label: _formatLabel(action),
                         isSubmitting:
@@ -154,7 +157,8 @@ class DiscoverCardSheet extends ConsumerWidget {
       ..showSnackBar(
         SnackBar(
           content: Text(result.message ?? ''),
-          backgroundColor: result.isSuccess ? null : Colors.red,
+          backgroundColor: result.isSuccess ? null : MiloColors.error,
+          behavior: SnackBarBehavior.floating,
         ),
       );
 
@@ -209,6 +213,15 @@ class _ActionButton extends StatelessWidget {
     );
   }
 }
+
+const _defaultDiscoverActions = [
+  DiscoverActionTypes.addToWatchlist,
+  DiscoverActionTypes.markWatched,
+  DiscoverActionTypes.hide,
+  DiscoverActionTypes.blockTitle,
+  DiscoverActionTypes.moreLikeThis,
+  DiscoverActionTypes.lessLikeThis,
+];
 
 String _formatLabel(String raw) {
   return raw

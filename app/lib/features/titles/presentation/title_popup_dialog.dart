@@ -575,70 +575,66 @@ class _ActionArea extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final activeAction = ref.watch(discoverControllerProvider).activeAction;
-    final actionOrder = [
-      DiscoverActionTypes.addToWatchlist,
-      DiscoverActionTypes.markWatched,
-    ];
+    final supported = supportedActions.isNotEmpty
+        ? supportedActions
+        : _defaultDiscoverActions;
 
-    return Row(
+    final isAnyActionActive = activeAction != null;
+
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
       children: [
-        for (final action in actionOrder) ...[
-          Expanded(
-            child: _ActionButton(
-              label: _formatActionLabel(action),
-              isSubmitting:
-                  activeAction?.matches(
-                    actionType: action,
-                    unifiedTitleId: titleId,
-                  ) ??
-                  false,
-              isEnabled:
-                  supportedActions.isEmpty || supportedActions.contains(action),
-              onPressed: () => _submitAction(context, ref, action),
-            ),
+        for (final action in supported)
+          _ActionButton(
+            label: _formatActionLabel(action),
+            isSubmitting:
+                activeAction?.matches(
+                  actionType: action,
+                  unifiedTitleId: titleId,
+                ) ??
+                false,
+            isEnabled: !isAnyActionActive,
+            onPressed: () => _submitAction(context, ref, action),
           ),
-          const SizedBox(width: 8),
-        ],
-        Expanded(
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                colors: [
-                  MiloColors.primary.withValues(alpha: 0.9),
-                  MiloColors.primaryDim,
-                ],
-              ),
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(
-                color: MiloColors.primary.withValues(alpha: 0.4),
-                width: 1,
-              ),
-              boxShadow: [
-                BoxShadow(
-                  color: MiloColors.primary.withValues(alpha: 0.2),
-                  blurRadius: 16,
-                  spreadRadius: 1,
-                ),
+        DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              colors: [
+                MiloColors.primary.withValues(alpha: 0.9),
+                MiloColors.primaryDim,
               ],
             ),
-            child: TextButton.icon(
-              onPressed: onAskMilo,
-              style: TextButton.styleFrom(
-                foregroundColor: MiloColors.onSurface,
-                padding: const EdgeInsets.symmetric(vertical: 14),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
-                ),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+              color: MiloColors.primary.withValues(alpha: 0.4),
+              width: 1,
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: MiloColors.primary.withValues(alpha: 0.2),
+                blurRadius: 16,
+                spreadRadius: 1,
               ),
-              icon: const Icon(Icons.auto_awesome_rounded, size: 15),
-              label: const Text(
-                'Ask Milo',
-                style: TextStyle(
-                  fontFamily: 'Inter',
-                  fontSize: 13,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: 0.2,
-                ),
+            ],
+          ),
+          child: TextButton.icon(
+            onPressed: onAskMilo,
+            style: TextButton.styleFrom(
+              foregroundColor: MiloColors.onSurface,
+              padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 16),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14),
+              ),
+            ),
+            icon: const Icon(Icons.auto_awesome_rounded, size: 15),
+            label: const Text(
+              'Ask Milo',
+              style: TextStyle(
+                fontFamily: 'Inter',
+                fontSize: 13,
+                fontWeight: FontWeight.w700,
+                letterSpacing: 0.2,
               ),
             ),
           ),
@@ -653,12 +649,23 @@ class _ActionArea extends ConsumerWidget {
     String action,
   ) async {
     final controller = ref.read(discoverControllerProvider.notifier);
-    await controller.submitAction(
+    final result = await controller.submitAction(
       actionType: action,
       unifiedTitleId: titleId,
       feedId: feedId,
       sectionId: sectionId,
     );
+    if (!context.mounted) return;
+
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(result.message ?? ''),
+          backgroundColor: result.isSuccess ? null : MiloColors.error,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
   }
 }
 
@@ -684,7 +691,7 @@ class _ActionButton extends StatelessWidget {
         side: BorderSide(
           color: MiloColors.outlineVariant.withValues(alpha: 0.2),
         ),
-        padding: const EdgeInsets.symmetric(vertical: 14),
+        padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 16),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
       ),
       child: isSubmitting
@@ -713,6 +720,15 @@ String _formatLabel(String raw) {
       .join(' ');
 }
 
+const _defaultDiscoverActions = [
+  DiscoverActionTypes.addToWatchlist,
+  DiscoverActionTypes.markWatched,
+  DiscoverActionTypes.hide,
+  DiscoverActionTypes.blockTitle,
+  DiscoverActionTypes.moreLikeThis,
+  DiscoverActionTypes.lessLikeThis,
+];
+
 String _formatActionLabel(String raw) {
   switch (raw) {
     case DiscoverActionTypes.addToWatchlist:
@@ -721,6 +737,12 @@ String _formatActionLabel(String raw) {
       return 'Watched';
     case DiscoverActionTypes.hide:
       return 'Hide';
+    case DiscoverActionTypes.blockTitle:
+      return 'Block';
+    case DiscoverActionTypes.moreLikeThis:
+      return 'More like this';
+    case DiscoverActionTypes.lessLikeThis:
+      return 'Less like this';
     default:
       return _formatLabel(raw);
   }

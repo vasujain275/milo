@@ -4,6 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/theme/colors.dart';
 import '../../titles/data/title_detail_models.dart';
 import '../../titles/presentation/title_popup_dialog.dart';
+import '../../discover/controller/discover_controller.dart';
+import '../../discover/data/discover_models.dart';
 import '../controller/chat_controller.dart';
 import '../models/chat_models.dart';
 
@@ -76,6 +78,10 @@ class RecommendationCard extends ConsumerWidget {
         content.card.unifiedTitleId != null &&
         content.card.unifiedTitleId!.isNotEmpty;
     final displayMetadata = _displayMetadata;
+    final activeAction = ref.watch(discoverControllerProvider).activeAction;
+    final isAnyActionActive = activeAction != null;
+    final availableActions = content.card.availableActions;
+
     return GestureDetector(
       onTap: canOpen ? () => _openTitle(context, ref) : null,
       child: Container(
@@ -89,114 +95,178 @@ class RecommendationCard extends ConsumerWidget {
           borderRadius: BorderRadius.circular(16),
         ),
         clipBehavior: Clip.antiAlias,
-        child: Row(
+        child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            if (content.card.posterUrl != null &&
-                content.card.posterUrl!.isNotEmpty)
-              Container(
-                width: 100,
-                margin: const EdgeInsets.all(16),
-                child: AspectRatio(
-                  aspectRatio: 2 / 3,
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(8),
-                    child: Image.network(
-                      content.card.posterUrl!,
-                      fit: BoxFit.cover,
-                      alignment: Alignment.topCenter,
-                      errorBuilder: (context, error, stackTrace) => Container(
-                        color: MiloColors.surfaceContainerHigh,
-                        child: const Center(
-                          child: Icon(
-                            Icons.movie_creation_outlined,
-                            color: MiloColors.onSurfaceVariant,
-                            size: 32,
-                          ),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (content.card.posterUrl != null &&
+                    content.card.posterUrl!.isNotEmpty)
+                  Container(
+                    width: 100,
+                    margin: const EdgeInsets.all(16),
+                    child: AspectRatio(
+                      aspectRatio: 2 / 3,
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(8),
+                        child: Image.network(
+                          content.card.posterUrl!,
+                          fit: BoxFit.cover,
+                          alignment: Alignment.topCenter,
+                          errorBuilder: (context, error, stackTrace) =>
+                              Container(
+                                color: MiloColors.surfaceContainerHigh,
+                                child: const Center(
+                                  child: Icon(
+                                    Icons.movie_creation_outlined,
+                                    color: MiloColors.onSurfaceVariant,
+                                    size: 32,
+                                  ),
+                                ),
+                              ),
                         ),
                       ),
                     ),
                   ),
-                ),
-              ),
-            Expanded(
-              child: Padding(
-                padding: EdgeInsets.only(
-                  top: 16,
-                  right: 16,
-                  bottom: 16,
-                  left:
-                      (content.card.posterUrl != null &&
-                          content.card.posterUrl!.isNotEmpty)
-                      ? 0
-                      : 16,
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
+                Expanded(
+                  child: Padding(
+                    padding: EdgeInsets.only(
+                      top: 16,
+                      right: 16,
+                      bottom: 16,
+                      left:
+                          (content.card.posterUrl != null &&
+                              content.card.posterUrl!.isNotEmpty)
+                          ? 0
+                          : 16,
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Container(
-                          width: 4,
-                          height: 12,
-                          decoration: BoxDecoration(
-                            color: MiloColors.primary,
-                            borderRadius: BorderRadius.circular(2),
+                        Row(
+                          children: [
+                            Container(
+                              width: 4,
+                              height: 12,
+                              decoration: BoxDecoration(
+                                color: MiloColors.primary,
+                                borderRadius: BorderRadius.circular(2),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            const Text(
+                              'RECOMMENDATION',
+                              style: TextStyle(
+                                fontFamily: 'Inter',
+                                color: MiloColors.primary,
+                                fontSize: 10,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: 1.5,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 12),
+                        Text(
+                          content.card.canonicalName,
+                          style: const TextStyle(
+                            fontFamily: 'Manrope',
+                            color: MiloColors.onSurface,
+                            fontSize: 20,
+                            fontWeight: FontWeight.w600,
+                            letterSpacing: -0.5,
                           ),
                         ),
-                        const SizedBox(width: 8),
-                        const Text(
-                          'RECOMMENDATION',
-                          style: TextStyle(
+                        if (displayMetadata.isNotEmpty) ...[
+                          const SizedBox(height: 6),
+                          Text(
+                            displayMetadata,
+                            style: const TextStyle(
+                              fontFamily: 'Inter',
+                              color: MiloColors.onSurfaceVariant,
+                              fontSize: 13,
+                            ),
+                          ),
+                        ],
+                        const SizedBox(height: 12),
+                        Text(
+                          content.card.shortRationale,
+                          style: const TextStyle(
                             fontFamily: 'Inter',
-                            color: MiloColors.primary,
-                            fontSize: 10,
-                            fontWeight: FontWeight.w700,
-                            letterSpacing: 1.5,
+                            color: MiloColors.onSurface,
+                            fontSize: 15,
+                            height: 1.6,
                           ),
                         ),
                       ],
                     ),
-                    const SizedBox(height: 12),
-                    Text(
-                      content.card.canonicalName,
-                      style: const TextStyle(
-                        fontFamily: 'Manrope',
-                        color: MiloColors.onSurface,
-                        fontSize: 20,
-                        fontWeight: FontWeight.w600,
-                        letterSpacing: -0.5,
+                  ),
+                ),
+              ],
+            ),
+            if (availableActions.isNotEmpty && canOpen)
+              Padding(
+                padding: const EdgeInsets.only(left: 16, right: 16, bottom: 16),
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final action in availableActions)
+                      _InlineActionChip(
+                        action: action,
+                        isSubmitting:
+                            activeAction?.matches(
+                              actionType: action,
+                              unifiedTitleId: content.card.unifiedTitleId ?? '',
+                            ) ??
+                            false,
+                        isEnabled:
+                            !isAnyActionActive &&
+                            content.feedId != null &&
+                            content.sectionId != null,
+                        onPressed: () =>
+                            _submitInlineAction(context, ref, action),
                       ),
-                    ),
-                    if (displayMetadata.isNotEmpty) ...[
-                      const SizedBox(height: 6),
-                      Text(
-                        displayMetadata,
-                        style: const TextStyle(
-                          fontFamily: 'Inter',
-                          color: MiloColors.onSurfaceVariant,
-                          fontSize: 13,
-                        ),
-                      ),
-                    ],
-                    const SizedBox(height: 12),
-                    Text(
-                      content.card.shortRationale,
-                      style: const TextStyle(
-                        fontFamily: 'Inter',
-                        color: MiloColors.onSurface,
-                        fontSize: 15,
-                        height: 1.6,
-                      ),
-                    ),
                   ],
                 ),
               ),
-            ),
           ],
         ),
       ),
     );
+  }
+
+  Future<void> _submitInlineAction(
+    BuildContext context,
+    WidgetRef ref,
+    String action,
+  ) async {
+    final titleId = content.card.unifiedTitleId;
+    final feedId = content.feedId;
+    final sectionId = content.sectionId;
+
+    if (titleId == null || feedId == null || sectionId == null) return;
+
+    final controller = ref.read(discoverControllerProvider.notifier);
+    final result = await controller.submitAction(
+      actionType: action,
+      unifiedTitleId: titleId,
+      feedId: feedId,
+      sectionId: sectionId,
+    );
+
+    if (!context.mounted) return;
+
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(result.message ?? ''),
+          backgroundColor: result.isSuccess ? null : MiloColors.error,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
   }
 
   void _openTitle(BuildContext context, WidgetRef ref) {
@@ -224,6 +294,86 @@ class RecommendationCard extends ConsumerWidget {
           nonce: DateTime.now().millisecondsSinceEpoch,
         );
       },
+    );
+  }
+}
+
+class _InlineActionChip extends StatelessWidget {
+  const _InlineActionChip({
+    required this.action,
+    required this.isSubmitting,
+    required this.isEnabled,
+    required this.onPressed,
+  });
+
+  final String action;
+  final bool isSubmitting;
+  final bool isEnabled;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    String label = action;
+    late final IconData icon;
+
+    switch (action) {
+      case DiscoverActionTypes.addToWatchlist:
+        label = 'Watchlist';
+        icon = Icons.add_rounded;
+        break;
+      case DiscoverActionTypes.markWatched:
+        label = 'Watched';
+        icon = Icons.check_rounded;
+        break;
+      case DiscoverActionTypes.hide:
+        label = 'Hide';
+        icon = Icons.visibility_off_rounded;
+        break;
+      case DiscoverActionTypes.blockTitle:
+        label = 'Block';
+        icon = Icons.block_rounded;
+        break;
+      case DiscoverActionTypes.moreLikeThis:
+        label = 'More like this';
+        icon = Icons.thumb_up_alt_outlined;
+        break;
+      case DiscoverActionTypes.lessLikeThis:
+        label = 'Less like this';
+        icon = Icons.thumb_down_alt_outlined;
+        break;
+      default:
+        label = action
+            .split('_')
+            .where((p) => p.isNotEmpty)
+            .map((p) => '${p[0].toUpperCase()}${p.substring(1)}')
+            .join(' ');
+        icon = Icons.tune_rounded;
+    }
+
+    return ActionChip(
+      onPressed: isEnabled ? onPressed : null,
+      backgroundColor: MiloColors.surfaceContainerLow.withValues(alpha: 0.5),
+      disabledColor: MiloColors.surfaceContainerLow.withValues(alpha: 0.2),
+      side: BorderSide(color: MiloColors.outlineVariant.withValues(alpha: 0.2)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      label: isSubmitting
+          ? const SizedBox(
+              width: 14,
+              height: 14,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            )
+          : Text(
+              label,
+              style: const TextStyle(
+                fontFamily: 'Inter',
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: MiloColors.onSurfaceVariant,
+              ),
+            ),
+      avatar: isSubmitting
+          ? null
+          : Icon(icon, size: 16, color: MiloColors.onSurfaceVariant),
     );
   }
 }

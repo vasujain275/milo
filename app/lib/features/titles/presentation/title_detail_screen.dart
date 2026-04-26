@@ -720,10 +720,10 @@ class _ActionArea extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final activeAction = ref.watch(discoverControllerProvider).activeAction;
-    final actionOrder = [
-      DiscoverActionTypes.addToWatchlist,
-      DiscoverActionTypes.markWatched,
-    ];
+    final actionOrder = supportedActions.isNotEmpty
+        ? supportedActions
+        : _defaultDiscoverActions;
+    final isAnyActionActive = activeAction != null;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -771,26 +771,22 @@ class _ActionArea extends ConsumerWidget {
           ),
         ),
         const SizedBox(height: 10),
-        Row(
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
           children: [
-            for (final action in actionOrder) ...[
-              Expanded(
-                child: _ActionButton(
-                  label: _formatActionLabel(action),
-                  isSubmitting:
-                      activeAction?.matches(
-                        actionType: action,
-                        unifiedTitleId: titleId,
-                      ) ??
-                      false,
-                  isEnabled:
-                      supportedActions.isEmpty ||
-                      supportedActions.contains(action),
-                  onPressed: () => _submitAction(context, ref, action),
-                ),
+            for (final action in actionOrder)
+              _ActionButton(
+                label: _formatActionLabel(action),
+                isSubmitting:
+                    activeAction?.matches(
+                      actionType: action,
+                      unifiedTitleId: titleId,
+                    ) ??
+                    false,
+                isEnabled: !isAnyActionActive,
+                onPressed: () => _submitAction(context, ref, action),
               ),
-              if (action != actionOrder.last) const SizedBox(width: 8),
-            ],
           ],
         ),
       ],
@@ -815,7 +811,8 @@ class _ActionArea extends ConsumerWidget {
       ..showSnackBar(
         SnackBar(
           content: Text(result.message ?? ''),
-          backgroundColor: result.isSuccess ? null : Colors.red,
+          backgroundColor: result.isSuccess ? null : MiloColors.error,
+          behavior: SnackBarBehavior.floating,
         ),
       );
   }
@@ -907,6 +904,15 @@ String _formatLabel(String raw) {
       .join(' ');
 }
 
+const _defaultDiscoverActions = [
+  DiscoverActionTypes.addToWatchlist,
+  DiscoverActionTypes.markWatched,
+  DiscoverActionTypes.hide,
+  DiscoverActionTypes.blockTitle,
+  DiscoverActionTypes.moreLikeThis,
+  DiscoverActionTypes.lessLikeThis,
+];
+
 String _formatActionLabel(String raw) {
   switch (raw) {
     case DiscoverActionTypes.addToWatchlist:
@@ -915,6 +921,12 @@ String _formatActionLabel(String raw) {
       return 'Watched';
     case DiscoverActionTypes.hide:
       return 'Hide';
+    case DiscoverActionTypes.blockTitle:
+      return 'Block';
+    case DiscoverActionTypes.moreLikeThis:
+      return 'More like this';
+    case DiscoverActionTypes.lessLikeThis:
+      return 'Less like this';
     default:
       return _formatLabel(raw);
   }
