@@ -1,6 +1,9 @@
 import 'dart:ui';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/theme/colors.dart';
+import '../../titles/presentation/title_popup_dialog.dart';
+import '../controller/chat_controller.dart';
 
 class ChatBubblelessAssistantText extends StatelessWidget {
   const ChatBubblelessAssistantText({super.key, required this.text});
@@ -49,89 +52,116 @@ class ChatUserBubble extends StatelessWidget {
   );
 }
 
-class RecommendationCard extends StatelessWidget {
+class RecommendationCard extends ConsumerWidget {
   const RecommendationCard({
     super.key,
+    this.unifiedTitleId,
+    this.titleType,
     required this.title,
     required this.metadata,
     required this.rationale,
   });
+  final String? unifiedTitleId;
+  final String? titleType;
   final String title;
   final String metadata;
   final String rationale;
   @override
-  Widget build(BuildContext context) => Container(
-    margin: const EdgeInsets.only(top: 16),
-    decoration: BoxDecoration(
-      gradient: LinearGradient(
-        begin: Alignment.topLeft,
-        end: Alignment.bottomRight,
-        colors: [
-          MiloColors.surfaceContainerHigh.withValues(alpha: 0.6),
-          MiloColors.surfaceContainerLow.withValues(alpha: 0.8),
-        ],
+  Widget build(BuildContext context, WidgetRef ref) => GestureDetector(
+    onTap: () {
+      if (unifiedTitleId == null || unifiedTitleId!.isEmpty) return;
+      TitlePopupDialog.show(
+        context: context,
+        titleId: unifiedTitleId!,
+        fallbackTitle: title,
+        fallbackTitleType: titleType ?? '',
+        fallbackPosterUrl: null,
+        fallbackYear: null,
+        supportedActions: [],
+        feedId: '',
+        sectionId: '',
+        onAskMilo: () {
+          Navigator.of(context).pop();
+          ref.read(chatComposerDraftProvider.notifier).state = AskMiloDraft(
+            text: 'Tell me more about $title',
+            nonce: DateTime.now().millisecondsSinceEpoch,
+          );
+        },
+      );
+    },
+    child: Container(
+      margin: const EdgeInsets.only(top: 16),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            MiloColors.surfaceContainerHigh.withValues(alpha: 0.6),
+            MiloColors.surfaceContainerLow.withValues(alpha: 0.8),
+          ],
+        ),
+        borderRadius: BorderRadius.circular(16),
       ),
-      borderRadius: BorderRadius.circular(16),
-    ),
-    child: Padding(
-      padding: const EdgeInsets.all(20),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                width: 4,
-                height: 12,
-                decoration: BoxDecoration(
-                  color: MiloColors.primary,
-                  borderRadius: BorderRadius.circular(2),
+      child: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Container(
+                  width: 4,
+                  height: 12,
+                  decoration: BoxDecoration(
+                    color: MiloColors.primary,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
                 ),
-              ),
-              const SizedBox(width: 8),
-              const Text(
-                'RECOMMENDATION',
-                style: TextStyle(
-                  fontFamily: 'Inter',
-                  color: MiloColors.primary,
-                  fontSize: 10,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: 1.5,
+                const SizedBox(width: 8),
+                const Text(
+                  'RECOMMENDATION',
+                  style: TextStyle(
+                    fontFamily: 'Inter',
+                    color: MiloColors.primary,
+                    fontSize: 10,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 1.5,
+                  ),
                 ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Text(
+              title,
+              style: const TextStyle(
+                fontFamily: 'Manrope',
+                color: MiloColors.onSurface,
+                fontSize: 20,
+                fontWeight: FontWeight.w600,
+                letterSpacing: -0.5,
               ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Text(
-            title,
-            style: const TextStyle(
-              fontFamily: 'Manrope',
-              color: MiloColors.onSurface,
-              fontSize: 20,
-              fontWeight: FontWeight.w600,
-              letterSpacing: -0.5,
             ),
-          ),
-          const SizedBox(height: 6),
-          Text(
-            metadata,
-            style: const TextStyle(
-              fontFamily: 'Inter',
-              color: MiloColors.onSurfaceVariant,
-              fontSize: 13,
+            const SizedBox(height: 6),
+            Text(
+              metadata,
+              style: const TextStyle(
+                fontFamily: 'Inter',
+                color: MiloColors.onSurfaceVariant,
+                fontSize: 13,
+              ),
             ),
-          ),
-          const SizedBox(height: 16),
-          Text(
-            rationale,
-            style: const TextStyle(
-              fontFamily: 'Inter',
-              color: MiloColors.onSurface,
-              fontSize: 15,
-              height: 1.6,
+            const SizedBox(height: 16),
+            Text(
+              rationale,
+              style: const TextStyle(
+                fontFamily: 'Inter',
+                color: MiloColors.onSurface,
+                fontSize: 15,
+                height: 1.6,
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     ),
   );

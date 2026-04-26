@@ -135,6 +135,8 @@ class _MessageView extends StatelessWidget {
         }
         if (content is ChatRecommendationContent) {
           return RecommendationCard(
+            unifiedTitleId: content.unifiedTitleId,
+            titleType: content.titleType,
             title: content.title,
             metadata: content.metadata,
             rationale: content.rationale,
