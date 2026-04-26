@@ -7,12 +7,18 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+	"github.com/vasujain275/milo/internal/auth"
 	"github.com/vasujain275/milo/internal/discover"
 	"github.com/vasujain275/milo/internal/entities"
+	"github.com/vasujain275/milo/internal/recommendation"
 )
 
 type DiscoverFeedProvider interface {
 	GetFeed(context.Context) (*discover.FeedResponse, error)
+}
+
+type RecommendationFeedBuilder interface {
+	BuildFeed(ctx context.Context, userID uuid.UUID) ([]recommendation.Section, error)
 }
 
 type TitleSearcher interface {
@@ -24,9 +30,10 @@ type TitleDetailer interface {
 }
 
 type ReadOnlyToolDeps struct {
-	FeedProvider  DiscoverFeedProvider
-	TitleSearcher TitleSearcher
-	TitleDetailer TitleDetailer
+	FeedProvider              DiscoverFeedProvider
+	RecommendationFeedBuilder RecommendationFeedBuilder
+	TitleSearcher             TitleSearcher
+	TitleDetailer             TitleDetailer
 }
 
 type searchTitlesInput struct {
@@ -37,6 +44,32 @@ type searchTitlesInput struct {
 
 type searchTitlesOutput struct {
 	Items []entities.UnifiedTitle `json:"items"`
+}
+
+type recommendationFeedInput struct {
+	LimitPerSection *int `json:"limit_per_section,omitempty"`
+}
+
+type recommendationFeedOutput struct {
+	Sections []recommendationFeedSection `json:"sections"`
+}
+
+type recommendationFeedSection struct {
+	SectionID string                   `json:"section_id"`
+	Title     string                   `json:"title"`
+	Narration string                   `json:"narration"`
+	Cards     []recommendationFeedCard `json:"cards"`
+}
+
+type recommendationFeedCard struct {
+	UnifiedTitleID   string   `json:"unified_title_id"`
+	TitleType        string   `json:"title_type"`
+	CanonicalName    string   `json:"canonical_name"`
+	PosterURL        string   `json:"poster_url"`
+	Year             int      `json:"year"`
+	ShortRationale   string   `json:"short_rationale"`
+	MatchedSignals   []string `json:"matched_signals"`
+	AvailableActions []string `json:"available_actions"`
 }
 
 func NewReadOnlyRegistry(deps ReadOnlyToolDeps) (*Registry, error) {
@@ -72,6 +105,35 @@ func readOnlyTools(deps ReadOnlyToolDeps) []Tool {
 				payload, err := json.Marshal(feed)
 				if err != nil {
 					return "", fmt.Errorf("marshal discover feed: %w", err)
+				}
+				return string(payload), nil
+			},
+		},
+		{
+			Name:        "get_recommendation_feed",
+			Description: "Get the current recommendation feed.",
+			InputSchema: json.RawMessage(`{"type":"object","properties":{"limit_per_section":{"type":"integer","minimum":1,"maximum":5}},"additionalProperties":false}`),
+			Execute: func(ctx context.Context, input json.RawMessage) (string, error) {
+				var req recommendationFeedInput
+				if len(input) > 0 {
+					if err := json.Unmarshal(input, &req); err != nil {
+						return "", fmt.Errorf("invalid input: %w", err)
+					}
+				}
+				userID, ok := auth.GetUserID(ctx)
+				if !ok {
+					return "", fmt.Errorf("authenticated user is required")
+				}
+				if deps.RecommendationFeedBuilder == nil {
+					return "", fmt.Errorf("recommendation feed builder is not configured")
+				}
+				sections, err := deps.RecommendationFeedBuilder.BuildFeed(ctx, userID)
+				if err != nil {
+					return "", err
+				}
+				payload, err := json.Marshal(recommendationFeedOutput{Sections: trimRecommendationSections(sections, clampRecommendationFeedLimit(req.LimitPerSection))})
+				if err != nil {
+					return "", fmt.Errorf("marshal recommendation feed: %w", err)
 				}
 				return string(payload), nil
 			},
@@ -153,6 +215,53 @@ func readOnlyTools(deps ReadOnlyToolDeps) []Tool {
 			},
 		},
 	}
+}
+
+func clampRecommendationFeedLimit(limit *int) int {
+	const (
+		defaultRecommendationLimit = 3
+		maxRecommendationLimit     = 5
+	)
+
+	if limit == nil || *limit <= 0 {
+		return defaultRecommendationLimit
+	}
+	if *limit > maxRecommendationLimit {
+		return maxRecommendationLimit
+	}
+	return *limit
+}
+
+func trimRecommendationSections(sections []recommendation.Section, limit int) []recommendationFeedSection {
+	trimmed := make([]recommendationFeedSection, 0, len(sections))
+	for _, section := range sections {
+		cards := section.Cards
+		if len(cards) > limit {
+			cards = cards[:limit]
+		}
+		outputCards := make([]recommendationFeedCard, 0, len(cards))
+		for _, card := range cards {
+			matchedSignals := append([]string{}, card.MatchedSignals...)
+			availableActions := append([]string{}, card.AvailableActions...)
+			outputCards = append(outputCards, recommendationFeedCard{
+				UnifiedTitleID:   card.UnifiedTitleID,
+				TitleType:        card.TitleType,
+				CanonicalName:    card.CanonicalName,
+				PosterURL:        card.PosterURL,
+				Year:             card.Year,
+				ShortRationale:   card.ShortRationale,
+				MatchedSignals:   matchedSignals,
+				AvailableActions: availableActions,
+			})
+		}
+		trimmed = append(trimmed, recommendationFeedSection{
+			SectionID: section.SectionID,
+			Title:     section.Title,
+			Narration: section.Narration,
+			Cards:     outputCards,
+		})
+	}
+	return trimmed
 }
 
 func clampSearchLimit(limit *int32) int32 {

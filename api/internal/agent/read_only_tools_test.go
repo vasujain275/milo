@@ -7,8 +7,10 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/vasujain275/milo/internal/auth"
 	"github.com/vasujain275/milo/internal/discover"
 	"github.com/vasujain275/milo/internal/entities"
+	"github.com/vasujain275/milo/internal/recommendation"
 )
 
 type fakeFeedProvider struct {
@@ -44,6 +46,19 @@ type fakeTitleDetailer struct {
 func (f *fakeTitleDetailer) GetTitleDetailByID(_ context.Context, id uuid.UUID) (*entities.TitleDetail, error) {
 	f.id = id
 	return f.detail, f.err
+}
+
+type fakeRecommendationFeedBuilder struct {
+	userID   uuid.UUID
+	sections []recommendation.Section
+	err      error
+	calls    int
+}
+
+func (f *fakeRecommendationFeedBuilder) BuildFeed(_ context.Context, userID uuid.UUID) ([]recommendation.Section, error) {
+	f.calls++
+	f.userID = userID
+	return f.sections, f.err
 }
 
 func TestGetDiscoverFeedToolSuccess(t *testing.T) {
@@ -122,6 +137,104 @@ func TestSearchTitlesToolRejectsInvalidInput(t *testing.T) {
 	tool, _ := reg.Get("search_titles")
 	if _, err := tool.Execute(context.Background(), json.RawMessage(`{"query":"","title_type":"bad"}`)); err == nil {
 		t.Fatal("Execute() error = nil, want validation error")
+	}
+}
+
+func TestGetRecommendationFeedToolSuccessAndTrimsCards(t *testing.T) {
+	userID := uuid.New()
+	builder := &fakeRecommendationFeedBuilder{sections: []recommendation.Section{{
+		SectionID: "section-1",
+		Title:     "Top Picks",
+		Narration: "A few strong matches.",
+		Cards:     []recommendation.Card{{UnifiedTitleID: "1", TitleType: "movie", CanonicalName: "One"}, {UnifiedTitleID: "2", TitleType: "movie", CanonicalName: "Two"}, {UnifiedTitleID: "3", TitleType: "movie", CanonicalName: "Three"}, {UnifiedTitleID: "4", TitleType: "movie", CanonicalName: "Four"}},
+	}}}
+	reg, err := NewReadOnlyRegistry(ReadOnlyToolDeps{RecommendationFeedBuilder: builder})
+	if err != nil {
+		t.Fatalf("NewReadOnlyRegistry() error = %v", err)
+	}
+	tool, ok := reg.Get("get_recommendation_feed")
+	if !ok {
+		t.Fatal("tool not registered")
+	}
+
+	got, err := tool.Execute(auth.WithUserID(context.Background(), userID), json.RawMessage(`{"limit_per_section":2}`))
+	if err != nil {
+		t.Fatalf("Execute() error = %v", err)
+	}
+	if builder.calls != 1 {
+		t.Fatalf("calls = %d, want 1", builder.calls)
+	}
+	if builder.userID != userID {
+		t.Fatalf("userID = %s, want %s", builder.userID, userID)
+	}
+	var decoded struct {
+		Sections []struct {
+			SectionID string `json:"section_id"`
+			Title     string `json:"title"`
+			Narration string `json:"narration"`
+			Cards     []struct {
+				UnifiedTitleID string `json:"unified_title_id"`
+			} `json:"cards"`
+		} `json:"sections"`
+	}
+	if err := json.Unmarshal([]byte(got), &decoded); err != nil {
+		t.Fatalf("json.Unmarshal() error = %v", err)
+	}
+	if len(decoded.Sections) != 1 || len(decoded.Sections[0].Cards) != 2 {
+		t.Fatalf("decoded output = %+v", decoded)
+	}
+}
+
+func TestGetRecommendationFeedToolMissingAuth(t *testing.T) {
+	reg, err := NewReadOnlyRegistry(ReadOnlyToolDeps{RecommendationFeedBuilder: &fakeRecommendationFeedBuilder{}})
+	if err != nil {
+		t.Fatalf("NewReadOnlyRegistry() error = %v", err)
+	}
+	tool, _ := reg.Get("get_recommendation_feed")
+	if _, err := tool.Execute(context.Background(), json.RawMessage(`{}`)); err == nil {
+		t.Fatal("Execute() error = nil, want auth error")
+	}
+}
+
+func TestGetRecommendationFeedToolClampsLimit(t *testing.T) {
+	builder := &fakeRecommendationFeedBuilder{sections: []recommendation.Section{{
+		SectionID: "section-1",
+		Title:     "Top Picks",
+		Cards:     []recommendation.Card{{UnifiedTitleID: "1"}, {UnifiedTitleID: "2"}, {UnifiedTitleID: "3"}, {UnifiedTitleID: "4"}, {UnifiedTitleID: "5"}, {UnifiedTitleID: "6"}},
+	}}}
+	reg, err := NewReadOnlyRegistry(ReadOnlyToolDeps{RecommendationFeedBuilder: builder})
+	if err != nil {
+		t.Fatalf("NewReadOnlyRegistry() error = %v", err)
+	}
+	tool, _ := reg.Get("get_recommendation_feed")
+	got, err := tool.Execute(auth.WithUserID(context.Background(), uuid.New()), json.RawMessage(`{"limit_per_section":99}`))
+	if err != nil {
+		t.Fatalf("Execute() error = %v", err)
+	}
+	var decoded struct {
+		Sections []struct {
+			Cards []struct {
+				UnifiedTitleID string `json:"unified_title_id"`
+			} `json:"cards"`
+		} `json:"sections"`
+	}
+	if err := json.Unmarshal([]byte(got), &decoded); err != nil {
+		t.Fatalf("json.Unmarshal() error = %v", err)
+	}
+	if len(decoded.Sections) != 1 || len(decoded.Sections[0].Cards) != 5 {
+		t.Fatalf("decoded output = %+v", decoded)
+	}
+}
+
+func TestGetRecommendationFeedToolPropagatesError(t *testing.T) {
+	wantErr := errors.New("boom")
+	reg, err := NewReadOnlyRegistry(ReadOnlyToolDeps{RecommendationFeedBuilder: &fakeRecommendationFeedBuilder{err: wantErr}})
+	if err != nil {
+		t.Fatalf("NewReadOnlyRegistry() error = %v", err)
+	}
+	tool, _ := reg.Get("get_recommendation_feed")
+	if _, err := tool.Execute(auth.WithUserID(context.Background(), uuid.New()), json.RawMessage(`{}`)); !errors.Is(err, wantErr) {
+		t.Fatalf("Execute() error = %v, want %v", err, wantErr)
 	}
 }
 

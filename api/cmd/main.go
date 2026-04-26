@@ -33,6 +33,7 @@ import (
 	"github.com/vasujain275/milo/internal/onboarding"
 	"github.com/vasujain275/milo/internal/profile"
 	"github.com/vasujain275/milo/internal/providers"
+	"github.com/vasujain275/milo/internal/recommendation"
 	"github.com/vasujain275/milo/internal/stream"
 	"github.com/vasujain275/milo/internal/tmdb"
 	"github.com/vasujain275/milo/internal/watchhistory"
@@ -324,9 +325,10 @@ func main() {
 		logger.Warn("OPENAI_API_KEY is missing; chat will return a clear provider-not-configured error")
 	}
 	toolRegistry, err := agent.NewReadOnlyRegistry(agent.ReadOnlyToolDeps{
-		FeedProvider:  discoverService,
-		TitleSearcher: entitiesService,
-		TitleDetailer: entitiesService,
+		FeedProvider:              discoverService,
+		RecommendationFeedBuilder: recommendation.NewFacade(discoverService),
+		TitleSearcher:             entitiesService,
+		TitleDetailer:             entitiesService,
 	})
 	if err != nil {
 		logger.Fatal("Failed to build agent tool registry", "error", err)
