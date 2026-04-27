@@ -55,6 +55,7 @@ type ReadOnlyToolDeps struct {
 	UserProfiler              UserProfiler
 	WatchHistoryReader        WatchHistoryReader
 	WatchlistReader           WatchlistReader
+	MemoryService             MemoryToolService
 	TMDBClient                tmdb.TMDBClient
 	AniListClient             anilist.AniListClient
 }
@@ -780,6 +781,7 @@ func readOnlyTools(deps ReadOnlyToolDeps) []Tool {
 			},
 		},
 	}
+	tools = append(tools, memoryTools(deps)...)
 	tools = append(tools, anilistTools(deps)...)
 	return tools
 }

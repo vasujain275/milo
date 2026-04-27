@@ -81,42 +81,6 @@ func (s *Service) IndexSummary(ctx context.Context, userID uuid.UUID, summaryID 
 	})
 }
 
-func (s *Service) ReindexUser(ctx context.Context, userID uuid.UUID, config EmbeddingConfig) ([]MemoryEmbeddingRecord, error) {
-	if err := validateEmbeddingConfig(config); err != nil {
-		return nil, err
-	}
-	if s.store == nil {
-		return nil, fmt.Errorf("memory store is not configured")
-	}
-	if s.embedder == nil || s.index == nil {
-		return nil, fmt.Errorf("memory embedder is not configured")
-	}
-	facts, err := s.store.ListMemoryFactsForUser(ctx, uuidToPgtype(userID))
-	if err != nil {
-		return nil, err
-	}
-	summaries, err := s.store.ListMemorySummaries(ctx, uuidToPgtype(userID))
-	if err != nil {
-		return nil, err
-	}
-	out := make([]MemoryEmbeddingRecord, 0, len(facts)+len(summaries))
-	for _, fact := range facts {
-		record, err := s.IndexFact(ctx, userID, uuid.UUID(fact.ID.Bytes), config)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, record)
-	}
-	for _, summary := range summaries {
-		record, err := s.IndexSummary(ctx, userID, uuid.UUID(summary.ID.Bytes), config)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, record)
-	}
-	return out, nil
-}
-
 func (s *Service) Retrieve(ctx context.Context, userID uuid.UUID, query string, options RetrieveOptions) (RetrievalResult, error) {
 	if s.store == nil {
 		return RetrievalResult{}, fmt.Errorf("memory store is not configured")

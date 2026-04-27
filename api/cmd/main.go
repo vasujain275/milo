@@ -29,6 +29,7 @@ import (
 	"github.com/vasujain275/milo/internal/entities"
 	"github.com/vasujain275/milo/internal/env"
 	"github.com/vasujain275/milo/internal/logging"
+	"github.com/vasujain275/milo/internal/memory"
 	"github.com/vasujain275/milo/internal/metadata"
 	"github.com/vasujain275/milo/internal/onboarding"
 	"github.com/vasujain275/milo/internal/profile"
@@ -331,6 +332,7 @@ func main() {
 	if openAIAPIKey == "" {
 		logger.Warn("OPENAI_API_KEY is missing; chat will return a clear provider-not-configured error")
 	}
+	memoryService := memory.NewService(queries, dbPool, nil)
 	toolRegistry, err := agent.NewReadOnlyRegistry(agent.ReadOnlyToolDeps{
 		FeedProvider:              discoverService,
 		RecommendationFeedBuilder: recommendation.NewFacade(discoverService),
@@ -339,6 +341,7 @@ func main() {
 		UserProfiler:              profileService,
 		WatchHistoryReader:        watchHistoryService,
 		WatchlistReader:           watchlistService,
+		MemoryService:             memoryService,
 		TMDBClient:                cachedTMDBClient,
 		AniListClient:             cachedAniListClient,
 	})

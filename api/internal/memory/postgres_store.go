@@ -56,8 +56,8 @@ func (s *postgresMemoryIndex) SearchMemoryEmbeddings(ctx context.Context, input 
 
 func memoryEmbeddingRecordFromRow(row postgres.MemoryEmbedding) MemoryEmbeddingRecord {
 	return MemoryEmbeddingRecord{
-		ID:              uuidFromPg(row.ID),
-		UserID:          uuidFromPg(row.UserID),
+		ID:              fromPgUUID(row.ID),
+		UserID:          fromPgUUID(row.UserID),
 		MemoryFactID:    uuidPtrFromPg(row.MemoryFactID),
 		MemorySummaryID: uuidPtrFromPg(row.MemorySummaryID),
 		Provider:        row.Provider,
@@ -72,8 +72,8 @@ func memoryEmbeddingRecordFromRow(row postgres.MemoryEmbedding) MemoryEmbeddingR
 
 func memoryEmbeddingSearchHitFromRow(row postgres.SearchMemoryEmbeddingsRow) MemoryEmbeddingSearchHit {
 	return MemoryEmbeddingSearchHit{
-		ID:              uuidFromPg(row.ID),
-		UserID:          uuidFromPg(row.UserID),
+		ID:              fromPgUUID(row.ID),
+		UserID:          fromPgUUID(row.UserID),
 		MemoryFactID:    uuidPtrFromPg(row.MemoryFactID),
 		MemorySummaryID: uuidPtrFromPg(row.MemorySummaryID),
 		Provider:        row.Provider,
