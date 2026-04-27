@@ -529,6 +529,88 @@ func (q *Queries) ListPendingMemoryProposals(ctx context.Context, userID pgtype.
 	return items, nil
 }
 
+const searchMemoryEmbeddings = `-- name: SearchMemoryEmbeddings :many
+SELECT
+    id,
+    user_id,
+    memory_fact_id,
+    memory_summary_id,
+    provider,
+    model,
+    dims,
+    content_hash,
+    source_text_hash,
+    CAST(embedding <=> $5 AS double precision) AS distance
+FROM memory_embeddings
+WHERE user_id = $1
+  AND provider = $2
+  AND model = $3
+  AND dims = $4
+ORDER BY embedding <=> $5, updated_at DESC
+LIMIT $6
+`
+
+type SearchMemoryEmbeddingsParams struct {
+	UserID    pgtype.UUID     `json:"user_id"`
+	Provider  string          `json:"provider"`
+	Model     string          `json:"model"`
+	Dims      int32           `json:"dims"`
+	Embedding pgvector.Vector `json:"embedding"`
+	Limit     int32           `json:"limit"`
+}
+
+type SearchMemoryEmbeddingsRow struct {
+	ID              pgtype.UUID `json:"id"`
+	UserID          pgtype.UUID `json:"user_id"`
+	MemoryFactID    pgtype.UUID `json:"memory_fact_id"`
+	MemorySummaryID pgtype.UUID `json:"memory_summary_id"`
+	Provider        string      `json:"provider"`
+	Model           string      `json:"model"`
+	Dims            int32       `json:"dims"`
+	ContentHash     string      `json:"content_hash"`
+	SourceTextHash  pgtype.Text `json:"source_text_hash"`
+	Distance        float64     `json:"distance"`
+}
+
+// NOTE: ANN index migration intentionally omitted for now; cosine search relies on this query and the existing btree filters until a safe HNSW/IVFFlat migration is validated.
+func (q *Queries) SearchMemoryEmbeddings(ctx context.Context, arg SearchMemoryEmbeddingsParams) ([]SearchMemoryEmbeddingsRow, error) {
+	rows, err := q.db.Query(ctx, searchMemoryEmbeddings,
+		arg.UserID,
+		arg.Provider,
+		arg.Model,
+		arg.Dims,
+		arg.Embedding,
+		arg.Limit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []SearchMemoryEmbeddingsRow{}
+	for rows.Next() {
+		var i SearchMemoryEmbeddingsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.UserID,
+			&i.MemoryFactID,
+			&i.MemorySummaryID,
+			&i.Provider,
+			&i.Model,
+			&i.Dims,
+			&i.ContentHash,
+			&i.SourceTextHash,
+			&i.Distance,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const searchMemoryFactsByCategory = `-- name: SearchMemoryFactsByCategory :many
 SELECT id, user_id, category, typed_key, normalized_value, subject, predicate, object, details_json, sensitivity, source_type, source_ids, confidence, importance, first_observed_at, last_reinforced_at, evidence_quote, created_at, updated_at
 FROM memory_facts

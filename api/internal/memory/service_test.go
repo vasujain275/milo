@@ -59,6 +59,11 @@ func (f *fakeStore) DeleteMemoryEmbeddingsForFact(_ context.Context, arg postgre
 	return nil
 }
 
+func (f *fakeStore) DeleteMemoryEmbeddingsForSummary(_ context.Context, arg postgres.DeleteMemoryEmbeddingsForSummaryParams) error {
+	f.deletedEmbeddings = append(f.deletedEmbeddings, uuidFromPg(arg.MemorySummaryID))
+	return nil
+}
+
 func (f *fakeStore) DeleteMemoryFact(_ context.Context, arg postgres.DeleteMemoryFactParams) (postgres.MemoryFact, error) {
 	id := uuidFromPg(arg.ID)
 	fact := f.facts[id]

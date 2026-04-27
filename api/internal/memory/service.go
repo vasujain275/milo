@@ -31,6 +31,7 @@ type Store interface {
 	CreateMemoryEvent(ctx context.Context, arg postgres.CreateMemoryEventParams) (postgres.MemoryEvent, error)
 	CreateMemoryProposal(ctx context.Context, arg postgres.CreateMemoryProposalParams) (postgres.MemoryProposal, error)
 	DeleteMemoryEmbeddingsForFact(ctx context.Context, arg postgres.DeleteMemoryEmbeddingsForFactParams) error
+	DeleteMemoryEmbeddingsForSummary(ctx context.Context, arg postgres.DeleteMemoryEmbeddingsForSummaryParams) error
 	DeleteMemoryFact(ctx context.Context, arg postgres.DeleteMemoryFactParams) (postgres.MemoryFact, error)
 	GetMemoryFact(ctx context.Context, arg postgres.GetMemoryFactParams) (postgres.MemoryFact, error)
 	GetMemoryProposal(ctx context.Context, arg postgres.GetMemoryProposalParams) (postgres.MemoryProposal, error)
@@ -53,10 +54,14 @@ type SummaryGenerator interface {
 }
 
 type Service struct {
-	store     Store
-	tx        TxRunner
-	generator SummaryGenerator
-	now       func() time.Time
+	store           Store
+	index           MemoryIndex
+	tx              TxRunner
+	generator       SummaryGenerator
+	embedder        Embedder
+	ranker          MemoryRanker
+	embeddingConfig EmbeddingConfig
+	now             func() time.Time
 }
 
 type pgxTxRunner struct {
@@ -71,7 +76,7 @@ func (r *pgxTxRunner) WithinTx(ctx context.Context, fn func(store Store) error) 
 	}
 	defer tx.Rollback(ctx)
 
-	if err := fn(r.queries.WithTx(tx)); err != nil {
+	if err := fn(&postgresStore{Queries: r.queries.WithTx(tx)}); err != nil {
 		return err
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -83,10 +88,14 @@ func (r *pgxTxRunner) WithinTx(ctx context.Context, fn func(store Store) error) 
 func NewService(queries *postgres.Queries, db *pgxpool.Pool, generator SummaryGenerator) *Service {
 	svc := &Service{generator: generator, now: func() time.Time { return time.Now().UTC() }}
 	if queries != nil {
-		svc.store = queries
+		svc.store = &postgresStore{Queries: queries}
+		svc.index = &postgresMemoryIndex{Queries: queries}
 	}
 	if svc.generator == nil {
 		svc.generator = TemplateSummaryGenerator{}
+	}
+	if svc.ranker == nil {
+		svc.ranker = DefaultMemoryRanker{Now: func() time.Time { return svc.now() }}
 	}
 	if queries != nil && db != nil {
 		svc.tx = &pgxTxRunner{db: db, queries: queries}

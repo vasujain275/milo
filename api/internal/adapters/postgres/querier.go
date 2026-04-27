@@ -95,6 +95,8 @@ type Querier interface {
 	RevokeSession(ctx context.Context, id pgtype.UUID) error
 	RevokeSessionTokens(ctx context.Context, sessionID pgtype.UUID) error
 	RevokeTokenFamily(ctx context.Context, familyID pgtype.UUID) error
+	// NOTE: ANN index migration intentionally omitted for now; cosine search relies on this query and the existing btree filters until a safe HNSW/IVFFlat migration is validated.
+	SearchMemoryEmbeddings(ctx context.Context, arg SearchMemoryEmbeddingsParams) ([]SearchMemoryEmbeddingsRow, error)
 	SearchMemoryFactsByCategory(ctx context.Context, arg SearchMemoryFactsByCategoryParams) ([]MemoryFact, error)
 	SearchUnifiedTitles(ctx context.Context, arg SearchUnifiedTitlesParams) ([]UnifiedTitle, error)
 	SearchUnifiedTitlesByType(ctx context.Context, arg SearchUnifiedTitlesByTypeParams) ([]UnifiedTitle, error)

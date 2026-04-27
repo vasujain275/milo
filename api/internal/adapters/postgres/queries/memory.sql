@@ -144,6 +144,27 @@ DO UPDATE SET
     updated_at = NOW()
 RETURNING *;
 
+-- NOTE: ANN index migration intentionally omitted for now; cosine search relies on this query and the existing btree filters until a safe HNSW/IVFFlat migration is validated.
+-- name: SearchMemoryEmbeddings :many
+SELECT
+    id,
+    user_id,
+    memory_fact_id,
+    memory_summary_id,
+    provider,
+    model,
+    dims,
+    content_hash,
+    source_text_hash,
+    CAST(embedding <=> $5 AS double precision) AS distance
+FROM memory_embeddings
+WHERE user_id = $1
+  AND provider = $2
+  AND model = $3
+  AND dims = $4
+ORDER BY embedding <=> $5, updated_at DESC
+LIMIT $6;
+
 -- name: DeleteMemoryEmbeddingsForFact :exec
 DELETE FROM memory_embeddings
 WHERE user_id = $1 AND memory_fact_id = $2;
