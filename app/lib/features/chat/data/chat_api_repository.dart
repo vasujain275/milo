@@ -16,9 +16,10 @@ abstract class ChatRepository {
 
 // API-backed chat repository for the live stream path.
 class ChatApiRepository implements ChatRepository {
-  ChatApiRepository(this._client);
+  ChatApiRepository(this._client) : _conversationId = _newConversationId();
 
   final ApiClient _client;
+  final String _conversationId;
 
   @override
   Future<List<ChatMessage>> loadConversation() async => const [];
@@ -31,7 +32,7 @@ class ChatApiRepository implements ChatRepository {
   }) async {
     final response = await _client.dio.post(
       '/chat/stream',
-      data: {'message': text},
+      data: {'message': text, 'conversation_id': _conversationId},
       options: Options(
         responseType: ResponseType.stream,
         headers: {'Accept': 'text/event-stream'},
@@ -104,6 +105,12 @@ int? _parseInt(Object? value) {
   if (value is num) return value.toInt();
   if (value is String) return int.tryParse(value);
   return null;
+}
+
+String _newConversationId() {
+  final micros = DateTime.now().microsecondsSinceEpoch;
+  final tail = (micros & 0xffffffffffff).toRadixString(16).padLeft(12, '0');
+  return '00000000-0000-4000-8000-$tail';
 }
 
 List<String> _stringList(Object? value) {

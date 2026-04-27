@@ -4,10 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 
+	"github.com/google/uuid"
 	"github.com/vasujain275/milo/internal/agent"
+	"github.com/vasujain275/milo/internal/auth"
 	"github.com/vasujain275/milo/internal/discover"
+	"github.com/vasujain275/milo/internal/memory"
 )
 
 type stubFeedProvider struct {
@@ -84,6 +88,36 @@ func TestNewServiceWithRegistryAttachesRegistry(t *testing.T) {
 	}
 }
 
+type fakeSessionMemory struct {
+	state          memory.SessionState
+	upserts        []memory.SessionStateInput
+	compactCalls   int
+	compactQuery   string
+	conversationID uuid.UUID
+}
+
+func (f *fakeSessionMemory) GetSessionState(_ context.Context, _ uuid.UUID, conversationID uuid.UUID) (memory.SessionState, error) {
+	f.conversationID = conversationID
+	return f.state, nil
+}
+
+func (f *fakeSessionMemory) UpsertSessionState(_ context.Context, _ uuid.UUID, conversationID uuid.UUID, input memory.SessionStateInput) (memory.SessionState, error) {
+	f.conversationID = conversationID
+	f.upserts = append(f.upserts, input)
+	f.state.RawTurnWindow = input.RawTurnWindow
+	f.state.ToolResultRefs = input.ToolResultRefs
+	f.state.PromptBudgetPct = input.PromptBudgetPct
+	f.state.LastResponseSummary = input.LastResponseSummary
+	return f.state, nil
+}
+
+func (f *fakeSessionMemory) CompactSessionStateForConversation(_ context.Context, _ uuid.UUID, conversationID uuid.UUID, query string, _ int) (memory.SessionCompactionResult, error) {
+	f.conversationID = conversationID
+	f.compactCalls++
+	f.compactQuery = query
+	return memory.SessionCompactionResult{Summary: "compact"}, nil
+}
+
 func TestStreamDelegatesToRuntimeForNonRecommendationPrompt(t *testing.T) {
 	runtime := &fakeRuntime{}
 	svc := &Service{runtime: runtime}
@@ -96,6 +130,36 @@ func TestStreamDelegatesToRuntimeForNonRecommendationPrompt(t *testing.T) {
 	}
 	if runtime.req.Message != "Tell me about this title" {
 		t.Fatalf("runtime.req.Message = %q, want trimmed message", runtime.req.Message)
+	}
+}
+
+func TestStreamUpdatesSessionStateWhenConversationIDPresent(t *testing.T) {
+	conversationID := uuid.New()
+	userID := uuid.New()
+	session := &fakeSessionMemory{state: memory.SessionState{RawTurnWindow: []memory.SessionTurn{}, PromptBudgetPct: 0.7}}
+	runtime := &fakeRuntime{stream: func(_ context.Context, _ agent.Request, emit func(agent.Event) error) error {
+		if err := emit(agent.Event{Type: "delta", Text: "Hello"}); err != nil {
+			return err
+		}
+		if err := emit(agent.Event{Type: "tool_result", ToolResult: &agent.ToolResult{Name: "get_memory_context"}}); err != nil {
+			return err
+		}
+		return emit(agent.Event{Type: "done"})
+	}}
+	svc := &Service{runtime: runtime, sessionMemory: session}
+	ctx := auth.WithUserID(context.Background(), userID)
+	message := "Tell me something " + strings.Repeat("long context ", 900)
+	if err := svc.Stream(ctx, StreamRequest{Message: message, ConversationID: conversationID.String()}, func(StreamEvent) error { return nil }); err != nil {
+		t.Fatalf("Stream() error = %v", err)
+	}
+	if session.conversationID != conversationID {
+		t.Fatalf("conversation id = %s, want %s", session.conversationID, conversationID)
+	}
+	if len(session.upserts) < 3 {
+		t.Fatalf("upserts = %d, want user/tool/assistant state writes", len(session.upserts))
+	}
+	if session.compactCalls == 0 || session.compactQuery != strings.TrimSpace(message) {
+		t.Fatalf("compact = %d/%q, want call with query", session.compactCalls, session.compactQuery)
 	}
 }
 

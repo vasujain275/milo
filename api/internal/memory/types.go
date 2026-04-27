@@ -189,3 +189,89 @@ type GeneratedSummary struct {
 	CitedFactIDs []uuid.UUID `json:"cited_fact_ids"`
 	QualityScore float32     `json:"quality_score"`
 }
+
+type SessionHandoff struct {
+	Source string `json:"source,omitempty"`
+	Target string `json:"target,omitempty"`
+	Notes  string `json:"notes,omitempty"`
+}
+
+type SessionActionRef struct {
+	ID    string `json:"id"`
+	Kind  string `json:"kind,omitempty"`
+	Label string `json:"label,omitempty"`
+}
+
+type SessionMoodContext struct {
+	Mood  string `json:"mood,omitempty"`
+	Tone  string `json:"tone,omitempty"`
+	Notes string `json:"notes,omitempty"`
+}
+
+type SessionRef struct {
+	ID    string `json:"id"`
+	Type  string `json:"type,omitempty"`
+	Label string `json:"label,omitempty"`
+}
+
+type SessionTurn struct {
+	Role      string    `json:"role"`
+	Content   string    `json:"content"`
+	CreatedAt time.Time `json:"created_at,omitempty"`
+}
+
+type SessionState struct {
+	ID                      uuid.UUID           `json:"id"`
+	UserID                  uuid.UUID           `json:"user_id"`
+	ConversationID          uuid.UUID           `json:"conversation_id"`
+	CurrentIntent           *string             `json:"current_intent,omitempty"`
+	ActiveConstraints       []string            `json:"active_constraints,omitempty"`
+	SourceHandoff           *SessionHandoff     `json:"source_handoff,omitempty"`
+	RecentTitleDecisionIDs  []uuid.UUID         `json:"recent_title_decision_ids,omitempty"`
+	PendingConfirmActions   []SessionActionRef  `json:"pending_confirm_actions,omitempty"`
+	UnresolvedUserQuestions []string            `json:"unresolved_user_questions,omitempty"`
+	CurrentMoodContext      *SessionMoodContext `json:"current_mood_context,omitempty"`
+	ToolResultRefs          []SessionRef        `json:"tool_result_refs,omitempty"`
+	CandidatePoolRefs       []SessionRef        `json:"candidate_pool_refs,omitempty"`
+	LastResponseSummary     *string             `json:"last_response_summary,omitempty"`
+	RawTurnWindow           []SessionTurn       `json:"raw_turn_window,omitempty"`
+	CompactionMetadata      map[string]any      `json:"compaction_metadata,omitempty"`
+	PromptBudgetPct         float32             `json:"prompt_budget_pct"`
+	LastCompactedAt         *time.Time          `json:"last_compacted_at,omitempty"`
+	CreatedAt               time.Time           `json:"created_at"`
+	UpdatedAt               time.Time           `json:"updated_at"`
+}
+
+type SessionStateInput struct {
+	CurrentIntent           *string             `json:"current_intent,omitempty"`
+	ActiveConstraints       []string            `json:"active_constraints,omitempty"`
+	SourceHandoff           *SessionHandoff     `json:"source_handoff,omitempty"`
+	RecentTitleDecisionIDs  []uuid.UUID         `json:"recent_title_decision_ids,omitempty"`
+	PendingConfirmActions   []SessionActionRef  `json:"pending_confirm_actions,omitempty"`
+	UnresolvedUserQuestions []string            `json:"unresolved_user_questions,omitempty"`
+	CurrentMoodContext      *SessionMoodContext `json:"current_mood_context,omitempty"`
+	ToolResultRefs          []SessionRef        `json:"tool_result_refs,omitempty"`
+	CandidatePoolRefs       []SessionRef        `json:"candidate_pool_refs,omitempty"`
+	LastResponseSummary     *string             `json:"last_response_summary,omitempty"`
+	RawTurnWindow           []SessionTurn       `json:"raw_turn_window,omitempty"`
+	CompactionMetadata      map[string]any      `json:"compaction_metadata,omitempty"`
+	PromptBudgetPct         float32             `json:"prompt_budget_pct"`
+	LastCompactedAt         *time.Time          `json:"last_compacted_at,omitempty"`
+}
+
+type SessionStateUpdate struct {
+	CurrentIntent           *string             `json:"current_intent,omitempty"`
+	ActiveConstraints       *[]string           `json:"active_constraints,omitempty"`
+	SourceHandoff           *SessionHandoff     `json:"source_handoff,omitempty"`
+	RecentTitleDecisionIDs  *[]uuid.UUID        `json:"recent_title_decision_ids,omitempty"`
+	PendingConfirmActions   *[]SessionActionRef `json:"pending_confirm_actions,omitempty"`
+	UnresolvedUserQuestions *[]string           `json:"unresolved_user_questions,omitempty"`
+	CurrentMoodContext      *SessionMoodContext `json:"current_mood_context,omitempty"`
+	ToolResultRefs          *[]SessionRef       `json:"tool_result_refs,omitempty"`
+	CandidatePoolRefs       *[]SessionRef       `json:"candidate_pool_refs,omitempty"`
+	LastResponseSummary     *string             `json:"last_response_summary,omitempty"`
+	RawTurnWindow           *[]SessionTurn      `json:"raw_turn_window,omitempty"`
+	CompactionMetadata      map[string]any      `json:"compaction_metadata,omitempty"`
+	PromptBudgetPct         *float32            `json:"prompt_budget_pct,omitempty"`
+	LastCompactedAt         *time.Time          `json:"last_compacted_at,omitempty"`
+}

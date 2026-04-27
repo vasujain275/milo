@@ -98,34 +98,6 @@ type SessionCompactionResult struct {
 	CreatedAt   time.Time       `json:"created_at"`
 }
 
-func (s *Service) CompactSessionState(ctx context.Context, userID uuid.UUID, query string, limit int) (SessionCompactionResult, error) {
-	limit = clampContextLimit(limit)
-	contextResult, err := s.GetMemoryContext(ctx, userID, query, limit)
-	if err != nil {
-		return SessionCompactionResult{}, err
-	}
-
-	now := time.Now().UTC()
-	if s != nil && s.now != nil {
-		now = s.now()
-	}
-	out := SessionCompactionResult{
-		UserID:    userID,
-		Query:     strings.TrimSpace(query),
-		Limit:     limit,
-		Summary:   compactSessionSummary(query, contextResult),
-		Context:   contextResult,
-		CreatedAt: now,
-	}
-	for _, fact := range contextResult.Facts {
-		out.FactRefs = append(out.FactRefs, fact.Fact.ID)
-	}
-	for _, summary := range contextResult.Summaries {
-		out.SummaryRefs = append(out.SummaryRefs, summary.Summary.ID)
-	}
-	return out, nil
-}
-
 func (s *Service) ReindexUser(ctx context.Context, userID uuid.UUID, config EmbeddingConfig) ([]MemoryEmbeddingRecord, error) {
 	if s.store == nil {
 		return nil, fmt.Errorf("memory store is not configured")

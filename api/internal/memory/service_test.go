@@ -7,24 +7,27 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/vasujain275/milo/internal/adapters/postgres"
 )
 
 type fakeStore struct {
-	facts     map[uuid.UUID]postgres.MemoryFact
-	proposals map[uuid.UUID]postgres.MemoryProposal
-	summaries map[SummaryType]postgres.MemorySummary
-	events    []postgres.MemoryEvent
+	facts         map[uuid.UUID]postgres.MemoryFact
+	proposals     map[uuid.UUID]postgres.MemoryProposal
+	summaries     map[SummaryType]postgres.MemorySummary
+	sessionStates map[uuid.UUID]postgres.ChatSessionState
+	events        []postgres.MemoryEvent
 
 	deletedEmbeddings []uuid.UUID
 }
 
 func newFakeStore() *fakeStore {
 	return &fakeStore{
-		facts:     map[uuid.UUID]postgres.MemoryFact{},
-		proposals: map[uuid.UUID]postgres.MemoryProposal{},
-		summaries: map[SummaryType]postgres.MemorySummary{},
+		facts:         map[uuid.UUID]postgres.MemoryFact{},
+		proposals:     map[uuid.UUID]postgres.MemoryProposal{},
+		summaries:     map[SummaryType]postgres.MemorySummary{},
+		sessionStates: map[uuid.UUID]postgres.ChatSessionState{},
 	}
 }
 
@@ -64,11 +67,29 @@ func (f *fakeStore) DeleteMemoryEmbeddingsForSummary(_ context.Context, arg post
 	return nil
 }
 
+func (f *fakeStore) DeleteChatSessionState(_ context.Context, arg postgres.DeleteChatSessionStateParams) (postgres.ChatSessionState, error) {
+	id := uuidFromPg(arg.ConversationID)
+	state, ok := f.sessionStates[id]
+	if !ok {
+		return postgres.ChatSessionState{}, pgx.ErrNoRows
+	}
+	delete(f.sessionStates, id)
+	return state, nil
+}
+
 func (f *fakeStore) DeleteMemoryFact(_ context.Context, arg postgres.DeleteMemoryFactParams) (postgres.MemoryFact, error) {
 	id := uuidFromPg(arg.ID)
 	fact := f.facts[id]
 	delete(f.facts, id)
 	return fact, nil
+}
+
+func (f *fakeStore) GetChatSessionState(_ context.Context, arg postgres.GetChatSessionStateParams) (postgres.ChatSessionState, error) {
+	state, ok := f.sessionStates[uuidFromPg(arg.ConversationID)]
+	if !ok {
+		return postgres.ChatSessionState{}, pgx.ErrNoRows
+	}
+	return state, nil
 }
 
 func (f *fakeStore) GetMemoryFact(_ context.Context, arg postgres.GetMemoryFactParams) (postgres.MemoryFact, error) {
@@ -116,6 +137,39 @@ func (f *fakeStore) SearchMemoryFactsByCategory(_ context.Context, arg postgres.
 		}
 	}
 	return out, nil
+}
+
+func (f *fakeStore) UpsertChatSessionState(_ context.Context, arg postgres.UpsertChatSessionStateParams) (postgres.ChatSessionState, error) {
+	state := postgres.ChatSessionState{
+		UserID:                      arg.UserID,
+		ConversationID:              arg.ConversationID,
+		CurrentIntent:               arg.CurrentIntent,
+		ActiveConstraintsJson:       append([]byte(nil), arg.ActiveConstraintsJson...),
+		SourceHandoffJson:           append([]byte(nil), arg.SourceHandoffJson...),
+		RecentTitleDecisionIds:      append([]byte(nil), arg.RecentTitleDecisionIds...),
+		PendingConfirmActionsJson:   append([]byte(nil), arg.PendingConfirmActionsJson...),
+		UnresolvedUserQuestionsJson: append([]byte(nil), arg.UnresolvedUserQuestionsJson...),
+		CurrentMoodContextJson:      append([]byte(nil), arg.CurrentMoodContextJson...),
+		ToolResultRefsJson:          append([]byte(nil), arg.ToolResultRefsJson...),
+		CandidatePoolRefsJson:       append([]byte(nil), arg.CandidatePoolRefsJson...),
+		LastResponseSummary:         arg.LastResponseSummary,
+		RawTurnWindowJson:           append([]byte(nil), arg.RawTurnWindowJson...),
+		CompactionMetadataJson:      append([]byte(nil), arg.CompactionMetadataJson...),
+		PromptBudgetPct:             arg.PromptBudgetPct,
+		LastCompactedAt:             arg.LastCompactedAt,
+	}
+	id := uuidFromPg(arg.ConversationID)
+	existing, ok := f.sessionStates[id]
+	if ok {
+		state.ID = existing.ID
+		state.CreatedAt = existing.CreatedAt
+	} else {
+		state.ID = pgUUID(uuid.New())
+		state.CreatedAt = pgNow(time.Now().UTC())
+	}
+	state.UpdatedAt = pgNow(time.Now().UTC())
+	f.sessionStates[id] = state
+	return state, nil
 }
 
 func (f *fakeStore) UpdateMemoryFact(_ context.Context, arg postgres.UpdateMemoryFactParams) (postgres.MemoryFact, error) {

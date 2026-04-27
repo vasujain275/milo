@@ -349,6 +349,7 @@ func main() {
 		logger.Fatal("Failed to build agent tool registry", "error", err)
 	}
 	chatService := chat.NewServiceWithRegistry(env.GetString("GOAI_MODEL", "gpt-5-mini"), openAIAPIKey, toolRegistry, discoverService)
+	chatService.SetSessionMemory(memoryService)
 	chatHandler := chat.NewHandler(chatService)
 
 	// Start metadata refresher in background

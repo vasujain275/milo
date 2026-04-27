@@ -31,5 +31,6 @@ type RecommendationCard struct {
 }
 
 type StreamRequest struct {
-	Message string `json:"message"`
+	Message        string `json:"message"`
+	ConversationID string `json:"conversation_id,omitempty"`
 }

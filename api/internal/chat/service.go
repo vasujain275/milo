@@ -4,9 +4,13 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
+	"github.com/google/uuid"
 	"github.com/vasujain275/milo/internal/agent"
+	"github.com/vasujain275/milo/internal/auth"
 	"github.com/vasujain275/milo/internal/discover"
+	"github.com/vasujain275/milo/internal/memory"
 )
 
 type FeedProvider interface {
@@ -17,9 +21,16 @@ type runtimeStreamer interface {
 	Stream(ctx context.Context, req agent.Request, emit func(agent.Event) error) error
 }
 
+type SessionMemory interface {
+	GetSessionState(ctx context.Context, userID, conversationID uuid.UUID) (memory.SessionState, error)
+	UpsertSessionState(ctx context.Context, userID, conversationID uuid.UUID, input memory.SessionStateInput) (memory.SessionState, error)
+	CompactSessionStateForConversation(ctx context.Context, userID, conversationID uuid.UUID, query string, limit int) (memory.SessionCompactionResult, error)
+}
+
 type Service struct {
-	feedProvider FeedProvider
-	runtime      runtimeStreamer
+	feedProvider  FeedProvider
+	runtime       runtimeStreamer
+	sessionMemory SessionMemory
 }
 
 var runtimeFactory = func(model, apiKey string) runtimeStreamer {
@@ -32,6 +43,10 @@ func NewService(model, apiKey string, feedProvider ...FeedProvider) *Service {
 
 func NewServiceWithRegistry(model, apiKey string, registry *agent.Registry, feedProvider ...FeedProvider) *Service {
 	return newService(model, apiKey, registry, feedProvider...)
+}
+
+func (s *Service) SetSessionMemory(sessionMemory SessionMemory) {
+	s.sessionMemory = sessionMemory
 }
 
 func newService(model, apiKey string, registry *agent.Registry, feedProvider ...FeedProvider) *Service {
@@ -61,10 +76,18 @@ func (s *Service) Stream(ctx context.Context, req StreamRequest, emit func(Strea
 		return fmt.Errorf("message is required")
 	}
 
+	conversationID, _ := parseConversationID(req.ConversationID)
+	if conversationID != uuid.Nil {
+		_ = s.recordSessionUserTurn(ctx, conversationID, message)
+	}
+
 	if isRecommendationRequest(message) && s.feedProvider != nil {
 		if ok, err := s.streamRecommendationFeed(ctx, emit); err != nil {
 			return err
 		} else if ok {
+			if conversationID != uuid.Nil {
+				_ = s.compactSessionIfNeeded(ctx, conversationID, message, true)
+			}
 			return nil
 		}
 	}
@@ -73,15 +96,35 @@ func (s *Service) Stream(ctx context.Context, req StreamRequest, emit func(Strea
 		return fmt.Errorf("chat provider not configured: OPENAI_API_KEY is missing")
 	}
 
-	return s.runtime.Stream(ctx, agent.Request{Message: message}, func(event agent.Event) error {
-		return emit(StreamEvent{
+	var assistantText strings.Builder
+	err := s.runtime.Stream(ctx, agent.Request{Message: message}, func(event agent.Event) error {
+		if event.Type == "delta" && event.Text != "" {
+			assistantText.WriteString(event.Text)
+		}
+		if event.Type == "tool_result" && conversationID != uuid.Nil && event.ToolResult != nil {
+			_ = s.recordSessionToolRef(ctx, conversationID, event.ToolResult.Name)
+		}
+		if err := emit(StreamEvent{
 			Type:       event.Type,
 			Text:       event.Text,
 			Message:    event.Message,
 			ToolCall:   event.ToolCall,
 			ToolResult: event.ToolResult,
-		})
+		}); err != nil {
+			return err
+		}
+		if event.Type == "done" && conversationID != uuid.Nil {
+			_ = s.recordSessionAssistantTurn(ctx, conversationID, assistantText.String(), message)
+		}
+		return nil
 	})
+	if err != nil {
+		return err
+	}
+	if conversationID != uuid.Nil {
+		_ = s.compactSessionIfNeeded(ctx, conversationID, message, false)
+	}
+	return nil
 }
 
 func (s *Service) streamRecommendationFeed(ctx context.Context, emit func(StreamEvent) error) (bool, error) {
@@ -191,6 +234,160 @@ func recommendationCardRationale(card discover.Card) string {
 	}
 	return "Pulled from your shared discover feed."
 }
+
+func parseConversationID(raw string) (uuid.UUID, bool) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return uuid.Nil, false
+	}
+	id, err := uuid.Parse(trimmed)
+	if err != nil {
+		return uuid.Nil, false
+	}
+	return id, true
+}
+
+func (s *Service) recordSessionUserTurn(ctx context.Context, conversationID uuid.UUID, message string) error {
+	return s.updateSession(ctx, conversationID, func(state memory.SessionState) memory.SessionStateInput {
+		turns := append([]memory.SessionTurn(nil), state.RawTurnWindow...)
+		turns = append(turns, memory.SessionTurn{Role: "user", Content: message, CreatedAt: time.Now().UTC()})
+		intent := strings.TrimSpace(message)
+		if len(intent) > 120 {
+			intent = intent[:120]
+		}
+		return memory.SessionStateInput{
+			CurrentIntent:           stringPtr(intent),
+			ActiveConstraints:       state.ActiveConstraints,
+			SourceHandoff:           state.SourceHandoff,
+			RecentTitleDecisionIDs:  state.RecentTitleDecisionIDs,
+			PendingConfirmActions:   state.PendingConfirmActions,
+			UnresolvedUserQuestions: state.UnresolvedUserQuestions,
+			CurrentMoodContext:      state.CurrentMoodContext,
+			ToolResultRefs:          state.ToolResultRefs,
+			CandidatePoolRefs:       state.CandidatePoolRefs,
+			LastResponseSummary:     state.LastResponseSummary,
+			RawTurnWindow:           turns,
+			CompactionMetadata:      state.CompactionMetadata,
+			PromptBudgetPct:         estimatePromptBudget(turns),
+			LastCompactedAt:         state.LastCompactedAt,
+		}
+	})
+}
+
+func (s *Service) recordSessionAssistantTurn(ctx context.Context, conversationID uuid.UUID, assistantText string, query string) error {
+	return s.updateSession(ctx, conversationID, func(state memory.SessionState) memory.SessionStateInput {
+		turns := append([]memory.SessionTurn(nil), state.RawTurnWindow...)
+		if strings.TrimSpace(assistantText) != "" {
+			turns = append(turns, memory.SessionTurn{Role: "assistant", Content: assistantText, CreatedAt: time.Now().UTC()})
+		}
+		summary := summarizeTurn(query, assistantText)
+		return memory.SessionStateInput{
+			CurrentIntent:           state.CurrentIntent,
+			ActiveConstraints:       state.ActiveConstraints,
+			SourceHandoff:           state.SourceHandoff,
+			RecentTitleDecisionIDs:  state.RecentTitleDecisionIDs,
+			PendingConfirmActions:   state.PendingConfirmActions,
+			UnresolvedUserQuestions: state.UnresolvedUserQuestions,
+			CurrentMoodContext:      state.CurrentMoodContext,
+			ToolResultRefs:          state.ToolResultRefs,
+			CandidatePoolRefs:       state.CandidatePoolRefs,
+			LastResponseSummary:     &summary,
+			RawTurnWindow:           turns,
+			CompactionMetadata:      state.CompactionMetadata,
+			PromptBudgetPct:         estimatePromptBudget(turns),
+			LastCompactedAt:         state.LastCompactedAt,
+		}
+	})
+}
+
+func (s *Service) recordSessionToolRef(ctx context.Context, conversationID uuid.UUID, toolName string) error {
+	return s.updateSession(ctx, conversationID, func(state memory.SessionState) memory.SessionStateInput {
+		refs := append([]memory.SessionRef(nil), state.ToolResultRefs...)
+		refs = append(refs, memory.SessionRef{ID: toolName, Type: "tool_result", Label: toolName})
+		return memory.SessionStateInput{
+			CurrentIntent:           state.CurrentIntent,
+			ActiveConstraints:       state.ActiveConstraints,
+			SourceHandoff:           state.SourceHandoff,
+			RecentTitleDecisionIDs:  state.RecentTitleDecisionIDs,
+			PendingConfirmActions:   state.PendingConfirmActions,
+			UnresolvedUserQuestions: state.UnresolvedUserQuestions,
+			CurrentMoodContext:      state.CurrentMoodContext,
+			ToolResultRefs:          refs,
+			CandidatePoolRefs:       state.CandidatePoolRefs,
+			LastResponseSummary:     state.LastResponseSummary,
+			RawTurnWindow:           state.RawTurnWindow,
+			CompactionMetadata:      state.CompactionMetadata,
+			PromptBudgetPct:         state.PromptBudgetPct,
+			LastCompactedAt:         state.LastCompactedAt,
+		}
+	})
+}
+
+func (s *Service) compactSessionIfNeeded(ctx context.Context, conversationID uuid.UUID, query string, meaningfulChange bool) error {
+	if s.sessionMemory == nil {
+		return nil
+	}
+	userID, ok := auth.GetUserID(ctx)
+	if !ok {
+		return nil
+	}
+	state, err := s.sessionMemory.GetSessionState(ctx, userID, conversationID)
+	if err != nil {
+		return nil
+	}
+	userTurns := 0
+	for _, turn := range state.RawTurnWindow {
+		if turn.Role == "user" {
+			userTurns++
+		}
+	}
+	if memory.ShouldCompactSession(state, state.PromptBudgetPct, userTurns, meaningfulChange) {
+		_, err = s.sessionMemory.CompactSessionStateForConversation(ctx, userID, conversationID, query, 10)
+	}
+	return err
+}
+
+func (s *Service) updateSession(ctx context.Context, conversationID uuid.UUID, build func(memory.SessionState) memory.SessionStateInput) error {
+	if s.sessionMemory == nil {
+		return nil
+	}
+	userID, ok := auth.GetUserID(ctx)
+	if !ok {
+		return nil
+	}
+	state, _ := s.sessionMemory.GetSessionState(ctx, userID, conversationID)
+	_, err := s.sessionMemory.UpsertSessionState(ctx, userID, conversationID, build(state))
+	return err
+}
+
+func estimatePromptBudget(turns []memory.SessionTurn) float32 {
+	chars := 0
+	for _, turn := range turns {
+		chars += len(turn.Content)
+	}
+	budget := float32(chars) / 12000
+	if budget > 1 {
+		return 1
+	}
+	return budget
+}
+
+func summarizeTurn(query string, assistantText string) string {
+	text := strings.TrimSpace(query)
+	reply := strings.TrimSpace(assistantText)
+	if len(reply) > 160 {
+		reply = reply[:160]
+	}
+	if reply != "" {
+		text += " -> " + reply
+	}
+	if len(text) > 240 {
+		return text[:240]
+	}
+	return text
+}
+
+func stringPtr(v string) *string { return &v }
 
 func minInt(a, b int) int {
 	if a < b {
