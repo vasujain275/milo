@@ -130,7 +130,7 @@ The shell preserves tab state and is the real baseline for docs and implementati
 - Trakt connect flow
 - Discover feed UI backed by API data
 - Library/watch history UI backed by API data
-- Profile UI with provider state and taste-memory surface
+- Profile UI with provider state and taste-memory surface (current baseline only)
 - title popup/detail flow with Ask Milo handoff
 
 #### Not yet implemented end-to-end
@@ -339,13 +339,16 @@ Repo-level consequences:
 - Postgres is canonical product truth
 - pgvector in Postgres is the Phase 1 semantic retrieval layer
 - candidate pools prefer Milo catalog first; live provider fetch only when weak or missing, then store back into Milo catalog
-- memory writes in Phase 1 are limited to explicit prefs and direct corrections
+- memory writes in Phase 1 are explicit prefs/corrections direct, with inferred signals proposal-first and confirmed before persistence
 - semantic retrieval scope is title facts + memory summaries, not raw transcripts
+- short-term continuity uses recent turns, session summaries, and targeted current-thread lookup only
+- Profile/Settings is the primary memory visibility/edit/delete surface; chat cards are secondary
 - writes allowed only with explicit confirm cards for watchlist add/remove, watched/progress, taste prefs, hide/block
 - short rationale by default, expandable why on demand
 - structured handoff + prompt from Discover, Title, and Library into chat
 - single primary thread
 - quality-first latency stance
+- current taste-memory baseline is `user_preferences`; target canonical memory will move to dedicated memory tables centered on `memory_facts`, with no legacy compatibility layer expected
 
 These are target decisions, not code-complete implementation claims.
 

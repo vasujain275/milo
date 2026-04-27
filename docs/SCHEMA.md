@@ -53,10 +53,12 @@ Design choices that matter in code:
 | Domain | Tables |
 |---|---|
 | Auth | `users`, `sessions`, `refresh_tokens`, `provider_tokens`, `oauth_states` |
-| Core | `conversations`, `messages`, `unified_titles`, `title_provider_ids`, `watch_history`, `user_preferences`, `taste_quiz_responses`, `provider_api_cache`, `title_metadata_cache` |
+| Core | `conversations`, `messages`, `unified_titles`, `title_provider_ids`, `watch_history`, `user_preferences` (current baseline only), `taste_quiz_responses`, `provider_api_cache`, `title_metadata_cache` |
 | User Features | `feedback`, `discover_actions`, `blocked_titles`, `watchlist`, `notification_preferences` |
 
 Total tables: `20`
+
+Target memory tables centered on `memory_facts` are not implemented in this schema yet.
 
 ---
 
@@ -71,7 +73,7 @@ users
 ├── conversations
 │   └── messages
 ├── watch_history ───────────────┐
-├── user_preferences             │
+├── user_preferences (current baseline only) │
 ├── taste_quiz_responses         │
 ├── feedback                     │
 ├── discover_actions             │
@@ -293,9 +295,12 @@ Structured taste memory.
 
 Important reality note:
 
-- this is Milo's canonical durable memory baseline today
+- this is the implemented baseline today only, not the target canonical memory model
+- the target memory shape is centered on `memory_facts` and related tables in `docs/MEMORY_PLAN.md`
+- no legacy compatibility layer is expected when that target is implemented
+- hard-delete semantics in the target model mean content and embeddings are removed
 - memory summaries are persisted compact summaries, not full transcript recall
-- automated durable memory extraction from chat is not implemented schema reality yet
+- automated durable memory extraction from chat is not the target schema path yet
 
 Important fields:
 
@@ -323,7 +328,7 @@ Important constraints:
 
 - unique `(user_id, question_id)`
 
-This is the raw capture layer. `user_preferences` is the normalized preference layer.
+This is the raw capture layer. `user_preferences` is the normalized preference layer today only; it is not the long-term canonical target memory store.
 
 ### `provider_api_cache`
 

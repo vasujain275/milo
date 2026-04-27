@@ -10,7 +10,7 @@
 
 This document defines the target chat experience.
 
-It focuses on the real product behavior: one primary thread, grounded recommendations, short rationale, explicit write confirmations, and streamed responses.
+It focuses on the real product behavior: one primary thread, grounded recommendations, short rationale, explicit write confirmations where needed, and streamed responses.
 
 Related docs:
 
@@ -32,8 +32,10 @@ Related docs:
 - Grounded over clever
 - Short rationale by default
 - Expandable why on demand
-- Explicit confirm cards for writes
-- No supervisor or multi-agent complexity
+- Explicit confirm cards for product actions that require confirmation
+- Clear explicit preference/correction writes can persist directly
+- Inferred memory writes are proposal-first and require confirmation
+- Profile/Settings is the primary memory visibility/edit/delete surface; chat cards are secondary
 - structured handoff payloads should include only the minimum required fields, not the full API schema
 - minimum structured handoff fields should usually include source surface, user prompt, current title or unified title id when relevant, source context ids when relevant (discover/feed/section/card or library/title context), and any user-visible rationale/context carried from the source surface
 
@@ -83,7 +85,11 @@ Visible stop control is required during active streaming.
 
 ## 5. Confirmed Writes
 
-Writes are only allowed through explicit confirm cards.
+Writes that change durable memory or product state follow different paths:
+
+- explicit clear preference/correction writes can persist directly when the user is unambiguous
+- inferred memory writes use confirm cards and must be approved before commit
+- other product actions, like watchlist or hide/block changes, still use explicit confirmation
 
 Supported write types:
 
@@ -92,7 +98,7 @@ Supported write types:
 - taste preference updates
 - hide / block
 
-The model may propose the action, but the user must confirm before commit.
+The model may propose the action, but the user must confirm before commit when confirmation is required.
 
 ---
 
@@ -118,6 +124,8 @@ Chat can start from structured handoff context coming from:
 
 The handoff should include minimum structured context to avoid re-asking obvious questions.
 
+Short-term continuity should rely on recent turns, session summaries, and targeted current-thread lookup only.
+
 ---
 
 ## 8. What Chat Should Not Do In Phase 1
@@ -126,7 +134,7 @@ The handoff should include minimum structured context to avoid re-asking obvious
 - no multi-agent collaboration
 - no planner/executor split
 - no free-form tool autonomy
-- no raw transcript retrieval as primary memory input
+- no global raw transcript retrieval or semantic retrieval as primary memory input
 - no promise of perfect replay
 
 ---

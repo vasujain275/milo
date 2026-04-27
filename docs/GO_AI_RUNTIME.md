@@ -51,6 +51,7 @@ It should:
 - use PocketFlow-Go for bounded tool flow execution
 - read canonical product state from Postgres
 - write back only through explicit product rules
+- prepare inferred memory proposals, but not own persistence
 - emit structured outputs for Chat and Discover
 
 It should not become product truth.
@@ -66,6 +67,7 @@ It should not become product truth.
 - bounded flow orchestration
 - explainability generation
 - event shaping for chat and Discover
+- proposal generation for inferred memory candidates
 
 ### Milo Go API + Postgres own
 
@@ -73,6 +75,7 @@ It should not become product truth.
 - user/session state
 - watchlist/history state
 - explicit preference writes
+- confirmed memory persistence
 - blocked/hide state
 - title identity and product truth
 
@@ -128,6 +131,7 @@ Examples:
 - fetch candidate pools
 - resolve provider fallbacks when Milo catalog is qualitatively weak or missing
 - prepare explicit write confirmations
+- prepare inferred memory proposals
 - fetch bounded provider knowledge for TMDb and AniList
 
 ### Provider Knowledge Tools

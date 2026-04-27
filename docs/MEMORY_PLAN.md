@@ -46,7 +46,7 @@ Related docs:
 - Retrieval is hybrid and weighted, not pure vector similarity.
 - Short-term memory is bounded session state with compacted summaries and strict caps.
 
-Note: `MEMORY_AND_RETRIEVAL.md` currently says explicit-only; that doc must be updated later to reflect the final Phase 1 hybrid plan here.
+Note: `MEMORY_AND_RETRIEVAL.md` now reflects the final Phase 1 hybrid plan here.
 
 ---
 
@@ -701,6 +701,6 @@ Validation commands:
 
 ## 14. Next Documentation Follow-Ups
 
-- update `MEMORY_AND_RETRIEVAL.md` to match this plan
+- keep `MEMORY_AND_RETRIEVAL.md` aligned with this plan as implementation details land
 - update `SCHEMA.md` once the new memory tables are finalized
-- update any Profile/Chat UX docs that still assume explicit-only durable memory
+- update Profile/Chat UX docs again when memory management screens and cards are implemented

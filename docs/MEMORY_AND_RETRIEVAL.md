@@ -24,11 +24,13 @@ Related docs:
 ## 2. Memory Philosophy
 
 - Postgres is canonical product truth
-- memory should be explicit and inspectable
-- Phase 1 memory writes come only from explicit prefs and direct corrections
-- no automatic transcript-to-memory promotion in Phase 1
-- watch history, imports, and ratings may improve recommendations as inputs, but they do not become durable AI memory writes in Phase 1
-- memory summaries are persisted compact summaries, not full transcript recall
+- Phase 1 durable memory = explicit preference/correction writes plus lightweight inferred signals only after inline or user confirmation
+- clear explicit preference statements and direct corrections persist directly
+- inferred writes are proposal-first and require confirmation before persistence
+- no automatic raw transcript mining
+- no global raw transcript semantic retrieval
+- memory summaries are compact, persisted summaries, not full transcript recall
+- current implementation may still use `user_preferences`; target canonical memory is a `memory_facts`-centered schema, not legacy-compatible
 
 ---
 
@@ -37,17 +39,27 @@ Related docs:
 Phase 1 writes may come from:
 
 - explicit preference statements
-- direct correction from the user
+- direct corrections from the user
+- inferred signals only after the user confirms an inline proposal
 
 Phase 1 does not write from:
 
 - raw assistant inference alone
 - hidden transcript mining
 - speculative long-term memory extraction
+- global raw transcript replay
+
+Go/runtime layers may prepare inferred memory proposals, but Postgres-backed product services own persistence.
 
 ---
 
 ## 4. Retrieval Scope
+
+Short-term continuity should use:
+
+- recent turns
+- session summaries
+- targeted current-thread lookup when the user asks about earlier turns in the same chat
 
 Semantic retrieval in Phase 1 should use:
 
@@ -81,12 +93,17 @@ This preserves trust and makes debugging easier.
 
 ## 7. Memory Visibility
 
-User-facing memory summaries should be:
+Memory should be visible and controllable from Profile/Settings first.
+
+User-facing memory should be:
 
 - short
 - persisted compact summaries
-- editable through explicit confirmation where appropriate
+- editable and deletable in Profile/Settings
+- secondary in chat via memory cards
 - aligned with actual stored product state
+
+Hard delete means content and embeddings are removed.
 
 ---
 
@@ -96,6 +113,7 @@ User-facing memory summaries should be:
 - automatic durable memory extraction from chat
 - graph DB-backed recall system
 - perfect semantic coverage of every prior conversation
+- `memory_facts` tables already exist in the implemented schema
 
 ---
 
