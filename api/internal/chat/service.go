@@ -25,6 +25,7 @@ type SessionMemory interface {
 	GetSessionState(ctx context.Context, userID, conversationID uuid.UUID) (memory.SessionState, error)
 	UpsertSessionState(ctx context.Context, userID, conversationID uuid.UUID, input memory.SessionStateInput) (memory.SessionState, error)
 	CompactSessionStateForConversation(ctx context.Context, userID, conversationID uuid.UUID, query string, limit int) (memory.SessionCompactionResult, error)
+	GetMemoryContext(ctx context.Context, userID uuid.UUID, query string, limit int) (memory.RetrievalResult, error)
 }
 
 type Service struct {
@@ -96,8 +97,9 @@ func (s *Service) Stream(ctx context.Context, req StreamRequest, emit func(Strea
 		return fmt.Errorf("chat provider not configured: OPENAI_API_KEY is missing")
 	}
 
+	promptContext := s.buildPromptContext(ctx, conversationID, message)
 	var assistantText strings.Builder
-	err := s.runtime.Stream(ctx, agent.Request{Message: message}, func(event agent.Event) error {
+	err := s.runtime.Stream(ctx, agent.Request{Message: message, Context: promptContext}, func(event agent.Event) error {
 		if event.Type == "delta" && event.Text != "" {
 			assistantText.WriteString(event.Text)
 		}
@@ -321,6 +323,66 @@ func (s *Service) recordSessionToolRef(ctx context.Context, conversationID uuid.
 			LastCompactedAt:         state.LastCompactedAt,
 		}
 	})
+}
+
+func (s *Service) buildPromptContext(ctx context.Context, conversationID uuid.UUID, query string) string {
+	if s.sessionMemory == nil || conversationID == uuid.Nil {
+		return ""
+	}
+	userID, ok := auth.GetUserID(ctx)
+	if !ok {
+		return ""
+	}
+	state, _ := s.sessionMemory.GetSessionState(ctx, userID, conversationID)
+	memoryContext, _ := s.sessionMemory.GetMemoryContext(ctx, userID, query, 12)
+	var b strings.Builder
+	b.WriteString("milo_context:\n")
+	if state.LastResponseSummary != nil && strings.TrimSpace(*state.LastResponseSummary) != "" {
+		b.WriteString("  session_summary: |\n    ")
+		b.WriteString(strings.ReplaceAll(strings.TrimSpace(*state.LastResponseSummary), "\n", "\n    "))
+		b.WriteString("\n")
+	}
+	if len(state.RawTurnWindow) > 0 {
+		b.WriteString("  recent_turns:\n")
+		for _, turn := range state.RawTurnWindow {
+			content := strings.TrimSpace(turn.Content)
+			if len(content) > 240 {
+				content = content[:240]
+			}
+			b.WriteString("    - role: ")
+			b.WriteString(turn.Role)
+			b.WriteString("\n      content: |\n        ")
+			b.WriteString(strings.ReplaceAll(content, "\n", "\n        "))
+			b.WriteString("\n")
+		}
+	}
+	if len(memoryContext.Summaries) > 0 {
+		b.WriteString("  memory_summaries:\n")
+		for _, summary := range memoryContext.Summaries {
+			b.WriteString("    - type: ")
+			b.WriteString(string(summary.Summary.SummaryType))
+			b.WriteString("\n      text: |\n        ")
+			b.WriteString(strings.ReplaceAll(strings.TrimSpace(summary.Summary.SummaryText), "\n", "\n        "))
+			b.WriteString("\n")
+		}
+	}
+	if len(memoryContext.Facts) > 0 {
+		b.WriteString("  memory_facts:\n")
+		for _, fact := range memoryContext.Facts {
+			b.WriteString("    - id: ")
+			b.WriteString(fact.Fact.ID.String())
+			b.WriteString("\n      category: ")
+			b.WriteString(string(fact.Fact.Category))
+			b.WriteString("\n      sensitivity: ")
+			b.WriteString(string(fact.Fact.Sensitivity))
+			if fact.Fact.NormalizedValue != nil {
+				b.WriteString("\n      value: ")
+				b.WriteString(*fact.Fact.NormalizedValue)
+			}
+			b.WriteString("\n")
+		}
+	}
+	return strings.TrimSpace(b.String())
 }
 
 func (s *Service) compactSessionIfNeeded(ctx context.Context, conversationID uuid.UUID, query string, meaningfulChange bool) error {

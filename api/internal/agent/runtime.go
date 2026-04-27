@@ -48,6 +48,7 @@ func (r *Runtime) SetRegistry(registry *Registry) {
 
 func (r *Runtime) Stream(ctx context.Context, req Request, emit func(Event) error) error {
 	message := strings.TrimSpace(req.Message)
+	promptContext := strings.TrimSpace(req.Context)
 	if message == "" {
 		return fmt.Errorf("message is required")
 	}
@@ -72,6 +73,10 @@ func (r *Runtime) Stream(ctx context.Context, req Request, emit func(Event) erro
 		}).
 		SetExec(func(_ *pf.PfContext, params map[string]any, _ any) (any, error) {
 			message, _ := params["message"].(string)
+			promptContext, _ := params["context"].(string)
+			if strings.TrimSpace(promptContext) != "" {
+				message = strings.TrimSpace(promptContext) + "\n\nuser_message: |\n  " + strings.ReplaceAll(message, "\n", "\n  ")
+			}
 			streamCtx, cancel := context.WithCancel(ctx)
 			defer cancel()
 
@@ -169,7 +174,7 @@ func (r *Runtime) Stream(ctx context.Context, req Request, emit func(Event) erro
 		})
 
 	flow := pf.NewFlow(start)
-	flow.SetParams(map[string]any{"message": message})
+	flow.SetParams(map[string]any{"message": message, "context": promptContext})
 	_, err := flow.Run(pf.WithParam(ctx, nil))
 	return err
 }

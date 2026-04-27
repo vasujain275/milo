@@ -118,6 +118,10 @@ func (f *fakeSessionMemory) CompactSessionStateForConversation(_ context.Context
 	return memory.SessionCompactionResult{Summary: "compact"}, nil
 }
 
+func (f *fakeSessionMemory) GetMemoryContext(_ context.Context, _ uuid.UUID, _ string, _ int) (memory.RetrievalResult, error) {
+	return memory.RetrievalResult{}, nil
+}
+
 func TestStreamDelegatesToRuntimeForNonRecommendationPrompt(t *testing.T) {
 	runtime := &fakeRuntime{}
 	svc := &Service{runtime: runtime}
@@ -157,6 +161,9 @@ func TestStreamUpdatesSessionStateWhenConversationIDPresent(t *testing.T) {
 	}
 	if len(session.upserts) < 3 {
 		t.Fatalf("upserts = %d, want user/tool/assistant state writes", len(session.upserts))
+	}
+	if !strings.Contains(runtime.req.Context, "milo_context:") {
+		t.Fatalf("runtime context missing memory/session block: %q", runtime.req.Context)
 	}
 	if session.compactCalls == 0 || session.compactQuery != strings.TrimSpace(message) {
 		t.Fatalf("compact = %d/%q, want call with query", session.compactCalls, session.compactQuery)

@@ -8,6 +8,7 @@ import (
 // Request is the runtime input for a one-turn Milo interaction.
 type Request struct {
 	Message string
+	Context string
 }
 
 // Event is the runtime SSE payload contract.
