@@ -5,10 +5,239 @@
 package postgres
 
 import (
+	"database/sql/driver"
+	"fmt"
 	"net/netip"
 
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/pgvector/pgvector-go"
 )
+
+type MemoryEventType string
+
+const (
+	MemoryEventTypeCreate         MemoryEventType = "create"
+	MemoryEventTypeUpdate         MemoryEventType = "update"
+	MemoryEventTypeReinforce      MemoryEventType = "reinforce"
+	MemoryEventTypePropose        MemoryEventType = "propose"
+	MemoryEventTypeConfirm        MemoryEventType = "confirm"
+	MemoryEventTypeDelete         MemoryEventType = "delete"
+	MemoryEventTypeReindex        MemoryEventType = "reindex"
+	MemoryEventTypeSummarize      MemoryEventType = "summarize"
+	MemoryEventTypeCompactSession MemoryEventType = "compact_session"
+)
+
+func (e *MemoryEventType) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = MemoryEventType(s)
+	case string:
+		*e = MemoryEventType(s)
+	default:
+		return fmt.Errorf("unsupported scan type for MemoryEventType: %T", src)
+	}
+	return nil
+}
+
+type NullMemoryEventType struct {
+	MemoryEventType MemoryEventType `json:"memory_event_type"`
+	Valid           bool            `json:"valid"` // Valid is true if MemoryEventType is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullMemoryEventType) Scan(value interface{}) error {
+	if value == nil {
+		ns.MemoryEventType, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.MemoryEventType.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullMemoryEventType) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.MemoryEventType), nil
+}
+
+type MemoryProposalStatus string
+
+const (
+	MemoryProposalStatusPending   MemoryProposalStatus = "pending"
+	MemoryProposalStatusConfirmed MemoryProposalStatus = "confirmed"
+	MemoryProposalStatusDismissed MemoryProposalStatus = "dismissed"
+	MemoryProposalStatusExpired   MemoryProposalStatus = "expired"
+)
+
+func (e *MemoryProposalStatus) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = MemoryProposalStatus(s)
+	case string:
+		*e = MemoryProposalStatus(s)
+	default:
+		return fmt.Errorf("unsupported scan type for MemoryProposalStatus: %T", src)
+	}
+	return nil
+}
+
+type NullMemoryProposalStatus struct {
+	MemoryProposalStatus MemoryProposalStatus `json:"memory_proposal_status"`
+	Valid                bool                 `json:"valid"` // Valid is true if MemoryProposalStatus is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullMemoryProposalStatus) Scan(value interface{}) error {
+	if value == nil {
+		ns.MemoryProposalStatus, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.MemoryProposalStatus.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullMemoryProposalStatus) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.MemoryProposalStatus), nil
+}
+
+type MemorySensitivity string
+
+const (
+	MemorySensitivityNormal    MemorySensitivity = "normal"
+	MemorySensitivityPrivate   MemorySensitivity = "private"
+	MemorySensitivitySensitive MemorySensitivity = "sensitive"
+)
+
+func (e *MemorySensitivity) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = MemorySensitivity(s)
+	case string:
+		*e = MemorySensitivity(s)
+	default:
+		return fmt.Errorf("unsupported scan type for MemorySensitivity: %T", src)
+	}
+	return nil
+}
+
+type NullMemorySensitivity struct {
+	MemorySensitivity MemorySensitivity `json:"memory_sensitivity"`
+	Valid             bool              `json:"valid"` // Valid is true if MemorySensitivity is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullMemorySensitivity) Scan(value interface{}) error {
+	if value == nil {
+		ns.MemorySensitivity, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.MemorySensitivity.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullMemorySensitivity) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.MemorySensitivity), nil
+}
+
+type MemorySourceType string
+
+const (
+	MemorySourceTypeExplicit   MemorySourceType = "explicit"
+	MemorySourceTypeCorrection MemorySourceType = "correction"
+	MemorySourceTypeInferred   MemorySourceType = "inferred"
+	MemorySourceTypeImport     MemorySourceType = "import"
+	MemorySourceTypeSystem     MemorySourceType = "system"
+)
+
+func (e *MemorySourceType) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = MemorySourceType(s)
+	case string:
+		*e = MemorySourceType(s)
+	default:
+		return fmt.Errorf("unsupported scan type for MemorySourceType: %T", src)
+	}
+	return nil
+}
+
+type NullMemorySourceType struct {
+	MemorySourceType MemorySourceType `json:"memory_source_type"`
+	Valid            bool             `json:"valid"` // Valid is true if MemorySourceType is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullMemorySourceType) Scan(value interface{}) error {
+	if value == nil {
+		ns.MemorySourceType, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.MemorySourceType.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullMemorySourceType) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.MemorySourceType), nil
+}
+
+type MemorySummaryType string
+
+const (
+	MemorySummaryTypeGlobalTaste    MemorySummaryType = "global_taste"
+	MemorySummaryTypeAnimeTaste     MemorySummaryType = "anime_taste"
+	MemorySummaryTypeWesternTaste   MemorySummaryType = "western_taste"
+	MemorySummaryTypeAvoidances     MemorySummaryType = "avoidances"
+	MemorySummaryTypeCurrentContext MemorySummaryType = "current_context"
+)
+
+func (e *MemorySummaryType) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = MemorySummaryType(s)
+	case string:
+		*e = MemorySummaryType(s)
+	default:
+		return fmt.Errorf("unsupported scan type for MemorySummaryType: %T", src)
+	}
+	return nil
+}
+
+type NullMemorySummaryType struct {
+	MemorySummaryType MemorySummaryType `json:"memory_summary_type"`
+	Valid             bool              `json:"valid"` // Valid is true if MemorySummaryType is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullMemorySummaryType) Scan(value interface{}) error {
+	if value == nil {
+		ns.MemorySummaryType, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.MemorySummaryType.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullMemorySummaryType) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.MemorySummaryType), nil
+}
 
 type BlockedTitle struct {
 	ID             pgtype.UUID        `json:"id"`
@@ -16,6 +245,28 @@ type BlockedTitle struct {
 	UnifiedTitleID pgtype.UUID        `json:"unified_title_id"`
 	Reason         pgtype.Text        `json:"reason"`
 	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+}
+
+type ChatSessionState struct {
+	ID                          pgtype.UUID        `json:"id"`
+	UserID                      pgtype.UUID        `json:"user_id"`
+	ConversationID              pgtype.UUID        `json:"conversation_id"`
+	CurrentIntent               pgtype.Text        `json:"current_intent"`
+	ActiveConstraintsJson       []byte             `json:"active_constraints_json"`
+	SourceHandoffJson           []byte             `json:"source_handoff_json"`
+	RecentTitleDecisionIds      []byte             `json:"recent_title_decision_ids"`
+	PendingConfirmActionsJson   []byte             `json:"pending_confirm_actions_json"`
+	UnresolvedUserQuestionsJson []byte             `json:"unresolved_user_questions_json"`
+	CurrentMoodContextJson      []byte             `json:"current_mood_context_json"`
+	ToolResultRefsJson          []byte             `json:"tool_result_refs_json"`
+	CandidatePoolRefsJson       []byte             `json:"candidate_pool_refs_json"`
+	LastResponseSummary         pgtype.Text        `json:"last_response_summary"`
+	RawTurnWindowJson           []byte             `json:"raw_turn_window_json"`
+	CompactionMetadataJson      []byte             `json:"compaction_metadata_json"`
+	PromptBudgetPct             float32            `json:"prompt_budget_pct"`
+	LastCompactedAt             pgtype.Timestamptz `json:"last_compacted_at"`
+	CreatedAt                   pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt                   pgtype.Timestamptz `json:"updated_at"`
 }
 
 type Conversation struct {
@@ -47,6 +298,85 @@ type Feedback struct {
 	FeedbackType   string             `json:"feedback_type"`
 	Comment        pgtype.Text        `json:"comment"`
 	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+}
+
+type MemoryEmbedding struct {
+	ID              pgtype.UUID        `json:"id"`
+	UserID          pgtype.UUID        `json:"user_id"`
+	MemoryFactID    pgtype.UUID        `json:"memory_fact_id"`
+	MemorySummaryID pgtype.UUID        `json:"memory_summary_id"`
+	Provider        string             `json:"provider"`
+	Model           string             `json:"model"`
+	Dims            int32              `json:"dims"`
+	Embedding       pgvector.Vector    `json:"embedding"`
+	ContentHash     string             `json:"content_hash"`
+	SourceTextHash  pgtype.Text        `json:"source_text_hash"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
+}
+
+type MemoryEvent struct {
+	ID              pgtype.UUID        `json:"id"`
+	UserID          pgtype.UUID        `json:"user_id"`
+	MemoryFactID    pgtype.UUID        `json:"memory_fact_id"`
+	MemorySummaryID pgtype.UUID        `json:"memory_summary_id"`
+	SessionStateID  pgtype.UUID        `json:"session_state_id"`
+	EventType       MemoryEventType    `json:"event_type"`
+	SourceType      MemorySourceType   `json:"source_type"`
+	SourceIds       []byte             `json:"source_ids"`
+	Actor           string             `json:"actor"`
+	Confidence      pgtype.Float4      `json:"confidence"`
+	PayloadJson     []byte             `json:"payload_json"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+}
+
+type MemoryFact struct {
+	ID               pgtype.UUID        `json:"id"`
+	UserID           pgtype.UUID        `json:"user_id"`
+	Category         string             `json:"category"`
+	TypedKey         pgtype.Text        `json:"typed_key"`
+	NormalizedValue  pgtype.Text        `json:"normalized_value"`
+	Subject          pgtype.Text        `json:"subject"`
+	Predicate        pgtype.Text        `json:"predicate"`
+	Object           pgtype.Text        `json:"object"`
+	DetailsJson      []byte             `json:"details_json"`
+	Sensitivity      MemorySensitivity  `json:"sensitivity"`
+	SourceType       MemorySourceType   `json:"source_type"`
+	SourceIds        []byte             `json:"source_ids"`
+	Confidence       float32            `json:"confidence"`
+	Importance       float32            `json:"importance"`
+	FirstObservedAt  pgtype.Timestamptz `json:"first_observed_at"`
+	LastReinforcedAt pgtype.Timestamptz `json:"last_reinforced_at"`
+	EvidenceQuote    pgtype.Text        `json:"evidence_quote"`
+	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt        pgtype.Timestamptz `json:"updated_at"`
+}
+
+type MemoryProposal struct {
+	ID                 pgtype.UUID          `json:"id"`
+	UserID             pgtype.UUID          `json:"user_id"`
+	ProposedFactJson   []byte               `json:"proposed_fact_json"`
+	ReasoningJson      []byte               `json:"reasoning_json"`
+	EvidenceMessageIds []byte               `json:"evidence_message_ids"`
+	Status             MemoryProposalStatus `json:"status"`
+	CreatedAt          pgtype.Timestamptz   `json:"created_at"`
+	ExpiresAt          pgtype.Timestamptz   `json:"expires_at"`
+	ResolvedAt         pgtype.Timestamptz   `json:"resolved_at"`
+}
+
+type MemorySummary struct {
+	ID                 pgtype.UUID        `json:"id"`
+	UserID             pgtype.UUID        `json:"user_id"`
+	SummaryType        MemorySummaryType  `json:"summary_type"`
+	SummaryText        string             `json:"summary_text"`
+	FactIds            []byte             `json:"fact_ids"`
+	Version            int32              `json:"version"`
+	QualityScore       float32            `json:"quality_score"`
+	GeneratedAt        pgtype.Timestamptz `json:"generated_at"`
+	RefreshScheduledAt pgtype.Timestamptz `json:"refresh_scheduled_at"`
+	RefreshedAt        pgtype.Timestamptz `json:"refreshed_at"`
+	CreatedAt          pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt          pgtype.Timestamptz `json:"updated_at"`
 }
 
 type Message struct {

@@ -18,6 +18,8 @@ type Querier interface {
 	CountWatchHistory(ctx context.Context, userID pgtype.UUID) (int64, error)
 	CountWatchHistoryByStatus(ctx context.Context, arg CountWatchHistoryByStatusParams) (int64, error)
 	CreateDiscoverAction(ctx context.Context, arg CreateDiscoverActionParams) (DiscoverAction, error)
+	CreateMemoryEvent(ctx context.Context, arg CreateMemoryEventParams) (MemoryEvent, error)
+	CreateMemoryProposal(ctx context.Context, arg CreateMemoryProposalParams) (MemoryProposal, error)
 	CreateOAuthState(ctx context.Context, arg CreateOAuthStateParams) (OauthState, error)
 	CreateRefreshToken(ctx context.Context, arg CreateRefreshTokenParams) (RefreshToken, error)
 	CreateSession(ctx context.Context, arg CreateSessionParams) (Session, error)
@@ -26,7 +28,11 @@ type Querier interface {
 	CreateUser(ctx context.Context, arg CreateUserParams) (User, error)
 	CreateWatchEntry(ctx context.Context, arg CreateWatchEntryParams) (WatchHistory, error)
 	DeleteCachedMetadata(ctx context.Context, arg DeleteCachedMetadataParams) error
+	DeleteChatSessionState(ctx context.Context, arg DeleteChatSessionStateParams) (ChatSessionState, error)
 	DeleteExpiredProviderAPICache(ctx context.Context) error
+	DeleteMemoryEmbeddingsForFact(ctx context.Context, arg DeleteMemoryEmbeddingsForFactParams) error
+	DeleteMemoryEmbeddingsForSummary(ctx context.Context, arg DeleteMemoryEmbeddingsForSummaryParams) error
+	DeleteMemoryFact(ctx context.Context, arg DeleteMemoryFactParams) (MemoryFact, error)
 	DeleteOAuthState(ctx context.Context, id pgtype.UUID) error
 	DeleteProviderToken(ctx context.Context, arg DeleteProviderTokenParams) error
 	DeleteTasteQuizResponses(ctx context.Context, userID pgtype.UUID) error
@@ -42,8 +48,12 @@ type Querier interface {
 	GetAndDeleteOAuthState(ctx context.Context, arg GetAndDeleteOAuthStateParams) (OauthState, error)
 	GetBlockedTitle(ctx context.Context, arg GetBlockedTitleParams) (BlockedTitle, error)
 	GetCachedMetadata(ctx context.Context, arg GetCachedMetadataParams) (TitleMetadataCache, error)
+	GetChatSessionState(ctx context.Context, arg GetChatSessionStateParams) (ChatSessionState, error)
 	GetFreshProviderAPICache(ctx context.Context, arg GetFreshProviderAPICacheParams) (ProviderApiCache, error)
 	GetLatestTokenInFamily(ctx context.Context, familyID pgtype.UUID) (RefreshToken, error)
+	GetMemoryFact(ctx context.Context, arg GetMemoryFactParams) (MemoryFact, error)
+	GetMemoryProposal(ctx context.Context, arg GetMemoryProposalParams) (MemoryProposal, error)
+	GetMemorySummary(ctx context.Context, arg GetMemorySummaryParams) (MemorySummary, error)
 	GetOAuthStateByState(ctx context.Context, state string) (OauthState, error)
 	GetOldestActiveSession(ctx context.Context, userID pgtype.UUID) (Session, error)
 	GetOnboardingStatus(ctx context.Context, id pgtype.UUID) (GetOnboardingStatusRow, error)
@@ -68,6 +78,10 @@ type Querier interface {
 	GetWatchlistEntry(ctx context.Context, arg GetWatchlistEntryParams) (Watchlist, error)
 	ListActiveHiddenDiscoverActions(ctx context.Context, userID pgtype.UUID) ([]DiscoverAction, error)
 	ListBlockedTitles(ctx context.Context, userID pgtype.UUID) ([]BlockedTitle, error)
+	ListMemoryEventsForUser(ctx context.Context, userID pgtype.UUID) ([]MemoryEvent, error)
+	ListMemoryFactsForUser(ctx context.Context, userID pgtype.UUID) ([]MemoryFact, error)
+	ListMemorySummaries(ctx context.Context, userID pgtype.UUID) ([]MemorySummary, error)
+	ListPendingMemoryProposals(ctx context.Context, userID pgtype.UUID) ([]MemoryProposal, error)
 	ListRecentDiscoverActions(ctx context.Context, arg ListRecentDiscoverActionsParams) ([]DiscoverAction, error)
 	ListRecentDiscoverActionsByTitle(ctx context.Context, arg ListRecentDiscoverActionsByTitleParams) ([]DiscoverAction, error)
 	ListRecentTitles(ctx context.Context, arg ListRecentTitlesParams) ([]UnifiedTitle, error)
@@ -81,8 +95,11 @@ type Querier interface {
 	RevokeSession(ctx context.Context, id pgtype.UUID) error
 	RevokeSessionTokens(ctx context.Context, sessionID pgtype.UUID) error
 	RevokeTokenFamily(ctx context.Context, familyID pgtype.UUID) error
+	SearchMemoryFactsByCategory(ctx context.Context, arg SearchMemoryFactsByCategoryParams) ([]MemoryFact, error)
 	SearchUnifiedTitles(ctx context.Context, arg SearchUnifiedTitlesParams) ([]UnifiedTitle, error)
 	SearchUnifiedTitlesByType(ctx context.Context, arg SearchUnifiedTitlesByTypeParams) ([]UnifiedTitle, error)
+	UpdateMemoryFact(ctx context.Context, arg UpdateMemoryFactParams) (MemoryFact, error)
+	UpdateMemoryProposalStatus(ctx context.Context, arg UpdateMemoryProposalStatusParams) (MemoryProposal, error)
 	UpdateProviderTokens(ctx context.Context, arg UpdateProviderTokensParams) error
 	UpdateSessionLastUsed(ctx context.Context, arg UpdateSessionLastUsedParams) error
 	UpdateUnifiedTitle(ctx context.Context, arg UpdateUnifiedTitleParams) (UnifiedTitle, error)
@@ -93,6 +110,10 @@ type Querier interface {
 	UpdateWatchRating(ctx context.Context, arg UpdateWatchRatingParams) (WatchHistory, error)
 	UpsertBlockedTitle(ctx context.Context, arg UpsertBlockedTitleParams) (BlockedTitle, error)
 	UpsertCachedMetadata(ctx context.Context, arg UpsertCachedMetadataParams) (TitleMetadataCache, error)
+	UpsertChatSessionState(ctx context.Context, arg UpsertChatSessionStateParams) (ChatSessionState, error)
+	UpsertMemoryEmbedding(ctx context.Context, arg UpsertMemoryEmbeddingParams) (MemoryEmbedding, error)
+	UpsertMemoryFact(ctx context.Context, arg UpsertMemoryFactParams) (MemoryFact, error)
+	UpsertMemorySummary(ctx context.Context, arg UpsertMemorySummaryParams) (MemorySummary, error)
 	UpsertPreference(ctx context.Context, arg UpsertPreferenceParams) error
 	UpsertProviderAPICache(ctx context.Context, arg UpsertProviderAPICacheParams) (ProviderApiCache, error)
 	UpsertProviderToken(ctx context.Context, arg UpsertProviderTokenParams) (ProviderToken, error)

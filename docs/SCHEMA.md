@@ -56,9 +56,9 @@ Design choices that matter in code:
 | Core | `conversations`, `messages`, `unified_titles`, `title_provider_ids`, `watch_history`, `user_preferences` (current baseline only), `taste_quiz_responses`, `provider_api_cache`, `title_metadata_cache` |
 | User Features | `feedback`, `discover_actions`, `blocked_titles`, `watchlist`, `notification_preferences` |
 
-Total tables: `20`
+Total tables: `26` (including the memory foundation tables added in `00004_memory_foundation.sql`)
 
-Target memory tables centered on `memory_facts` are not implemented in this schema yet.
+Target memory tables centered on `memory_facts` are now implemented via `api/internal/adapters/postgres/migrations/00004_memory_foundation.sql` and the matching `api/internal/adapters/postgres/queries/memory.sql` set.
 
 ---
 
