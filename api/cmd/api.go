@@ -184,6 +184,9 @@ func (a *API) setupRouter() {
 		r.Group(func(r chi.Router) {
 			r.Use(a.authMiddleware.RequireAuth)
 			r.Get("/profile", a.profileHandler.GetProfile)
+			r.Get("/profile/memory", a.profileHandler.GetMemory)
+			r.Patch("/profile/memory/facts/{id}", a.profileHandler.UpdateMemoryFact)
+			r.Delete("/profile/memory/facts/{id}", a.profileHandler.DeleteMemoryFact)
 		})
 
 		// Discover routes

@@ -1,11 +1,13 @@
 class ProfileResponse {
   final ProfileUser user;
   final ProfileTasteMemory tasteMemory;
+  final ProfileMemoryData memory;
   final Map<String, ProfileConnection> providers;
 
   const ProfileResponse({
     required this.user,
     required this.tasteMemory,
+    required this.memory,
     required this.providers,
   });
 
@@ -16,6 +18,9 @@ class ProfileResponse {
       ),
       tasteMemory: ProfileTasteMemory.fromJson(
         (json['taste_memory'] as Map?)?.cast<String, dynamic>() ?? const {},
+      ),
+      memory: ProfileMemoryData.fromJson(
+        (json['memory'] as Map?)?.cast<String, dynamic>() ?? const {},
       ),
       providers: _parseProviders(json['providers']),
     );
@@ -92,6 +97,55 @@ class ProfileTasteMemory {
     }
 
     return ProfileTasteMemory(categories: categories);
+  }
+}
+
+class ProfileMemoryData {
+  final List<String> summaries;
+  final List<ProfileMemoryFact> facts;
+
+  const ProfileMemoryData({required this.summaries, required this.facts});
+
+  factory ProfileMemoryData.fromJson(Map<String, dynamic> json) {
+    final summaries =
+        (json['summaries'] as List?)?.map((e) => e.toString()).toList() ??
+        const [];
+
+    final factsRaw = json['facts'];
+    final facts = <ProfileMemoryFact>[];
+
+    if (factsRaw is List) {
+      for (final item in factsRaw) {
+        if (item is Map) {
+          facts.add(ProfileMemoryFact.fromJson(item.cast<String, dynamic>()));
+        }
+      }
+    }
+
+    return ProfileMemoryData(summaries: summaries, facts: facts);
+  }
+}
+
+class ProfileMemoryFact {
+  final String id;
+  final String content;
+  final String sensitivity;
+  final String? category;
+
+  const ProfileMemoryFact({
+    required this.id,
+    required this.content,
+    required this.sensitivity,
+    this.category,
+  });
+
+  factory ProfileMemoryFact.fromJson(Map<String, dynamic> json) {
+    return ProfileMemoryFact(
+      id: json['id']?.toString() ?? '',
+      content: json['content']?.toString() ?? '',
+      sensitivity: json['sensitivity']?.toString() ?? 'normal',
+      category: json['category']?.toString(),
+    );
   }
 }
 

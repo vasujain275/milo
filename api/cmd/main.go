@@ -321,7 +321,10 @@ func main() {
 	onboardingService := onboarding.NewService(queries, cachedTMDBClient, cachedAniListClient, logger)
 	onboardingHandler := onboarding.NewHandler(onboardingService, logger)
 
-	profileService := profile.NewService(queries)
+	// Memory service used by chat/profile surfaces
+	memoryService := memory.NewService(queries, dbPool, nil)
+
+	profileService := profile.NewService(queries, memoryService)
 	profileHandler := profile.NewHandler(profileService)
 
 	discoverService := discover.NewService(queries, dbPool, entitiesService, metadataService, cachedTMDBClient, cachedAniListClient, logger)
@@ -332,7 +335,6 @@ func main() {
 	if openAIAPIKey == "" {
 		logger.Warn("OPENAI_API_KEY is missing; chat will return a clear provider-not-configured error")
 	}
-	memoryService := memory.NewService(queries, dbPool, nil)
 	toolRegistry, err := agent.NewReadOnlyRegistry(agent.ReadOnlyToolDeps{
 		FeedProvider:              discoverService,
 		RecommendationFeedBuilder: recommendation.NewFacade(discoverService),

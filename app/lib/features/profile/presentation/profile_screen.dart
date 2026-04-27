@@ -77,6 +77,33 @@ class ProfileScreen extends ConsumerWidget {
               SliverToBoxAdapter(
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(24, 48, 24, 16),
+                  child: Text('AI MEMORY', style: _sectionStyle()),
+                ),
+              ),
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 24),
+                  child: profileAsync.when(
+                    data: (state) =>
+                        _AiMemorySection(memory: state.profile?.memory),
+                    loading: () => const _SectionCard(
+                      child: Padding(
+                        padding: EdgeInsets.all(24),
+                        child: Center(child: CircularProgressIndicator()),
+                      ),
+                    ),
+                    error: (_, _) => const _SectionCard(
+                      child: Padding(
+                        padding: EdgeInsets.all(24),
+                        child: Text('Memory unavailable'),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(24, 48, 24, 16),
                   child: Text('TASTE MEMORY', style: _sectionStyle()),
                 ),
               ),
@@ -353,6 +380,193 @@ class _TasteMemorySection extends StatelessWidget {
             );
           }).toList(),
         ),
+      ),
+    );
+  }
+}
+
+class _AiMemorySection extends ConsumerWidget {
+  final ProfileMemoryData? memory;
+
+  const _AiMemorySection({this.memory});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    if (memory == null ||
+        (memory!.summaries.isEmpty && memory!.facts.isEmpty)) {
+      return const _SectionCard(
+        child: Padding(
+          padding: EdgeInsets.all(16),
+          child: Text('No AI memory yet'),
+        ),
+      );
+    }
+
+    final factsByCategory = <String, List<ProfileMemoryFact>>{};
+    for (final fact in memory!.facts) {
+      final category = fact.category ?? 'Other';
+      factsByCategory.putIfAbsent(category, () => []).add(fact);
+    }
+
+    return _SectionCard(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (memory!.summaries.isNotEmpty) ...[
+              const Text(
+                'Summary',
+                style: TextStyle(
+                  fontFamily: 'Inter',
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                  color: MiloColors.onSurface,
+                ),
+              ),
+              const SizedBox(height: 8),
+              ...memory!.summaries.map(
+                (s) => Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Text(
+                    s,
+                    style: const TextStyle(
+                      fontFamily: 'Inter',
+                      fontSize: 14,
+                      color: MiloColors.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 16),
+            ],
+            if (factsByCategory.isNotEmpty)
+              ...factsByCategory.entries.map((entry) {
+                final category = entry.key;
+                final facts = entry.value;
+
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        category,
+                        style: const TextStyle(
+                          fontFamily: 'Inter',
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                          color: MiloColors.onSurface,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      ...facts.map((fact) => _MemoryFactTile(fact: fact)),
+                    ],
+                  ),
+                );
+              }),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _MemoryFactTile extends ConsumerWidget {
+  final ProfileMemoryFact fact;
+
+  const _MemoryFactTile({required this.fact});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    Color badgeColor;
+    switch (fact.sensitivity) {
+      case 'private':
+        badgeColor = Colors.orange;
+        break;
+      case 'sensitive':
+        badgeColor = MiloColors.error;
+        break;
+      case 'normal':
+      default:
+        badgeColor = MiloColors.primary;
+        break;
+    }
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            margin: const EdgeInsets.only(top: 4, right: 8),
+            width: 8,
+            height: 8,
+            decoration: BoxDecoration(
+              color: badgeColor,
+              shape: BoxShape.circle,
+            ),
+          ),
+          Expanded(
+            child: Text(
+              fact.content,
+              style: const TextStyle(
+                fontFamily: 'Inter',
+                fontSize: 14,
+                color: MiloColors.onSurface,
+              ),
+            ),
+          ),
+          IconButton(
+            icon: const Icon(Icons.delete_outline, size: 18),
+            color: MiloColors.onSurfaceVariant,
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(),
+            onPressed: () async {
+              final confirm = await showDialog<bool>(
+                context: context,
+                builder: (context) => AlertDialog(
+                  title: const Text('Delete Fact?'),
+                  content: Text(
+                    'Are you sure you want to delete this fact?\n\n"${fact.content}"',
+                  ),
+                  actions: [
+                    TextButton(
+                      onPressed: () => Navigator.pop(context, false),
+                      child: const Text('Cancel'),
+                    ),
+                    TextButton(
+                      onPressed: () => Navigator.pop(context, true),
+                      style: TextButton.styleFrom(
+                        foregroundColor: MiloColors.error,
+                      ),
+                      child: const Text('Delete'),
+                    ),
+                  ],
+                ),
+              );
+
+              if (confirm == true && context.mounted) {
+                try {
+                  await ref
+                      .read(apiClientProvider)
+                      .dio
+                      .delete(
+                        '/profile/memory/facts/${fact.id}',
+                        queryParameters: {'confirmed': 'true'},
+                      );
+                  ref.read(profileScreenProvider.notifier).refresh();
+                } catch (e) {
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text('Failed to delete fact')),
+                    );
+                  }
+                }
+              }
+            },
+          ),
+        ],
       ),
     );
   }
