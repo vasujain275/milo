@@ -531,21 +531,6 @@ type User struct {
 	ContentIntent         pgtype.Text        `json:"content_intent"`
 }
 
-type UserPreference struct {
-	ID               pgtype.UUID        `json:"id"`
-	UserID           pgtype.UUID        `json:"user_id"`
-	PreferenceType   string             `json:"preference_type"`
-	Value            string             `json:"value"`
-	Confidence       float32            `json:"confidence"`
-	Source           string             `json:"source"`
-	Context          pgtype.Text        `json:"context"`
-	FirstObservedAt  pgtype.Timestamptz `json:"first_observed_at"`
-	LastReinforcedAt pgtype.Timestamptz `json:"last_reinforced_at"`
-	ObservationCount int32              `json:"observation_count"`
-	CreatedAt        pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt        pgtype.Timestamptz `json:"updated_at"`
-}
-
 type WatchHistory struct {
 	ID                      pgtype.UUID        `json:"id"`
 	UserID                  pgtype.UUID        `json:"user_id"`

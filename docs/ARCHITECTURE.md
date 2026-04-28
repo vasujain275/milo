@@ -348,7 +348,7 @@ Repo-level consequences:
 - structured handoff + prompt from Discover, Title, and Library into chat
 - single primary thread
 - quality-first latency stance
-- taste-memory runtime uses dedicated memory tables centered on `memory_facts`; `user_preferences` may remain only as a physical/dead schema artifact until cleanup migration
+- taste-memory runtime uses dedicated memory tables centered on `memory_facts`; `user_preferences` has been dropped via cleanup migration
 
 These are target decisions, not code-complete implementation claims.
 

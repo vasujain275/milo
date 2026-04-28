@@ -42,7 +42,7 @@ Related docs:
 - Profile/Settings is the primary memory UI, with chat memory cards as the secondary surface.
 - Deletes are hard deletes: content, embeddings, and evidence references are removed.
 - Postgres is canonical; vector indexes are derived.
-- `user_preferences` is replaced long term by clean memory tables, centered on `memory_facts`.
+- `user_preferences` has been retired in favor of clean memory tables, centered on `memory_facts`.
 - Retrieval is hybrid and weighted, not pure vector similarity.
 - Short-term memory is bounded session state with compacted summaries and strict caps.
 
@@ -260,9 +260,9 @@ Suggested fields:
 
 ### 4.4 Replacement note
 
-`user_preferences` should be retired and replaced by `memory_facts` once the new pipeline is ready.
+`user_preferences` has been retired and replaced by `memory_facts`.
 
-No legacy compatibility layer should be added.
+No legacy compatibility layer was added.
 
 ---
 
@@ -518,7 +518,7 @@ Scope:
 Acceptance criteria:
 
 - docs agree on hybrid explicit + confirmed inferred memory
-- docs mention `user_preferences` retirement plan
+- docs reflect `user_preferences` retirement
 - docs mention Profile-first visibility and hard delete semantics
 
 Validation commands:
@@ -533,7 +533,7 @@ Scope:
 - add `memory_facts`, `memory_summaries`, `memory_embeddings`, `memory_events`, `chat_session_states`, optional `memory_proposals`
 - add pgvector extension wiring
 - add indexes, constraints, and delete semantics
-- retire `user_preferences`
+- `user_preferences` has been retired
 
 Acceptance criteria:
 
@@ -667,13 +667,13 @@ Validation commands:
 - chat integration tests
 - prompt assembly snapshot tests
 
-### Slice 9 — Cleanup / replacement of `user_preferences`
+### Slice 9 — Cleanup / replacement of `user_preferences` completed
 
 Scope:
 
-- migrate reads/writes off `user_preferences`
-- remove dead code paths and docs that describe it as canonical
-- keep no legacy compatibility layer
+- reads/writes have been migrated off `user_preferences`
+- dead code paths and docs that described it as canonical were removed
+- no legacy compatibility layer exists
 
 Acceptance criteria:
 

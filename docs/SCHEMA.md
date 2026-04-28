@@ -289,18 +289,18 @@ Important design note:
 - Milo owns the canonical watch entry
 - providers are import sources, not independent rows
 
-### `user_preferences` legacy physical table
+### `user_preferences` legacy table
 
-Structured taste memory.
+Legacy structured taste memory, now removed by migration `00005_drop_user_preferences.sql`.
 
-Important reality note:
+Historical note:
 
-- this is the implemented baseline today only, not the target canonical memory model
+- this was the implemented baseline before `memory_facts`
 - the target memory shape is centered on `memory_facts` and related tables in `docs/MEMORY_PLAN.md`
-- no legacy compatibility layer is expected when that target is implemented
+- no legacy compatibility layer is expected
 - hard-delete semantics in the target model mean content and embeddings are removed
 - memory summaries are persisted compact summaries, not full transcript recall
-- automated durable memory extraction from chat is not the target schema path yet
+- automated durable memory extraction from chat is not the target schema path
 
 Important fields:
 
@@ -328,7 +328,7 @@ Important constraints:
 
 - unique `(user_id, question_id)`
 
-This is the raw capture layer. Runtime taste memory is now backed by `memory_facts`; `user_preferences` is not canonical and should be removed in a future schema cleanup migration.
+This is the raw capture layer. Runtime taste memory is now backed by `memory_facts`; `user_preferences` has been removed by migration `00005_drop_user_preferences.sql`.
 
 ### `provider_api_cache`
 

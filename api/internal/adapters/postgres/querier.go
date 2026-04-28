@@ -57,8 +57,6 @@ type Querier interface {
 	GetOAuthStateByState(ctx context.Context, state string) (OauthState, error)
 	GetOldestActiveSession(ctx context.Context, userID pgtype.UUID) (Session, error)
 	GetOnboardingStatus(ctx context.Context, id pgtype.UUID) (GetOnboardingStatusRow, error)
-	GetPreferencesByType(ctx context.Context, arg GetPreferencesByTypeParams) ([]UserPreference, error)
-	GetPreferencesForUser(ctx context.Context, userID pgtype.UUID) ([]UserPreference, error)
 	GetProviderToken(ctx context.Context, arg GetProviderTokenParams) (ProviderToken, error)
 	GetRefreshTokenByHash(ctx context.Context, tokenHash string) (RefreshToken, error)
 	GetSession(ctx context.Context, id pgtype.UUID) (Session, error)
@@ -116,7 +114,6 @@ type Querier interface {
 	UpsertMemoryEmbedding(ctx context.Context, arg UpsertMemoryEmbeddingParams) (MemoryEmbedding, error)
 	UpsertMemoryFact(ctx context.Context, arg UpsertMemoryFactParams) (MemoryFact, error)
 	UpsertMemorySummary(ctx context.Context, arg UpsertMemorySummaryParams) (MemorySummary, error)
-	UpsertPreference(ctx context.Context, arg UpsertPreferenceParams) error
 	UpsertProviderAPICache(ctx context.Context, arg UpsertProviderAPICacheParams) (ProviderApiCache, error)
 	UpsertProviderToken(ctx context.Context, arg UpsertProviderTokenParams) (ProviderToken, error)
 	UpsertTasteQuizResponse(ctx context.Context, arg UpsertTasteQuizResponseParams) error
