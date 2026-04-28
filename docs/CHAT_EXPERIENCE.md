@@ -88,7 +88,7 @@ Visible stop control is required during active streaming.
 Writes that change durable memory or product state follow different paths:
 
 - explicit clear preference/correction writes can persist directly when the user is unambiguous
-- inferred memory writes use confirm cards and must be approved before commit
+- inferred memory writes stream inline memory proposal cards and must be approved before commit
 - other product actions, like watchlist or hide/block changes, still use explicit confirmation
 
 Supported write types:
@@ -124,7 +124,7 @@ Chat can start from structured handoff context coming from:
 
 The handoff should include minimum structured context to avoid re-asking obvious questions.
 
-Short-term continuity should rely on recent turns, session summaries, and targeted current-thread lookup only.
+Short-term continuity relies on recent turns, session summaries, and targeted current-thread lookup only. When users ask what happened earlier in the same chat, Milo uses the bounded session state, not global transcript retrieval.
 
 ---
 

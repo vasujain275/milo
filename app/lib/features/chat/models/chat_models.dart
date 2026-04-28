@@ -65,6 +65,50 @@ class ChatRecommendationContent extends ChatMessageContent {
   }
 }
 
+class ChatMemoryProposalCard {
+  const ChatMemoryProposalCard({
+    required this.proposalId,
+    required this.displayText,
+    required this.category,
+    required this.sensitivity,
+    this.evidenceQuote,
+    this.reasoning,
+    this.sourceIds = const [],
+  });
+
+  final String proposalId;
+  final String displayText;
+  final String category;
+  final String sensitivity;
+  final String? evidenceQuote;
+  final String? reasoning;
+  final List<String> sourceIds;
+}
+
+class ChatMemoryProposalContent extends ChatMessageContent {
+  const ChatMemoryProposalContent({
+    required this.card,
+    this.status = 'pending',
+    this.acted = false,
+  });
+
+  final ChatMemoryProposalCard card;
+  final String status;
+  final bool acted;
+
+  ChatMemoryProposalContent copyWith({
+    ChatMemoryProposalCard? card,
+    String? status,
+    bool? acted,
+  }) {
+    return ChatMemoryProposalContent(
+      card: card ?? this.card,
+      status: status ?? this.status,
+      acted: acted ?? this.acted,
+    );
+  }
+}
+
 class ChatGraphSnippetContent extends ChatMessageContent {
   const ChatGraphSnippetContent({required this.snippet});
   final String snippet;

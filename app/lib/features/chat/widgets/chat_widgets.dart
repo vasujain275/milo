@@ -489,6 +489,131 @@ String _readableTitleType(String titleType) {
   }
 }
 
+class MemoryProposalCard extends ConsumerWidget {
+  const MemoryProposalCard({super.key, required this.content});
+
+  final ChatMemoryProposalContent content;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final isPending = content.status == 'pending' && !content.acted;
+    final statusText = content.status == 'confirmed'
+        ? 'Saved to memory'
+        : content.status == 'dismissed'
+        ? 'Dismissed'
+        : null;
+
+    return Container(
+      margin: const EdgeInsets.only(top: 16),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: MiloColors.surfaceContainerHigh.withValues(alpha: 0.55),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: MiloColors.primary.withValues(alpha: 0.18)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 4,
+                height: 12,
+                decoration: BoxDecoration(
+                  color: MiloColors.primary,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+              const SizedBox(width: 8),
+              const Text(
+                'MEMORY SUGGESTION',
+                style: TextStyle(
+                  fontFamily: 'Inter',
+                  color: MiloColors.primary,
+                  fontSize: 10,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 1.5,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Text(
+            content.card.displayText,
+            style: const TextStyle(
+              fontFamily: 'Manrope',
+              color: MiloColors.onSurface,
+              fontSize: 18,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            '${_readableMemoryCategory(content.card.category)} • ${_readableMemorySensitivity(content.card.sensitivity)}',
+            style: const TextStyle(
+              fontFamily: 'Inter',
+              color: MiloColors.onSurfaceVariant,
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          if (content.card.evidenceQuote != null &&
+              content.card.evidenceQuote!.trim().isNotEmpty) ...[
+            const SizedBox(height: 12),
+            Text(
+              '“${content.card.evidenceQuote!.trim()}”',
+              style: const TextStyle(
+                fontFamily: 'Inter',
+                color: MiloColors.onSurface,
+                fontSize: 14,
+                height: 1.5,
+              ),
+            ),
+          ],
+          const SizedBox(height: 14),
+          if (isPending)
+            Wrap(
+              spacing: 8,
+              children: [
+                ActionChip(
+                  onPressed: () => ref
+                      .read(chatControllerProvider.notifier)
+                      .confirmMemoryProposal(content),
+                  avatar: const Icon(Icons.check_rounded, size: 16),
+                  label: const Text('Save'),
+                ),
+                ActionChip(
+                  onPressed: () => ref
+                      .read(chatControllerProvider.notifier)
+                      .dismissMemoryProposal(content),
+                  avatar: const Icon(Icons.close_rounded, size: 16),
+                  label: const Text('Dismiss'),
+                ),
+              ],
+            )
+          else if (statusText != null)
+            _RecommendationActionStatus(
+              text: statusText,
+              isDestructive: content.status == 'dismissed',
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+String _readableMemoryCategory(String category) => category
+    .split('_')
+    .where((part) => part.isNotEmpty)
+    .map((part) => '${part[0].toUpperCase()}${part.substring(1)}')
+    .join(' ');
+
+String _readableMemorySensitivity(String sensitivity) {
+  final trimmed = sensitivity.trim();
+  if (trimmed.isEmpty) return 'Normal';
+  return '${trimmed[0].toUpperCase()}${trimmed.substring(1)}';
+}
+
 class GraphSnippet extends StatelessWidget {
   const GraphSnippet({super.key, required this.snippet});
   final String snippet;

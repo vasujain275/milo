@@ -19,6 +19,8 @@ type MemoryService interface {
 	ListMemorySummaries(ctx context.Context, userID uuid.UUID) ([]memory.Summary, error)
 	UpdateMemoryFact(ctx context.Context, userID uuid.UUID, factID uuid.UUID, input memory.FactUpdate) (memory.Fact, error)
 	DeleteMemoryFact(ctx context.Context, userID uuid.UUID, factID uuid.UUID, confirmed bool) error
+	ConfirmProposal(ctx context.Context, userID uuid.UUID, proposalID uuid.UUID) (memory.Fact, error)
+	DismissProposal(ctx context.Context, userID uuid.UUID, proposalID uuid.UUID) error
 }
 
 type Service struct {
@@ -104,6 +106,20 @@ func (s *Service) DeleteMemoryFact(ctx context.Context, userID, factID uuid.UUID
 		return fmt.Errorf("memory service is not configured")
 	}
 	return s.memory.DeleteMemoryFact(ctx, userID, factID, confirmed)
+}
+
+func (s *Service) ConfirmMemoryProposal(ctx context.Context, userID, proposalID uuid.UUID) (memory.Fact, error) {
+	if s.memory == nil {
+		return memory.Fact{}, fmt.Errorf("memory service is not configured")
+	}
+	return s.memory.ConfirmProposal(ctx, userID, proposalID)
+}
+
+func (s *Service) DismissMemoryProposal(ctx context.Context, userID, proposalID uuid.UUID) error {
+	if s.memory == nil {
+		return fmt.Errorf("memory service is not configured")
+	}
+	return s.memory.DismissProposal(ctx, userID, proposalID)
 }
 
 func mapUser(user postgres.User) UserProfile {

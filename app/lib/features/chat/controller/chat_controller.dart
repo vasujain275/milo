@@ -61,6 +61,7 @@ class ChatController extends StateNotifier<ChatState> {
   String _pendingAssistantDelta = '';
   String _assistantText = '';
   final List<ChatRecommendationContent> _assistantRecommendationCards = [];
+  final List<ChatMemoryProposalContent> _assistantMemoryProposals = [];
   String? _activeAssistantId;
 
   Future<void> loadConversation() async {
@@ -95,6 +96,7 @@ class ChatController extends StateNotifier<ChatState> {
     _activeAssistantId = assistantId;
     _assistantText = '';
     _assistantRecommendationCards.clear();
+    _assistantMemoryProposals.clear();
     _pendingAssistantDelta = '';
     try {
       await _repository.streamAssistantReply(
@@ -108,6 +110,10 @@ class ChatController extends StateNotifier<ChatState> {
         },
         onRecommendationCard: (card) {
           _assistantRecommendationCards.add(card);
+          _syncAssistantMessage();
+        },
+        onMemoryProposal: (proposal) {
+          _assistantMemoryProposals.add(proposal);
           _syncAssistantMessage();
         },
       );
@@ -140,6 +146,7 @@ class ChatController extends StateNotifier<ChatState> {
     final contents = <ChatMessageContent>[
       ChatTextContent(_assistantText),
       ..._assistantRecommendationCards,
+      ..._assistantMemoryProposals,
     ];
     final updated = state.messages.map((message) {
       if (message.id != assistantId) return message;
@@ -220,6 +227,89 @@ class ChatController extends StateNotifier<ChatState> {
     return current.card.unifiedTitleId == target.card.unifiedTitleId &&
         current.feedId == target.feedId &&
         current.sectionId == target.sectionId;
+  }
+
+  Future<void> confirmMemoryProposal(ChatMemoryProposalContent target) async {
+    await _actOnMemoryProposal(target, 'confirmed');
+  }
+
+  Future<void> dismissMemoryProposal(ChatMemoryProposalContent target) async {
+    await _actOnMemoryProposal(target, 'dismissed');
+  }
+
+  Future<void> _actOnMemoryProposal(
+    ChatMemoryProposalContent target,
+    String status,
+  ) async {
+    if (!mounted || target.acted) return;
+    try {
+      if (status == 'confirmed') {
+        await _repository.confirmMemoryProposal(target.card.proposalId);
+      } else {
+        await _repository.dismissMemoryProposal(target.card.proposalId);
+      }
+      final updatedTarget = target.copyWith(status: status, acted: true);
+      _replaceMemoryProposalContentInStreamingBuffer(target, updatedTarget);
+      _replaceMemoryProposalInMessages(target, updatedTarget);
+      state = state.copyWith(
+        messages: [
+          ...state.messages,
+          ChatMessage(
+            id: 'assistant-memory-${DateTime.now().microsecondsSinceEpoch}',
+            role: ChatMessageRole.assistant,
+            createdAt: DateTime.now(),
+            contents: [
+              ChatTextContent(
+                status == 'confirmed'
+                    ? 'Saved that memory.'
+                    : 'Dismissed that memory suggestion.',
+              ),
+            ],
+          ),
+        ],
+      );
+    } catch (e) {
+      state = state.copyWith(error: e.toString());
+    }
+  }
+
+  void _replaceMemoryProposalContentInStreamingBuffer(
+    ChatMemoryProposalContent target,
+    ChatMemoryProposalContent replacement,
+  ) {
+    final index = _assistantMemoryProposals.indexWhere(
+      (content) => content.card.proposalId == target.card.proposalId,
+    );
+    if (index == -1) return;
+    _assistantMemoryProposals[index] = replacement;
+  }
+
+  void _replaceMemoryProposalInMessages(
+    ChatMemoryProposalContent target,
+    ChatMemoryProposalContent replacement,
+  ) {
+    var replaced = false;
+    final updatedMessages = state.messages.map((message) {
+      final updatedContents = message.contents.map((content) {
+        if (!replaced &&
+            content is ChatMemoryProposalContent &&
+            content.card.proposalId == target.card.proposalId) {
+          replaced = true;
+          return replacement;
+        }
+        return content;
+      }).toList();
+      if (!replaced) return message;
+      return ChatMessage(
+        id: message.id,
+        role: message.role,
+        createdAt: message.createdAt,
+        contents: updatedContents,
+      );
+    }).toList();
+    if (replaced) {
+      state = state.copyWith(messages: updatedMessages);
+    }
   }
 
   String _actionConfirmation(

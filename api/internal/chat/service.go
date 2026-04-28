@@ -11,6 +11,7 @@ import (
 	"github.com/vasujain275/milo/internal/auth"
 	"github.com/vasujain275/milo/internal/discover"
 	"github.com/vasujain275/milo/internal/memory"
+	"gopkg.in/yaml.v3"
 )
 
 type FeedProvider interface {
@@ -114,6 +115,13 @@ func (s *Service) Stream(ctx context.Context, req StreamRequest, emit func(Strea
 			ToolResult: event.ToolResult,
 		}); err != nil {
 			return err
+		}
+		if event.Type == "tool_result" && event.ToolResult != nil {
+			if proposalCard := memoryProposalCardFromToolResult(event.ToolResult); proposalCard != nil {
+				if err := emit(StreamEvent{Type: "memory_proposal_card", MemoryProposalCard: proposalCard}); err != nil {
+					return err
+				}
+			}
 		}
 		if event.Type == "done" && conversationID != uuid.Nil {
 			_ = s.recordSessionAssistantTurn(ctx, conversationID, assistantText.String(), message)
@@ -235,6 +243,95 @@ func recommendationCardRationale(card discover.Card) string {
 		return rationale
 	}
 	return "Pulled from your shared discover feed."
+}
+
+func memoryProposalCardFromToolResult(result *agent.ToolResult) *MemoryProposalCard {
+	if result == nil || strings.TrimSpace(result.Name) != "propose_inferred_memory" || result.Error != "" {
+		return nil
+	}
+	type proposalFactYAML struct {
+		Category        memory.Category    `yaml:"category"`
+		TypedKey        *string            `yaml:"typed_key"`
+		NormalizedValue *string            `yaml:"normalized_value"`
+		Subject         *string            `yaml:"subject"`
+		Predicate       *string            `yaml:"predicate"`
+		Object          *string            `yaml:"object"`
+		Sensitivity     memory.Sensitivity `yaml:"sensitivity"`
+		SourceType      memory.SourceType  `yaml:"source_type"`
+		SourceIDs       []string           `yaml:"source_ids"`
+		Confidence      float32            `yaml:"confidence"`
+		Importance      float32            `yaml:"importance"`
+		EvidenceQuote   *string            `yaml:"evidence_quote"`
+	}
+	type proposalYAML struct {
+		ID                 uuid.UUID             `yaml:"id"`
+		Fact               proposalFactYAML      `yaml:"fact"`
+		Reasoning          any                   `yaml:"reasoning"`
+		EvidenceMessageIDs []string              `yaml:"evidence_message_ids"`
+		Status             memory.ProposalStatus `yaml:"status"`
+	}
+	var proposal proposalYAML
+	if err := yaml.Unmarshal([]byte(result.Output), &proposal); err != nil || proposal.ID == uuid.Nil {
+		return nil
+	}
+	fact := memory.FactInput{
+		Category:        proposal.Fact.Category,
+		TypedKey:        proposal.Fact.TypedKey,
+		NormalizedValue: proposal.Fact.NormalizedValue,
+		Subject:         proposal.Fact.Subject,
+		Predicate:       proposal.Fact.Predicate,
+		Object:          proposal.Fact.Object,
+		Sensitivity:     proposal.Fact.Sensitivity,
+		SourceType:      proposal.Fact.SourceType,
+		SourceIDs:       proposal.Fact.SourceIDs,
+		Confidence:      proposal.Fact.Confidence,
+		Importance:      proposal.Fact.Importance,
+		EvidenceQuote:   proposal.Fact.EvidenceQuote,
+	}
+	sourceIDs := append([]string(nil), fact.SourceIDs...)
+	if len(sourceIDs) == 0 {
+		sourceIDs = append(sourceIDs, proposal.EvidenceMessageIDs...)
+	}
+	return &MemoryProposalCard{
+		ProposalID:    proposal.ID.String(),
+		Status:        string(proposal.Status),
+		DisplayText:   memoryProposalDisplayText(fact),
+		Category:      string(fact.Category),
+		Sensitivity:   string(fact.Sensitivity),
+		EvidenceQuote: strings.TrimSpace(valueOrEmpty(fact.EvidenceQuote)),
+		Reasoning:     strings.TrimSpace(fmt.Sprint(proposal.Reasoning)),
+		SourceIDs:     sourceIDs,
+	}
+}
+
+func memoryProposalDisplayText(input memory.FactInput) string {
+	if value := strings.TrimSpace(valueOrEmpty(input.NormalizedValue)); value != "" {
+		return value
+	}
+	parts := make([]string, 0, 3)
+	if value := strings.TrimSpace(valueOrEmpty(input.Subject)); value != "" {
+		parts = append(parts, value)
+	}
+	if value := strings.TrimSpace(valueOrEmpty(input.Predicate)); value != "" {
+		parts = append(parts, value)
+	}
+	if value := strings.TrimSpace(valueOrEmpty(input.Object)); value != "" {
+		parts = append(parts, value)
+	}
+	if len(parts) > 0 {
+		return strings.Join(parts, " ")
+	}
+	if value := strings.TrimSpace(string(input.Category)); value != "" {
+		return value
+	}
+	return "Memory proposal"
+}
+
+func valueOrEmpty(v *string) string {
+	if v == nil {
+		return ""
+	}
+	return *v
 }
 
 func parseConversationID(raw string) (uuid.UUID, bool) {
@@ -382,7 +479,58 @@ func (s *Service) buildPromptContext(ctx context.Context, conversationID uuid.UU
 			b.WriteString("\n")
 		}
 	}
+	if lookup := earlierChatLookupContext(query, state); lookup != "" {
+		b.WriteString(lookup)
+		b.WriteString("\n")
+	}
 	return strings.TrimSpace(b.String())
+}
+
+func earlierChatLookupContext(query string, state memory.SessionState) string {
+	if !isEarlierChatLookupRequest(query) {
+		return ""
+	}
+	turns := state.RawTurnWindow
+	if len(turns) == 0 {
+		return "earlier_chat_lookup:\n  turns: []"
+	}
+	if len(turns) > 6 {
+		turns = turns[len(turns)-6:]
+	}
+	var b strings.Builder
+	b.WriteString("earlier_chat_lookup:\n")
+	b.WriteString("  turns:\n")
+	for _, turn := range turns {
+		content := strings.TrimSpace(turn.Content)
+		if len(content) > 200 {
+			content = content[:200]
+		}
+		b.WriteString("    - role: ")
+		b.WriteString(turn.Role)
+		b.WriteString("\n      content: |\n        ")
+		b.WriteString(strings.ReplaceAll(content, "\n", "\n        "))
+		b.WriteString("\n")
+	}
+	return strings.TrimSpace(b.String())
+}
+
+func isEarlierChatLookupRequest(query string) bool {
+	lower := strings.ToLower(strings.TrimSpace(query))
+	phrases := []string{
+		"earlier in this chat",
+		"earlier in the chat",
+		"earlier in chat",
+		"what did i say earlier",
+		"what did we say earlier",
+		"look earlier",
+		"look back",
+	}
+	for _, phrase := range phrases {
+		if strings.Contains(lower, phrase) {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *Service) compactSessionIfNeeded(ctx context.Context, conversationID uuid.UUID, query string, meaningfulChange bool) error {

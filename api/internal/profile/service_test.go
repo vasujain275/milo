@@ -18,14 +18,18 @@ import (
 )
 
 type fakeMemoryService struct {
-	facts      []memory.Fact
-	summaries  []memory.Summary
-	updated    memory.FactUpdate
-	updatedID  uuid.UUID
-	updatedUID uuid.UUID
-	deletedID  uuid.UUID
-	deletedUID uuid.UUID
-	deletedOK  bool
+	facts        []memory.Fact
+	summaries    []memory.Summary
+	updated      memory.FactUpdate
+	updatedID    uuid.UUID
+	updatedUID   uuid.UUID
+	deletedID    uuid.UUID
+	deletedUID   uuid.UUID
+	deletedOK    bool
+	confirmedID  uuid.UUID
+	confirmedUID uuid.UUID
+	dismissedID  uuid.UUID
+	dismissedUID uuid.UUID
 }
 
 func (f *fakeMemoryService) ListMemoryFacts(_ context.Context, _ uuid.UUID, _ memory.FactListFilter) ([]memory.Fact, error) {
@@ -47,6 +51,18 @@ func (f *fakeMemoryService) DeleteMemoryFact(_ context.Context, userID uuid.UUID
 	f.deletedUID = userID
 	f.deletedID = factID
 	f.deletedOK = confirmed
+	return nil
+}
+
+func (f *fakeMemoryService) ConfirmProposal(_ context.Context, userID uuid.UUID, proposalID uuid.UUID) (memory.Fact, error) {
+	f.confirmedUID = userID
+	f.confirmedID = proposalID
+	return memory.Fact{ID: proposalID, UserID: userID, Category: memory.CategoryAnimeTaste, Sensitivity: memory.SensitivityNormal, SourceType: memory.SourceTypeInferred, Confidence: 0.7, Importance: 0.5, FirstObservedAt: time.Now().UTC(), LastReinforcedAt: time.Now().UTC(), CreatedAt: time.Now().UTC(), UpdatedAt: time.Now().UTC()}, nil
+}
+
+func (f *fakeMemoryService) DismissProposal(_ context.Context, userID uuid.UUID, proposalID uuid.UUID) error {
+	f.dismissedUID = userID
+	f.dismissedID = proposalID
 	return nil
 }
 
@@ -131,5 +147,32 @@ func TestHandlerMemoryEndpoints(t *testing.T) {
 	}
 	if service.deletedUID != userID || service.deletedID != factID || !service.deletedOK {
 		t.Fatalf("unexpected delete state: %+v", service)
+	}
+
+	proposalID := uuid.New()
+	confirmReq := httptest.NewRequest(http.MethodPost, "/profile/memory/proposals/"+proposalID.String()+"/confirm", nil)
+	rctx = chi.NewRouteContext()
+	rctx.URLParams.Add("id", proposalID.String())
+	confirmReq = confirmReq.WithContext(context.WithValue(auth.WithUserID(confirmReq.Context(), userID), chi.RouteCtxKey, rctx))
+	confirmRec := httptest.NewRecorder()
+	handler.ConfirmMemoryProposal(confirmRec, confirmReq)
+	if confirmRec.Code != http.StatusOK {
+		t.Fatalf("ConfirmMemoryProposal status = %d", confirmRec.Code)
+	}
+	if service.confirmedUID != userID || service.confirmedID != proposalID {
+		t.Fatalf("unexpected confirm state: %+v", service)
+	}
+
+	dismissReq := httptest.NewRequest(http.MethodPost, "/profile/memory/proposals/"+proposalID.String()+"/dismiss", nil)
+	rctx = chi.NewRouteContext()
+	rctx.URLParams.Add("id", proposalID.String())
+	dismissReq = dismissReq.WithContext(context.WithValue(auth.WithUserID(dismissReq.Context(), userID), chi.RouteCtxKey, rctx))
+	dismissRec := httptest.NewRecorder()
+	handler.DismissMemoryProposal(dismissRec, dismissReq)
+	if dismissRec.Code != http.StatusOK {
+		t.Fatalf("DismissMemoryProposal status = %d", dismissRec.Code)
+	}
+	if service.dismissedUID != userID || service.dismissedID != proposalID {
+		t.Fatalf("unexpected dismiss state: %+v", service)
 	}
 }

@@ -8,15 +8,16 @@ import "github.com/vasujain275/milo/internal/agent"
 // event: done => stream finished normally
 // event: error => streaming failed
 type StreamEvent struct {
-	Type             string              `json:"type"`
-	Text             string              `json:"text,omitempty"`
-	Message          string              `json:"message,omitempty"`
-	Card             *RecommendationCard `json:"card,omitempty"`
-	FeedID           string              `json:"feed_id,omitempty"`
-	SectionID        string              `json:"section_id,omitempty"`
-	SectionNarration string              `json:"section_narration,omitempty"`
-	ToolCall         *agent.ToolCall     `json:"tool_call,omitempty"`
-	ToolResult       *agent.ToolResult   `json:"tool_result,omitempty"`
+	Type               string              `json:"type"`
+	Text               string              `json:"text,omitempty"`
+	Message            string              `json:"message,omitempty"`
+	Card               *RecommendationCard `json:"card,omitempty"`
+	MemoryProposalCard *MemoryProposalCard `json:"memory_proposal_card,omitempty"`
+	FeedID             string              `json:"feed_id,omitempty"`
+	SectionID          string              `json:"section_id,omitempty"`
+	SectionNarration   string              `json:"section_narration,omitempty"`
+	ToolCall           *agent.ToolCall     `json:"tool_call,omitempty"`
+	ToolResult         *agent.ToolResult   `json:"tool_result,omitempty"`
 }
 
 type RecommendationCard struct {
@@ -28,6 +29,17 @@ type RecommendationCard struct {
 	ShortRationale   string   `json:"short_rationale,omitempty"`
 	MatchedSignals   []string `json:"matched_signals,omitempty"`
 	AvailableActions []string `json:"available_actions,omitempty"`
+}
+
+type MemoryProposalCard struct {
+	ProposalID    string   `json:"proposal_id"`
+	Status        string   `json:"status"`
+	DisplayText   string   `json:"display_text"`
+	Category      string   `json:"category"`
+	Sensitivity   string   `json:"sensitivity"`
+	EvidenceQuote string   `json:"evidence_quote,omitempty"`
+	Reasoning     string   `json:"reasoning,omitempty"`
+	SourceIDs     []string `json:"source_ids,omitempty"`
 }
 
 type StreamRequest struct {

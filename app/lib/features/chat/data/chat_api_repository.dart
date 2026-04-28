@@ -11,7 +11,10 @@ abstract class ChatRepository {
     String text, {
     required void Function(String chunk) onDelta,
     required void Function(ChatRecommendationContent card) onRecommendationCard,
+    required void Function(ChatMemoryProposalContent proposal) onMemoryProposal,
   });
+  Future<void> confirmMemoryProposal(String proposalId);
+  Future<void> dismissMemoryProposal(String proposalId);
 }
 
 // API-backed chat repository for the live stream path.
@@ -29,6 +32,7 @@ class ChatApiRepository implements ChatRepository {
     String text, {
     required void Function(String chunk) onDelta,
     required void Function(ChatRecommendationContent card) onRecommendationCard,
+    required void Function(ChatMemoryProposalContent proposal) onMemoryProposal,
   }) async {
     final response = await _client.dio.post(
       '/chat/stream',
@@ -79,6 +83,27 @@ class ChatApiRepository implements ChatRepository {
             ),
           );
           break;
+        case 'memory_proposal_card':
+          final proposalData =
+              decoded['memory_proposal_card'] as Map<String, dynamic>? ?? {};
+          onMemoryProposal(
+            ChatMemoryProposalContent(
+              card: ChatMemoryProposalCard(
+                proposalId: (proposalData['proposal_id'] as String?) ?? '',
+                displayText:
+                    (proposalData['display_text'] as String?) ??
+                    'Memory proposal',
+                category: (proposalData['category'] as String?) ?? '',
+                sensitivity: (proposalData['sensitivity'] as String?) ?? '',
+                evidenceQuote: proposalData['evidence_quote'] as String?,
+                reasoning: proposalData['reasoning'] as String?,
+                sourceIds: _stringList(proposalData['source_ids']),
+              ),
+              status: (proposalData['status'] as String?) ?? 'pending',
+              acted: (proposalData['status'] as String?) != 'pending',
+            ),
+          );
+          break;
       }
     }
 
@@ -98,6 +123,16 @@ class ChatApiRepository implements ChatRepository {
     }
 
     await flush();
+  }
+
+  @override
+  Future<void> confirmMemoryProposal(String proposalId) {
+    return _client.dio.post('/profile/memory/proposals/$proposalId/confirm');
+  }
+
+  @override
+  Future<void> dismissMemoryProposal(String proposalId) {
+    return _client.dio.post('/profile/memory/proposals/$proposalId/dismiss');
   }
 }
 

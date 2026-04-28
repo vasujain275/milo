@@ -101,3 +101,42 @@ func (h *Handler) DeleteMemoryFact(w http.ResponseWriter, r *http.Request) {
 	}
 	utils.WriteJSON(w, http.StatusOK, utils.Response{Success: true})
 }
+
+func (h *Handler) ConfirmMemoryProposal(w http.ResponseWriter, r *http.Request) {
+	userID, ok := auth.GetUserID(r.Context())
+	if !ok {
+		utils.WriteError(w, http.StatusUnauthorized, "unauthorized")
+		return
+	}
+	proposalID, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		utils.WriteError(w, http.StatusBadRequest, "invalid proposal id")
+		return
+	}
+	fact, err := h.service.ConfirmMemoryProposal(r.Context(), userID, proposalID)
+	if err != nil {
+		slog.ErrorContext(r.Context(), "ConfirmMemoryProposal failed", "error", err)
+		utils.WriteError(w, http.StatusInternalServerError, "Failed to confirm memory proposal")
+		return
+	}
+	utils.WriteJSON(w, http.StatusOK, utils.Response{Success: true, Data: mapMemoryFact(fact)})
+}
+
+func (h *Handler) DismissMemoryProposal(w http.ResponseWriter, r *http.Request) {
+	userID, ok := auth.GetUserID(r.Context())
+	if !ok {
+		utils.WriteError(w, http.StatusUnauthorized, "unauthorized")
+		return
+	}
+	proposalID, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		utils.WriteError(w, http.StatusBadRequest, "invalid proposal id")
+		return
+	}
+	if err := h.service.DismissMemoryProposal(r.Context(), userID, proposalID); err != nil {
+		slog.ErrorContext(r.Context(), "DismissMemoryProposal failed", "error", err)
+		utils.WriteError(w, http.StatusInternalServerError, "Failed to dismiss memory proposal")
+		return
+	}
+	utils.WriteJSON(w, http.StatusOK, utils.Response{Success: true})
+}

@@ -187,6 +187,8 @@ func (a *API) setupRouter() {
 			r.Get("/profile/memory", a.profileHandler.GetMemory)
 			r.Patch("/profile/memory/facts/{id}", a.profileHandler.UpdateMemoryFact)
 			r.Delete("/profile/memory/facts/{id}", a.profileHandler.DeleteMemoryFact)
+			r.Post("/profile/memory/proposals/{id}/confirm", a.profileHandler.ConfirmMemoryProposal)
+			r.Post("/profile/memory/proposals/{id}/dismiss", a.profileHandler.DismissMemoryProposal)
 		})
 
 		// Discover routes

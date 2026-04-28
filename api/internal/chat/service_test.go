@@ -90,6 +90,7 @@ func TestNewServiceWithRegistryAttachesRegistry(t *testing.T) {
 
 type fakeSessionMemory struct {
 	state          memory.SessionState
+	memoryContext  memory.RetrievalResult
 	upserts        []memory.SessionStateInput
 	compactCalls   int
 	compactQuery   string
@@ -119,7 +120,7 @@ func (f *fakeSessionMemory) CompactSessionStateForConversation(_ context.Context
 }
 
 func (f *fakeSessionMemory) GetMemoryContext(_ context.Context, _ uuid.UUID, _ string, _ int) (memory.RetrievalResult, error) {
-	return memory.RetrievalResult{}, nil
+	return f.memoryContext, nil
 }
 
 func TestStreamDelegatesToRuntimeForNonRecommendationPrompt(t *testing.T) {
@@ -237,6 +238,59 @@ func TestStreamRecommendationPromptShortCircuitsRuntime(t *testing.T) {
 	}
 	if len(events) == 0 || events[0].Type != "delta" {
 		t.Fatalf("events[0] = %+v, want recommendation intro", events)
+	}
+}
+
+func TestStreamEmitsMemoryProposalCardFromToolResultYAML(t *testing.T) {
+	proposalID := uuid.New()
+	runtime := &fakeRuntime{
+		stream: func(_ context.Context, _ agent.Request, emit func(agent.Event) error) error {
+			output := "id: " + proposalID.String() + "\nstatus: pending\nfact:\n  category: anime_taste\n  sensitivity: private\n  source_type: inferred\n  confidence: 0.8\n  importance: 0.6\n  normalized_value: Gintama\n  evidence_quote: you mentioned Gintama\nreasoning: because it matches your taste\nsource_ids:\n  - msg-1\n"
+			if err := emit(agent.Event{Type: "tool_result", ToolResult: &agent.ToolResult{Name: "propose_inferred_memory", Output: output}}); err != nil {
+				return err
+			}
+			return emit(agent.Event{Type: "done"})
+		},
+	}
+	svc := &Service{runtime: runtime}
+
+	var events []StreamEvent
+	if err := svc.Stream(context.Background(), StreamRequest{Message: "Tell me something"}, func(event StreamEvent) error {
+		events = append(events, event)
+		return nil
+	}); err != nil {
+		t.Fatalf("Stream() error = %v", err)
+	}
+	if got := len(events); got != 3 {
+		t.Fatalf("len(events) = %d, want 3", got)
+	}
+	if events[1].Type != "memory_proposal_card" || events[1].MemoryProposalCard == nil {
+		t.Fatalf("events[1] = %+v, want memory proposal card", events[1])
+	}
+	card := events[1].MemoryProposalCard
+	if card.ProposalID != proposalID.String() || card.Status != "pending" {
+		t.Fatalf("card identifiers/status = %+v", card)
+	}
+	if card.Category != "anime_taste" || card.Sensitivity != "private" || card.DisplayText != "Gintama" {
+		t.Fatalf("card content = %+v", card)
+	}
+	if card.EvidenceQuote != "you mentioned Gintama" {
+		t.Fatalf("card evidence = %+v", card)
+	}
+}
+
+func TestBuildPromptContextAddsEarlierChatLookup(t *testing.T) {
+	userID := uuid.New()
+	conversationID := uuid.New()
+	session := &fakeSessionMemory{state: memory.SessionState{RawTurnWindow: []memory.SessionTurn{{Role: "user", Content: "I liked Gintama"}, {Role: "assistant", Content: "Noted"}}}}
+	svc := &Service{sessionMemory: session}
+	ctx := auth.WithUserID(context.Background(), userID)
+	contextText := svc.buildPromptContext(ctx, conversationID, "What did I say earlier in this chat?")
+	if !strings.Contains(contextText, "earlier_chat_lookup:") {
+		t.Fatalf("prompt context missing earlier chat lookup: %q", contextText)
+	}
+	if !strings.Contains(contextText, "I liked Gintama") {
+		t.Fatalf("prompt context missing recent turn content: %q", contextText)
 	}
 }
 

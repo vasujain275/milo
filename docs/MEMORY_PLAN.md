@@ -647,13 +647,13 @@ Validation commands:
 - API integration tests
 - Flutter widget/integration tests for profile memory cards
 
-### Slice 8 — Chat integration
+### Slice 8 — Chat integration completed
 
 Scope:
 
-- surface memory cards in chat
-- use session state + summaries in prompt assembly
-- support targeted "earlier in this chat" lookup
+- memory proposal cards stream in chat for inferred proposals
+- chat uses session state + summaries in prompt assembly
+- targeted "earlier in this chat" lookup uses only bounded session state
 
 Acceptance criteria:
 

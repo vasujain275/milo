@@ -136,6 +136,9 @@ class _MessageView extends StatelessWidget {
         if (content is ChatRecommendationContent) {
           return RecommendationCard(content: content);
         }
+        if (content is ChatMemoryProposalContent) {
+          return MemoryProposalCard(content: content);
+        }
         if (content is ChatGraphSnippetContent) {
           return GraphSnippet(snippet: content.snippet);
         }
