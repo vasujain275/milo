@@ -71,9 +71,16 @@ type Card struct {
 	AvailableActions []string `json:"available_actions"`
 }
 
+type Preference struct {
+	Type            string
+	Value           string
+	Confidence      float32
+	ObservationCount int32
+}
+
 type Input struct {
 	User          postgres.User
-	Preferences   []postgres.UserPreference
+	Preferences   []Preference
 	WatchHistory  []postgres.WatchHistory
 	Watchlist     []postgres.Watchlist
 	Blocked       []postgres.BlockedTitle
@@ -103,7 +110,7 @@ type rankedSignal struct {
 
 type UserState struct {
 	User          postgres.User
-	Preferences   []postgres.UserPreference
+	Preferences   []Preference
 	WatchHistory  []postgres.WatchHistory
 	Watchlist     []postgres.Watchlist
 	Blocked       []postgres.BlockedTitle
@@ -201,10 +208,10 @@ func BuildSections(state *UserState) []Section {
 	return sections
 }
 
-func BuildPreferenceWeights(preferences []postgres.UserPreference) map[string]float64 {
+func BuildPreferenceWeights(preferences []Preference) map[string]float64 {
 	weights := map[string]float64{}
 	for _, pref := range preferences {
-		key := SignalKey(pref.PreferenceType, pref.Value)
+		key := SignalKey(pref.Type, pref.Value)
 		weights[key] += preferenceSignalWeight*float64(pref.Confidence) + float64(pref.ObservationCount)*0.25
 	}
 	return weights

@@ -15,23 +15,33 @@ import (
 	"github.com/vasujain275/milo/internal/adapters/postgres"
 	"github.com/vasujain275/milo/internal/anilist"
 	"github.com/vasujain275/milo/internal/logging"
+	"github.com/vasujain275/milo/internal/memory"
 	"github.com/vasujain275/milo/internal/tmdb"
 )
+
+type MemoryRecorder interface {
+	RecordExplicitMemory(ctx context.Context, userID uuid.UUID, input memory.FactInput) (memory.Fact, error)
+}
 
 type Service struct {
 	db      *postgres.Queries
 	tmdb    tmdb.TMDBClient
 	anilist anilist.AniListClient
 	logger  *logging.Logger
+	memory  MemoryRecorder
 }
 
-func NewService(db *postgres.Queries, tmdbClient tmdb.TMDBClient, anilistClient anilist.AniListClient, logger *logging.Logger) *Service {
-	return &Service{
+func NewService(db *postgres.Queries, tmdbClient tmdb.TMDBClient, anilistClient anilist.AniListClient, logger *logging.Logger, memoryRecorder ...MemoryRecorder) *Service {
+	svc := &Service{
 		db:      db,
 		tmdb:    tmdbClient,
 		anilist: anilistClient,
 		logger:  logger,
 	}
+	if len(memoryRecorder) > 0 {
+		svc.memory = memoryRecorder[0]
+	}
+	return svc
 }
 
 func (s *Service) GetQuestions() []QuizQuestion {
@@ -109,28 +119,43 @@ func (s *Service) SubmitQuiz(ctx context.Context, userID uuid.UUID, req *SubmitQ
 }
 
 func (s *Service) savePreferencesFromAnswers(ctx context.Context, userID uuid.UUID, answers []QuizAnswer) error {
+	if s.memory == nil {
+		return nil
+	}
 	for _, answer := range answers {
 		var prefType string
+		var category memory.Category
 		switch answer.QuestionID {
 		case "genres":
 			prefType = "genre"
+			category = memory.CategoryEntertainmentTaste
 		case "themes":
 			prefType = "theme"
+			category = memory.CategoryEntertainmentTaste
 		case "pacing":
 			prefType = "pacing"
+			category = memory.CategoryEntertainmentTaste
 		case "welcome":
 			prefType = "mood"
+			category = memory.CategoryGlobalTaste
 		default:
 			continue // Skip movie_grid for now
 		}
 
 		for _, value := range answer.Values {
-			if err := s.db.UpsertPreference(ctx, postgres.UpsertPreferenceParams{
-				UserID:         uuidToPgtype(userID),
-				PreferenceType: prefType,
-				Value:          value,
-				Confidence:     0.8, // High confidence from explicit quiz answers
-				Source:         "explicit",
+			typedKey := prefType
+			normalizedValue := value
+			evidenceQuote := "onboarding answer: " + value
+			if _, err := s.memory.RecordExplicitMemory(ctx, userID, memory.FactInput{
+				Category:        category,
+				TypedKey:        &typedKey,
+				NormalizedValue: &normalizedValue,
+				Sensitivity:     memory.SensitivityNormal,
+				SourceType:      memory.SourceTypeExplicit,
+				SourceIDs:       []string{"onboarding:" + answer.QuestionID},
+				Confidence:      0.8,
+				Importance:      0.7,
+				EvidenceQuote:   &evidenceQuote,
 			}); err != nil {
 				return err
 			}

@@ -28,7 +28,7 @@ type fakeStore struct {
 	createActionResp  postgres.DiscoverAction
 
 	user          postgres.User
-	preferences   []postgres.UserPreference
+	memoryFacts   []postgres.MemoryFact
 	watchHistory  []postgres.WatchHistory
 	watchlist     []postgres.Watchlist
 	blocked       []postgres.BlockedTitle
@@ -57,8 +57,8 @@ func (f *fakeStore) CreateDiscoverAction(_ context.Context, arg postgres.CreateD
 	return resp, nil
 }
 
-func (f *fakeStore) GetPreferencesForUser(context.Context, pgtype.UUID) ([]postgres.UserPreference, error) {
-	return append([]postgres.UserPreference(nil), f.preferences...), nil
+func (f *fakeStore) ListMemoryFactsForUser(context.Context, pgtype.UUID) ([]postgres.MemoryFact, error) {
+	return append([]postgres.MemoryFact(nil), f.memoryFacts...), nil
 }
 
 func (f *fakeStore) GetUnifiedTitleByID(_ context.Context, id pgtype.UUID) (postgres.UnifiedTitle, error) {
@@ -534,11 +534,11 @@ func seededStore(userID uuid.UUID, intent string, base time.Time) *seedStore {
 
 	store := &fakeStore{
 		user: postgres.User{ID: pgUUID(userID), ContentIntent: pgtype.Text{String: intent, Valid: true}},
-		preferences: []postgres.UserPreference{
-			{PreferenceType: "genre", Value: "sci-fi", Confidence: 0.95},
-			{PreferenceType: "genre", Value: "drama", Confidence: 0.9},
-			{PreferenceType: "theme", Value: "character_driven", Confidence: 0.85},
-			{PreferenceType: "theme", Value: "gentle", Confidence: 0.6},
+		memoryFacts: []postgres.MemoryFact{
+			seedMemoryFact(userID, "genre", "sci-fi", 0.95),
+			seedMemoryFact(userID, "genre", "drama", 0.9),
+			seedMemoryFact(userID, "theme", "character_driven", 0.85),
+			seedMemoryFact(userID, "theme", "gentle", 0.6),
 		},
 		watchHistory: []postgres.WatchHistory{{UnifiedTitleID: pgUUID(watchedID)}},
 		watchlist:    []postgres.Watchlist{{UnifiedTitleID: pgUUID(watchlistID)}},
@@ -584,6 +584,24 @@ func shows(ids ...int) []tmdb.TVShow {
 		items = append(items, tmdb.TVShow{ID: id})
 	}
 	return items
+}
+
+func seedMemoryFact(userID uuid.UUID, typedKey, normalizedValue string, confidence float32) postgres.MemoryFact {
+	now := time.Now().UTC()
+	return postgres.MemoryFact{
+		UserID:           pgUUID(userID),
+		Category:         "entertainment_taste",
+		TypedKey:         pgtype.Text{String: typedKey, Valid: true},
+		NormalizedValue:  pgtype.Text{String: normalizedValue, Valid: true},
+		Sensitivity:      postgres.MemorySensitivityNormal,
+		SourceType:       postgres.MemorySourceTypeExplicit,
+		Confidence:       confidence,
+		Importance:       confidence,
+		FirstObservedAt:   pgTimestamptz(now),
+		LastReinforcedAt:  pgTimestamptz(now),
+		CreatedAt:         pgTimestamptz(now),
+		UpdatedAt:         pgTimestamptz(now),
+	}
 }
 
 func containsPrefix(items []string, prefix string) bool {

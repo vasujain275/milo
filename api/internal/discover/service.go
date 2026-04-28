@@ -72,11 +72,11 @@ var westernDefaultGenres = []string{"drama", "action", "thriller", "comedy"}
 
 type discoverStore interface {
 	CreateDiscoverAction(ctx context.Context, arg postgres.CreateDiscoverActionParams) (postgres.DiscoverAction, error)
-	GetPreferencesForUser(ctx context.Context, userID pgtype.UUID) ([]postgres.UserPreference, error)
 	GetUnifiedTitleByID(ctx context.Context, id pgtype.UUID) (postgres.UnifiedTitle, error)
 	GetUserByID(ctx context.Context, id pgtype.UUID) (postgres.User, error)
 	ListActiveHiddenDiscoverActions(ctx context.Context, userID pgtype.UUID) ([]postgres.DiscoverAction, error)
 	ListBlockedTitles(ctx context.Context, userID pgtype.UUID) ([]postgres.BlockedTitle, error)
+	ListMemoryFactsForUser(ctx context.Context, userID pgtype.UUID) ([]postgres.MemoryFact, error)
 	ListRecentDiscoverActions(ctx context.Context, arg postgres.ListRecentDiscoverActionsParams) ([]postgres.DiscoverAction, error)
 	ListRecentTitles(ctx context.Context, arg postgres.ListRecentTitlesParams) ([]postgres.UnifiedTitle, error)
 	ListWatchHistory(ctx context.Context, arg postgres.ListWatchHistoryParams) ([]postgres.WatchHistory, error)
@@ -154,7 +154,7 @@ type rankedSignal struct {
 
 type userState struct {
 	user          postgres.User
-	preferences   []postgres.UserPreference
+	preferences   []recommendation.Preference
 	watchHistory  []postgres.WatchHistory
 	watchlist     []postgres.Watchlist
 	blocked       []postgres.BlockedTitle
@@ -264,9 +264,10 @@ func (s *Service) loadUserState(ctx context.Context, userID uuid.UUID) (*userSta
 	if err != nil {
 		return nil, fmt.Errorf("get user: %w", err)
 	}
-	preferences, err := s.store.GetPreferencesForUser(ctx, pgUserID)
+	memoryFacts, err := s.store.ListMemoryFactsForUser(ctx, pgUserID)
 	if err != nil {
-		return nil, fmt.Errorf("get preferences: %w", err)
+		s.warn("discover memory facts unavailable", "error", err)
+		memoryFacts = nil
 	}
 	watchHistory, err := s.store.ListWatchHistory(ctx, postgres.ListWatchHistoryParams{UserID: pgUserID, Limit: watchHistoryLimit, Offset: 0})
 	if err != nil {
@@ -310,7 +311,7 @@ func (s *Service) loadUserState(ctx context.Context, userID uuid.UUID) (*userSta
 
 	state := &userState{
 		user:          user,
-		preferences:   preferences,
+		preferences:   memoryFactsToPreferences(memoryFacts),
 		watchHistory:  watchHistory,
 		watchlist:     watchlist,
 		blocked:       blocked,
@@ -367,7 +368,7 @@ func (s *Service) buildExcludedSet(state *userState) {
 	}
 }
 
-func (s *Service) buildPreferenceWeights(preferences []postgres.UserPreference) map[string]float64 {
+func (s *Service) buildPreferenceWeights(preferences []recommendation.Preference) map[string]float64 {
 	return recommendation.BuildPreferenceWeights(preferences)
 }
 
@@ -508,6 +509,60 @@ func toRecommendationInput(state *userState) recommendation.Input {
 		RecentActions: state.recentActions,
 		LocalTitles:   state.localTitles,
 	}
+}
+
+func memoryFactsToPreferences(facts []postgres.MemoryFact) []recommendation.Preference {
+	if len(facts) == 0 {
+		return nil
+	}
+	preferences := make([]recommendation.Preference, 0, len(facts))
+	for _, fact := range facts {
+		pref, ok := memoryFactToPreference(fact)
+		if !ok {
+			continue
+		}
+		preferences = append(preferences, pref)
+	}
+	return preferences
+}
+
+func memoryFactToPreference(fact postgres.MemoryFact) (recommendation.Preference, bool) {
+	typedKey := strings.TrimSpace(fact.TypedKey.String)
+	if !fact.TypedKey.Valid {
+		typedKey = ""
+	}
+	normalizedValue := strings.TrimSpace(fact.NormalizedValue.String)
+	if !fact.NormalizedValue.Valid {
+		normalizedValue = ""
+	}
+	if typedKey == "" || normalizedValue == "" {
+		return recommendation.Preference{}, false
+	}
+	prefType := preferenceTypeFromTypedKey(typedKey)
+	if prefType == "" {
+		return recommendation.Preference{}, false
+	}
+	return recommendation.Preference{
+		Type:            prefType,
+		Value:           normalizedValue,
+		Confidence:      fact.Confidence,
+		ObservationCount: 1,
+	}, true
+}
+
+func preferenceTypeFromTypedKey(typedKey string) string {
+	key := strings.ToLower(strings.TrimSpace(typedKey))
+	if key == "" {
+		return ""
+	}
+	if idx := strings.LastIndex(key, "."); idx >= 0 && idx < len(key)-1 {
+		suffix := key[idx+1:]
+		switch suffix {
+		case "genre", "theme", "pacing", "mood":
+			return suffix
+		}
+	}
+	return key
 }
 
 func toRecommendationCandidateScores(items []candidateScore) []recommendation.CandidateScore {
@@ -713,10 +768,10 @@ func (s *Service) westernRefreshCandidates(ctx context.Context, state *userState
 	return result
 }
 
-func preferredRefreshGenres(preferences []postgres.UserPreference) []string {
+func preferredRefreshGenres(preferences []recommendation.Preference) []string {
 	weights := map[string]float64{}
 	for _, pref := range preferences {
-		if pref.PreferenceType != "genre" {
+		if pref.Type != "genre" {
 			continue
 		}
 		key := strings.ToLower(strings.TrimSpace(pref.Value))

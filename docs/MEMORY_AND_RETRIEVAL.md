@@ -30,7 +30,7 @@ Related docs:
 - no automatic raw transcript mining
 - no global raw transcript semantic retrieval
 - memory summaries are compact, persisted summaries, not full transcript recall
-- current implementation may still use `user_preferences`; target canonical memory is a `memory_facts`-centered schema, not legacy-compatible
+- runtime memory now uses `memory_facts` as canonical taste memory; `user_preferences` may still exist physically until schema cleanup
 
 ---
 

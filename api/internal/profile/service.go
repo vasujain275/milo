@@ -40,11 +40,6 @@ func (s *Service) GetProfile(ctx context.Context, userID uuid.UUID) (*ProfileRes
 		return nil, err
 	}
 
-	prefs, err := s.db.GetPreferencesForUser(ctx, uuidToPgtype(userID))
-	if err != nil {
-		return nil, err
-	}
-
 	connections, err := s.db.GetUserProviders(ctx, uuidToPgtype(userID))
 	if err != nil {
 		return nil, err
@@ -61,18 +56,23 @@ func (s *Service) GetProfile(ctx context.Context, userID uuid.UUID) (*ProfileRes
 		stats["watching"] = watching
 	}
 
+	tasteMemory := TasteMemory{Categories: map[string][]TasteMemoryItem{}}
+	if s.memory != nil {
+		if facts, err := s.memory.ListMemoryFacts(ctx, userID, memory.FactListFilter{Categories: []memory.Category{memory.CategoryEntertainmentTaste, memory.CategoryGlobalTaste}}); err == nil {
+			tasteMemory = buildTasteMemoryFromFacts(facts)
+		}
+	}
+
 	resp := &ProfileResponse{
 		User:        mapUser(user),
-		TasteMemory: buildTasteMemory(prefs),
+		TasteMemory: tasteMemory,
 		Providers:   normalizeProviders(connections),
 		WatchStats:  stats,
 	}
 	if s.memory != nil {
-		memoryProfile, err := s.GetMemoryProfile(ctx, userID)
-		if err != nil {
-			return nil, err
+		if memoryProfile, err := s.GetMemoryProfile(ctx, userID); err == nil {
+			resp.Memory = memoryProfile
 		}
-		resp.Memory = memoryProfile
 	}
 	return resp, nil
 }
@@ -129,18 +129,27 @@ func mapUser(user postgres.User) UserProfile {
 	return UserProfile{ID: uuid.UUID(user.ID.Bytes).String(), Email: user.Email, Name: user.Name, Nickname: nick, DisplayName: display, PictureURL: picture, ContentIntent: intent, OnboardingCompletedAt: completedAt}
 }
 
-func buildTasteMemory(prefs []postgres.UserPreference) TasteMemory {
+func buildTasteMemoryFromFacts(facts []memory.Fact) TasteMemory {
 	byType := map[string]map[string]TasteMemoryItem{}
-	for _, p := range prefs {
-		if _, ok := byType[p.PreferenceType]; !ok {
-			byType[p.PreferenceType] = map[string]TasteMemoryItem{}
+	for _, fact := range facts {
+		typeKey := ""
+		if fact.TypedKey != nil {
+			typeKey = *fact.TypedKey
 		}
-		item := byType[p.PreferenceType][p.Value]
-		item.Type = p.PreferenceType
-		item.Value = p.Value
-		item.Count = int(p.ObservationCount)
-		item.Score = p.Confidence
-		byType[p.PreferenceType][p.Value] = item
+		if typeKey == "" || fact.NormalizedValue == nil {
+			continue
+		}
+		if _, ok := byType[typeKey]; !ok {
+			byType[typeKey] = map[string]TasteMemoryItem{}
+		}
+		item := byType[typeKey][*fact.NormalizedValue]
+		item.Type = typeKey
+		item.Value = *fact.NormalizedValue
+		item.Count++
+		if fact.Confidence > item.Score {
+			item.Score = fact.Confidence
+		}
+		byType[typeKey][*fact.NormalizedValue] = item
 	}
 	resp := TasteMemory{Categories: map[string][]TasteMemoryItem{}}
 	for typ, items := range byType {

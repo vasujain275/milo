@@ -348,7 +348,7 @@ Repo-level consequences:
 - structured handoff + prompt from Discover, Title, and Library into chat
 - single primary thread
 - quality-first latency stance
-- current taste-memory baseline is `user_preferences`; target canonical memory will move to dedicated memory tables centered on `memory_facts`, with no legacy compatibility layer expected
+- taste-memory runtime uses dedicated memory tables centered on `memory_facts`; `user_preferences` may remain only as a physical/dead schema artifact until cleanup migration
 
 These are target decisions, not code-complete implementation claims.
 

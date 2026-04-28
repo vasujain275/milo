@@ -53,7 +53,7 @@ Design choices that matter in code:
 | Domain | Tables |
 |---|---|
 | Auth | `users`, `sessions`, `refresh_tokens`, `provider_tokens`, `oauth_states` |
-| Core | `conversations`, `messages`, `unified_titles`, `title_provider_ids`, `watch_history`, `user_preferences` (current baseline only), `taste_quiz_responses`, `provider_api_cache`, `title_metadata_cache` |
+| Core | `conversations`, `messages`, `unified_titles`, `title_provider_ids`, `watch_history`, `memory_facts`, `memory_summaries`, `memory_embeddings`, `memory_events`, `chat_session_states`, `memory_proposals`, `taste_quiz_responses`, `provider_api_cache`, `title_metadata_cache` |
 | User Features | `feedback`, `discover_actions`, `blocked_titles`, `watchlist`, `notification_preferences` |
 
 Total tables: `26` (including the memory foundation tables added in `00004_memory_foundation.sql`)
@@ -73,7 +73,7 @@ users
 ├── conversations
 │   └── messages
 ├── watch_history ───────────────┐
-├── user_preferences (current baseline only) │
+├── memory_facts / memory_summaries      │
 ├── taste_quiz_responses         │
 ├── feedback                     │
 ├── discover_actions             │
@@ -289,7 +289,7 @@ Important design note:
 - Milo owns the canonical watch entry
 - providers are import sources, not independent rows
 
-### `user_preferences`
+### `user_preferences` legacy physical table
 
 Structured taste memory.
 
@@ -328,7 +328,7 @@ Important constraints:
 
 - unique `(user_id, question_id)`
 
-This is the raw capture layer. `user_preferences` is the normalized preference layer today only; it is not the long-term canonical target memory store.
+This is the raw capture layer. Runtime taste memory is now backed by `memory_facts`; `user_preferences` is not canonical and should be removed in a future schema cleanup migration.
 
 ### `provider_api_cache`
 

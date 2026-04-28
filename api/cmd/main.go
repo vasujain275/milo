@@ -175,6 +175,9 @@ func main() {
 	// Initialize provider cache service shared by TMDB and AniList
 	providerCache := providercache.NewService(providercache.NewGoRedisCache(redisClient), queries)
 
+	// Memory service used by chat/profile/onboarding surfaces
+	memoryService := memory.NewService(queries, dbPool, nil)
+
 	// Initialize TMDB client with caching
 	tmdbAPIKey := env.GetString("TMDB_API_KEY", "")
 	tmdbClient := tmdb.NewClient(tmdbAPIKey, logger)
@@ -318,11 +321,8 @@ func main() {
 	watchlistService := watchlist.NewService(queries, entitiesService)
 
 	// Onboarding service and handler
-	onboardingService := onboarding.NewService(queries, cachedTMDBClient, cachedAniListClient, logger)
+	onboardingService := onboarding.NewService(queries, cachedTMDBClient, cachedAniListClient, logger, memoryService)
 	onboardingHandler := onboarding.NewHandler(onboardingService, logger)
-
-	// Memory service used by chat/profile surfaces
-	memoryService := memory.NewService(queries, dbPool, nil)
 
 	profileService := profile.NewService(queries, memoryService)
 	profileHandler := profile.NewHandler(profileService)
