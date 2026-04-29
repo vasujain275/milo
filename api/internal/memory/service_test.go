@@ -281,31 +281,41 @@ func TestRecordExplicitMemoryCreatesFactAndEvent(t *testing.T) {
 	store := newFakeStore()
 	svc := &Service{store: store, generator: TemplateSummaryGenerator{}, now: func() time.Time { return time.Date(2026, 4, 1, 12, 0, 0, 0, time.UTC) }}
 
-	typedKey := "anime.genre"
-	normalizedValue := "sci-fi"
-	quote := "I like sci-fi anime"
-	fact, err := svc.RecordExplicitMemory(context.Background(), uuid.New(), FactInput{
-		Category:        CategoryAnimeTaste,
-		TypedKey:        &typedKey,
-		NormalizedValue: &normalizedValue,
-		Sensitivity:     SensitivityNormal,
-		SourceType:      SourceTypeExplicit,
-		SourceIDs:       []string{"msg-1"},
-		Confidence:      0.9,
-		Importance:      0.8,
-		EvidenceQuote:   &quote,
-	})
+	userID := uuid.New()
+	input := FactInput{
+		Category:    CategoryBroadPersonalContext,
+		Sensitivity: SensitivityPrivate,
+		SourceType:  SourceTypeExplicit,
+		SourceIDs:   []string{"msg-1"},
+		Confidence:  0.9,
+		Importance:  0.8,
+	}
+	fact, err := svc.RecordExplicitMemory(context.Background(), userID, input)
 	if err != nil {
 		t.Fatalf("RecordExplicitMemory error: %v", err)
 	}
 	if fact.ID == uuid.Nil {
 		t.Fatalf("expected fact id")
 	}
-	if len(store.events) != 1 {
-		t.Fatalf("events = %d, want 1", len(store.events))
+	if got := string(store.facts[fact.ID].DetailsJson); got != "{}" {
+		t.Fatalf("details_json = %q, want {}", got)
 	}
-	if store.events[0].EventType != EventTypeCreate {
-		t.Fatalf("event type = %s, want %s", store.events[0].EventType, EventTypeCreate)
+
+	fact2, err := svc.RecordExplicitMemory(context.Background(), userID, input)
+	if err != nil {
+		t.Fatalf("RecordExplicitMemory repeat error: %v", err)
+	}
+	if fact2.ID == uuid.Nil || fact2.ID != fact.ID {
+		t.Fatalf("repeat fact id = %s, want %s", fact2.ID, fact.ID)
+	}
+	if len(store.facts) != 1 {
+		t.Fatalf("facts = %d, want 1", len(store.facts))
+	}
+	if len(store.events) != 2 {
+		t.Fatalf("events = %d, want 2", len(store.events))
+	}
+	if store.events[0].EventType != EventTypeCreate || store.events[1].EventType != EventTypeReinforce {
+		t.Fatalf("event types = %s, %s; want create, reinforce", store.events[0].EventType, store.events[1].EventType)
 	}
 }
 

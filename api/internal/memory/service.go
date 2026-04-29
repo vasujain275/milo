@@ -162,7 +162,7 @@ func (s *Service) RecordExplicitMemory(ctx context.Context, userID uuid.UUID, in
 			Subject:          textPg(input.Subject),
 			Predicate:        textPg(input.Predicate),
 			Object:           textPg(input.Object),
-			DetailsJson:      cloneRaw(input.Details),
+			DetailsJson:      normalizedDetailsJSON(input.Details),
 			Sensitivity:      postgres.MemorySensitivity(input.Sensitivity),
 			SourceType:       postgres.MemorySourceType(input.SourceType),
 			SourceIds:        jsonBytes(input.SourceIDs),
@@ -244,7 +244,7 @@ func (s *Service) ConfirmProposal(ctx context.Context, userID uuid.UUID, proposa
 			Subject:          textPg(factInput.Subject),
 			Predicate:        textPg(factInput.Predicate),
 			Object:           textPg(factInput.Object),
-			DetailsJson:      cloneRaw(factInput.Details),
+			DetailsJson:      normalizedDetailsJSON(factInput.Details),
 			Sensitivity:      postgres.MemorySensitivity(factInput.Sensitivity),
 			SourceType:       postgres.MemorySourceType(factInput.SourceType),
 			SourceIds:        jsonBytes(factInput.SourceIDs),
@@ -612,7 +612,7 @@ func factsMatch(fact postgres.MemoryFact, input FactInput) bool {
 	if textValue(fact.TypedKey) != "" || textValue(fact.NormalizedValue) != "" {
 		return true
 	}
-	return textValue(fact.Subject) == textValueFromPtr(input.Subject) && textValue(fact.Predicate) == textValueFromPtr(input.Predicate) && textValue(fact.Object) == textValueFromPtr(input.Object) && string(fact.DetailsJson) == string(input.Details)
+	return textValue(fact.Subject) == textValueFromPtr(input.Subject) && textValue(fact.Predicate) == textValueFromPtr(input.Predicate) && textValue(fact.Object) == textValueFromPtr(input.Object) && string(normalizedDetailsJSON(fact.DetailsJson)) == string(normalizedDetailsJSON(input.Details))
 }
 
 func mergeFact(existing postgres.MemoryFact, input FactUpdate) (FactInput, error) {
@@ -897,6 +897,13 @@ func cloneRaw(raw []byte) json.RawMessage {
 		return nil
 	}
 	return append(json.RawMessage(nil), raw...)
+}
+
+func normalizedDetailsJSON(raw []byte) json.RawMessage {
+	if len(raw) == 0 {
+		return json.RawMessage(`{}`)
+	}
+	return cloneRaw(raw)
 }
 
 func fromPgText(v pgtype.Text) *string {
