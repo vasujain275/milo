@@ -250,10 +250,6 @@ func isRecommendationRequest(message string) bool {
 		"what should i watch",
 		"watch next",
 		"pick for me",
-		"anime",
-		"movie",
-		"show",
-		"series",
 	}
 	for _, phrase := range phrases {
 		if strings.Contains(lower, phrase) {

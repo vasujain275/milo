@@ -56,6 +56,10 @@ func TestIsRecommendationRequest(t *testing.T) {
 	}{
 		{name: "recommend", message: "Recommend something good", want: true},
 		{name: "watch next", message: "What should I watch next?", want: true},
+		{name: "generic movie mention", message: "movie", want: false},
+		{name: "generic show mention", message: "show", want: false},
+		{name: "generic anime mention", message: "anime", want: false},
+		{name: "generic series mention", message: "series", want: false},
 		{name: "plain chat", message: "Tell me about this title", want: false},
 	}
 
@@ -336,6 +340,60 @@ func TestStreamRecommendationPromptShortCircuitsRuntime(t *testing.T) {
 	}
 	if !foundShortCircuit {
 		t.Fatal("missing recommendation short-circuit log")
+	}
+}
+
+func TestStreamGenericMentionsUseRuntimePath(t *testing.T) {
+	tests := []struct {
+		name    string
+		message string
+	}{
+		{name: "movie", message: "movie"},
+		{name: "show", message: "show"},
+		{name: "anime", message: "anime"},
+		{name: "series", message: "series"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			runtime := &fakeRuntime{stream: func(_ context.Context, _ agent.Request, emit func(agent.Event) error) error {
+				if err := emit(agent.Event{Type: "delta", Text: "runtime"}); err != nil {
+					return err
+				}
+				return emit(agent.Event{Type: "done"})
+			}}
+			svc := &Service{
+				runtime: runtime,
+				feedProvider: stubFeedProvider{feed: &discover.FeedResponse{
+					FeedID: "feed-123",
+					Sections: []discover.Section{{
+						SectionID: "section-1",
+						Title:     "Top Picks",
+						Cards:     []discover.Card{{UnifiedTitleID: "1", TitleType: "movie", CanonicalName: "First"}},
+					}},
+				}},
+			}
+
+			var events []StreamEvent
+			if err := svc.Stream(context.Background(), StreamRequest{Message: tt.message}, func(event StreamEvent) error {
+				events = append(events, event)
+				return nil
+			}); err != nil {
+				t.Fatalf("Stream() error = %v", err)
+			}
+			if !runtime.called {
+				t.Fatal("runtime was not called")
+			}
+			if got := len(events); got != 2 {
+				t.Fatalf("len(events) = %d, want 2", got)
+			}
+			if events[0].Type != "delta" || events[0].Text != "runtime" {
+				t.Fatalf("events[0] = %+v, want runtime delta", events[0])
+			}
+			if events[1].Type != "done" {
+				t.Fatalf("events[1] = %+v, want done", events[1])
+			}
+		})
 	}
 }
 
