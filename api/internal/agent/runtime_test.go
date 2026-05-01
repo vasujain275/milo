@@ -71,7 +71,7 @@ func TestRuntimeStreamEmitsToolChunks(t *testing.T) {
 	}
 }
 
-func TestRuntimeStreamPropagatesStreamError(t *testing.T) {
+func TestRuntimeStreamFallsBackOnStreamError(t *testing.T) {
 	wantErr := errors.New("boom")
 	r := &Runtime{
 		model:  "gpt-5-mini",
@@ -89,11 +89,20 @@ func TestRuntimeStreamPropagatesStreamError(t *testing.T) {
 		events = append(events, event)
 		return nil
 	})
-	if !errors.Is(err, wantErr) {
-		t.Fatalf("Stream() error = %v, want %v", err, wantErr)
+	if err != nil {
+		t.Fatalf("Stream() error = %v, want nil", err)
 	}
-	if len(events) != 1 || events[0].Type != "delta" || events[0].Text != "partial" {
-		t.Fatalf("events = %+v, want emitted text before error", events)
+	if got := len(events); got != 3 {
+		t.Fatalf("len(events) = %d, want 3", got)
+	}
+	if events[0].Type != "delta" || events[0].Text != "partial" {
+		t.Fatalf("events[0] = %+v, want emitted text before fallback", events[0])
+	}
+	if events[1].Type != "delta" || events[1].Text != streamFailureFallbackText {
+		t.Fatalf("events[1] = %+v, want fallback delta", events[1])
+	}
+	if events[2].Type != "done" {
+		t.Fatalf("events[2].Type = %q, want done", events[2].Type)
 	}
 }
 

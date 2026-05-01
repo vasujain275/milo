@@ -15,6 +15,8 @@ import (
 
 const defaultSystemPrompt = "You are Milo, a concise movie and anime recommendation assistant. Answer directly and keep it short."
 
+const streamFailureFallbackText = "Sorry, I hit a provider streaming issue. Please try again."
+
 type streamHandle interface {
 	Stream() <-chan provider.StreamChunk
 	Err() error
@@ -60,6 +62,9 @@ func (r *Runtime) Stream(ctx context.Context, req Request, emit func(Event) erro
 			return goai.StreamText(ctx, model, opts...)
 		}
 	}
+
+	var fallbackMu sync.Mutex
+	var fallbackEmitted bool
 
 	start := pf.NewNode().
 		SetPrep(func(_ *pf.PfContext, params map[string]any) (any, error) {
@@ -115,6 +120,29 @@ func (r *Runtime) Stream(ctx context.Context, req Request, emit func(Event) erro
 					setErr(err)
 				}
 			}
+			emitFallback := func() error {
+				fallbackMu.Lock()
+				if fallbackEmitted {
+					fallbackMu.Unlock()
+					return nil
+				}
+				fallbackEmitted = true
+				fallbackMu.Unlock()
+
+				if err := emit(Event{Type: "delta", Text: streamFailureFallbackText}); err != nil {
+					return err
+				}
+				return emit(Event{Type: "done"})
+			}
+			handleStreamErr := func(err error) (any, error) {
+				if err == nil {
+					return nil, nil
+				}
+				if fallbackErr := emitFallback(); fallbackErr != nil {
+					return nil, fallbackErr
+				}
+				return nil, nil
+			}
 
 			stream, err := r.streamText(streamCtx, model,
 				append([]goai.Option{
@@ -133,7 +161,7 @@ func (r *Runtime) Stream(ctx context.Context, req Request, emit func(Event) erro
 				}, toolOpts...)...,
 			)
 			if err != nil {
-				return nil, err
+				return handleStreamErr(err)
 			}
 
 			for chunk := range stream.Stream() {
@@ -153,7 +181,7 @@ func (r *Runtime) Stream(ctx context.Context, req Request, emit func(Event) erro
 					send(Event{Type: "tool_result", ToolResult: &ToolResult{ID: chunk.ToolCallID, Name: chunk.ToolName}})
 				case provider.ChunkError:
 					if chunk.Error != nil {
-						setErr(chunk.Error)
+						return handleStreamErr(chunk.Error)
 					}
 				}
 			}
@@ -162,11 +190,17 @@ func (r *Runtime) Stream(ctx context.Context, req Request, emit func(Event) erro
 				return nil, err
 			}
 			if err := stream.Err(); err != nil {
-				return nil, err
+				return handleStreamErr(err)
 			}
 			return nil, nil
 		}).
 		SetPost(func(_ *pf.PfContext, _ map[string]any, _ any, _ any) (string, error) {
+			fallbackMu.Lock()
+			skippedDone := fallbackEmitted
+			fallbackMu.Unlock()
+			if skippedDone {
+				return pf.DefaultAction, nil
+			}
 			if err := emit(Event{Type: "done"}); err != nil {
 				return "", err
 			}
