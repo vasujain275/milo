@@ -23,9 +23,12 @@ func NewHandler(service *Service, logger *logging.Logger) *Handler {
 // StreamChat is the authenticated SSE endpoint for one-turn chat.
 // SSE contract:
 // - event: delta => {"type":"delta","text":"..."}
+// - event: tool_call => {"type":"tool_call","tool_call":{...}}
+// - event: tool_result => {"type":"tool_result","tool_result":{...}}
 // - event: recommendation_card => {"type":"recommendation_card","card":{...}}
-// - event: done  => {"type":"done"}
-// - event: error => {"type":"error","message":"..."}
+// - event: memory_proposal_card => {"type":"memory_proposal_card","memory_proposal_card":{...}}
+// - event: done => {"type":"done"} on success only
+// - event: error => {"type":"error","message":"..."} on failure only
 func (h *Handler) StreamChat(w http.ResponseWriter, r *http.Request) {
 	if _, ok := auth.GetUserID(r.Context()); !ok {
 		utils.WriteError(w, http.StatusUnauthorized, "Unauthorized")

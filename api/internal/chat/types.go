@@ -4,9 +4,12 @@ import "github.com/vasujain275/milo/internal/agent"
 
 // StreamEvent is the SSE payload contract for Milo chat.
 // event: delta => assistant text chunk
-// event: recommendation_card => structured recommendation card with nested card object
+// event: tool_call => tool invocation request
+// event: tool_result => tool invocation result
+// event: recommendation_card => structured recommendation card
+// event: memory_proposal_card => structured memory proposal card
 // event: done => stream finished normally
-// event: error => streaming failed
+// event: error => stream failed explicitly
 type StreamEvent struct {
 	Type               string              `json:"type"`
 	Text               string              `json:"text,omitempty"`

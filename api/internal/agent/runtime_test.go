@@ -79,7 +79,7 @@ func TestRuntimeStreamEmitsToolChunks(t *testing.T) {
 	}
 }
 
-func TestRuntimeStreamFallsBackOnStreamError(t *testing.T) {
+func TestRuntimeStreamReturnsErrorOnChunkError(t *testing.T) {
 	wantErr := errors.New("boom")
 	logger, observed := newObservedLogger()
 	r := &Runtime{
@@ -88,7 +88,65 @@ func TestRuntimeStreamFallsBackOnStreamError(t *testing.T) {
 		logger: logger,
 		streamText: func(context.Context, provider.LanguageModel, ...goai.Option) (streamHandle, error) {
 			return fakeStream{
-				chunks: []provider.StreamChunk{{Type: provider.ChunkText, Text: "partial"}, {Type: provider.ChunkError, Error: wantErr}},
+				chunks: []provider.StreamChunk{
+					{Type: provider.ChunkText, Text: "partial"},
+					{Type: provider.ChunkError, Error: wantErr},
+				},
+			}, nil
+		},
+	}
+
+	var events []Event
+	err := r.Stream(context.Background(), Request{Message: "Tell me something"}, func(event Event) error {
+		events = append(events, event)
+		return nil
+	})
+	if !errors.Is(err, wantErr) {
+		t.Fatalf("Stream() error = %v, want %v", err, wantErr)
+	}
+	var streamErr *StreamFailureError
+	if !errors.As(err, &streamErr) {
+		t.Fatalf("Stream() error = %T, want StreamFailureError", err)
+	}
+	if streamErr.Stage != "chunk_error" {
+		t.Fatalf("streamErr.Stage = %q, want chunk_error", streamErr.Stage)
+	}
+	if got := len(events); got != 1 {
+		t.Fatalf("len(events) = %d, want 1", got)
+	}
+	if events[0].Type != "delta" || events[0].Text != "partial" {
+		t.Fatalf("events[0] = %+v, want emitted text before failure", events[0])
+	}
+	entries := observed.All()
+	foundStage := false
+	for _, entry := range entries {
+		if entry.Message != "chat provider stream failed" {
+			continue
+		}
+		if entry.ContextMap()["stage"] != "chunk_error" {
+			t.Fatalf("stage = %v, want chunk_error", entry.ContextMap()["stage"])
+		}
+		if entry.ContextMap()["error"] != wantErr.Error() {
+			t.Fatalf("error = %v, want %v", entry.ContextMap()["error"], wantErr)
+		}
+		foundStage = true
+		break
+	}
+	if !foundStage {
+		t.Fatal("missing provider stream failure log")
+	}
+}
+
+func TestRuntimeStreamReturnsErrorOnStreamErr(t *testing.T) {
+	wantErr := errors.New("stream end failed")
+	logger, observed := newObservedLogger()
+	r := &Runtime{
+		model:  "gpt-5-mini",
+		apiKey: "test-key",
+		logger: logger,
+		streamText: func(context.Context, provider.LanguageModel, ...goai.Option) (streamHandle, error) {
+			return fakeStream{
+				chunks: []provider.StreamChunk{{Type: provider.ChunkText, Text: "partial"}},
 				err:    wantErr,
 			}, nil
 		},
@@ -99,53 +157,43 @@ func TestRuntimeStreamFallsBackOnStreamError(t *testing.T) {
 		events = append(events, event)
 		return nil
 	})
-	if err != nil {
-		t.Fatalf("Stream() error = %v, want nil", err)
+	if !errors.Is(err, wantErr) {
+		t.Fatalf("Stream() error = %v, want %v", err, wantErr)
 	}
-	if got := len(events); got != 3 {
-		t.Fatalf("len(events) = %d, want 3", got)
+	var streamErr *StreamFailureError
+	if !errors.As(err, &streamErr) {
+		t.Fatalf("Stream() error = %T, want StreamFailureError", err)
+	}
+	if streamErr.Stage != "stream_err" {
+		t.Fatalf("streamErr.Stage = %q, want stream_err", streamErr.Stage)
+	}
+	if got := len(events); got != 1 {
+		t.Fatalf("len(events) = %d, want 1", got)
 	}
 	if events[0].Type != "delta" || events[0].Text != "partial" {
-		t.Fatalf("events[0] = %+v, want emitted text before fallback", events[0])
-	}
-	if events[1].Type != "delta" || events[1].Text != streamFailureFallbackText {
-		t.Fatalf("events[1] = %+v, want fallback delta", events[1])
-	}
-	if events[2].Type != "done" {
-		t.Fatalf("events[2].Type = %q, want done", events[2].Type)
+		t.Fatalf("events[0] = %+v, want emitted text before failure", events[0])
 	}
 	entries := observed.All()
 	foundStage := false
-	foundFallback := false
 	for _, entry := range entries {
-		switch entry.Message {
-		case "chat provider stream failed":
-			if entry.ContextMap()["stage"] != "chunk_error" {
-				t.Fatalf("stage = %v, want chunk_error", entry.ContextMap()["stage"])
-			}
-			if entry.ContextMap()["error"] != wantErr.Error() {
-				t.Fatalf("error = %v, want %v", entry.ContextMap()["error"], wantErr)
-			}
-			foundStage = true
-		case "chat provider fallback emitted":
-			if entry.ContextMap()["reason"] != "chunk_error" {
-				t.Fatalf("reason = %v, want chunk_error", entry.ContextMap()["reason"])
-			}
-			if entry.ContextMap()["fallback_emitted"] != true {
-				t.Fatalf("fallback_emitted = %v, want true", entry.ContextMap()["fallback_emitted"])
-			}
-			foundFallback = true
+		if entry.Message != "chat provider stream failed" {
+			continue
 		}
+		if entry.ContextMap()["stage"] != "stream_err" {
+			t.Fatalf("stage = %v, want stream_err", entry.ContextMap()["stage"])
+		}
+		if entry.ContextMap()["error"] != wantErr.Error() {
+			t.Fatalf("error = %v, want %v", entry.ContextMap()["error"], wantErr)
+		}
+		foundStage = true
+		break
 	}
 	if !foundStage {
-		t.Fatal("missing provider stream failure log")
-	}
-	if !foundFallback {
-		t.Fatal("missing fallback emitted log")
+		t.Fatal("missing stream end failure log")
 	}
 }
 
-func TestRuntimeStreamLogsStreamCreationFailure(t *testing.T) {
+func TestRuntimeStreamReturnsErrorOnStreamCreationFailure(t *testing.T) {
 	wantErr := errors.New("create failed")
 	logger, observed := newObservedLogger()
 	r := &Runtime{
@@ -158,8 +206,15 @@ func TestRuntimeStreamLogsStreamCreationFailure(t *testing.T) {
 	}
 
 	err := r.Stream(context.Background(), Request{Message: "Tell me something"}, func(Event) error { return nil })
-	if err != nil {
-		t.Fatalf("Stream() error = %v, want nil", err)
+	if !errors.Is(err, wantErr) {
+		t.Fatalf("Stream() error = %v, want %v", err, wantErr)
+	}
+	var streamErr *StreamFailureError
+	if !errors.As(err, &streamErr) {
+		t.Fatalf("Stream() error = %T, want StreamFailureError", err)
+	}
+	if streamErr.Stage != "stream_create" {
+		t.Fatalf("streamErr.Stage = %q, want stream_create", streamErr.Stage)
 	}
 	entries := observed.All()
 	found := false

@@ -16,8 +16,6 @@ import (
 
 const defaultSystemPrompt = "You are Milo, a concise movie and anime recommendation assistant. Answer directly and keep it short."
 
-const streamFailureFallbackText = "Sorry, I hit a provider streaming issue. Please try again."
-
 type streamHandle interface {
 	Stream() <-chan provider.StreamChunk
 	Err() error
@@ -72,8 +70,13 @@ func (r *Runtime) Stream(ctx context.Context, req Request, emit func(Event) erro
 		}
 	}
 
-	var fallbackMu sync.Mutex
-	var fallbackEmitted bool
+	var failureMu sync.Mutex
+	var failureErr error
+	haveFailure := func() error {
+		failureMu.Lock()
+		defer failureMu.Unlock()
+		return failureErr
+	}
 
 	start := pf.NewNode().
 		SetPrep(func(_ *pf.PfContext, params map[string]any) (any, error) {
@@ -121,33 +124,31 @@ func (r *Runtime) Stream(ctx context.Context, req Request, emit func(Event) erro
 				defer mu.Unlock()
 				return emitErr
 			}
+			setFailure := func(err error) error {
+				if err == nil {
+					return nil
+				}
+				failureMu.Lock()
+				if failureErr == nil {
+					failureErr = err
+					cancel()
+				}
+				err = failureErr
+				failureMu.Unlock()
+				return err
+			}
+			haveFailure := func() error {
+				failureMu.Lock()
+				defer failureMu.Unlock()
+				return failureErr
+			}
 			send := func(event Event) {
-				if haveErr() != nil {
+				if haveErr() != nil || haveFailure() != nil {
 					return
 				}
 				if err := emit(event); err != nil {
 					setErr(err)
 				}
-			}
-			emitFallback := func(reason string) error {
-				fallbackMu.Lock()
-				if fallbackEmitted {
-					fallbackMu.Unlock()
-					return nil
-				}
-				fallbackEmitted = true
-				fallbackMu.Unlock()
-
-				if err := emit(Event{Type: "delta", Text: streamFailureFallbackText}); err != nil {
-					return err
-				}
-				if err := emit(Event{Type: "done"}); err != nil {
-					return err
-				}
-				if r.logger != nil {
-					r.logger.Warn("chat provider fallback emitted", "reason", reason, "fallback_emitted", true)
-				}
-				return nil
 			}
 			handleStreamErr := func(stage string, err error) (any, error) {
 				if err == nil {
@@ -156,10 +157,7 @@ func (r *Runtime) Stream(ctx context.Context, req Request, emit func(Event) erro
 				if r.logger != nil {
 					r.logger.Warn("chat provider stream failed", "stage", stage, "error", err)
 				}
-				if fallbackErr := emitFallback(stage); fallbackErr != nil {
-					return nil, fallbackErr
-				}
-				return nil, nil
+				return nil, setFailure(&StreamFailureError{Stage: stage, Err: err})
 			}
 
 			stream, err := r.streamText(streamCtx, model,
@@ -213,10 +211,7 @@ func (r *Runtime) Stream(ctx context.Context, req Request, emit func(Event) erro
 			return nil, nil
 		}).
 		SetPost(func(_ *pf.PfContext, _ map[string]any, _ any, _ any) (string, error) {
-			fallbackMu.Lock()
-			skippedDone := fallbackEmitted
-			fallbackMu.Unlock()
-			if skippedDone {
+			if haveFailure() != nil {
 				return pf.DefaultAction, nil
 			}
 			if err := emit(Event{Type: "done"}); err != nil {

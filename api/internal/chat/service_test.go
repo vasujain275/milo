@@ -394,9 +394,18 @@ func TestBuildPromptContextAddsEarlierChatLookup(t *testing.T) {
 
 func TestStreamRuntimeErrorPropagates(t *testing.T) {
 	wantErr := errors.New("boom")
-	svc := &Service{runtime: &fakeRuntime{err: wantErr}}
-	if err := svc.Stream(context.Background(), StreamRequest{Message: "Tell me about this title"}, func(StreamEvent) error { return nil }); !errors.Is(err, wantErr) {
+	runtimeErr := &agent.StreamFailureError{Stage: "stream_err", Err: wantErr}
+	svc := &Service{runtime: &fakeRuntime{err: runtimeErr}}
+	err := svc.Stream(context.Background(), StreamRequest{Message: "Tell me about this title"}, func(StreamEvent) error { return nil })
+	if !errors.Is(err, wantErr) {
 		t.Fatalf("Stream() error = %v, want %v", err, wantErr)
+	}
+	var streamErr *agent.StreamFailureError
+	if !errors.As(err, &streamErr) {
+		t.Fatalf("Stream() error = %T, want StreamFailureError", err)
+	}
+	if streamErr.Stage != "stream_err" {
+		t.Fatalf("streamErr.Stage = %q, want stream_err", streamErr.Stage)
 	}
 }
 

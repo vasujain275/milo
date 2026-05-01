@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 )
 
 // Request is the runtime input for a one-turn Milo interaction.
@@ -12,12 +13,36 @@ type Request struct {
 }
 
 // Event is the runtime SSE payload contract.
+// Emitted types: delta, tool_call, tool_result, done.
 type Event struct {
 	Type       string      `json:"type"`
 	Text       string      `json:"text,omitempty"`
 	Message    string      `json:"message,omitempty"`
 	ToolCall   *ToolCall   `json:"tool_call,omitempty"`
 	ToolResult *ToolResult `json:"tool_result,omitempty"`
+}
+
+// StreamFailureError reports a provider/runtime streaming failure stage.
+type StreamFailureError struct {
+	Stage string
+	Err   error
+}
+
+func (e *StreamFailureError) Error() string {
+	if e == nil {
+		return ""
+	}
+	if e.Stage == "" {
+		return e.Err.Error()
+	}
+	return fmt.Sprintf("chat stream failed at %s: %v", e.Stage, e.Err)
+}
+
+func (e *StreamFailureError) Unwrap() error {
+	if e == nil {
+		return nil
+	}
+	return e.Err
 }
 
 // ToolCall captures an LLM-requested tool invocation.
