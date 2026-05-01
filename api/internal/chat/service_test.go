@@ -97,17 +97,19 @@ func TestNewServiceWithRegistryAttachesRegistry(t *testing.T) {
 }
 
 type fakeSessionMemory struct {
-	state          memory.SessionState
-	memoryContext  memory.RetrievalResult
-	upserts        []memory.SessionStateInput
-	compactCalls   int
-	compactQuery   string
-	conversationID uuid.UUID
+	state            memory.SessionState
+	stateErr         error
+	memoryContext    memory.RetrievalResult
+	memoryContextErr error
+	upserts          []memory.SessionStateInput
+	compactCalls     int
+	compactQuery     string
+	conversationID   uuid.UUID
 }
 
 func (f *fakeSessionMemory) GetSessionState(_ context.Context, _ uuid.UUID, conversationID uuid.UUID) (memory.SessionState, error) {
 	f.conversationID = conversationID
-	return f.state, nil
+	return f.state, f.stateErr
 }
 
 func (f *fakeSessionMemory) UpsertSessionState(_ context.Context, _ uuid.UUID, conversationID uuid.UUID, input memory.SessionStateInput) (memory.SessionState, error) {
@@ -128,7 +130,7 @@ func (f *fakeSessionMemory) CompactSessionStateForConversation(_ context.Context
 }
 
 func (f *fakeSessionMemory) GetMemoryContext(_ context.Context, _ uuid.UUID, _ string, _ int) (memory.RetrievalResult, error) {
-	return f.memoryContext, nil
+	return f.memoryContext, f.memoryContextErr
 }
 
 func newObservedLogger() (*logging.Logger, *observer.ObservedLogs) {
@@ -222,6 +224,49 @@ func TestStreamMapsToolEventsForNonRecommendationPrompt(t *testing.T) {
 	}
 	if events[1].ToolResult.ID != "call-1" || events[1].ToolResult.Name != "lookup_title" || events[1].ToolResult.Output != "found" {
 		t.Fatalf("events[1].ToolResult = %+v, want id/name/output copied", events[1].ToolResult)
+	}
+}
+
+func TestStreamRecordsToolResultRefsWithInvocationIdentity(t *testing.T) {
+	tests := []struct {
+		name           string
+		toolResultID   string
+		toolResultName string
+		wantID         string
+		wantLabel      string
+	}{
+		{name: "uses tool result id", toolResultID: "call-1", toolResultName: "lookup_title", wantID: "call-1", wantLabel: "lookup_title"},
+		{name: "falls back to tool name", toolResultName: "lookup_title", wantID: "lookup_title", wantLabel: "lookup_title"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			conversationID := uuid.New()
+			session := &fakeSessionMemory{state: memory.SessionState{RawTurnWindow: []memory.SessionTurn{}, PromptBudgetPct: 0.7}}
+			runtime := &fakeRuntime{stream: func(_ context.Context, _ agent.Request, emit func(agent.Event) error) error {
+				if err := emit(agent.Event{Type: "tool_result", ToolResult: &agent.ToolResult{ID: tt.toolResultID, Name: tt.toolResultName}}); err != nil {
+					return err
+				}
+				return emit(agent.Event{Type: "done"})
+			}}
+			svc := &Service{runtime: runtime, sessionMemory: session}
+			ctx := auth.WithUserID(context.Background(), uuid.New())
+
+			if err := svc.Stream(ctx, StreamRequest{Message: "Tell me something", ConversationID: conversationID.String()}, func(StreamEvent) error { return nil }); err != nil {
+				t.Fatalf("Stream() error = %v", err)
+			}
+			if len(session.upserts) == 0 {
+				t.Fatal("expected session upsert")
+			}
+			refs := session.upserts[len(session.upserts)-1].ToolResultRefs
+			if len(refs) == 0 {
+				t.Fatal("tool result refs were not recorded")
+			}
+			got := refs[len(refs)-1]
+			if got.ID != tt.wantID || got.Type != "tool_result" || got.Label != tt.wantLabel {
+				t.Fatalf("tool ref = %+v, want id=%q type=tool_result label=%q", got, tt.wantID, tt.wantLabel)
+			}
+		})
 	}
 }
 
@@ -447,6 +492,73 @@ func TestBuildPromptContextAddsEarlierChatLookup(t *testing.T) {
 	}
 	if !strings.Contains(contextText, "I liked Gintama") {
 		t.Fatalf("prompt context missing recent turn content: %q", contextText)
+	}
+}
+
+func TestBuildPromptContextLogsRetrievalFailuresSafely(t *testing.T) {
+	userID := uuid.New()
+	conversationID := uuid.New()
+	query := "What did I say earlier in this chat?"
+	state := memory.SessionState{RawTurnWindow: []memory.SessionTurn{{Role: "user", Content: "I liked Gintama"}, {Role: "assistant", Content: "Noted"}}}
+	tests := []struct {
+		name           string
+		stateErr       error
+		memoryErr      error
+		wantContext    string
+		wantLogMessage string
+	}{
+		{name: "session state retrieval failure", stateErr: errors.New("session lookup failed"), wantLogMessage: "failed to retrieve chat session context"},
+		{name: "memory context retrieval failure", memoryErr: errors.New("memory lookup failed"), wantContext: "earlier_chat_lookup:", wantLogMessage: "failed to retrieve chat memory context"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			logger, observed := newObservedLogger()
+			session := &fakeSessionMemory{state: state, stateErr: tt.stateErr, memoryContextErr: tt.memoryErr, memoryContext: memory.RetrievalResult{Summaries: []memory.RetrievedSummary{{Summary: memory.Summary{SummaryType: memory.SummaryTypeAnimeTaste, SummaryText: "anime taste"}}}}}
+			svc := &Service{sessionMemory: session, logger: logger}
+			ctx := auth.WithUserID(context.Background(), userID)
+			contextText := svc.buildPromptContext(ctx, conversationID, query)
+			if tt.wantContext != "" && !strings.Contains(contextText, tt.wantContext) {
+				t.Fatalf("prompt context = %q, want substring %q", contextText, tt.wantContext)
+			}
+			if strings.Contains(contextText, query) {
+				t.Fatalf("prompt context leaked query text: %q", contextText)
+			}
+			entries := observed.All()
+			found := false
+			for _, entry := range entries {
+				if entry.Message != tt.wantLogMessage {
+					continue
+				}
+				found = true
+				fields := entry.ContextMap()
+				if fields["user_id"] != userID.String() || fields["conversation_id"] != conversationID.String() {
+					t.Fatalf("log fields = %+v, want user and conversation ids", fields)
+				}
+				if got := fmt.Sprint(fields["query_length"]); got != fmt.Sprint(len(query)) {
+					t.Fatalf("query_length = %v, want %d", fields["query_length"], len(query))
+				}
+				if tt.stateErr != nil {
+					if fields["context_kind"] != "session_state" {
+						t.Fatalf("context_kind = %v, want session_state", fields["context_kind"])
+					}
+				}
+				if tt.memoryErr != nil {
+					if fields["context_kind"] != "memory_context" {
+						t.Fatalf("context_kind = %v, want memory_context", fields["context_kind"])
+					}
+				}
+				for key, value := range fields {
+					if strings.Contains(fmt.Sprint(value), query) {
+						t.Fatalf("log field %q leaked query text: %v", key, value)
+					}
+				}
+				break
+			}
+			if !found {
+				t.Fatalf("missing log message %q in %+v", tt.wantLogMessage, entries)
+			}
+		})
 	}
 }
 

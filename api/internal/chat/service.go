@@ -146,8 +146,8 @@ func (s *Service) Stream(ctx context.Context, req StreamRequest, emit func(Strea
 				s.logger.Warn("chat tool error", append(streamFields, "tool_name", event.ToolResult.Name, "tool_id", event.ToolResult.ID, "tool_step", event.ToolResult.Step, "error", event.ToolResult.Error)...)
 			}
 			if conversationID != uuid.Nil {
-				if err := s.recordSessionToolRef(ctx, conversationID, event.ToolResult.Name); err != nil && s.logger != nil {
-					s.logger.Warn("failed to record chat tool reference", append(streamFields, "tool_name", event.ToolResult.Name, "error", err)...)
+				if err := s.recordSessionToolRef(ctx, conversationID, event.ToolResult.ID, event.ToolResult.Name); err != nil && s.logger != nil {
+					s.logger.Warn("failed to record chat tool reference", append(streamFields, "tool_name", event.ToolResult.Name, "tool_id", event.ToolResult.ID, "error", err)...)
 				}
 			}
 		}
@@ -454,10 +454,21 @@ func (s *Service) recordSessionAssistantTurn(ctx context.Context, conversationID
 	})
 }
 
-func (s *Service) recordSessionToolRef(ctx context.Context, conversationID uuid.UUID, toolName string) error {
+func (s *Service) recordSessionToolRef(ctx context.Context, conversationID uuid.UUID, toolResultID, toolName string) error {
 	return s.updateSession(ctx, conversationID, func(state memory.SessionState) memory.SessionStateInput {
+		refID := strings.TrimSpace(toolResultID)
+		if refID == "" {
+			refID = strings.TrimSpace(toolName)
+		}
+		if refID == "" {
+			refID = "tool_result"
+		}
+		label := strings.TrimSpace(toolName)
+		if label == "" {
+			label = refID
+		}
 		refs := append([]memory.SessionRef(nil), state.ToolResultRefs...)
-		refs = append(refs, memory.SessionRef{ID: toolName, Type: "tool_result", Label: toolName})
+		refs = append(refs, memory.SessionRef{ID: refID, Type: "tool_result", Label: label})
 		return memory.SessionStateInput{
 			CurrentIntent:           state.CurrentIntent,
 			ActiveConstraints:       state.ActiveConstraints,
@@ -485,8 +496,14 @@ func (s *Service) buildPromptContext(ctx context.Context, conversationID uuid.UU
 	if !ok {
 		return ""
 	}
-	state, _ := s.sessionMemory.GetSessionState(ctx, userID, conversationID)
-	memoryContext, _ := s.sessionMemory.GetMemoryContext(ctx, userID, query, 12)
+	state, stateErr := s.sessionMemory.GetSessionState(ctx, userID, conversationID)
+	if stateErr != nil && s.logger != nil {
+		s.logger.Warn("failed to retrieve chat session context", "user_id", userID.String(), "conversation_id", conversationID.String(), "query_length", len(query), "context_kind", "session_state", "error", stateErr)
+	}
+	memoryContext, memoryErr := s.sessionMemory.GetMemoryContext(ctx, userID, query, 12)
+	if memoryErr != nil && s.logger != nil {
+		s.logger.Warn("failed to retrieve chat memory context", "user_id", userID.String(), "conversation_id", conversationID.String(), "query_length", len(query), "context_kind", "memory_context", "memory_limit", 12, "error", memoryErr)
+	}
 	var b strings.Builder
 	b.WriteString("milo_context:\n")
 	if state.LastResponseSummary != nil && strings.TrimSpace(*state.LastResponseSummary) != "" {
