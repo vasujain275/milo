@@ -64,6 +64,13 @@ func invokeToolCallbacks(t *testing.T, opts []goai.Option, start goai.ToolCallSt
 	}
 }
 
+func TestNewRuntimeDefaultsGeminiModel(t *testing.T) {
+	r := NewRuntime("", "test-key")
+	if r.model != "gemini-2.5-flash" {
+		t.Fatalf("NewRuntime() model = %q, want gemini-2.5-flash", r.model)
+	}
+}
+
 func TestRuntimeStreamEmitsToolChunks(t *testing.T) {
 	wantInput := json.RawMessage(`{"title":"Inception"}`)
 	r := &Runtime{
@@ -331,7 +338,7 @@ func TestRuntimeStreamReturnsErrorOnStreamCreationFailure(t *testing.T) {
 func TestRuntimeStreamMissingApiKeyError(t *testing.T) {
 	r := &Runtime{}
 	err := r.Stream(context.Background(), Request{Message: "Tell me something"}, func(Event) error { return nil })
-	if err == nil || err.Error() != "chat provider not configured: OPENAI_API_KEY is missing" {
+	if err == nil || err.Error() != "chat provider not configured: GOOGLE_GENERATIVE_AI_API_KEY or GEMINI_API_KEY is missing" {
 		t.Fatalf("Stream() error = %v, want missing api key error", err)
 	}
 }

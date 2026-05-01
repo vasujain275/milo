@@ -72,10 +72,22 @@ func TestIsRecommendationRequest(t *testing.T) {
 	}
 }
 
-func TestNewServiceCreatesRuntimeWhenAPIKeyExists(t *testing.T) {
+func TestNewServiceDefaultsGeminiModel(t *testing.T) {
+	oldFactory := runtimeFactory
+	defer func() { runtimeFactory = oldFactory }()
+
+	var gotModel string
+	runtimeFactory = func(model, apiKey string) runtimeStreamer {
+		gotModel = model
+		return &fakeRuntime{}
+	}
+
 	svc := NewService("", "secret")
 	if svc.runtime == nil {
 		t.Fatal("NewService() runtime = nil, want runtime when api key exists")
+	}
+	if gotModel != "gemini-2.5-flash" {
+		t.Fatalf("NewService() model = %q, want gemini-2.5-flash", gotModel)
 	}
 }
 
@@ -582,7 +594,7 @@ func TestStreamRuntimeErrorPropagates(t *testing.T) {
 func TestStreamMissingProviderErrorUnchanged(t *testing.T) {
 	svc := NewService("", "")
 	err := svc.Stream(context.Background(), StreamRequest{Message: "Tell me about this title"}, func(StreamEvent) error { return nil })
-	if err == nil || err.Error() != "chat provider not configured: OPENAI_API_KEY is missing" {
+	if err == nil || err.Error() != "chat provider not configured: GOOGLE_GENERATIVE_AI_API_KEY or GEMINI_API_KEY is missing" {
 		t.Fatalf("Stream() error = %v, want missing provider error", err)
 	}
 }

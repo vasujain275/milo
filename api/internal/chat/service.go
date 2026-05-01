@@ -62,7 +62,7 @@ func (s *Service) SetLogger(logger *logging.Logger) {
 
 func newService(model, apiKey string, registry *agent.Registry, feedProvider ...FeedProvider) *Service {
 	if model == "" {
-		model = "gpt-5-mini"
+		model = "gemini-2.5-flash"
 	}
 	var provider FeedProvider
 	if len(feedProvider) > 0 {
@@ -132,7 +132,7 @@ func (s *Service) Stream(ctx context.Context, req StreamRequest, emit func(Strea
 		if s.logger != nil {
 			s.logger.Warn("chat provider not configured", streamFields...)
 		}
-		return fmt.Errorf("chat provider not configured: OPENAI_API_KEY is missing")
+		return fmt.Errorf("chat provider not configured: GOOGLE_GENERATIVE_AI_API_KEY or GEMINI_API_KEY is missing")
 	}
 
 	promptContext := s.buildPromptContext(ctx, conversationID, message)

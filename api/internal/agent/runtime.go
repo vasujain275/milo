@@ -11,7 +11,7 @@ import (
 	"github.com/vasujain275/milo/internal/logging"
 	"github.com/zendev-sh/goai"
 	"github.com/zendev-sh/goai/provider"
-	"github.com/zendev-sh/goai/provider/openai"
+	"github.com/zendev-sh/goai/provider/google"
 )
 
 const defaultSystemPrompt = "You are Milo, a concise movie and anime recommendation assistant. Answer directly and keep it short."
@@ -87,7 +87,7 @@ type Runtime struct {
 
 func NewRuntime(model, apiKey string) *Runtime {
 	if strings.TrimSpace(model) == "" {
-		model = "gpt-5-mini"
+		model = "gemini-2.5-flash"
 	}
 	return &Runtime{
 		model:  model,
@@ -116,7 +116,7 @@ func (r *Runtime) Stream(ctx context.Context, req Request, emit func(Event) erro
 		if r.logger != nil {
 			r.logger.Warn("chat provider not configured")
 		}
-		return fmt.Errorf("chat provider not configured: OPENAI_API_KEY is missing")
+		return fmt.Errorf("chat provider not configured: GOOGLE_GENERATIVE_AI_API_KEY or GEMINI_API_KEY is missing")
 	}
 	if r.streamText == nil {
 		r.streamText = func(ctx context.Context, model provider.LanguageModel, opts ...goai.Option) (streamHandle, error) {
@@ -151,7 +151,7 @@ func (r *Runtime) Stream(ctx context.Context, req Request, emit func(Event) erro
 			streamCtx, cancel := context.WithCancel(ctx)
 			defer cancel()
 
-			model := openai.Chat(r.model, openai.WithAPIKey(r.apiKey))
+			model := google.Chat(r.model, google.WithAPIKey(r.apiKey))
 			toolOpts := make([]goai.Option, 0, 2)
 			if r.registry != nil {
 				tools := r.registry.Tools()
