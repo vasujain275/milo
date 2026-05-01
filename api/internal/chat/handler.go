@@ -5,16 +5,19 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/google/uuid"
 	"github.com/vasujain275/milo/internal/auth"
+	"github.com/vasujain275/milo/internal/logging"
 	"github.com/vasujain275/milo/internal/utils"
 )
 
 type Handler struct {
 	service *Service
+	logger  *logging.Logger
 }
 
-func NewHandler(service *Service) *Handler {
-	return &Handler{service: service}
+func NewHandler(service *Service, logger *logging.Logger) *Handler {
+	return &Handler{service: service, logger: logger}
 }
 
 // StreamChat is the authenticated SSE endpoint for one-turn chat.
@@ -45,6 +48,17 @@ func (h *Handler) StreamChat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	userID, hasUserID := auth.GetUserID(r.Context())
+	conversationID, hasConversationID := parseStreamConversationID(req.ConversationID)
+	messageLength := len(strings.TrimSpace(req.Message))
+	streamFields := []any{"message_length", messageLength}
+	if hasUserID {
+		streamFields = append(streamFields, "user_id", userID.String())
+	}
+	if hasConversationID {
+		streamFields = append(streamFields, "conversation_id", conversationID.String())
+	}
+
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("Connection", "keep-alive")
@@ -52,12 +66,33 @@ func (h *Handler) StreamChat(w http.ResponseWriter, r *http.Request) {
 	flusher.Flush()
 
 	emit := func(event StreamEvent) error {
-		return writeSSE(w, flusher, event.Type, event)
+		if err := writeSSE(w, flusher, event.Type, event); err != nil {
+			if h.logger != nil {
+				h.logger.Warn("chat SSE write failed", append(streamFields, "event_type", event.Type, "error", err)...)
+			}
+			return err
+		}
+		return nil
 	}
 
 	if err := h.service.Stream(r.Context(), req, emit); err != nil {
-		_ = writeSSE(w, flusher, "error", StreamEvent{Type: "error", Message: err.Error()})
+		if h.logger != nil {
+			h.logger.Warn("chat stream failed", append(streamFields, "error", err)...)
+		}
+		_ = emit(StreamEvent{Type: "error", Message: err.Error()})
 	}
+}
+
+func parseStreamConversationID(raw string) (uuid.UUID, bool) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return uuid.Nil, false
+	}
+	conversationID, err := uuid.Parse(trimmed)
+	if err != nil {
+		return uuid.Nil, false
+	}
+	return conversationID, true
 }
 
 func writeSSE(w http.ResponseWriter, flusher http.Flusher, event string, payload any) error {

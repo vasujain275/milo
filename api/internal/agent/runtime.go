@@ -8,6 +8,7 @@ import (
 	"sync"
 
 	pf "github.com/The-Pocket/PocketFlow-Go"
+	"github.com/vasujain275/milo/internal/logging"
 	"github.com/zendev-sh/goai"
 	"github.com/zendev-sh/goai/provider"
 	"github.com/zendev-sh/goai/provider/openai"
@@ -29,6 +30,7 @@ type Runtime struct {
 	apiKey     string
 	registry   *Registry
 	streamText streamTextFunc
+	logger     *logging.Logger
 }
 
 func NewRuntime(model, apiKey string) *Runtime {
@@ -48,6 +50,10 @@ func (r *Runtime) SetRegistry(registry *Registry) {
 	r.registry = registry
 }
 
+func (r *Runtime) SetLogger(logger *logging.Logger) {
+	r.logger = logger
+}
+
 func (r *Runtime) Stream(ctx context.Context, req Request, emit func(Event) error) error {
 	message := strings.TrimSpace(req.Message)
 	promptContext := strings.TrimSpace(req.Context)
@@ -55,6 +61,9 @@ func (r *Runtime) Stream(ctx context.Context, req Request, emit func(Event) erro
 		return fmt.Errorf("message is required")
 	}
 	if strings.TrimSpace(r.apiKey) == "" {
+		if r.logger != nil {
+			r.logger.Warn("chat provider not configured")
+		}
 		return fmt.Errorf("chat provider not configured: OPENAI_API_KEY is missing")
 	}
 	if r.streamText == nil {
@@ -120,7 +129,7 @@ func (r *Runtime) Stream(ctx context.Context, req Request, emit func(Event) erro
 					setErr(err)
 				}
 			}
-			emitFallback := func() error {
+			emitFallback := func(reason string) error {
 				fallbackMu.Lock()
 				if fallbackEmitted {
 					fallbackMu.Unlock()
@@ -132,13 +141,22 @@ func (r *Runtime) Stream(ctx context.Context, req Request, emit func(Event) erro
 				if err := emit(Event{Type: "delta", Text: streamFailureFallbackText}); err != nil {
 					return err
 				}
-				return emit(Event{Type: "done"})
+				if err := emit(Event{Type: "done"}); err != nil {
+					return err
+				}
+				if r.logger != nil {
+					r.logger.Warn("chat provider fallback emitted", "reason", reason, "fallback_emitted", true)
+				}
+				return nil
 			}
-			handleStreamErr := func(err error) (any, error) {
+			handleStreamErr := func(stage string, err error) (any, error) {
 				if err == nil {
 					return nil, nil
 				}
-				if fallbackErr := emitFallback(); fallbackErr != nil {
+				if r.logger != nil {
+					r.logger.Warn("chat provider stream failed", "stage", stage, "error", err)
+				}
+				if fallbackErr := emitFallback(stage); fallbackErr != nil {
 					return nil, fallbackErr
 				}
 				return nil, nil
@@ -161,7 +179,7 @@ func (r *Runtime) Stream(ctx context.Context, req Request, emit func(Event) erro
 				}, toolOpts...)...,
 			)
 			if err != nil {
-				return handleStreamErr(err)
+				return handleStreamErr("stream_create", err)
 			}
 
 			for chunk := range stream.Stream() {
@@ -181,7 +199,7 @@ func (r *Runtime) Stream(ctx context.Context, req Request, emit func(Event) erro
 					send(Event{Type: "tool_result", ToolResult: &ToolResult{ID: chunk.ToolCallID, Name: chunk.ToolName}})
 				case provider.ChunkError:
 					if chunk.Error != nil {
-						return handleStreamErr(chunk.Error)
+						return handleStreamErr("chunk_error", chunk.Error)
 					}
 				}
 			}
@@ -190,7 +208,7 @@ func (r *Runtime) Stream(ctx context.Context, req Request, emit func(Event) erro
 				return nil, err
 			}
 			if err := stream.Err(); err != nil {
-				return handleStreamErr(err)
+				return handleStreamErr("stream_err", err)
 			}
 			return nil, nil
 		}).

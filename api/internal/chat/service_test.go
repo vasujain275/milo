@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -11,7 +12,10 @@ import (
 	"github.com/vasujain275/milo/internal/agent"
 	"github.com/vasujain275/milo/internal/auth"
 	"github.com/vasujain275/milo/internal/discover"
+	"github.com/vasujain275/milo/internal/logging"
 	"github.com/vasujain275/milo/internal/memory"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zaptest/observer"
 )
 
 type stubFeedProvider struct {
@@ -123,6 +127,11 @@ func (f *fakeSessionMemory) GetMemoryContext(_ context.Context, _ uuid.UUID, _ s
 	return f.memoryContext, nil
 }
 
+func newObservedLogger() (*logging.Logger, *observer.ObservedLogs) {
+	core, observed := observer.New(zap.DebugLevel)
+	return &logging.Logger{SugaredLogger: zap.New(core).Sugar()}, observed
+}
+
 func TestStreamDelegatesToRuntimeForNonRecommendationPrompt(t *testing.T) {
 	runtime := &fakeRuntime{}
 	svc := &Service{runtime: runtime}
@@ -212,10 +221,74 @@ func TestStreamMapsToolEventsForNonRecommendationPrompt(t *testing.T) {
 	}
 }
 
+func TestStreamLogsLifecycleAndToolErrors(t *testing.T) {
+	logger, observed := newObservedLogger()
+	userID := uuid.New()
+	conversationID := uuid.New()
+	runtime := &fakeRuntime{
+		stream: func(_ context.Context, _ agent.Request, emit func(agent.Event) error) error {
+			if err := emit(agent.Event{Type: "tool_result", ToolResult: &agent.ToolResult{ID: "call-1", Name: "lookup_title", Step: 2, Error: "tool failed"}}); err != nil {
+				return err
+			}
+			return emit(agent.Event{Type: "done"})
+		},
+	}
+	svc := &Service{runtime: runtime, logger: logger}
+	ctx := auth.WithUserID(context.Background(), userID)
+	if err := svc.Stream(ctx, StreamRequest{Message: "Tell me about this title", ConversationID: conversationID.String()}, func(StreamEvent) error { return nil }); err != nil {
+		t.Fatalf("Stream() error = %v", err)
+	}
+	if !runtime.called {
+		t.Fatal("runtime was not called")
+	}
+	entries := observed.All()
+	if len(entries) < 3 {
+		t.Fatalf("logs = %d, want at least 3", len(entries))
+	}
+	if entries[0].Message != "chat stream started" {
+		t.Fatalf("entries[0].Message = %q, want chat stream started", entries[0].Message)
+	}
+	if got := fmt.Sprint(entries[0].ContextMap()["message_length"]); got != fmt.Sprint(len("Tell me about this title")) {
+		t.Fatalf("message_length = %v, want %d", got, len("Tell me about this title"))
+	}
+	foundPath := false
+	foundToolError := false
+	for _, entry := range entries {
+		switch entry.Message {
+		case "chat runtime path selected":
+			fields := entry.ContextMap()
+			if fields["runtime_path"] != "agent_runtime" {
+				t.Fatalf("runtime_path = %v, want agent_runtime", fields["runtime_path"])
+			}
+			if fields["recommendation_short_circuit_used"] != false {
+				t.Fatalf("recommendation_short_circuit_used = %v, want false", fields["recommendation_short_circuit_used"])
+			}
+			foundPath = true
+		case "chat tool error":
+			fields := entry.ContextMap()
+			if fields["tool_name"] != "lookup_title" || fields["tool_id"] != "call-1" {
+				t.Fatalf("tool log fields = %+v, want lookup_title/call-1", fields)
+			}
+			if fields["error"] != "tool failed" {
+				t.Fatalf("tool error = %v, want tool failed", fields["error"])
+			}
+			foundToolError = true
+		}
+	}
+	if !foundPath {
+		t.Fatal("missing runtime path log")
+	}
+	if !foundToolError {
+		t.Fatal("missing tool error log")
+	}
+}
+
 func TestStreamRecommendationPromptShortCircuitsRuntime(t *testing.T) {
 	runtime := &fakeRuntime{err: errors.New("should not be used")}
+	logger, observed := newObservedLogger()
 	svc := &Service{
 		runtime: runtime,
+		logger:  logger,
 		feedProvider: stubFeedProvider{feed: &discover.FeedResponse{
 			FeedID: "feed-123",
 			Sections: []discover.Section{{
@@ -238,6 +311,31 @@ func TestStreamRecommendationPromptShortCircuitsRuntime(t *testing.T) {
 	}
 	if len(events) == 0 || events[0].Type != "delta" {
 		t.Fatalf("events[0] = %+v, want recommendation intro", events)
+	}
+	entries := observed.All()
+	if len(entries) == 0 {
+		t.Fatal("expected recommendation short-circuit log")
+	}
+	if entries[0].Message != "chat stream started" {
+		t.Fatalf("first log = %q, want chat stream started", entries[0].Message)
+	}
+	foundShortCircuit := false
+	for _, entry := range entries {
+		if entry.Message != "chat recommendation short-circuit used" {
+			continue
+		}
+		foundShortCircuit = true
+		fields := entry.ContextMap()
+		if got := fields["runtime_path"]; got != "recommendation_short_circuit" {
+			t.Fatalf("runtime_path = %v, want recommendation_short_circuit", got)
+		}
+		if got := fields["recommendation_short_circuit_used"]; got != true {
+			t.Fatalf("recommendation_short_circuit_used = %v, want true", got)
+		}
+		break
+	}
+	if !foundShortCircuit {
+		t.Fatal("missing recommendation short-circuit log")
 	}
 }
 
@@ -330,7 +428,7 @@ func TestStreamRecommendationFeedEmitsCards(t *testing.T) {
 	}}}
 
 	var events []StreamEvent
-	ok, err := svc.streamRecommendationFeed(context.Background(), func(event StreamEvent) error {
+	ok, err := svc.streamRecommendationFeed(context.Background(), uuid.Nil, uuid.Nil, 0, func(event StreamEvent) error {
 		events = append(events, event)
 		return nil
 	})
@@ -372,12 +470,12 @@ func TestStreamRecommendationFeedEmitsCards(t *testing.T) {
 func TestStreamRecommendationFeedFallsBackWhenFeedMissing(t *testing.T) {
 	svc := &Service{feedProvider: stubFeedProvider{err: errors.New("boom")}}
 	var events []StreamEvent
-	ok, err := svc.streamRecommendationFeed(context.Background(), func(event StreamEvent) error {
+	ok, err := svc.streamRecommendationFeed(context.Background(), uuid.Nil, uuid.Nil, 12, func(event StreamEvent) error {
 		events = append(events, event)
 		return nil
 	})
-	if err != nil {
-		t.Fatalf("streamRecommendationFeed() error = %v", err)
+	if err == nil {
+		t.Fatal("streamRecommendationFeed() error = nil, want provider error")
 	}
 	if ok {
 		t.Fatalf("streamRecommendationFeed() = true, want false")

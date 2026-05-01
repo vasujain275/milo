@@ -10,6 +10,7 @@ import (
 	"github.com/vasujain275/milo/internal/agent"
 	"github.com/vasujain275/milo/internal/auth"
 	"github.com/vasujain275/milo/internal/discover"
+	"github.com/vasujain275/milo/internal/logging"
 	"github.com/vasujain275/milo/internal/memory"
 	"gopkg.in/yaml.v3"
 )
@@ -33,6 +34,7 @@ type Service struct {
 	feedProvider  FeedProvider
 	runtime       runtimeStreamer
 	sessionMemory SessionMemory
+	logger        *logging.Logger
 }
 
 var runtimeFactory = func(model, apiKey string) runtimeStreamer {
@@ -49,6 +51,13 @@ func NewServiceWithRegistry(model, apiKey string, registry *agent.Registry, feed
 
 func (s *Service) SetSessionMemory(sessionMemory SessionMemory) {
 	s.sessionMemory = sessionMemory
+}
+
+func (s *Service) SetLogger(logger *logging.Logger) {
+	s.logger = logger
+	if setter, ok := s.runtime.(interface{ SetLogger(*logging.Logger) }); ok {
+		setter.SetLogger(logger)
+	}
 }
 
 func newService(model, apiKey string, registry *agent.Registry, feedProvider ...FeedProvider) *Service {
@@ -79,22 +88,50 @@ func (s *Service) Stream(ctx context.Context, req StreamRequest, emit func(Strea
 	}
 
 	conversationID, _ := parseConversationID(req.ConversationID)
+	userID, hasUserID := auth.GetUserID(ctx)
+	messageLength := len(message)
+	streamFields := []any{"message_length", messageLength}
+	if hasUserID {
+		streamFields = append(streamFields, "user_id", userID.String())
+	}
 	if conversationID != uuid.Nil {
-		_ = s.recordSessionUserTurn(ctx, conversationID, message)
+		streamFields = append(streamFields, "conversation_id", conversationID.String())
+	}
+	if s.logger != nil {
+		s.logger.Info("chat stream started", streamFields...)
 	}
 
+	if conversationID != uuid.Nil {
+		if err := s.recordSessionUserTurn(ctx, conversationID, message); err != nil && s.logger != nil {
+			s.logger.Warn("failed to record chat user turn", append(streamFields, "error", err)...)
+		}
+	}
+
+	recommendationUsed := false
 	if isRecommendationRequest(message) && s.feedProvider != nil {
-		if ok, err := s.streamRecommendationFeed(ctx, emit); err != nil {
-			return err
+		if ok, err := s.streamRecommendationFeed(ctx, userID, conversationID, messageLength, emit); err != nil {
+			if s.logger != nil {
+				s.logger.Warn("chat recommendation short-circuit unavailable", append(streamFields, "error", err)...)
+			}
 		} else if ok {
+			recommendationUsed = true
 			if conversationID != uuid.Nil {
-				_ = s.compactSessionIfNeeded(ctx, conversationID, message, true)
+				if err := s.compactSessionIfNeeded(ctx, conversationID, message, true); err != nil && s.logger != nil {
+					s.logger.Warn("failed to compact chat session after recommendation short-circuit", append(streamFields, "error", err)...)
+				}
 			}
 			return nil
 		}
 	}
 
+	if s.logger != nil {
+		s.logger.Info("chat runtime path selected", append(streamFields, "runtime_path", "agent_runtime", "recommendation_short_circuit_used", recommendationUsed)...)
+	}
+
 	if s.runtime == nil {
+		if s.logger != nil {
+			s.logger.Warn("chat provider not configured", streamFields...)
+		}
 		return fmt.Errorf("chat provider not configured: OPENAI_API_KEY is missing")
 	}
 
@@ -104,8 +141,15 @@ func (s *Service) Stream(ctx context.Context, req StreamRequest, emit func(Strea
 		if event.Type == "delta" && event.Text != "" {
 			assistantText.WriteString(event.Text)
 		}
-		if event.Type == "tool_result" && conversationID != uuid.Nil && event.ToolResult != nil {
-			_ = s.recordSessionToolRef(ctx, conversationID, event.ToolResult.Name)
+		if event.Type == "tool_result" && event.ToolResult != nil {
+			if event.ToolResult.Error != "" && s.logger != nil {
+				s.logger.Warn("chat tool error", append(streamFields, "tool_name", event.ToolResult.Name, "tool_id", event.ToolResult.ID, "tool_step", event.ToolResult.Step, "error", event.ToolResult.Error)...)
+			}
+			if conversationID != uuid.Nil {
+				if err := s.recordSessionToolRef(ctx, conversationID, event.ToolResult.Name); err != nil && s.logger != nil {
+					s.logger.Warn("failed to record chat tool reference", append(streamFields, "tool_name", event.ToolResult.Name, "error", err)...)
+				}
+			}
 		}
 		if err := emit(StreamEvent{
 			Type:       event.Type,
@@ -124,7 +168,9 @@ func (s *Service) Stream(ctx context.Context, req StreamRequest, emit func(Strea
 			}
 		}
 		if event.Type == "done" && conversationID != uuid.Nil {
-			_ = s.recordSessionAssistantTurn(ctx, conversationID, assistantText.String(), message)
+			if err := s.recordSessionAssistantTurn(ctx, conversationID, assistantText.String(), message); err != nil && s.logger != nil {
+				s.logger.Warn("failed to record chat assistant turn", append(streamFields, "error", err)...)
+			}
 		}
 		return nil
 	})
@@ -132,20 +178,33 @@ func (s *Service) Stream(ctx context.Context, req StreamRequest, emit func(Strea
 		return err
 	}
 	if conversationID != uuid.Nil {
-		_ = s.compactSessionIfNeeded(ctx, conversationID, message, false)
+		if err := s.compactSessionIfNeeded(ctx, conversationID, message, false); err != nil && s.logger != nil {
+			s.logger.Warn("failed to compact chat session after runtime stream", append(streamFields, "error", err)...)
+		}
 	}
 	return nil
 }
 
-func (s *Service) streamRecommendationFeed(ctx context.Context, emit func(StreamEvent) error) (bool, error) {
+func (s *Service) streamRecommendationFeed(ctx context.Context, userID, conversationID uuid.UUID, messageLength int, emit func(StreamEvent) error) (bool, error) {
 	feed, err := s.feedProvider.GetFeed(ctx)
 	if err != nil || feed == nil {
-		return false, nil
+		return false, err
 	}
 
 	section, cards := firstRecommendationCards(feed)
 	if section == nil || len(cards) == 0 {
 		return false, nil
+	}
+
+	if s.logger != nil {
+		fields := []any{"message_length", messageLength, "runtime_path", "recommendation_short_circuit", "recommendation_short_circuit_used", true, "feed_id", feed.FeedID, "section_id", section.SectionID, "cards_emitted", len(cards)}
+		if userID != uuid.Nil {
+			fields = append(fields, "user_id", userID.String())
+		}
+		if conversationID != uuid.Nil {
+			fields = append(fields, "conversation_id", conversationID.String())
+		}
+		s.logger.Info("chat recommendation short-circuit used", fields...)
 	}
 
 	intro := recommendationIntro(section)
