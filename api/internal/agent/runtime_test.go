@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"reflect"
 	"testing"
 
 	"github.com/vasujain275/milo/internal/logging"
@@ -35,6 +36,33 @@ func (s fakeStream) Stream() <-chan provider.StreamChunk {
 }
 
 func (s fakeStream) Err() error { return s.err }
+
+func invokeToolCallbacks(t *testing.T, opts []goai.Option, start goai.ToolCallStartInfo, result goai.ToolCallInfo) {
+	t.Helper()
+	if len(opts) == 0 {
+		t.Fatal("expected runtime options")
+	}
+	configPtrType := reflect.TypeOf(opts[0]).In(0)
+	configPtr := reflect.New(configPtrType.Elem())
+	for _, opt := range opts {
+		reflect.ValueOf(opt).Call([]reflect.Value{configPtr})
+	}
+	for _, field := range []struct {
+		name string
+		arg  any
+	}{
+		{name: "OnToolCallStart", arg: start},
+		{name: "OnToolCall", arg: result},
+	} {
+		callbacks := configPtr.Elem().FieldByName(field.name)
+		if !callbacks.IsValid() {
+			t.Fatalf("missing %s callbacks", field.name)
+		}
+		for i := 0; i < callbacks.Len(); i++ {
+			callbacks.Index(i).Call([]reflect.Value{reflect.ValueOf(field.arg)})
+		}
+	}
+}
 
 func TestRuntimeStreamEmitsToolChunks(t *testing.T) {
 	wantInput := json.RawMessage(`{"title":"Inception"}`)
@@ -73,6 +101,70 @@ func TestRuntimeStreamEmitsToolChunks(t *testing.T) {
 	}
 	if events[1].ToolResult.ID != "call-1" || events[1].ToolResult.Name != "lookup_title" {
 		t.Fatalf("events[1].ToolResult = %+v, want id/name copied", events[1].ToolResult)
+	}
+	if events[2].Type != "done" {
+		t.Fatalf("events[2].Type = %q, want done", events[2].Type)
+	}
+}
+
+func TestToolEventDeduperDedupesDuplicateSources(t *testing.T) {
+	deduper := newToolEventDeduper()
+	wantInput := json.RawMessage(`{"title":"Inception"}`)
+
+	callFromCallback := Event{Type: "tool_call", ToolCall: &ToolCall{ID: "call-1", Name: "lookup_title", Step: 1, Input: wantInput}}
+	callFromChunk := Event{Type: "tool_call", ToolCall: &ToolCall{ID: "call-1", Name: "lookup_title", Input: wantInput}}
+	if !deduper.Allow(callFromCallback) {
+		t.Fatal("first tool_call should be allowed")
+	}
+	if deduper.Allow(callFromChunk) {
+		t.Fatal("duplicate tool_call from chunk source should be dropped")
+	}
+
+	resultFromChunk := Event{Type: "tool_result", ToolResult: &ToolResult{ID: "call-1", Name: "lookup_title"}}
+	resultFromCallback := Event{Type: "tool_result", ToolResult: &ToolResult{ID: "call-1", Name: "lookup_title", Step: 1, Output: "found"}}
+	if !deduper.Allow(resultFromChunk) {
+		t.Fatal("first tool_result should be allowed")
+	}
+	if deduper.Allow(resultFromCallback) {
+		t.Fatal("duplicate tool_result from callback source should be dropped")
+	}
+}
+
+func TestRuntimeStreamDedupesCallbackAndChunkToolEvents(t *testing.T) {
+	wantInput := json.RawMessage(`{"title":"Inception"}`)
+	r := &Runtime{
+		model:  "gpt-5-mini",
+		apiKey: "test-key",
+		streamText: func(_ context.Context, _ provider.LanguageModel, opts ...goai.Option) (streamHandle, error) {
+			invokeToolCallbacks(t, opts,
+				goai.ToolCallStartInfo{ToolCallID: "call-1", ToolName: "lookup_title", Step: 1, Input: wantInput},
+				goai.ToolCallInfo{ToolCallID: "call-1", ToolName: "lookup_title", Step: 1, Input: wantInput, Output: "found"},
+			)
+			return fakeStream{
+				chunks: []provider.StreamChunk{
+					{Type: provider.ChunkToolCall, ToolCallID: "call-1", ToolName: "lookup_title", ToolInput: string(wantInput)},
+					{Type: provider.ChunkToolResult, ToolCallID: "call-1", ToolName: "lookup_title"},
+				},
+			}, nil
+		},
+	}
+
+	var events []Event
+	err := r.Stream(context.Background(), Request{Message: "Tell me something"}, func(event Event) error {
+		events = append(events, event)
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("Stream() error = %v", err)
+	}
+	if got := len(events); got != 3 {
+		t.Fatalf("len(events) = %d, want 3", got)
+	}
+	if events[0].Type != "tool_call" || events[0].ToolCall == nil || events[0].ToolCall.ID != "call-1" {
+		t.Fatalf("events[0] = %+v, want one deduped tool_call", events[0])
+	}
+	if events[1].Type != "tool_result" || events[1].ToolResult == nil || events[1].ToolResult.ID != "call-1" {
+		t.Fatalf("events[1] = %+v, want one deduped tool_result", events[1])
 	}
 	if events[2].Type != "done" {
 		t.Fatalf("events[2].Type = %q, want done", events[2].Type)

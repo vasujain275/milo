@@ -16,6 +16,60 @@ import (
 
 const defaultSystemPrompt = "You are Milo, a concise movie and anime recommendation assistant. Answer directly and keep it short."
 
+type toolEventDeduper struct {
+	mu   sync.Mutex
+	seen map[string]struct{}
+}
+
+func newToolEventDeduper() *toolEventDeduper {
+	return &toolEventDeduper{seen: make(map[string]struct{})}
+}
+
+func (d *toolEventDeduper) Allow(event Event) bool {
+	key, ok := toolEventKey(event)
+	if !ok {
+		return true
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if _, exists := d.seen[key]; exists {
+		return false
+	}
+	d.seen[key] = struct{}{}
+	return true
+}
+
+func toolEventKey(event Event) (string, bool) {
+	switch event.Type {
+	case "tool_call":
+		if event.ToolCall == nil {
+			return "", false
+		}
+		toolCall := event.ToolCall
+		if id := strings.TrimSpace(toolCall.ID); id != "" {
+			return "tool_call:id:" + id, true
+		}
+		if input := strings.TrimSpace(string(toolCall.Input)); input != "" {
+			return "tool_call:fallback:" + strings.TrimSpace(toolCall.Name) + "|" + input, true
+		}
+		if name := strings.TrimSpace(toolCall.Name); name != "" {
+			return "tool_call:name:" + name, true
+		}
+	case "tool_result":
+		if event.ToolResult == nil {
+			return "", false
+		}
+		toolResult := event.ToolResult
+		if id := strings.TrimSpace(toolResult.ID); id != "" {
+			return "tool_result:id:" + id, true
+		}
+		if name := strings.TrimSpace(toolResult.Name); name != "" {
+			return "tool_result:name:" + name, true
+		}
+	}
+	return "", false
+}
+
 type streamHandle interface {
 	Stream() <-chan provider.StreamChunk
 	Err() error
@@ -142,8 +196,12 @@ func (r *Runtime) Stream(ctx context.Context, req Request, emit func(Event) erro
 				defer failureMu.Unlock()
 				return failureErr
 			}
+			deduper := newToolEventDeduper()
 			send := func(event Event) {
 				if haveErr() != nil || haveFailure() != nil {
+					return
+				}
+				if !deduper.Allow(event) {
 					return
 				}
 				if err := emit(event); err != nil {
