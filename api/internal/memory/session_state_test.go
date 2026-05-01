@@ -33,6 +33,27 @@ func TestShouldCompactSession(t *testing.T) {
 	}
 }
 
+func TestUpsertSessionStateEnsuresConversationBeforeWrite(t *testing.T) {
+	store := newFakeStore()
+	svc := &Service{store: store, now: time.Now}
+	userID := uuid.New()
+	conversationID := uuid.New()
+
+	_, err := svc.UpsertSessionState(context.Background(), userID, conversationID, SessionStateInput{PromptBudgetPct: 0.25})
+	if err != nil {
+		t.Fatalf("UpsertSessionState error: %v", err)
+	}
+	if len(store.conversationEnsures) != 1 {
+		t.Fatalf("ensure conversation calls = %d, want 1", len(store.conversationEnsures))
+	}
+	if got := store.conversationEnsures[0]; uuidFromPg(got.ID) != conversationID || uuidFromPg(got.UserID) != userID {
+		t.Fatalf("ensure conversation args = %+v, want user=%s conversation=%s", got, userID, conversationID)
+	}
+	if len(store.callOrder) != 2 || store.callOrder[0] != "ensure_conversation" || store.callOrder[1] != "upsert_chat_session_state" {
+		t.Fatalf("call order = %+v, want [ensure_conversation upsert_chat_session_state]", store.callOrder)
+	}
+}
+
 func TestSessionStateUpsertGetDeleteCaps(t *testing.T) {
 	store := newFakeStore()
 	svc := &Service{store: store, now: func() time.Time { return time.Date(2026, 4, 4, 12, 0, 0, 0, time.UTC) }}

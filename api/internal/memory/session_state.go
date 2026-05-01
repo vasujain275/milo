@@ -41,6 +41,9 @@ func (s *Service) UpsertSessionState(ctx context.Context, userID, conversationID
 		return SessionState{}, fmt.Errorf("memory store is not configured")
 	}
 	input = normalizeSessionStateInput(input)
+	if err := s.store.EnsureConversation(ctx, postgres.EnsureConversationParams{ID: uuidToPgtype(conversationID), UserID: uuidToPgtype(userID)}); err != nil {
+		return SessionState{}, err
+	}
 	row, err := s.store.UpsertChatSessionState(ctx, sessionStateUpsertParams(userID, conversationID, input))
 	if err != nil {
 		return SessionState{}, err

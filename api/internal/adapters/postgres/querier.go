@@ -29,6 +29,7 @@ type Querier interface {
 	CreateWatchEntry(ctx context.Context, arg CreateWatchEntryParams) (WatchHistory, error)
 	DeleteCachedMetadata(ctx context.Context, arg DeleteCachedMetadataParams) error
 	DeleteChatSessionState(ctx context.Context, arg DeleteChatSessionStateParams) (ChatSessionState, error)
+	EnsureConversation(ctx context.Context, arg EnsureConversationParams) error
 	DeleteExpiredProviderAPICache(ctx context.Context) error
 	DeleteMemoryEmbeddingsForFact(ctx context.Context, arg DeleteMemoryEmbeddingsForFactParams) error
 	DeleteMemoryEmbeddingsForSummary(ctx context.Context, arg DeleteMemoryEmbeddingsForSummaryParams) error

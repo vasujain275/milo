@@ -30,6 +30,7 @@ var (
 type Store interface {
 	CreateMemoryEvent(ctx context.Context, arg postgres.CreateMemoryEventParams) (postgres.MemoryEvent, error)
 	CreateMemoryProposal(ctx context.Context, arg postgres.CreateMemoryProposalParams) (postgres.MemoryProposal, error)
+	EnsureConversation(ctx context.Context, arg postgres.EnsureConversationParams) error
 	DeleteMemoryEmbeddingsForFact(ctx context.Context, arg postgres.DeleteMemoryEmbeddingsForFactParams) error
 	DeleteMemoryEmbeddingsForSummary(ctx context.Context, arg postgres.DeleteMemoryEmbeddingsForSummaryParams) error
 	DeleteMemoryFact(ctx context.Context, arg postgres.DeleteMemoryFactParams) (postgres.MemoryFact, error)

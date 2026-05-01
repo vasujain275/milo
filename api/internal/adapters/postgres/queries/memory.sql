@@ -278,3 +278,12 @@ SET
     resolved_at = $4
 WHERE id = $1 AND user_id = $2
 RETURNING *;
+
+-- name: EnsureConversation :exec
+INSERT INTO conversations (
+    id,
+    user_id
+) VALUES (
+    $1, $2
+)
+ON CONFLICT (id) DO NOTHING;

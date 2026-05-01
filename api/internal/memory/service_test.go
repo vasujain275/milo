@@ -19,7 +19,9 @@ type fakeStore struct {
 	sessionStates map[uuid.UUID]postgres.ChatSessionState
 	events        []postgres.MemoryEvent
 
-	deletedEmbeddings []uuid.UUID
+	conversationEnsures []postgres.EnsureConversationParams
+	callOrder           []string
+	deletedEmbeddings   []uuid.UUID
 }
 
 func newFakeStore() *fakeStore {
@@ -55,6 +57,12 @@ func (f *fakeStore) CreateMemoryProposal(_ context.Context, arg postgres.CreateM
 	}
 	f.proposals[uuidFromPg(proposal.ID)] = proposal
 	return proposal, nil
+}
+
+func (f *fakeStore) EnsureConversation(_ context.Context, arg postgres.EnsureConversationParams) error {
+	f.conversationEnsures = append(f.conversationEnsures, arg)
+	f.callOrder = append(f.callOrder, "ensure_conversation")
+	return nil
 }
 
 func (f *fakeStore) DeleteMemoryEmbeddingsForFact(_ context.Context, arg postgres.DeleteMemoryEmbeddingsForFactParams) error {
@@ -140,6 +148,7 @@ func (f *fakeStore) SearchMemoryFactsByCategory(_ context.Context, arg postgres.
 }
 
 func (f *fakeStore) UpsertChatSessionState(_ context.Context, arg postgres.UpsertChatSessionStateParams) (postgres.ChatSessionState, error) {
+	f.callOrder = append(f.callOrder, "upsert_chat_session_state")
 	state := postgres.ChatSessionState{
 		UserID:                      arg.UserID,
 		ConversationID:              arg.ConversationID,
