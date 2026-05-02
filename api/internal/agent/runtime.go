@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -37,6 +38,85 @@ func (d *toolEventDeduper) Allow(event Event) bool {
 	}
 	d.seen[key] = struct{}{}
 	return true
+}
+
+type toolCallMemoizer struct {
+	mu      sync.Mutex
+	entries map[string]*toolCallMemoEntry
+}
+
+type toolCallMemoEntry struct {
+	ready  chan struct{}
+	output string
+	err    error
+}
+
+func newToolCallMemoizer() *toolCallMemoizer {
+	return &toolCallMemoizer{entries: make(map[string]*toolCallMemoEntry)}
+}
+
+func (m *toolCallMemoizer) WrapTools(tools []goai.Tool) []goai.Tool {
+	if len(tools) == 0 {
+		return tools
+	}
+	wrapped := make([]goai.Tool, len(tools))
+	for i, tool := range tools {
+		wrapped[i] = tool
+		if tool.Execute == nil {
+			continue
+		}
+		execute := tool.Execute
+		toolName := tool.Name
+		wrapped[i].Execute = func(ctx context.Context, input json.RawMessage) (string, error) {
+			return m.Do(toolName, input, func() (string, error) {
+				return execute(ctx, input)
+			})
+		}
+	}
+	return wrapped
+}
+
+func (m *toolCallMemoizer) Do(name string, input json.RawMessage, run func() (string, error)) (string, error) {
+	key := toolMemoKey(name, input)
+	m.mu.Lock()
+	if m.entries == nil {
+		m.entries = make(map[string]*toolCallMemoEntry)
+	}
+	if entry, ok := m.entries[key]; ok {
+		ready := entry.ready
+		m.mu.Unlock()
+		<-ready
+		return entry.output, entry.err
+	}
+	entry := &toolCallMemoEntry{ready: make(chan struct{})}
+	m.entries[key] = entry
+	m.mu.Unlock()
+
+	output, err := run()
+	entry.output = output
+	entry.err = err
+	close(entry.ready)
+	return output, err
+}
+
+func toolMemoKey(name string, input json.RawMessage) string {
+	return strings.TrimSpace(name) + "\x00" + normalizeToolInput(input)
+}
+
+func normalizeToolInput(input json.RawMessage) string {
+	raw := bytes.TrimSpace([]byte(input))
+	if len(raw) == 0 {
+		return ""
+	}
+	var value any
+	if err := json.Unmarshal(raw, &value); err != nil {
+		return string(raw)
+	}
+	normalized, err := json.Marshal(value)
+	if err != nil {
+		return string(raw)
+	}
+	return string(normalized)
 }
 
 func toolEventKey(event Event) (string, bool) {
@@ -156,6 +236,7 @@ func (r *Runtime) Stream(ctx context.Context, req Request, emit func(Event) erro
 			if r.registry != nil {
 				tools := r.registry.Tools()
 				if len(tools) > 0 {
+					tools = newToolCallMemoizer().WrapTools(tools)
 					toolOpts = append(toolOpts, goai.WithTools(tools...), goai.WithMaxSteps(3))
 				}
 			}

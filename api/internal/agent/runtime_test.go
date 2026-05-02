@@ -37,7 +37,7 @@ func (s fakeStream) Stream() <-chan provider.StreamChunk {
 
 func (s fakeStream) Err() error { return s.err }
 
-func invokeToolCallbacks(t *testing.T, opts []goai.Option, start goai.ToolCallStartInfo, result goai.ToolCallInfo) {
+func applyGoaiOptions(t *testing.T, opts []goai.Option) reflect.Value {
 	t.Helper()
 	if len(opts) == 0 {
 		t.Fatal("expected runtime options")
@@ -47,6 +47,12 @@ func invokeToolCallbacks(t *testing.T, opts []goai.Option, start goai.ToolCallSt
 	for _, opt := range opts {
 		reflect.ValueOf(opt).Call([]reflect.Value{configPtr})
 	}
+	return configPtr.Elem()
+}
+
+func invokeToolCallbacks(t *testing.T, opts []goai.Option, start goai.ToolCallStartInfo, result goai.ToolCallInfo) {
+	t.Helper()
+	config := applyGoaiOptions(t, opts)
 	for _, field := range []struct {
 		name string
 		arg  any
@@ -54,7 +60,7 @@ func invokeToolCallbacks(t *testing.T, opts []goai.Option, start goai.ToolCallSt
 		{name: "OnToolCallStart", arg: start},
 		{name: "OnToolCall", arg: result},
 	} {
-		callbacks := configPtr.Elem().FieldByName(field.name)
+		callbacks := config.FieldByName(field.name)
 		if !callbacks.IsValid() {
 			t.Fatalf("missing %s callbacks", field.name)
 		}
@@ -62,6 +68,20 @@ func invokeToolCallbacks(t *testing.T, opts []goai.Option, start goai.ToolCallSt
 			callbacks.Index(i).Call([]reflect.Value{reflect.ValueOf(field.arg)})
 		}
 	}
+}
+
+func goaiToolsFromOptions(t *testing.T, opts []goai.Option) []goai.Tool {
+	t.Helper()
+	config := applyGoaiOptions(t, opts)
+	toolsField := config.FieldByName("Tools")
+	if !toolsField.IsValid() {
+		t.Fatal("missing Tools field")
+	}
+	tools := make([]goai.Tool, toolsField.Len())
+	for i := 0; i < toolsField.Len(); i++ {
+		tools[i] = toolsField.Index(i).Interface().(goai.Tool)
+	}
+	return tools
 }
 
 func TestNewRuntimeDefaultsGeminiModel(t *testing.T) {
@@ -175,6 +195,97 @@ func TestRuntimeStreamDedupesCallbackAndChunkToolEvents(t *testing.T) {
 	}
 	if events[2].Type != "done" {
 		t.Fatalf("events[2].Type = %q, want done", events[2].Type)
+	}
+}
+
+func TestRuntimeStreamMemoizesEquivalentToolCalls(t *testing.T) {
+	var calls int
+	reg := NewRegistry()
+	if err := reg.Register(Tool{
+		Name:        "lookup_title",
+		InputSchema: json.RawMessage(`{"type":"object"}`),
+		Execute: func(_ context.Context, _ json.RawMessage) (string, error) {
+			calls++
+			return "memoized-result", nil
+		},
+	}); err != nil {
+		t.Fatalf("Register() error = %v", err)
+	}
+
+	r := &Runtime{
+		model:    "gpt-5-mini",
+		apiKey:   "test-key",
+		registry: reg,
+		streamText: func(_ context.Context, _ provider.LanguageModel, opts ...goai.Option) (streamHandle, error) {
+			tools := goaiToolsFromOptions(t, opts)
+			if len(tools) != 1 {
+				t.Fatalf("len(tools) = %d, want 1", len(tools))
+			}
+			inputA := json.RawMessage(`{ "year": 2010, "title": "Inception" }`)
+			inputB := json.RawMessage(`{"title":"Inception","year":2010}`)
+			gotA, err := tools[0].Execute(context.Background(), inputA)
+			if err != nil {
+				t.Fatalf("first Execute() error = %v", err)
+			}
+			gotB, err := tools[0].Execute(context.Background(), inputB)
+			if err != nil {
+				t.Fatalf("second Execute() error = %v", err)
+			}
+			if gotA != gotB {
+				t.Fatalf("memoized outputs differ: %q vs %q", gotA, gotB)
+			}
+			if calls != 1 {
+				t.Fatalf("tool Execute called %d times, want 1", calls)
+			}
+			return fakeStream{}, nil
+		},
+	}
+
+	if err := r.Stream(context.Background(), Request{Message: "Tell me something"}, func(Event) error { return nil }); err != nil {
+		t.Fatalf("Stream() error = %v", err)
+	}
+}
+
+func TestRuntimeStreamDoesNotMemoizeDifferentToolCalls(t *testing.T) {
+	var calls int
+	reg := NewRegistry()
+	if err := reg.Register(Tool{
+		Name:        "lookup_title",
+		InputSchema: json.RawMessage(`{"type":"object"}`),
+		Execute: func(_ context.Context, _ json.RawMessage) (string, error) {
+			calls++
+			return "result", nil
+		},
+	}); err != nil {
+		t.Fatalf("Register() error = %v", err)
+	}
+
+	r := &Runtime{
+		model:    "gpt-5-mini",
+		apiKey:   "test-key",
+		registry: reg,
+		streamText: func(_ context.Context, _ provider.LanguageModel, opts ...goai.Option) (streamHandle, error) {
+			tools := goaiToolsFromOptions(t, opts)
+			if len(tools) != 1 {
+				t.Fatalf("len(tools) = %d, want 1", len(tools))
+			}
+			_, err := tools[0].Execute(context.Background(), json.RawMessage(`{"title":"Inception"}`))
+			if err != nil {
+				t.Fatalf("first Execute() error = %v", err)
+			}
+			_, err = tools[0].Execute(context.Background(), json.RawMessage(`{"title":"Interstellar"}`))
+			if err != nil {
+				t.Fatalf("second Execute() error = %v", err)
+			}
+			if calls != 2 {
+				t.Fatalf("tool Execute called %d times, want 2", calls)
+			}
+			return fakeStream{}, nil
+		},
+	}
+
+	if err := r.Stream(context.Background(), Request{Message: "Tell me something"}, func(Event) error { return nil }); err != nil {
+		t.Fatalf("Stream() error = %v", err)
 	}
 }
 
