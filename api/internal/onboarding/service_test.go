@@ -2,8 +2,11 @@ package onboarding
 
 import (
 	"context"
+	"runtime"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/vasujain275/milo/internal/anilist"
 	"github.com/vasujain275/milo/internal/logging"
@@ -61,6 +64,143 @@ type posterFeedAniListClient struct {
 	trending *anilist.Page
 	popular  *anilist.Page
 	seasonal *anilist.Page
+}
+
+type providerConcurrencyTracker struct {
+	mu        sync.Mutex
+	active    int
+	maxActive int
+	started   chan struct{}
+	release   chan struct{}
+}
+
+func newProviderConcurrencyTracker(expected int) *providerConcurrencyTracker {
+	return &providerConcurrencyTracker{
+		started: make(chan struct{}, expected),
+		release: make(chan struct{}),
+	}
+}
+
+func (t *providerConcurrencyTracker) call() {
+	t.mu.Lock()
+	t.active++
+	if t.active > t.maxActive {
+		t.maxActive = t.active
+	}
+	t.mu.Unlock()
+
+	t.started <- struct{}{}
+	runtime.Gosched()
+	<-t.release
+
+	t.mu.Lock()
+	t.active--
+	t.mu.Unlock()
+}
+
+func (t *providerConcurrencyTracker) max() int {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.maxActive
+}
+
+type boundedTMDBClient struct {
+	tracker *providerConcurrencyTracker
+}
+
+func (f *boundedTMDBClient) GetPopularMoviesByGenre(context.Context, int) ([]tmdb.Movie, error) {
+	f.tracker.call()
+	return nil, nil
+}
+
+func (f *boundedTMDBClient) GetPopularTVShowsByGenre(context.Context, int) ([]tmdb.TVShow, error) {
+	f.tracker.call()
+	return nil, nil
+}
+
+func (f *boundedTMDBClient) GetPopularAnime(context.Context) ([]tmdb.TVShow, error) { return nil, nil }
+func (f *boundedTMDBClient) GetMovieByID(context.Context, int) (*tmdb.MovieDetails, error) {
+	return nil, nil
+}
+func (f *boundedTMDBClient) GetTVShowByID(context.Context, int) (*tmdb.TVShowDetails, error) {
+	return nil, nil
+}
+func (f *boundedTMDBClient) Search(context.Context, tmdb.SearchRequest) (*tmdb.SearchResponse, error) {
+	return nil, nil
+}
+func (f *boundedTMDBClient) GetTitle(context.Context, tmdb.TitleRequest) (*tmdb.TitleDetails, error) {
+	return nil, nil
+}
+func (f *boundedTMDBClient) GetPerson(context.Context, tmdb.PersonRequest) (*tmdb.PersonDetails, error) {
+	return nil, nil
+}
+func (f *boundedTMDBClient) FindExternalID(context.Context, tmdb.ExternalIDRequest) (*tmdb.FindResults, error) {
+	return nil, nil
+}
+func (f *boundedTMDBClient) GetWatchProviders(context.Context, tmdb.WatchProviderRequest) (*tmdb.WatchProviderResults, error) {
+	return nil, nil
+}
+func (f *boundedTMDBClient) GetRelatedTitles(context.Context, tmdb.RelatedRequest) (*tmdb.TitlePage, error) {
+	return nil, nil
+}
+func (f *boundedTMDBClient) DiscoverTitles(context.Context, tmdb.DiscoverRequest) (*tmdb.TitlePage, error) {
+	return nil, nil
+}
+func (f *boundedTMDBClient) GetReferenceData(context.Context, tmdb.ReferenceRequest) (*tmdb.ReferenceData, error) {
+	return nil, nil
+}
+
+type boundedAniListClient struct {
+	tracker *providerConcurrencyTracker
+}
+
+func (f *boundedAniListClient) GetAnimeByID(context.Context, int) (*anilist.Media, error) {
+	return nil, nil
+}
+func (f *boundedAniListClient) SearchAnime(context.Context, string, int, int) (*anilist.Page, error) {
+	return nil, nil
+}
+func (f *boundedAniListClient) GetPopularAnime(context.Context, int, int) (*anilist.Page, error) {
+	f.tracker.call()
+	return &anilist.Page{}, nil
+}
+func (f *boundedAniListClient) GetSeasonalAnime(context.Context, int, string, int, int) (*anilist.Page, error) {
+	f.tracker.call()
+	return &anilist.Page{}, nil
+}
+func (f *boundedAniListClient) GetTrendingAnime(context.Context, int, int) (*anilist.Page, error) {
+	f.tracker.call()
+	return &anilist.Page{}, nil
+}
+func (f *boundedAniListClient) SearchMedia(context.Context, anilist.MediaSearchRequest) (*anilist.Page, error) {
+	return nil, nil
+}
+func (f *boundedAniListClient) GetMedia(context.Context, anilist.MediaRequest) (*anilist.Media, error) {
+	return nil, nil
+}
+func (f *boundedAniListClient) BrowseMedia(context.Context, anilist.BrowseRequest) (*anilist.Page, error) {
+	return nil, nil
+}
+func (f *boundedAniListClient) SearchCharacters(context.Context, anilist.CharacterSearchRequest) (*anilist.Page, error) {
+	return nil, nil
+}
+func (f *boundedAniListClient) GetCharacter(context.Context, anilist.CharacterRequest) (*anilist.Character, error) {
+	return nil, nil
+}
+func (f *boundedAniListClient) SearchStaff(context.Context, anilist.StaffSearchRequest) (*anilist.Page, error) {
+	return nil, nil
+}
+func (f *boundedAniListClient) GetStaff(context.Context, anilist.StaffRequest) (*anilist.Staff, error) {
+	return nil, nil
+}
+func (f *boundedAniListClient) SearchStudios(context.Context, anilist.StudioSearchRequest) (*anilist.Page, error) {
+	return nil, nil
+}
+func (f *boundedAniListClient) GetStudio(context.Context, anilist.StudioRequest) (*anilist.Studio, error) {
+	return nil, nil
+}
+func (f *boundedAniListClient) GetPublicUserList(context.Context, anilist.PublicUserListRequest) (*anilist.Page, error) {
+	return nil, nil
 }
 
 func (f *posterFeedAniListClient) GetAnimeByID(context.Context, int) (*anilist.Media, error) {
@@ -189,5 +329,83 @@ func TestGetPosterFeedAnimeOnlyUsesAnimeSources(t *testing.T) {
 	}
 	if items[0].ContentType != "anime" {
 		t.Fatalf("content type = %q, want anime", items[0].ContentType)
+	}
+}
+
+func TestGetMixedContentOptionsBoundsProviderConcurrency(t *testing.T) {
+	tracker := newProviderConcurrencyTracker(16)
+	service := &Service{
+		tmdb:    &boundedTMDBClient{tracker: tracker},
+		anilist: &boundedAniListClient{tracker: tracker},
+		logger:  logging.New("test"),
+	}
+
+	done := make(chan struct{})
+	var err error
+	go func() {
+		_, err = service.GetMixedContentOptions(context.Background(), "action", ContentIntentMixed, []string{"movies", "series", "anime"})
+		close(done)
+	}()
+
+	for i := 0; i < 2; i++ {
+		select {
+		case <-tracker.started:
+		case <-time.After(time.Second):
+			t.Fatal("timed out waiting for provider calls to start")
+		}
+	}
+
+	if got := tracker.max(); got != 2 {
+		t.Fatalf("max concurrent provider calls = %d, want 2", got)
+	}
+
+	close(tracker.release)
+
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for GetMixedContentOptions to finish")
+	}
+	if err != nil {
+		t.Fatalf("GetMixedContentOptions returned error: %v", err)
+	}
+}
+
+func TestGetPosterFeedBoundsProviderConcurrency(t *testing.T) {
+	tracker := newProviderConcurrencyTracker(16)
+	service := &Service{
+		tmdb:    &boundedTMDBClient{tracker: tracker},
+		anilist: &boundedAniListClient{tracker: tracker},
+		logger:  logging.New("test"),
+	}
+
+	done := make(chan struct{})
+	var err error
+	go func() {
+		_, err = service.GetPosterFeed(context.Background(), ContentIntentMixed, 5)
+		close(done)
+	}()
+
+	for i := 0; i < 2; i++ {
+		select {
+		case <-tracker.started:
+		case <-time.After(time.Second):
+			t.Fatal("timed out waiting for provider calls to start")
+		}
+	}
+
+	if got := tracker.max(); got != 2 {
+		t.Fatalf("max concurrent provider calls = %d, want 2", got)
+	}
+
+	close(tracker.release)
+
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for GetPosterFeed to finish")
+	}
+	if err != nil {
+		t.Fatalf("GetPosterFeed returned error: %v", err)
 	}
 }

@@ -302,6 +302,8 @@ var genreMap = map[string]int{
 	"fantasy":  14,
 }
 
+const onboardingProviderConcurrencyLimit = 2
+
 // GetMixedContentOptions fetches content from multiple types in parallel and combines results
 func (s *Service) GetMixedContentOptions(ctx context.Context, genre string, intent ContentIntent, contentTypes []string) ([]ContentOption, error) {
 	genreID := genreMap[genre]
@@ -310,11 +312,15 @@ func (s *Service) GetMixedContentOptions(ctx context.Context, genre string, inte
 	var mu sync.Mutex
 	var allOptions []ContentOption
 	var firstErr error
+	sem := make(chan struct{}, onboardingProviderConcurrencyLimit)
 
 	for _, contentType := range contentTypes {
 		wg.Add(1)
 		go func(ct string) {
 			defer wg.Done()
+
+			sem <- struct{}{}
+			defer func() { <-sem }()
 
 			var options []ContentOption
 			var err error
@@ -389,11 +395,14 @@ func (s *Service) GetPosterFeed(ctx context.Context, intent ContentIntent, limit
 	results := make(map[string]posterSource)
 	var mu sync.Mutex
 	var wg sync.WaitGroup
+	sem := make(chan struct{}, onboardingProviderConcurrencyLimit)
 
 	load := func(name string, fn func() ([]PosterItem, error)) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
 			items, err := fn()
 			mu.Lock()
 			results[name] = posterSource{items: items, err: err}
