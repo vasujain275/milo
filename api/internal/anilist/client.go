@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/vasujain275/milo/internal/logging"
+	providerstate "github.com/vasujain275/milo/internal/providers"
 )
 
 const (
@@ -78,6 +79,10 @@ func (c *Client) doQuery(ctx context.Context, query string, variables map[string
 
 	var lastErr error
 	for attempt := 0; attempt <= maxRetries; attempt++ {
+		if err := providerstate.WaitForCooldown(ctx, providerstate.ProviderAniList); err != nil {
+			return nil, err
+		}
+
 		req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.endpoint, bytes.NewReader(bodyBytes))
 		if err != nil {
 			return nil, fmt.Errorf("failed to create request: %w", err)
@@ -99,12 +104,13 @@ func (c *Client) doQuery(ctx context.Context, query string, variables map[string
 			rateInfo := rateLimitInfo(resp)
 			if resp.StatusCode == http.StatusTooManyRequests {
 				lastErr = fmt.Errorf("AniList API rate limited%s", rateInfo)
+				delay := rateLimitDelay(resp, attempt)
+				providerstate.SetCooldown(providerstate.ProviderAniList, delay)
+				c.logger.Warn("AniList rate limited", "attempt", attempt+1, "delay", delay.String(), "rate_limit", rateInfo)
 				if attempt == maxRetries {
 					break
 				}
 
-				delay := rateLimitDelay(resp, attempt)
-				c.logger.Warn("AniList rate limited", "attempt", attempt+1, "delay", delay.String(), "rate_limit", rateInfo)
 				if err := waitForRetry(ctx, delay); err != nil {
 					return nil, err
 				}

@@ -6,10 +6,12 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/vasujain275/milo/internal/logging"
+	providerstate "github.com/vasujain275/milo/internal/providers"
 )
 
 const (
@@ -380,14 +382,23 @@ func (c *Client) GetReferenceData(ctx context.Context, req ReferenceRequest) (*R
 // makeRequest makes an HTTP request with retries
 func (c *Client) makeRequest(ctx context.Context, url string, target interface{}) error {
 	var lastErr error
+	skipBackoff := false
 
 	for attempt := 0; attempt < maxRetries; attempt++ {
 		if attempt > 0 {
-			select {
-			case <-ctx.Done():
-				return ctx.Err()
-			case <-time.After(retryDelay * time.Duration(attempt)):
+			if skipBackoff {
+				skipBackoff = false
+			} else {
+				select {
+				case <-ctx.Done():
+					return ctx.Err()
+				case <-time.After(retryDelay * time.Duration(attempt)):
+				}
 			}
+		}
+
+		if err := providerstate.WaitForCooldown(ctx, tmdbCooldownKey); err != nil {
+			return err
 		}
 
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
@@ -399,6 +410,22 @@ func (c *Client) makeRequest(ctx context.Context, url string, target interface{}
 		if err != nil {
 			lastErr = err
 			c.logger.Warn("TMDB request failed, retrying", "attempt", attempt+1, "error", err)
+			continue
+		}
+
+		if resp.StatusCode == http.StatusTooManyRequests {
+			resp.Body.Close()
+			delay := rateLimitDelay(resp, attempt)
+			providerstate.SetCooldown(tmdbCooldownKey, delay)
+			lastErr = fmt.Errorf("TMDB API rate limited")
+			c.logger.Warn("TMDB rate limited, retrying", "attempt", attempt+1, "delay", delay.String(), "retry_after", resp.Header.Get("Retry-After"))
+			if attempt == maxRetries-1 {
+				break
+			}
+			skipBackoff = true
+			if err := waitForRetry(ctx, delay); err != nil {
+				return err
+			}
 			continue
 		}
 
@@ -422,6 +449,41 @@ func (c *Client) makeRequest(ctx context.Context, url string, target interface{}
 	}
 
 	return fmt.Errorf("request failed after %d attempts: %w", maxRetries, lastErr)
+}
+
+const tmdbCooldownKey = "tmdb"
+
+func waitForRetry(ctx context.Context, delay time.Duration) error {
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(delay):
+		return nil
+	}
+}
+
+func rateLimitDelay(resp *http.Response, attempt int) time.Duration {
+	if retryAfter := resp.Header.Get("Retry-After"); retryAfter != "" {
+		if seconds, err := strconv.Atoi(retryAfter); err == nil && seconds > 0 {
+			return time.Duration(seconds) * time.Second
+		}
+
+		if t, err := http.ParseTime(retryAfter); err == nil {
+			if delay := time.Until(t); delay > 0 {
+				return delay
+			}
+		}
+	}
+
+	if reset := resp.Header.Get("X-RateLimit-Reset"); reset != "" {
+		if unixSeconds, err := strconv.ParseInt(reset, 10, 64); err == nil {
+			if delay := time.Until(time.Unix(unixSeconds, 0)); delay > 0 {
+				return delay
+			}
+		}
+	}
+
+	return retryDelay * time.Duration(attempt+1)
 }
 
 func (c *Client) getJSON(ctx context.Context, path string, query url.Values, target interface{}) error {
