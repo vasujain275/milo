@@ -3,6 +3,7 @@ package discover
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/redis/go-redis/v9"
@@ -14,6 +15,8 @@ const (
 	defaultSourceRefreshInterval = 24 * time.Hour
 	defaultSourceRefreshTimeout  = 60 * time.Second
 	defaultSourceLockTTL         = 10 * time.Minute
+	defaultTMDBSourceSpacing     = 250 * time.Millisecond
+	defaultAniListSourceSpacing  = 1 * time.Second
 )
 
 type SourceCacheSpec struct {
@@ -29,6 +32,7 @@ type SourceCacheRefresher struct {
 	interval       time.Duration
 	refreshTimeout time.Duration
 	lockTTL        time.Duration
+	wait           func(context.Context, time.Duration) bool
 }
 
 func NewSourceCacheRefresher(redisClient *redis.Client, logger *logging.Logger, sources []SourceCacheSpec) *SourceCacheRefresher {
@@ -39,6 +43,7 @@ func NewSourceCacheRefresher(redisClient *redis.Client, logger *logging.Logger, 
 		interval:       defaultSourceRefreshInterval,
 		refreshTimeout: defaultSourceRefreshTimeout,
 		lockTTL:        defaultSourceLockTTL,
+		wait:           waitForDuration,
 	}
 }
 
@@ -55,7 +60,9 @@ func (r *SourceCacheRefresher) WarmMissing(ctx context.Context) {
 			continue
 		}
 
-		r.refreshSource(ctx, source, "startup_missing")
+		if r.refreshSource(ctx, source, "startup_missing") {
+			r.pace(ctx, source)
+		}
 	}
 }
 
@@ -78,21 +85,29 @@ func (r *SourceCacheRefresher) Start(ctx context.Context) {
 
 func (r *SourceCacheRefresher) RefreshAll(ctx context.Context) {
 	for _, source := range r.sources {
-		r.refreshSource(ctx, source, "scheduled")
+		if r.refreshSource(ctx, source, "scheduled") {
+			r.pace(ctx, source)
+		}
 	}
 }
 
-func (r *SourceCacheRefresher) refreshSource(ctx context.Context, source SourceCacheSpec, reason string) {
+func (r *SourceCacheRefresher) pace(ctx context.Context, source SourceCacheSpec) {
+	if delay := sourceWarmSpacing(source.Name); delay > 0 {
+		_ = r.wait(ctx, delay)
+	}
+}
+
+func (r *SourceCacheRefresher) refreshSource(ctx context.Context, source SourceCacheSpec, reason string) bool {
 	cacheKey := source.CacheKey()
 	lockKey := sourceLockKey(cacheKey)
 	acquired, err := r.redis.SetNX(ctx, lockKey, reason, r.lockTTL).Result()
 	if err != nil {
 		r.logger.Warn("failed to acquire source refresh lock", "source", source.Name, "key", cacheKey, "error", err)
-		return
+		return false
 	}
 	if !acquired {
 		r.logger.Debug("source refresh already in progress elsewhere", "source", source.Name, "key", cacheKey)
-		return
+		return false
 	}
 	defer func() {
 		if err := r.redis.Del(context.Background(), lockKey).Err(); err != nil && !errors.Is(err, redis.Nil) {
@@ -105,10 +120,36 @@ func (r *SourceCacheRefresher) refreshSource(ctx context.Context, source SourceC
 
 	if err := source.Refresh(refreshCtx); err != nil {
 		r.logger.Warn("source cache refresh failed", "source", source.Name, "key", cacheKey, "reason", reason, "error", err)
-		return
+		return true
 	}
 
 	r.logger.Info("source cache refreshed", "source", source.Name, "key", cacheKey, "reason", reason)
+	return true
+}
+
+func sourceWarmSpacing(sourceName string) time.Duration {
+	switch {
+	case strings.HasPrefix(sourceName, "anilist_"):
+		return defaultAniListSourceSpacing
+	case strings.HasPrefix(sourceName, "tmdb_"):
+		return defaultTMDBSourceSpacing
+	default:
+		return 0
+	}
+}
+
+func waitForDuration(ctx context.Context, delay time.Duration) bool {
+	if delay <= 0 {
+		return true
+	}
+	timer := time.NewTimer(delay)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-timer.C:
+		return true
+	}
 }
 
 func sourceLockKey(cacheKey string) string {

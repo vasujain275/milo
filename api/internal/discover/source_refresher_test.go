@@ -9,7 +9,9 @@ import (
 	miniredis "github.com/alicebob/miniredis/v2"
 	"github.com/redis/go-redis/v9"
 
+	"github.com/vasujain275/milo/internal/anilist"
 	"github.com/vasujain275/milo/internal/logging"
+	"github.com/vasujain275/milo/internal/providercache"
 )
 
 func TestSourceCacheRefresherWarmMissingOnlyRefreshesAbsentKeys(t *testing.T) {
@@ -51,6 +53,87 @@ func TestSourceCacheRefresherWarmMissingOnlyRefreshesAbsentKeys(t *testing.T) {
 	}
 	if got, err := redisClient.Get(ctx, "missing-key").Result(); err != nil || got != "created" {
 		t.Fatalf("missing key not refreshed, got value=%q err=%v", got, err)
+	}
+}
+
+func TestSourceCacheRefresherWarmMissingUsesAniListProviderCacheKey(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	mr := miniredis.RunT(t)
+	redisClient := redis.NewClient(&redis.Options{Addr: mr.Addr()})
+	t.Cleanup(func() { _ = redisClient.Close() })
+
+	req := providercache.Request{
+		Provider:  providercache.ProviderAniList,
+		Operation: "anime.popular",
+		Params: struct {
+			Page        int    `json:"page"`
+			PerPage     int    `json:"per_page"`
+			AdultPolicy string `json:"adult_policy"`
+		}{Page: 1, PerPage: 20, AdultPolicy: "allow"},
+	}
+	hash, err := providercache.RequestHash(req)
+	if err != nil {
+		t.Fatalf("RequestHash: %v", err)
+	}
+	if err := redisClient.Set(ctx, providercache.RedisKey(req.Provider, req.Operation, hash), []byte("cached"), time.Hour).Err(); err != nil {
+		t.Fatalf("seed aniList cache: %v", err)
+	}
+
+	called := false
+	refresher := NewSourceCacheRefresher(redisClient, logging.New("test"), []SourceCacheSpec{{
+		Name:     "anilist_popular",
+		CacheKey: func() string { return anilist.KeyPopularAnime(1, 20) },
+		Refresh: func(context.Context) error {
+			called = true
+			return nil
+		},
+	}})
+
+	refresher.WarmMissing(ctx)
+
+	if called {
+		t.Fatalf("expected AniList warm to skip when provider cache key exists")
+	}
+}
+
+func TestSourceCacheRefresherWarmMissingPacesByProvider(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	mr := miniredis.RunT(t)
+	redisClient := redis.NewClient(&redis.Options{Addr: mr.Addr()})
+	t.Cleanup(func() { _ = redisClient.Close() })
+
+	var delays []time.Duration
+	refresher := NewSourceCacheRefresher(redisClient, logging.New("test"), []SourceCacheSpec{
+		{
+			Name:     "tmdb_movie_action",
+			CacheKey: func() string { return "tmdb-key" },
+			Refresh:  func(context.Context) error { return nil },
+		},
+		{
+			Name:     "anilist_popular",
+			CacheKey: func() string { return "anilist-key" },
+			Refresh:  func(context.Context) error { return nil },
+		},
+	})
+	refresher.wait = func(_ context.Context, delay time.Duration) bool {
+		delays = append(delays, delay)
+		return true
+	}
+
+	refresher.WarmMissing(ctx)
+
+	if len(delays) != 2 {
+		t.Fatalf("delays = %v, want 2 paced sleeps", delays)
+	}
+	if delays[0] != defaultTMDBSourceSpacing {
+		t.Fatalf("first delay = %s, want %s", delays[0], defaultTMDBSourceSpacing)
+	}
+	if delays[1] != defaultAniListSourceSpacing {
+		t.Fatalf("second delay = %s, want %s", delays[1], defaultAniListSourceSpacing)
 	}
 }
 

@@ -43,15 +43,32 @@ func KeySearchAnime(query string, page, perPage int) string {
 }
 
 func KeyPopularAnime(page, perPage int) string {
-	return fmt.Sprintf("anilist:popular:page:%d:perpage:%d", page, perPage)
+	page, perPage = normalizePageParams(page, perPage)
+	return providerCacheKey("anime.popular", animeListRequestParams{
+		Page:        page,
+		PerPage:     perPage,
+		AdultPolicy: "allow",
+	})
 }
 
 func KeySeasonalAnime(year int, season string, page, perPage int) string {
-	return fmt.Sprintf("anilist:seasonal:%d:%s:page:%d:perpage:%d", year, season, page, perPage)
+	page, perPage = normalizePageParams(page, perPage)
+	return providerCacheKey("anime.seasonal", animeSeasonalRequestParams{
+		Year:        year,
+		Season:      season,
+		Page:        page,
+		PerPage:     perPage,
+		AdultPolicy: "allow",
+	})
 }
 
 func KeyTrendingAnime(page, perPage int) string {
-	return fmt.Sprintf("anilist:trending:page:%d:perpage:%d", page, perPage)
+	page, perPage = normalizePageParams(page, perPage)
+	return providerCacheKey("anime.trending", animeListRequestParams{
+		Page:        page,
+		PerPage:     perPage,
+		AdultPolicy: "allow",
+	})
 }
 
 func KeyMediaSearch(req MediaSearchRequest) string {
