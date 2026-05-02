@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgtype"
@@ -66,10 +67,19 @@ type Store interface {
 type Service struct {
 	cache Cache
 	store Store
+
+	mu       sync.Mutex
+	inflight map[string]*inflightCall
+}
+
+type inflightCall struct {
+	done     chan struct{}
+	response json.RawMessage
+	err      error
 }
 
 func NewService(cache Cache, store Store) *Service {
-	return &Service{cache: cache, store: store}
+	return &Service{cache: cache, store: store, inflight: make(map[string]*inflightCall)}
 }
 
 func (s *Service) GetOrFetch(ctx context.Context, req Request, fetch func(context.Context) (any, error)) (json.RawMessage, error) {
@@ -86,70 +96,95 @@ func (s *Service) GetOrFetch(ctx context.Context, req Request, fetch func(contex
 		// Cache errors are soft; continue to PostgreSQL.
 	}
 
-	fresh, err := s.store.GetFreshProviderAPICache(ctx, postgres.GetFreshProviderAPICacheParams{
-		Provider:    string(req.Provider),
-		Operation:   req.Operation,
-		RequestHash: hash,
-	})
-	if err == nil {
-		_ = s.cache.Set(ctx, key, fresh.Response, req.TTL)
-		return json.RawMessage(fresh.Response), nil
-	}
-
-	value, fetchErr := fetch(ctx)
-	if fetchErr != nil {
-		if stale, staleErr := s.store.GetStaleProviderAPICache(ctx, postgres.GetStaleProviderAPICacheParams{
+	return s.doInflight(key, func() (json.RawMessage, error) {
+		fresh, err := s.store.GetFreshProviderAPICache(ctx, postgres.GetFreshProviderAPICacheParams{
 			Provider:    string(req.Provider),
 			Operation:   req.Operation,
 			RequestHash: hash,
-		}); staleErr == nil && len(stale.Response) > 0 {
-			if staleUntil, ok := timeFromTimestamptz(stale.StaleUntil); ok {
-				remaining := time.Until(staleUntil)
-				if remaining > 0 {
-					_ = s.cache.Set(ctx, key, stale.Response, remaining)
-				}
-			}
-			return json.RawMessage(stale.Response), nil
+		})
+		if err == nil {
+			_ = s.cache.Set(ctx, key, fresh.Response, req.TTL)
+			return json.RawMessage(fresh.Response), nil
 		}
-		return nil, fetchErr
+
+		value, fetchErr := fetch(ctx)
+		if fetchErr != nil {
+			if stale, staleErr := s.store.GetStaleProviderAPICache(ctx, postgres.GetStaleProviderAPICacheParams{
+				Provider:    string(req.Provider),
+				Operation:   req.Operation,
+				RequestHash: hash,
+			}); staleErr == nil && len(stale.Response) > 0 {
+				if staleUntil, ok := timeFromTimestamptz(stale.StaleUntil); ok {
+					remaining := time.Until(staleUntil)
+					if remaining > 0 {
+						_ = s.cache.Set(ctx, key, stale.Response, remaining)
+					}
+				}
+				return json.RawMessage(stale.Response), nil
+			}
+			return nil, fetchErr
+		}
+
+		requestBody, err := canonicalRequestPayload(req)
+		if err != nil {
+			return nil, err
+		}
+
+		response, err := json.Marshal(value)
+		if err != nil {
+			return nil, err
+		}
+
+		expiresAt := pgtype.Timestamptz{Time: time.Now().UTC().Add(req.TTL), Valid: true}
+		var staleUntil pgtype.Timestamptz
+		if req.StaleTTL != nil {
+			staleUntil = pgtype.Timestamptz{Time: expiresAt.Time.Add(*req.StaleTTL), Valid: true}
+		}
+
+		statusCode := pgtype.Int4{}
+		if req.StatusCode != nil {
+			statusCode = pgtype.Int4{Int32: int32(*req.StatusCode), Valid: true}
+		}
+
+		if _, err := s.store.UpsertProviderAPICache(ctx, postgres.UpsertProviderAPICacheParams{
+			Provider:    string(req.Provider),
+			Operation:   req.Operation,
+			RequestHash: hash,
+			Request:     requestBody,
+			Response:    response,
+			StatusCode:  statusCode,
+			ExpiresAt:   expiresAt,
+			StaleUntil:  staleUntil,
+		}); err != nil {
+			// Best-effort cache write; return the fetched payload.
+		}
+
+		_ = s.cache.Set(ctx, key, response, req.TTL)
+		return json.RawMessage(response), nil
+	})
+}
+
+func (s *Service) doInflight(key string, fn func() (json.RawMessage, error)) (json.RawMessage, error) {
+	s.mu.Lock()
+	if call, ok := s.inflight[key]; ok {
+		s.mu.Unlock()
+		<-call.done
+		return call.response, call.err
 	}
 
-	requestBody, err := canonicalRequestPayload(req)
-	if err != nil {
-		return nil, err
-	}
+	call := &inflightCall{done: make(chan struct{})}
+	s.inflight[key] = call
+	s.mu.Unlock()
 
-	response, err := json.Marshal(value)
-	if err != nil {
-		return nil, err
-	}
+	defer func() {
+		close(call.done)
+		s.mu.Lock()
+		delete(s.inflight, key)
+		s.mu.Unlock()
+	}()
 
-	expiresAt := pgtype.Timestamptz{Time: time.Now().UTC().Add(req.TTL), Valid: true}
-	var staleUntil pgtype.Timestamptz
-	if req.StaleTTL != nil {
-		staleUntil = pgtype.Timestamptz{Time: expiresAt.Time.Add(*req.StaleTTL), Valid: true}
-	}
-
-	statusCode := pgtype.Int4{}
-	if req.StatusCode != nil {
-		statusCode = pgtype.Int4{Int32: int32(*req.StatusCode), Valid: true}
-	}
-
-	if _, err := s.store.UpsertProviderAPICache(ctx, postgres.UpsertProviderAPICacheParams{
-		Provider:    string(req.Provider),
-		Operation:   req.Operation,
-		RequestHash: hash,
-		Request:     requestBody,
-		Response:    response,
-		StatusCode:  statusCode,
-		ExpiresAt:   expiresAt,
-		StaleUntil:  staleUntil,
-	}); err != nil {
-		// Best-effort cache write; return the fetched payload.
-	}
-
-	_ = s.cache.Set(ctx, key, response, req.TTL)
-	return json.RawMessage(response), nil
+	call.response, call.err = fn()
+	return call.response, call.err
 }
 
 func RequestHash(req Request) (string, error) {

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -274,6 +275,221 @@ func TestGetOrFetchReturnsErrorWithoutStale(t *testing.T) {
 	})
 	if err == nil {
 		t.Fatalf("expected error")
+	}
+}
+
+func TestGetOrFetchCoalescesSameKeyMisses(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	cache := newFakeCache()
+	store := &fakeStore{
+		freshFunc: func(context.Context, postgres.GetFreshProviderAPICacheParams) (postgres.ProviderApiCache, error) {
+			return postgres.ProviderApiCache{}, redisNil
+		},
+		staleFunc: func(context.Context, postgres.GetStaleProviderAPICacheParams) (postgres.ProviderApiCache, error) {
+			return postgres.ProviderApiCache{}, redisNil
+		},
+		upsertFunc: func(context.Context, postgres.UpsertProviderAPICacheParams) (postgres.ProviderApiCache, error) {
+			return postgres.ProviderApiCache{}, nil
+		},
+	}
+
+	service := NewService(cache, store)
+	req := Request{Provider: ProviderTMDB, Operation: "coalesce", Params: map[string]any{"id": 1}, TTL: time.Minute}
+
+	var fetchCalls int32
+	started := make(chan struct{})
+	var startedOnce sync.Once
+	release := make(chan struct{})
+	fetch := func(context.Context) (any, error) {
+		if atomic.AddInt32(&fetchCalls, 1) != 1 {
+			t.Errorf("unexpected extra fetch")
+		}
+		startedOnce.Do(func() { close(started) })
+		<-release
+		return map[string]any{"results": []string{"a"}}, nil
+	}
+
+	results := make(chan string, 2)
+	errs := make(chan error, 2)
+	var wg sync.WaitGroup
+	call := func() {
+		defer wg.Done()
+		resp, err := service.GetOrFetch(ctx, req, fetch)
+		if err != nil {
+			errs <- err
+			return
+		}
+		results <- string(resp)
+	}
+
+	wg.Add(1)
+	go call()
+	<-started
+	wg.Add(1)
+	go call()
+	time.Sleep(20 * time.Millisecond)
+	if got := atomic.LoadInt32(&fetchCalls); got != 1 {
+		t.Fatalf("expected one fetch, got %d", got)
+	}
+	close(release)
+	wg.Wait()
+	close(results)
+	close(errs)
+
+	if got := len(errs); got != 0 {
+		t.Fatalf("unexpected errors: %d", got)
+	}
+	if got := len(results); got != 2 {
+		t.Fatalf("expected 2 results, got %d", got)
+	}
+	first := <-results
+	second := <-results
+	if first != second {
+		t.Fatalf("expected shared response, got %q and %q", first, second)
+	}
+}
+
+func TestGetOrFetchSharesErrorForSameKeyMisses(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	cache := newFakeCache()
+	store := &fakeStore{
+		freshFunc: func(context.Context, postgres.GetFreshProviderAPICacheParams) (postgres.ProviderApiCache, error) {
+			return postgres.ProviderApiCache{}, redisNil
+		},
+		staleFunc: func(context.Context, postgres.GetStaleProviderAPICacheParams) (postgres.ProviderApiCache, error) {
+			return postgres.ProviderApiCache{}, redisNil
+		},
+		upsertFunc: func(context.Context, postgres.UpsertProviderAPICacheParams) (postgres.ProviderApiCache, error) {
+			return postgres.ProviderApiCache{}, nil
+		},
+	}
+
+	service := NewService(cache, store)
+	req := Request{Provider: ProviderTMDB, Operation: "error", Params: map[string]any{"id": 2}, TTL: time.Minute}
+
+	var fetchCalls int32
+	started := make(chan struct{})
+	var startedOnce sync.Once
+	release := make(chan struct{})
+	expectedErr := errors.New("provider failed")
+	fetch := func(context.Context) (any, error) {
+		if atomic.AddInt32(&fetchCalls, 1) != 1 {
+			t.Errorf("unexpected extra fetch")
+		}
+		startedOnce.Do(func() { close(started) })
+		<-release
+		return nil, expectedErr
+	}
+
+	errs := make(chan error, 2)
+	var wg sync.WaitGroup
+	call := func() {
+		defer wg.Done()
+		_, err := service.GetOrFetch(ctx, req, fetch)
+		errs <- err
+	}
+
+	wg.Add(1)
+	go call()
+	<-started
+	wg.Add(1)
+	go call()
+	time.Sleep(20 * time.Millisecond)
+	if got := atomic.LoadInt32(&fetchCalls); got != 1 {
+		t.Fatalf("expected one fetch, got %d", got)
+	}
+	close(release)
+	wg.Wait()
+	close(errs)
+
+	first := <-errs
+	second := <-errs
+	if first == nil || second == nil {
+		t.Fatalf("expected errors, got %v and %v", first, second)
+	}
+	if first.Error() != expectedErr.Error() || second.Error() != expectedErr.Error() {
+		t.Fatalf("unexpected errors: %v and %v", first, second)
+	}
+}
+
+func TestGetOrFetchDifferentKeysDoNotCoalesce(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	cache := newFakeCache()
+	store := &fakeStore{
+		freshFunc: func(context.Context, postgres.GetFreshProviderAPICacheParams) (postgres.ProviderApiCache, error) {
+			return postgres.ProviderApiCache{}, redisNil
+		},
+		staleFunc: func(context.Context, postgres.GetStaleProviderAPICacheParams) (postgres.ProviderApiCache, error) {
+			return postgres.ProviderApiCache{}, redisNil
+		},
+		upsertFunc: func(context.Context, postgres.UpsertProviderAPICacheParams) (postgres.ProviderApiCache, error) {
+			return postgres.ProviderApiCache{}, nil
+		},
+	}
+
+	service := NewService(cache, store)
+	req1 := Request{Provider: ProviderTMDB, Operation: "one", Params: map[string]any{"id": 1}, TTL: time.Minute}
+	req2 := Request{Provider: ProviderTMDB, Operation: "two", Params: map[string]any{"id": 2}, TTL: time.Minute}
+
+	var fetchCalls int32
+	firstStarted := make(chan struct{})
+	var firstStartedOnce sync.Once
+	secondStarted := make(chan struct{})
+	var secondStartedOnce sync.Once
+	releaseFirst := make(chan struct{})
+	releaseSecond := make(chan struct{})
+	fetch := func(context.Context) (any, error) {
+		n := atomic.AddInt32(&fetchCalls, 1)
+		if n == 1 {
+			firstStartedOnce.Do(func() { close(firstStarted) })
+			<-releaseFirst
+			return map[string]any{"key": "one"}, nil
+		}
+		if n == 2 {
+			secondStartedOnce.Do(func() { close(secondStarted) })
+			<-releaseSecond
+			return map[string]any{"key": "two"}, nil
+		}
+		t.Errorf("unexpected fetch call %d", n)
+		return nil, errors.New("unexpected fetch call")
+	}
+
+	errs := make(chan error, 2)
+	var wg sync.WaitGroup
+	call := func(req Request) {
+		defer wg.Done()
+		_, err := service.GetOrFetch(ctx, req, fetch)
+		errs <- err
+	}
+
+	wg.Add(1)
+	go call(req1)
+	<-firstStarted
+	wg.Add(1)
+	go call(req2)
+	select {
+	case <-secondStarted:
+	case <-time.After(2 * time.Second):
+		t.Fatalf("expected different key fetch to start independently")
+	}
+	close(releaseFirst)
+	close(releaseSecond)
+	wg.Wait()
+	close(errs)
+
+	if got := atomic.LoadInt32(&fetchCalls); got != 2 {
+		t.Fatalf("expected two fetches, got %d", got)
+	}
+	for err := range errs {
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
 	}
 }
 
