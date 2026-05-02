@@ -217,6 +217,128 @@ func TestGetOrFetchMissFetchesUpsertsAndSetsRedis(t *testing.T) {
 	}
 }
 
+func TestGetOrFetchReturnsStaleImmediatelyOnFreshMiss(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	cache := newFakeCache()
+	staleUntil := pgtype.Timestamptz{Time: time.Now().UTC().Add(time.Hour), Valid: true}
+	stalePayload := []byte(`{"stale":true}`)
+	var fetchCalls int32
+	started := make(chan struct{})
+	var startedOnce sync.Once
+	release := make(chan struct{})
+	store := &fakeStore{
+		freshFunc: func(context.Context, postgres.GetFreshProviderAPICacheParams) (postgres.ProviderApiCache, error) {
+			return postgres.ProviderApiCache{}, redisNil
+		},
+		staleFunc: func(context.Context, postgres.GetStaleProviderAPICacheParams) (postgres.ProviderApiCache, error) {
+			return postgres.ProviderApiCache{Response: stalePayload, StaleUntil: staleUntil}, nil
+		},
+		upsertFunc: func(context.Context, postgres.UpsertProviderAPICacheParams) (postgres.ProviderApiCache, error) {
+			return postgres.ProviderApiCache{}, nil
+		},
+	}
+
+	service := NewService(cache, store)
+	req := Request{Provider: ProviderTMDB, Operation: "detail", Params: map[string]any{"id": 7}, TTL: time.Minute}
+	done := make(chan struct{})
+	var resp json.RawMessage
+	var err error
+	go func() {
+		defer close(done)
+		resp, err = service.GetOrFetch(ctx, req, func(context.Context) (any, error) {
+			if atomic.AddInt32(&fetchCalls, 1) != 1 {
+				t.Errorf("unexpected extra fetch")
+			}
+			startedOnce.Do(func() { close(started) })
+			<-release
+			return map[string]any{"fresh": true}, nil
+		})
+	}()
+
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatalf("GetOrFetch blocked on background refresh")
+	}
+	if err != nil {
+		t.Fatalf("GetOrFetch: %v", err)
+	}
+	if string(resp) != string(stalePayload) {
+		t.Fatalf("unexpected stale payload: %s", string(resp))
+	}
+
+	select {
+	case <-started:
+	case <-time.After(time.Second):
+		t.Fatalf("expected background refresh to start")
+	}
+	close(release)
+}
+
+func TestGetOrFetchDedupesStaleRefreshByKey(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	cache := newFakeCache()
+	staleUntil := pgtype.Timestamptz{Time: time.Now().UTC().Add(time.Hour), Valid: true}
+	stalePayload := []byte(`{"stale":true}`)
+	var fetchCalls int32
+	started := make(chan struct{})
+	var startedOnce sync.Once
+	release := make(chan struct{})
+	store := &fakeStore{
+		freshFunc: func(context.Context, postgres.GetFreshProviderAPICacheParams) (postgres.ProviderApiCache, error) {
+			return postgres.ProviderApiCache{}, redisNil
+		},
+		staleFunc: func(context.Context, postgres.GetStaleProviderAPICacheParams) (postgres.ProviderApiCache, error) {
+			return postgres.ProviderApiCache{Response: stalePayload, StaleUntil: staleUntil}, nil
+		},
+		upsertFunc: func(context.Context, postgres.UpsertProviderAPICacheParams) (postgres.ProviderApiCache, error) {
+			return postgres.ProviderApiCache{}, nil
+		},
+	}
+
+	service := NewService(cache, store)
+	req := Request{Provider: ProviderTMDB, Operation: "detail", Params: map[string]any{"id": 7}, TTL: time.Minute}
+	fetch := func(context.Context) (any, error) {
+		if atomic.AddInt32(&fetchCalls, 1) != 1 {
+			t.Errorf("unexpected extra fetch")
+		}
+		startedOnce.Do(func() { close(started) })
+		<-release
+		return map[string]any{"fresh": true}, nil
+	}
+
+	resp, err := service.GetOrFetch(ctx, req, fetch)
+	if err != nil {
+		t.Fatalf("GetOrFetch first: %v", err)
+	}
+	if string(resp) != string(stalePayload) {
+		t.Fatalf("unexpected stale payload: %s", string(resp))
+	}
+
+	select {
+	case <-started:
+	case <-time.After(time.Second):
+		t.Fatalf("expected background refresh to start")
+	}
+
+	resp, err = service.GetOrFetch(ctx, req, fetch)
+	if err != nil {
+		t.Fatalf("GetOrFetch second: %v", err)
+	}
+	if string(resp) != string(stalePayload) {
+		t.Fatalf("unexpected stale payload on second hit: %s", string(resp))
+	}
+
+	if got := atomic.LoadInt32(&fetchCalls); got != 1 {
+		t.Fatalf("expected one background refresh, got %d", got)
+	}
+	close(release)
+}
+
 func TestGetOrFetchReturnsStaleWhenFetchFails(t *testing.T) {
 	t.Parallel()
 
@@ -224,11 +346,15 @@ func TestGetOrFetchReturnsStaleWhenFetchFails(t *testing.T) {
 	cache := newFakeCache()
 	staleUntil := pgtype.Timestamptz{Time: time.Now().UTC().Add(time.Hour), Valid: true}
 	stalePayload := []byte(`{"stale":true}`)
+	var staleLookups int32
 	store := &fakeStore{
 		freshFunc: func(context.Context, postgres.GetFreshProviderAPICacheParams) (postgres.ProviderApiCache, error) {
 			return postgres.ProviderApiCache{}, redisNil
 		},
 		staleFunc: func(context.Context, postgres.GetStaleProviderAPICacheParams) (postgres.ProviderApiCache, error) {
+			if atomic.AddInt32(&staleLookups, 1) == 1 {
+				return postgres.ProviderApiCache{}, redisNil
+			}
 			return postgres.ProviderApiCache{Response: stalePayload, StaleUntil: staleUntil}, nil
 		},
 		upsertFunc: func(context.Context, postgres.UpsertProviderAPICacheParams) (postgres.ProviderApiCache, error) {
@@ -247,6 +373,9 @@ func TestGetOrFetchReturnsStaleWhenFetchFails(t *testing.T) {
 	}
 	if string(resp) != string(stalePayload) {
 		t.Fatalf("unexpected stale payload: %s", string(resp))
+	}
+	if got := atomic.LoadInt32(&staleLookups); got != 2 {
+		t.Fatalf("expected fallback stale lookup, got %d lookups", got)
 	}
 }
 
