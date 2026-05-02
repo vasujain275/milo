@@ -7,6 +7,9 @@ import (
 )
 
 // Cache TTLs.
+//
+// Freshness windows stay fairly short because stale provider responses can be
+// served for several days when the cache has a valid stale copy.
 const (
 	TTLDiscoverResults = 26 * time.Hour
 	TTLTitleMetadata   = 24 * time.Hour
@@ -19,6 +22,9 @@ const (
 	TTLRelatedTitles    = 24 * time.Hour
 	TTLDiscoverTitles   = 24 * time.Hour
 )
+
+// TMDb cache entries may remain useful for up to a week after expiry.
+var tmdbCacheStaleTTL = 7 * 24 * time.Hour
 
 // Cache key patterns mirror provider-cache request keys used by CachedClient.
 func KeyDiscoverMovie(genreID int) string {

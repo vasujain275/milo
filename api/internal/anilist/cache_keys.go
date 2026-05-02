@@ -8,6 +8,9 @@ import (
 )
 
 // Cache TTLs.
+//
+// Freshness windows stay fairly short because stale provider responses can be
+// served for several days when the cache has a valid stale copy.
 const (
 	TTLAnimeMetadata = 24 * time.Hour
 	TTLSearchResults = 2 * time.Hour
@@ -26,6 +29,9 @@ const (
 	TTLStudioDetail    = 7 * 24 * time.Hour
 	TTLUserMediaList   = 1 * time.Hour
 )
+
+// AniList cache entries may remain useful for up to a week after expiry.
+var anilistCacheStaleTTL = 7 * 24 * time.Hour
 
 // Cache key patterns.
 func KeyAnimeByID(id int) string {

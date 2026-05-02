@@ -3,7 +3,6 @@ package tmdb
 import (
 	"context"
 	"encoding/json"
-	"time"
 
 	"github.com/vasujain275/milo/internal/logging"
 	"github.com/vasujain275/milo/internal/providercache"
@@ -25,8 +24,6 @@ func NewCachedClient(client *Client, cache providerCache, logger *logging.Logger
 	providercache.SetLogger(logger)
 	return &CachedClient{raw: client, cache: cache, logger: logger}
 }
-
-var tmdbCacheStaleTTL = 7 * 24 * time.Hour
 
 type genreRequestParams struct {
 	GenreID int `json:"genre_id"`

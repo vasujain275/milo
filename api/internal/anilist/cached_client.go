@@ -23,8 +23,6 @@ type CachedClient struct {
 // Ensure CachedClient implements AniListClient.
 var _ AniListClient = (*CachedClient)(nil)
 
-var anilistCacheStaleTTL = 7 * 24 * time.Hour
-
 // NewCachedClient creates a new cached AniList client.
 func NewCachedClient(client *Client, cache providerCache, logger *logging.Logger) *CachedClient {
 	providercache.SetLogger(logger)
