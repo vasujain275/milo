@@ -4,7 +4,9 @@ import (
 	"context"
 	"reflect"
 	"sort"
+	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -141,6 +143,36 @@ type fakeMetadataWarmer struct {
 func (f *fakeMetadataWarmer) GetMetadata(_ context.Context, provider, providerID, titleType string) (*metadata.TitleMetadata, error) {
 	f.calls = append(f.calls, provider+":"+providerID+":"+titleType)
 	return &metadata.TitleMetadata{Provider: provider, ProviderID: providerID, TitleType: titleType}, nil
+}
+
+type blockingEntitiesResolver struct {
+	mu        sync.Mutex
+	active    int
+	maxActive int
+	release   <-chan struct{}
+}
+
+func (f *blockingEntitiesResolver) GetOrCreateTitleByProviderID(_ context.Context, provider, providerID string, titleType *string) (*entities.UnifiedTitle, error) {
+	f.mu.Lock()
+	f.active++
+	if f.active > f.maxActive {
+		f.maxActive = f.active
+	}
+	f.mu.Unlock()
+
+	<-f.release
+
+	f.mu.Lock()
+	f.active--
+	f.mu.Unlock()
+
+	return &entities.UnifiedTitle{ID: uuid.NewString()}, nil
+}
+
+func (f *blockingEntitiesResolver) MaxActive() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.maxActive
 }
 
 type fakeAniListClient struct {
@@ -402,6 +434,45 @@ func TestRefreshFeedPerformsBoundedProviderRefresh(t *testing.T) {
 	}
 }
 
+func TestRefreshCandidatesUsesBoundedConcurrency(t *testing.T) {
+	release := make(chan struct{})
+	resolver := &blockingEntitiesResolver{release: release}
+	service := &Service{
+		entities: resolver,
+		metadata: &fakeMetadataWarmer{},
+	}
+	candidates := make([]refreshCandidate, 0, refreshProviderConcurrency+2)
+	for i := 0; i < refreshProviderConcurrency+2; i++ {
+		candidates = append(candidates, refreshCandidate{
+			provider:          "anilist",
+			providerID:        strconv.Itoa(i),
+			entityTitleType:   "anime",
+			metadataTitleType: "anime",
+		})
+	}
+
+	done := make(chan []string, 1)
+	go func() {
+		done <- service.refreshCandidates(context.Background(), candidates)
+	}()
+
+	deadline := time.Now().Add(time.Second)
+	for time.Now().Before(deadline) {
+		if resolver.MaxActive() >= refreshProviderConcurrency {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if got := resolver.MaxActive(); got < refreshProviderConcurrency {
+		t.Fatalf("max active refreshes = %d, want at least %d", got, refreshProviderConcurrency)
+	}
+
+	close(release)
+	if errs := <-done; len(errs) != 0 {
+		t.Fatalf("refreshCandidates returned errors: %v", errs)
+	}
+}
+
 func TestRecordActionAddToWatchlistPersistsActionAndWatchlist(t *testing.T) {
 	userID := uuid.New()
 	titleID := uuid.New()
@@ -597,10 +668,10 @@ func seedMemoryFact(userID uuid.UUID, typedKey, normalizedValue string, confiden
 		SourceType:       postgres.MemorySourceTypeExplicit,
 		Confidence:       confidence,
 		Importance:       confidence,
-		FirstObservedAt:   pgTimestamptz(now),
-		LastReinforcedAt:  pgTimestamptz(now),
-		CreatedAt:         pgTimestamptz(now),
-		UpdatedAt:         pgTimestamptz(now),
+		FirstObservedAt:  pgTimestamptz(now),
+		LastReinforcedAt: pgTimestamptz(now),
+		CreatedAt:        pgTimestamptz(now),
+		UpdatedAt:        pgTimestamptz(now),
 	}
 }
 

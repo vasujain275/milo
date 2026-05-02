@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -37,6 +38,7 @@ const (
 	refreshWorkCap                      = 18
 	refreshItemsPerSource               = 6
 	refreshGenreSourceCount             = 2
+	refreshProviderConcurrency          = 4
 	preferenceSignalWeight      float64 = 10
 	consumedSignalWeight        float64 = 4
 	recentBoostWeight           float64 = 3
@@ -543,9 +545,9 @@ func memoryFactToPreference(fact postgres.MemoryFact) (recommendation.Preference
 		return recommendation.Preference{}, false
 	}
 	return recommendation.Preference{
-		Type:            prefType,
-		Value:           normalizedValue,
-		Confidence:      fact.Confidence,
+		Type:             prefType,
+		Value:            normalizedValue,
+		Confidence:       fact.Confidence,
 		ObservationCount: 1,
 	}, true
 }
@@ -656,22 +658,52 @@ func (s *Service) refreshLocalCorpus(ctx context.Context, userID uuid.UUID) erro
 	if err != nil {
 		return err
 	}
-	candidates := s.buildRefreshCandidates(ctx, state)
-	var refreshErrs []string
-	for _, candidate := range candidates {
-		titleType := candidate.entityTitleType
-		if _, err := s.entities.GetOrCreateTitleByProviderID(ctx, candidate.provider, candidate.providerID, &titleType); err != nil {
-			refreshErrs = append(refreshErrs, fmt.Sprintf("resolve %s:%s: %v", candidate.provider, candidate.providerID, err))
-			continue
-		}
-		if _, err := s.metadata.GetMetadata(ctx, candidate.provider, candidate.providerID, candidate.metadataTitleType); err != nil {
-			refreshErrs = append(refreshErrs, fmt.Sprintf("metadata %s:%s: %v", candidate.provider, candidate.providerID, err))
-		}
-	}
+	refreshErrs := s.refreshCandidates(ctx, s.buildRefreshCandidates(ctx, state))
 	if len(refreshErrs) > 0 {
 		return errors.New(strings.Join(refreshErrs, "; "))
 	}
 	return nil
+}
+
+func (s *Service) refreshCandidates(ctx context.Context, candidates []refreshCandidate) []string {
+	if len(candidates) == 0 {
+		return nil
+	}
+
+	concurrency := minInt(refreshProviderConcurrency, len(candidates))
+	jobs := make(chan int)
+	errs := make([]string, len(candidates))
+	var wg sync.WaitGroup
+	wg.Add(concurrency)
+	for i := 0; i < concurrency; i++ {
+		go func() {
+			defer wg.Done()
+			for idx := range jobs {
+				candidate := candidates[idx]
+				titleType := candidate.entityTitleType
+				if _, err := s.entities.GetOrCreateTitleByProviderID(ctx, candidate.provider, candidate.providerID, &titleType); err != nil {
+					errs[idx] = fmt.Sprintf("resolve %s:%s: %v", candidate.provider, candidate.providerID, err)
+					continue
+				}
+				if _, err := s.metadata.GetMetadata(ctx, candidate.provider, candidate.providerID, candidate.metadataTitleType); err != nil {
+					errs[idx] = fmt.Sprintf("metadata %s:%s: %v", candidate.provider, candidate.providerID, err)
+				}
+			}
+		}()
+	}
+	for idx := range candidates {
+		jobs <- idx
+	}
+	close(jobs)
+	wg.Wait()
+
+	result := make([]string, 0, len(candidates))
+	for _, err := range errs {
+		if err != "" {
+			result = append(result, err)
+		}
+	}
+	return result
 }
 
 func (s *Service) buildRefreshCandidates(ctx context.Context, state *userState) []refreshCandidate {
