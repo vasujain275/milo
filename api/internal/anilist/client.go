@@ -79,7 +79,7 @@ func (c *Client) doQuery(ctx context.Context, query string, variables map[string
 
 	var lastErr error
 	for attempt := 0; attempt <= maxRetries; attempt++ {
-		if err := providerstate.WaitForCooldown(ctx, providerstate.ProviderAniList); err != nil {
+		if err := c.waitForCooldown(ctx); err != nil {
 			return nil, err
 		}
 
@@ -106,7 +106,9 @@ func (c *Client) doQuery(ctx context.Context, query string, variables map[string
 				lastErr = fmt.Errorf("AniList API rate limited%s", rateInfo)
 				delay := rateLimitDelay(resp, attempt)
 				providerstate.SetCooldown(providerstate.ProviderAniList, delay)
-				c.logger.Warn("AniList rate limited", "attempt", attempt+1, "delay", delay.String(), "rate_limit", rateInfo)
+				if c.logger != nil {
+					c.logger.Warn("AniList upstream 429", "provider", providerstate.ProviderAniList, "attempt", attempt+1, "cooldown_delay", delay.String(), "retry_after", resp.Header.Get("Retry-After"), "rate_limit", rateInfo)
+				}
 				if attempt == maxRetries {
 					break
 				}
@@ -122,13 +124,17 @@ func (c *Client) doQuery(ctx context.Context, query string, variables map[string
 				}
 
 				delay := retryDelay(attempt)
-				c.logger.Warn("AniList API transient failure", "status", resp.StatusCode, "attempt", attempt+1, "delay", delay.String(), "rate_limit", rateInfo)
+				if c.logger != nil {
+					c.logger.Warn("AniList API transient failure", "status", resp.StatusCode, "attempt", attempt+1, "retry_delay", delay.String(), "rate_limit", rateInfo)
+				}
 				if err := waitForRetry(ctx, delay); err != nil {
 					return nil, err
 				}
 				continue
 			} else if resp.StatusCode != http.StatusOK {
-				c.logger.Error("AniList API error", "status", resp.StatusCode, "rate_limit", rateInfo, "body", string(respBody))
+				if c.logger != nil {
+					c.logger.Error("AniList API error", "status", resp.StatusCode, "rate_limit", rateInfo)
+				}
 				return nil, fmt.Errorf("AniList API returned status %d%s", resp.StatusCode, rateInfo)
 			} else {
 				var gqlResp GraphQLResponse
@@ -148,6 +154,18 @@ func (c *Client) doQuery(ctx context.Context, query string, variables map[string
 		}
 	}
 	return nil, fmt.Errorf("failed to execute request after retries: %w", lastErr)
+}
+
+func (c *Client) waitForCooldown(ctx context.Context) error {
+	started := time.Now()
+	if err := providerstate.WaitForCooldown(ctx, providerstate.ProviderAniList); err != nil {
+		return err
+	}
+
+	if waited := time.Since(started); waited >= 10*time.Millisecond && c.logger != nil {
+		c.logger.Info("AniList cooldown wait", "provider", providerstate.ProviderAniList, "wait_ms", waited.Milliseconds())
+	}
+	return nil
 }
 
 func rateLimitInfo(resp *http.Response) string {

@@ -22,6 +22,7 @@ type CachedClient struct {
 
 // NewCachedClient creates a new cached TMDB client.
 func NewCachedClient(client *Client, cache providerCache, logger *logging.Logger) *CachedClient {
+	providercache.SetLogger(logger)
 	return &CachedClient{raw: client, cache: cache, logger: logger}
 }
 

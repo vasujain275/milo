@@ -14,6 +14,7 @@ import (
 	"github.com/redis/go-redis/v9"
 
 	"github.com/vasujain275/milo/internal/adapters/postgres"
+	"github.com/vasujain275/milo/internal/logging"
 )
 
 const requestHashVersion = 1
@@ -73,6 +74,51 @@ type Service struct {
 	refreshing map[string]struct{}
 }
 
+var loggerState struct {
+	mu     sync.RWMutex
+	logger *logging.Logger
+}
+
+// SetLogger configures package-level observability for cache events.
+func SetLogger(logger *logging.Logger) {
+	loggerState.mu.Lock()
+	loggerState.logger = logger
+	loggerState.mu.Unlock()
+}
+
+func cacheLogger() *logging.Logger {
+	loggerState.mu.RLock()
+	defer loggerState.mu.RUnlock()
+	return loggerState.logger
+}
+
+func logInfo(msg string, keysAndValues ...any) {
+	if logger := cacheLogger(); logger != nil {
+		logger.Info(msg, keysAndValues...)
+	}
+}
+
+func logWarn(msg string, keysAndValues ...any) {
+	if logger := cacheLogger(); logger != nil {
+		logger.Warn(msg, keysAndValues...)
+	}
+}
+
+func cacheFields(req Request, hash string) []any {
+	return []any{
+		"provider", req.Provider,
+		"operation", req.Operation,
+		"request_hash", shortHash(hash),
+	}
+}
+
+func shortHash(hash string) string {
+	if len(hash) <= 12 {
+		return hash
+	}
+	return hash[:12]
+}
+
 type inflightCall struct {
 	done     chan struct{}
 	response json.RawMessage
@@ -97,18 +143,20 @@ func (s *Service) GetOrFetch(ctx context.Context, req Request, fetch func(contex
 	key := RedisKey(req.Provider, req.Operation, hash)
 
 	if cached, err := s.cache.Get(ctx, key); err == nil {
+		logInfo("provider cache fresh hit", cacheFields(req, hash)...)
 		return json.RawMessage(cached), nil
 	} else if !errors.Is(err, redis.Nil) {
 		// Cache errors are soft; continue to PostgreSQL.
 	}
 
-	return s.doInflight(key, func() (json.RawMessage, error) {
+	return s.doInflight(req, hash, key, func() (json.RawMessage, error) {
 		fresh, err := s.store.GetFreshProviderAPICache(ctx, postgres.GetFreshProviderAPICacheParams{
 			Provider:    string(req.Provider),
 			Operation:   req.Operation,
 			RequestHash: hash,
 		})
 		if err == nil {
+			logInfo("provider cache fresh hit", cacheFields(req, hash)...)
 			_ = s.cache.Set(ctx, key, fresh.Response, req.TTL)
 			return json.RawMessage(fresh.Response), nil
 		}
@@ -119,13 +167,15 @@ func (s *Service) GetOrFetch(ctx context.Context, req Request, fetch func(contex
 			RequestHash: hash,
 		})
 		if staleErr == nil && len(stale.Response) > 0 {
+			logInfo("provider cache stale hit", cacheFields(req, hash)...)
 			s.cacheStaleResponse(ctx, key, stale)
-			s.startRefresh(key, func() {
+			s.startRefresh(req, hash, func() error {
 				value, err := fetch(context.Background())
 				if err != nil {
-					return
+					return err
 				}
-				_, _ = s.persistFetchedValue(context.Background(), req, hash, key, value)
+				_, err = s.persistFetchedValue(context.Background(), req, hash, key, value)
+				return err
 			})
 			return json.RawMessage(stale.Response), nil
 		}
@@ -137,6 +187,7 @@ func (s *Service) GetOrFetch(ctx context.Context, req Request, fetch func(contex
 				Operation:   req.Operation,
 				RequestHash: hash,
 			}); staleErr == nil && len(stale.Response) > 0 {
+				logInfo("provider cache stale hit", cacheFields(req, hash)...)
 				s.cacheStaleResponse(ctx, key, stale)
 				return json.RawMessage(stale.Response), nil
 			}
@@ -147,11 +198,13 @@ func (s *Service) GetOrFetch(ctx context.Context, req Request, fetch func(contex
 	})
 }
 
-func (s *Service) doInflight(key string, fn func() (json.RawMessage, error)) (json.RawMessage, error) {
+func (s *Service) doInflight(req Request, hash, key string, fn func() (json.RawMessage, error)) (json.RawMessage, error) {
 	s.mu.Lock()
 	if call, ok := s.inflight[key]; ok {
 		s.mu.Unlock()
+		logInfo("provider cache inflight wait", cacheFields(req, hash)...)
 		<-call.done
+		logInfo("provider cache inflight shared", cacheFields(req, hash)...)
 		return call.response, call.err
 	}
 
@@ -170,22 +223,32 @@ func (s *Service) doInflight(key string, fn func() (json.RawMessage, error)) (js
 	return call.response, call.err
 }
 
-func (s *Service) startRefresh(key string, fn func()) {
+func (s *Service) startRefresh(req Request, hash string, fn func() error) {
+	key := RedisKey(req.Provider, req.Operation, hash)
+
 	s.mu.Lock()
 	if _, ok := s.refreshing[key]; ok {
 		s.mu.Unlock()
+		logInfo("provider cache background refresh skipped", cacheFields(req, hash)...)
 		return
 	}
 	s.refreshing[key] = struct{}{}
 	s.mu.Unlock()
 
+	logInfo("provider cache background refresh started", cacheFields(req, hash)...)
 	go func() {
 		defer func() {
 			s.mu.Lock()
 			delete(s.refreshing, key)
 			s.mu.Unlock()
 		}()
-		fn()
+
+		if err := fn(); err != nil {
+			logWarn("provider cache background refresh failed", append(cacheFields(req, hash), "error", err)...)
+			return
+		}
+
+		logInfo("provider cache background refresh succeeded", cacheFields(req, hash)...)
 	}()
 }
 

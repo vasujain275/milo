@@ -397,7 +397,7 @@ func (c *Client) makeRequest(ctx context.Context, url string, target interface{}
 			}
 		}
 
-		if err := providerstate.WaitForCooldown(ctx, tmdbCooldownKey); err != nil {
+		if err := c.waitForCooldown(ctx); err != nil {
 			return err
 		}
 
@@ -418,7 +418,9 @@ func (c *Client) makeRequest(ctx context.Context, url string, target interface{}
 			delay := rateLimitDelay(resp, attempt)
 			providerstate.SetCooldown(tmdbCooldownKey, delay)
 			lastErr = fmt.Errorf("TMDB API rate limited")
-			c.logger.Warn("TMDB rate limited, retrying", "attempt", attempt+1, "delay", delay.String(), "retry_after", resp.Header.Get("Retry-After"))
+			if c.logger != nil {
+				c.logger.Warn("TMDB upstream 429", "provider", tmdbCooldownKey, "attempt", attempt+1, "cooldown_delay", delay.String(), "retry_after", resp.Header.Get("Retry-After"), "status", resp.StatusCode)
+			}
 			if attempt == maxRetries-1 {
 				break
 			}
@@ -433,7 +435,9 @@ func (c *Client) makeRequest(ctx context.Context, url string, target interface{}
 			resp.Body.Close()
 			lastErr = fmt.Errorf("unexpected status code: %d", resp.StatusCode)
 			if resp.StatusCode >= 500 {
-				c.logger.Warn("TMDB server error, retrying", "attempt", attempt+1, "status", resp.StatusCode)
+				if c.logger != nil {
+					c.logger.Warn("TMDB server error, retrying", "attempt", attempt+1, "status", resp.StatusCode, "retry_delay", retryDelay.String())
+				}
 				continue
 			}
 			return lastErr
@@ -449,6 +453,18 @@ func (c *Client) makeRequest(ctx context.Context, url string, target interface{}
 	}
 
 	return fmt.Errorf("request failed after %d attempts: %w", maxRetries, lastErr)
+}
+
+func (c *Client) waitForCooldown(ctx context.Context) error {
+	started := time.Now()
+	if err := providerstate.WaitForCooldown(ctx, tmdbCooldownKey); err != nil {
+		return err
+	}
+
+	if waited := time.Since(started); waited >= 10*time.Millisecond && c.logger != nil {
+		c.logger.Info("TMDB cooldown wait", "provider", tmdbCooldownKey, "wait_ms", waited.Milliseconds())
+	}
+	return nil
 }
 
 const tmdbCooldownKey = "tmdb"
