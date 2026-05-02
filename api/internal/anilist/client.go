@@ -247,6 +247,12 @@ func normalizeBrowseKind(kind string) string {
 	return kind
 }
 
+func addEnumVar(vars map[string]interface{}, key, value string) {
+	if value != "" {
+		vars[key] = value
+	}
+}
+
 // GetAnimeByID fetches anime metadata by AniList ID.
 func (c *Client) GetAnimeByID(ctx context.Context, id int) (*Media, error) {
 	return c.GetMedia(ctx, MediaRequest{Type: MediaTypeAnime, ID: &id})
@@ -280,20 +286,22 @@ func (c *Client) SearchMedia(ctx context.Context, req MediaSearchRequest) (*Page
 		req.Sort = []string{"POPULARITY_DESC"}
 	}
 
-	resp, err := c.doQuery(ctx, searchMediaQuery, map[string]interface{}{
+	variables := map[string]interface{}{
 		"type":           req.Type,
 		"query":          req.Query,
 		"page":           req.Page,
 		"perPage":        req.PerPage,
-		"format":         req.Format,
-		"status":         req.Status,
-		"season":         req.Season,
 		"seasonYear":     req.SeasonYear,
 		"genres":         req.Genres,
 		"excludedGenres": req.ExcludedGenres,
 		"tags":           req.Tags,
 		"sort":           req.Sort,
-	})
+	}
+	addEnumVar(variables, "format", req.Format)
+	addEnumVar(variables, "status", req.Status)
+	addEnumVar(variables, "season", req.Season)
+
+	resp, err := c.doQuery(ctx, searchMediaQuery, variables)
 	if err != nil {
 		return nil, err
 	}
@@ -346,19 +354,21 @@ func (c *Client) BrowseMedia(ctx context.Context, req BrowseRequest) (*Page, err
 		req.Status = StatusNotYetReleased
 	}
 
-	resp, err := c.doQuery(ctx, browseMediaQuery, map[string]interface{}{
+	variables := map[string]interface{}{
 		"type":           req.Type,
 		"page":           req.Page,
 		"perPage":        req.PerPage,
-		"format":         req.Format,
-		"status":         req.Status,
-		"season":         req.Season,
 		"seasonYear":     req.SeasonYear,
 		"genres":         req.Genres,
 		"excludedGenres": req.ExcludedGenres,
 		"tags":           req.Tags,
 		"sort":           req.Sort,
-	})
+	}
+	addEnumVar(variables, "format", req.Format)
+	addEnumVar(variables, "status", req.Status)
+	addEnumVar(variables, "season", req.Season)
+
+	resp, err := c.doQuery(ctx, browseMediaQuery, variables)
 	if err != nil {
 		return nil, err
 	}
@@ -486,14 +496,16 @@ func (c *Client) GetPublicUserList(ctx context.Context, req PublicUserListReques
 		req.Limit = 20
 	}
 
-	resp, err := c.doQuery(ctx, publicUserListQuery, map[string]interface{}{
+	variables := map[string]interface{}{
 		"username": req.Username,
 		"userId":   req.UserID,
 		"type":     normalizeMediaType(req.Type),
-		"status":   req.Status,
 		"page":     1,
 		"perPage":  req.Limit,
-	})
+	}
+	addEnumVar(variables, "status", req.Status)
+
+	resp, err := c.doQuery(ctx, publicUserListQuery, variables)
 	if err != nil {
 		return nil, err
 	}

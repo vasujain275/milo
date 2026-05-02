@@ -70,3 +70,109 @@ func TestClient_GetCharacter(t *testing.T) {
 		t.Fatalf("character = %+v", character)
 	}
 }
+
+func TestClient_MediaRequestsOmitEmptyEnumVars(t *testing.T) {
+	tests := []struct {
+		name     string
+		call     func(*Client) error
+		wantKeys map[string]any
+		wantOmit []string
+		response string
+	}{
+		{
+			name: "search media omits empty enum vars",
+			call: func(c *Client) error {
+				_, err := c.SearchMedia(t.Context(), MediaSearchRequest{Type: MediaTypeAnime, Query: "hero", Page: 1, PerPage: 10})
+				return err
+			},
+			wantKeys: map[string]any{
+				"type":  MediaTypeAnime,
+				"query": "hero",
+			},
+			wantOmit: []string{"format", "status", "season"},
+			response: `{"data":{"Page":{"pageInfo":{"total":1,"currentPage":1,"lastPage":1,"hasNextPage":false,"perPage":10},"media":[]}}}`,
+		},
+		{
+			name: "search media keeps enum vars when set",
+			call: func(c *Client) error {
+				_, err := c.SearchMedia(t.Context(), MediaSearchRequest{Type: MediaTypeAnime, Query: "hero", Page: 1, PerPage: 10, Format: "TV", Status: StatusReleasing, Season: SeasonSpring})
+				return err
+			},
+			wantKeys: map[string]any{
+				"format": "TV",
+				"status": StatusReleasing,
+				"season": SeasonSpring,
+			},
+			response: `{"data":{"Page":{"pageInfo":{"total":1,"currentPage":1,"lastPage":1,"hasNextPage":false,"perPage":10},"media":[]}}}`,
+		},
+		{
+			name: "browse media omits empty enum vars",
+			call: func(c *Client) error {
+				_, err := c.BrowseMedia(t.Context(), BrowseRequest{Type: MediaTypeAnime, Kind: BrowsePopular, Page: 1, PerPage: 20})
+				return err
+			},
+			wantKeys: map[string]any{
+				"type": MediaTypeAnime,
+			},
+			wantOmit: []string{"format", "status", "season"},
+			response: `{"data":{"Page":{"pageInfo":{"total":1,"currentPage":1,"lastPage":1,"hasNextPage":false,"perPage":20},"media":[]}}}`,
+		},
+		{
+			name: "browse media keeps enum vars when set",
+			call: func(c *Client) error {
+				_, err := c.BrowseMedia(t.Context(), BrowseRequest{Type: MediaTypeAnime, Kind: BrowseTrending, Page: 1, PerPage: 20, Format: "TV", Status: StatusReleasing, Season: SeasonSpring})
+				return err
+			},
+			wantKeys: map[string]any{
+				"format": "TV",
+				"status": StatusReleasing,
+				"season": SeasonSpring,
+			},
+			response: `{"data":{"Page":{"pageInfo":{"total":1,"currentPage":1,"lastPage":1,"hasNextPage":false,"perPage":20},"media":[]}}}`,
+		},
+		{
+			name: "public user list omits empty status",
+			call: func(c *Client) error {
+				_, err := c.GetPublicUserList(t.Context(), PublicUserListRequest{Username: "vasu", Type: MediaTypeAnime, Limit: 20})
+				return err
+			},
+			wantKeys: map[string]any{
+				"username": "vasu",
+				"type":     MediaTypeAnime,
+			},
+			wantOmit: []string{"status"},
+			response: `{"data":{"Page":{"pageInfo":{"total":1,"currentPage":1,"lastPage":1,"hasNextPage":false,"perPage":20},"mediaList":[]}}}`,
+		},
+	}
+
+	for _, tt := range tests {
+		tt := tt
+		t.Run(tt.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var req struct {
+					Variables map[string]any `json:"variables"`
+				}
+				if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+					t.Fatalf("decode request: %v", err)
+				}
+				for key, want := range tt.wantKeys {
+					if got, ok := req.Variables[key]; !ok || got != want {
+						t.Fatalf("unexpected %s var: got=%v ok=%v want=%v", key, got, ok, want)
+					}
+				}
+				for _, key := range tt.wantOmit {
+					if _, ok := req.Variables[key]; ok {
+						t.Fatalf("expected %s var to be omitted: %+v", key, req.Variables)
+					}
+				}
+				_, _ = w.Write([]byte(tt.response))
+			}))
+			defer server.Close()
+
+			client := &Client{endpoint: server.URL, httpClient: server.Client(), logger: logging.New("development")}
+			if err := tt.call(client); err != nil {
+				t.Fatalf("call returned error: %v", err)
+			}
+		})
+	}
+}
