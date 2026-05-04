@@ -349,6 +349,7 @@ class _SectionCard extends StatelessWidget {
 class _TasteMemorySection extends StatelessWidget {
   final List<ProfileTasteCategory> categories;
   const _TasteMemorySection({required this.categories});
+
   @override
   Widget build(BuildContext context) {
     if (categories.isEmpty) {
@@ -359,49 +360,74 @@ class _TasteMemorySection extends StatelessWidget {
         ),
       );
     }
+
     return _SectionCard(
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
-          children: categories.map((category) {
-            final label = category.label;
-            final items = category.items;
-            return Padding(
-              padding: const EdgeInsets.only(bottom: 14),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    label,
-                    style: const TextStyle(
-                      fontFamily: 'Inter',
-                      fontSize: 14,
-                      fontWeight: FontWeight.w600,
-                      color: MiloColors.onSurface,
+          children: [
+            ...categories.map((category) {
+              final label = category.label;
+              final items = category.items;
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      label,
+                      style: const TextStyle(
+                        fontFamily: 'Inter',
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                        color: MiloColors.onSurface,
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: items
-                        .map(
-                          (item) => Chip(
-                            label: Text(item),
-                            backgroundColor: MiloColors.surfaceContainerHigh,
-                            labelStyle: const TextStyle(
-                              color: MiloColors.onSurface,
-                              fontSize: 12,
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: items
+                          .map(
+                            (item) => Chip(
+                              label: Text(item),
+                              backgroundColor: MiloColors.surfaceContainerHigh,
+                              labelStyle: const TextStyle(
+                                color: MiloColors.onSurface,
+                                fontSize: 12,
+                              ),
+                              side: BorderSide.none,
+                              padding: EdgeInsets.zero,
                             ),
-                          ),
-                        )
-                        .toList(),
-                  ),
-                ],
+                          )
+                          .toList(),
+                    ),
+                  ],
+                ),
+              );
+            }),
+            const SizedBox(height: 16),
+            const Text(
+              'Taste Insights',
+              style: TextStyle(
+                fontFamily: 'Inter',
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
+                color: MiloColors.onSurface,
               ),
-            );
-          }).toList(),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'Based on your taste memory, Milo tailors recommendations and conversations to match your specific preferences across these categories.',
+              style: TextStyle(
+                fontFamily: 'Inter',
+                fontSize: 12,
+                color: MiloColors.onSurfaceVariant,
+                height: 1.4,
+              ),
+            ),
+          ],
         ),
       ),
     );
