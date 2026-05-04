@@ -16,6 +16,7 @@ class LibraryScreen extends ConsumerWidget {
     final state = ref.watch(libraryControllerProvider);
     final controller = ref.read(libraryControllerProvider.notifier);
     final items = controller.filteredItems;
+    final hasVisibleItems = items.isNotEmpty;
 
     return Scaffold(
       backgroundColor: MiloColors.surface,
@@ -31,14 +32,21 @@ class LibraryScreen extends ConsumerWidget {
               SliverToBoxAdapter(
                 child: _Filters(state: state, controller: controller),
               ),
-              if (state.isLoading)
+              if (state.isStale)
+                const SliverToBoxAdapter(
+                  child: Padding(
+                    padding: EdgeInsets.fromLTRB(20, 4, 20, 4),
+                    child: _OfflineHint(),
+                  ),
+                ),
+              if (state.isLoading && !hasVisibleItems)
                 const SliverFillRemaining(
                   hasScrollBody: false,
                   child: Center(
                     child: CircularProgressIndicator(color: MiloColors.primary),
                   ),
                 )
-              else if (state.error != null)
+              else if (state.error != null && !hasVisibleItems)
                 SliverFillRemaining(
                   hasScrollBody: false,
                   child: _StateMessage(
@@ -48,12 +56,14 @@ class LibraryScreen extends ConsumerWidget {
                     onAction: controller.loadLibrary,
                   ),
                 )
-              else if (items.isEmpty)
-                const SliverFillRemaining(
+              else if (!hasVisibleItems)
+                SliverFillRemaining(
                   hasScrollBody: false,
                   child: _StateMessage(
-                    title: 'No titles yet',
-                    subtitle: 'Your history will appear here once synced.',
+                    title: state.items.isEmpty ? 'No titles yet' : 'No matches',
+                    subtitle: state.items.isEmpty
+                        ? 'Your history will appear here once synced.'
+                        : 'Try clearing a filter to see more titles.',
                   ),
                 )
               else
@@ -222,6 +232,31 @@ class _Chip extends StatelessWidget {
       color: selected ? MiloColors.onSurface : MiloColors.onSurfaceVariant,
     ),
     side: BorderSide(color: MiloColors.outlineVariant.withValues(alpha: 0.15)),
+  );
+}
+
+class _OfflineHint extends StatelessWidget {
+  const _OfflineHint();
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: double.infinity,
+    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+    decoration: BoxDecoration(
+      color: MiloColors.surfaceContainerLow,
+      borderRadius: BorderRadius.circular(14),
+      border: Border.all(
+        color: MiloColors.outlineVariant.withValues(alpha: 0.15),
+      ),
+    ),
+    child: const Text(
+      'Showing saved library. Some items may be out of date.',
+      style: TextStyle(
+        fontFamily: 'Inter',
+        fontSize: 12,
+        color: MiloColors.onSurfaceVariant,
+      ),
+    ),
   );
 }
 

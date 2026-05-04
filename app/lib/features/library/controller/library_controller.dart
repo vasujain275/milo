@@ -1,5 +1,9 @@
+import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../../../app/providers.dart';
+import '../../../core/api/api_client.dart';
+import '../../../core/cache/library_cache.dart';
 import '../data/library_models.dart';
 import '../data/watch_history_api.dart';
 
@@ -20,6 +24,7 @@ class LibraryState {
   const LibraryState({
     this.items = const [],
     this.isLoading = true,
+    this.isStale = false,
     this.error,
     this.statusFilter = LibraryStatusFilter.all,
     this.domainFilter = LibraryContentDomain.all,
@@ -27,6 +32,7 @@ class LibraryState {
 
   final List<LibraryItem> items;
   final bool isLoading;
+  final bool isStale;
   final String? error;
   final LibraryStatusFilter statusFilter;
   final LibraryContentDomain domainFilter;
@@ -34,6 +40,7 @@ class LibraryState {
   LibraryState copyWith({
     List<LibraryItem>? items,
     bool? isLoading,
+    bool? isStale,
     String? error,
     bool clearError = false,
     LibraryStatusFilter? statusFilter,
@@ -41,6 +48,7 @@ class LibraryState {
   }) => LibraryState(
     items: items ?? this.items,
     isLoading: isLoading ?? this.isLoading,
+    isStale: isStale ?? this.isStale,
     error: clearError ? error : this.error,
     statusFilter: statusFilter ?? this.statusFilter,
     domainFilter: domainFilter ?? this.domainFilter,
@@ -55,12 +63,42 @@ class LibraryController extends StateNotifier<LibraryState> {
   final LibraryRepository _repository;
 
   Future<void> loadLibrary() async {
-    state = state.copyWith(isLoading: true, clearError: true, error: null);
+    final isInitialLoad = state.items.isEmpty;
+    if (isInitialLoad) {
+      state = state.copyWith(
+        isLoading: true,
+        isStale: false,
+        clearError: true,
+        error: null,
+      );
+    }
+
     try {
-      final items = await _repository.loadLibrary();
-      state = state.copyWith(items: items, isLoading: false);
-    } catch (e) {
-      state = state.copyWith(isLoading: false, error: e.toString());
+      final snapshot = await _repository.loadLibrary();
+      state = state.copyWith(
+        items: snapshot.items,
+        isLoading: false,
+        isStale: snapshot.isStale,
+        clearError: true,
+        error: null,
+      );
+    } on DioException catch (error) {
+      if (!error.isNetworkFailure || state.items.isEmpty) {
+        state = state.copyWith(
+          isLoading: false,
+          isStale: false,
+          clearError: true,
+          error: error.toString(),
+        );
+        return;
+      }
+
+      state = state.copyWith(
+        isLoading: false,
+        isStale: true,
+        clearError: true,
+        error: null,
+      );
     }
   }
 
@@ -84,13 +122,41 @@ class LibraryController extends StateNotifier<LibraryState> {
 }
 
 class LibraryRepository {
-  LibraryRepository(this._api);
+  LibraryRepository(this._api, {LibraryCache? cache})
+    : _cache = cache ?? LibraryCache();
 
   final WatchHistoryApi _api;
+  final LibraryCache _cache;
 
-  Future<List<LibraryItem>> loadLibrary() async {
-    final dtos = await _api.fetchHistory();
-    return dtos.map(_toLibraryItem).toList();
+  Future<LibrarySnapshot> loadLibrary() async {
+    return _loadLibrary(fetch: _api.fetchHistory);
+  }
+
+  Future<LibrarySnapshot> _loadLibrary({
+    required Future<List<WatchHistoryItemDto>> Function() fetch,
+  }) async {
+    try {
+      final dtos = await fetch();
+      try {
+        await _cache.writeHistory(dtos);
+      } catch (_) {}
+      return LibrarySnapshot(
+        items: dtos.map(_toLibraryItem).toList(),
+        isStale: false,
+      );
+    } on DioException catch (error) {
+      if (!error.isNetworkFailure) rethrow;
+
+      final cachedHistory = await _cache.readHistory();
+      if (cachedHistory != null) {
+        return LibrarySnapshot(
+          items: cachedHistory.map(_toLibraryItem).toList(),
+          isStale: true,
+        );
+      }
+
+      rethrow;
+    }
   }
 
   LibraryItem _toLibraryItem(WatchHistoryItemDto dto) {
