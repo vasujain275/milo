@@ -1,8 +1,34 @@
+import 'dart:async';
 import 'dart:io';
+
 import 'package:dio/dio.dart';
 import 'package:device_info_plus/device_info_plus.dart';
 import 'package:flutter/foundation.dart';
+
 import '../auth/token_storage.dart';
+
+extension DioExceptionConnectionClassification on DioException {
+  bool get isNetworkFailure {
+    switch (type) {
+      case DioExceptionType.connectionTimeout:
+      case DioExceptionType.sendTimeout:
+      case DioExceptionType.receiveTimeout:
+      case DioExceptionType.connectionError:
+      case DioExceptionType.badCertificate:
+        return true;
+      case DioExceptionType.cancel:
+        return false;
+      case DioExceptionType.badResponse:
+      case DioExceptionType.unknown:
+        final error = this.error;
+        return error is SocketException ||
+            error is HttpException ||
+            error is TimeoutException;
+    }
+  }
+
+  bool get isAuthFailure => response?.statusCode == 401;
+}
 
 class ApiClient {
   late final Dio _dio;

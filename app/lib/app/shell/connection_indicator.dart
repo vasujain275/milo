@@ -18,7 +18,7 @@ class ConnectionIndicator extends ConsumerWidget {
     final status = ref.watch(connectionStatusProvider);
 
     final color = switch (status) {
-      ConnectionStatus.connected => const Color(0xFF7C8FA3),
+      ConnectionStatus.connected => const Color(0xFF4CAF50),
       ConnectionStatus.connecting => const Color(0xFF7C8FA3),
       ConnectionStatus.disconnected => const Color(0xFF4A4A4A),
       ConnectionStatus.error => const Color(0xFFFF6B6B),
@@ -27,18 +27,19 @@ class ConnectionIndicator extends ConsumerWidget {
     if (status == ConnectionStatus.connecting) {
       return _PulsingDot(color: color);
     }
-    return _StaticDot(color: color);
+    return _StaticDot(color: color, label: _labelForStatus(status));
   }
 }
 
 class _StaticDot extends StatelessWidget {
-  const _StaticDot({required this.color});
+  const _StaticDot({required this.color, required this.label});
   final Color color;
+  final String label;
 
   @override
   Widget build(BuildContext context) {
     return Semantics(
-      label: 'Connection status indicator',
+      label: label,
       child: Container(
         width: 7,
         height: 7,
@@ -46,6 +47,15 @@ class _StaticDot extends StatelessWidget {
       ),
     );
   }
+}
+
+String _labelForStatus(ConnectionStatus status) {
+  return switch (status) {
+    ConnectionStatus.connected => 'Connected',
+    ConnectionStatus.disconnected => 'Offline',
+    ConnectionStatus.error => 'Connection error',
+    ConnectionStatus.connecting => 'Connecting',
+  };
 }
 
 class _PulsingDot extends StatefulWidget {
