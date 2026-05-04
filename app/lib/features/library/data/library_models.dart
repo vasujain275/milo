@@ -34,6 +34,23 @@ class WatchHistoryItemDto {
         updatedAt: DateTime.parse(json['updated_at'] as String),
       );
 
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'title_id': titleId,
+    'title_name': titleName,
+    'title_type': titleType,
+    if (posterUrl != null) 'poster_url': posterUrl,
+    'status': status,
+    'progress': progress,
+    if (totalEpisodes != null) 'total_episodes': totalEpisodes,
+    if (rating != null) 'rating': rating,
+    'source': source,
+    if (lastWatchedAt != null)
+      'last_watched_at': lastWatchedAt!.toIso8601String(),
+    'created_at': createdAt.toIso8601String(),
+    'updated_at': updatedAt.toIso8601String(),
+  };
+
   final String id;
   final String titleId;
   final String titleName;
@@ -47,6 +64,13 @@ class WatchHistoryItemDto {
   final DateTime? lastWatchedAt;
   final DateTime createdAt;
   final DateTime updatedAt;
+}
+
+class LibrarySnapshot {
+  const LibrarySnapshot({required this.items, required this.isStale});
+
+  final List<LibraryItem> items;
+  final bool isStale;
 }
 
 enum LibraryContentDomain { all, anime, western }
