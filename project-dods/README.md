@@ -27,13 +27,20 @@ Completed slices on main:
 - Discover stale cache fallback
 - Profile offline snapshot fallback
 - Library offline snapshot fallback
+- Profile taste mix visualization
+- core parsing unit tests
+- Discover + Library model mapping unit tests
+- Google sign-in button widget test
+- Discover screen widget tests
+- Profile screen widget tests
 
 Remaining DoD work:
 
 - durable cached/offline support (current fallbacks still use temp storage)
-- real visualization
-- tests/validation
-- submission docs/assets
+- icon redesign + splash redesign
+- README/report/disclosure and screenshots
+- final APK
+- manual validation docs; integration tests are still optional/not yet done
 
 ## Important notes
 
