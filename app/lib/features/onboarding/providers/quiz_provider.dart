@@ -65,6 +65,8 @@ class QuizNotifier extends StateNotifier<QuizState> {
   QuizNotifier(this._repository) : super(const QuizState());
 
   Future<void> loadQuestions() async {
+    state = state.copyWith(error: null);
+
     try {
       final questions = await _repository.getQuestions();
       state = state.copyWith(questions: questions, currentIndex: 0);

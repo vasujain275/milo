@@ -61,7 +61,7 @@ class _TasteQuizScreenState extends ConsumerState<TasteQuizScreen> {
     final success = await ref.read(quizNotifierProvider.notifier).submitQuiz();
     if (success && mounted) {
       ref.invalidate(onboardingStatusProvider);
-      context.go('/home/chat');
+      context.go('/home/discover');
     }
   }
 
@@ -171,6 +171,10 @@ class _TasteQuizScreenState extends ConsumerState<TasteQuizScreen> {
 
   Widget _buildQuizContent(QuizState state) {
     if (state.questions.isEmpty) {
+      if (state.error != null) {
+        return _buildQuizLoadError(state.error!);
+      }
+
       return const Center(
         child: CircularProgressIndicator(color: MiloColors.primary),
       );
@@ -724,6 +728,67 @@ class _TasteQuizScreenState extends ConsumerState<TasteQuizScreen> {
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildQuizLoadError(String error) {
+    return Padding(
+      key: const ValueKey('quiz_load_error'),
+      padding: const EdgeInsets.all(24),
+      child: Center(
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            const Icon(
+              Icons.error_outline,
+              size: 48,
+              color: MiloColors.error,
+            ),
+            const SizedBox(height: 16),
+            Text(
+              'Couldn\'t load the quiz.',
+              style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                color: MiloColors.onSurface,
+                fontWeight: FontWeight.w700,
+              ),
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'Please check your connection and try again.',
+              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                color: MiloColors.onSurfaceVariant,
+              ),
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 12),
+            Text(
+              error,
+              style: const TextStyle(color: MiloColors.error),
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 24),
+            ElevatedButton.icon(
+              onPressed: () =>
+                  ref.read(quizNotifierProvider.notifier).loadQuestions(),
+              icon: const Icon(Icons.refresh),
+              label: const Text('Retry'),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: MiloColors.primary,
+                foregroundColor: MiloColors.onPrimary,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 24,
+                  vertical: 16,
+                ),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                elevation: 0,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
