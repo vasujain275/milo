@@ -7,11 +7,11 @@ Status key:
 - ❓ verify
 
 ## 1. Functional completeness
-- 🟡 Main shell, onboarding, Discover, Library, Profile exist
+- 🟡 Main shell, onboarding, Discover, Library, Profile exist; limited offline snapshot fallbacks now exist in Discover/Profile/Library
 - ✅ Main graded flow chosen: onboarding → Discover → title actions
 - ✅ Discover title actions are considered real/submission-ready
 - 🟡 Need final pass on any remaining dead ends, invalid input, empty states outside the completed slices
-- 🟡 Need final no-internet/offline behavior validation; network-vs-auth classification is fixed
+- 🟡 Need final no-internet/offline behavior validation; network-vs-auth classification is fixed, but chat stays excluded from offline scope
 
 ## 2. Meaningful extensions
 - ✅ At least 2 strong extension candidates exist
@@ -33,7 +33,7 @@ Status key:
 ## 5. Backend & data handling
 - ✅ Custom backend acceptable and approved
 - ✅ Structured backend/data architecture exists
-- ❌ Need real cached/offline support; status plumbing is done but persistence/served-from-cache behavior is still missing
+- 🟡 Limited cached/offline support now exists in Discover/Profile/Library, but it still depends on temp storage; durable persistence/served-from-cache behavior is still missing
 - ❓ Need clear report explanation of data flow
 
 ## 6. Custom logic
@@ -75,7 +75,7 @@ Status key:
 
 ## Biggest current blockers
 
-1. offline/cached support
+1. durable offline/cached support
 2. real visualization
 3. tests
 4. icon + splash

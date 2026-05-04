@@ -6,11 +6,14 @@ Recommended order. Small wins first. Big blockers early.
 1. onboarding hardening
 2. discover/title action hardening
 3. offline status plumbing
+4. Discover stale cache fallback
+5. Profile offline snapshot fallback
+6. Library offline snapshot fallback
 
 ## Phase 1 — lock grading-critical product path
 1. verify onboarding → Discover → title actions end-to-end
 2. fix dead ends, invalid inputs, empty states
-3. add real cached/offline support
+3. finish durable cached/offline support (current fallbacks still use temp storage)
 
 ## Phase 2 — satisfy hard DoD requirements
 1. add real visualization
