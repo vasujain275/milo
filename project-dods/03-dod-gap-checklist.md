@@ -10,8 +10,8 @@ Status key:
 - 🟡 Main shell, onboarding, Discover, Library, Profile exist
 - ✅ Main graded flow chosen: onboarding → Discover → title actions
 - ✅ Discover title actions are considered real/submission-ready
-- 🟡 Need final pass on dead ends, invalid input, empty states
-- 🟡 Need final no-internet behavior validation
+- 🟡 Need final pass on any remaining dead ends, invalid input, empty states outside the completed slices
+- 🟡 Need final no-internet/offline behavior validation; network-vs-auth classification is fixed
 
 ## 2. Meaningful extensions
 - ✅ At least 2 strong extension candidates exist
@@ -33,7 +33,7 @@ Status key:
 ## 5. Backend & data handling
 - ✅ Custom backend acceptable and approved
 - ✅ Structured backend/data architecture exists
-- ❌ Need real cached/offline support
+- ❌ Need real cached/offline support; status plumbing is done but persistence/served-from-cache behavior is still missing
 - ❓ Need clear report explanation of data flow
 
 ## 6. Custom logic
