@@ -42,6 +42,29 @@ class ProfileScreen extends ConsumerWidget {
                             name: profile.user.name,
                             email: profile.user.email,
                           ),
+                          if (state.isStale) ...[
+                            const SizedBox(height: 8),
+                            Row(
+                              children: [
+                                Icon(
+                                  Icons.cloud_off_outlined,
+                                  size: 16,
+                                  color: MiloColors.onSurfaceVariant,
+                                ),
+                                const SizedBox(width: 6),
+                                Text(
+                                  'Showing cached snapshot',
+                                  style: _bodyStyle(
+                                    color: MiloColors.onSurfaceVariant,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                          if (state.isRefreshing) ...[
+                            const SizedBox(height: 12),
+                            const LinearProgressIndicator(minHeight: 2),
+                          ],
                         ],
                       );
                     },
