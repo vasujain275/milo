@@ -402,6 +402,7 @@ class _TitlePopupDialogState extends ConsumerState<TitlePopupDialog> {
                               sectionId: widget.sectionId,
                               supportedActions: widget.supportedActions,
                               onAskMilo: widget.onAskMilo,
+                              onOpenDetails: _onExpand,
                             ),
                           ),
                         ],
@@ -557,13 +558,14 @@ class _PosterArt extends StatelessWidget {
   }
 }
 
-class _ActionArea extends ConsumerWidget {
+class _ActionArea extends ConsumerStatefulWidget {
   const _ActionArea({
     required this.titleId,
     required this.feedId,
     required this.sectionId,
     required this.supportedActions,
     required this.onAskMilo,
+    this.onOpenDetails,
   });
 
   final String titleId;
@@ -571,91 +573,139 @@ class _ActionArea extends ConsumerWidget {
   final String sectionId;
   final List<String> supportedActions;
   final VoidCallback? onAskMilo;
+  final VoidCallback? onOpenDetails;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_ActionArea> createState() => _ActionAreaState();
+}
+
+class _ActionAreaState extends ConsumerState<_ActionArea> {
+  String? _statusMessage;
+  bool _statusIsError = false;
+  String? _pendingAction;
+
+  @override
+  Widget build(BuildContext context) {
     final activeAction = ref.watch(discoverControllerProvider).activeAction;
-    final supported = supportedActions.isNotEmpty
-        ? supportedActions
+    final supported = widget.supportedActions.isNotEmpty
+        ? widget.supportedActions
         : _defaultDiscoverActions;
 
     final isAnyActionActive = activeAction != null;
 
-    return Wrap(
-      spacing: 8,
-      runSpacing: 8,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        for (final action in supported)
-          _ActionButton(
-            label: _formatActionLabel(action),
-            isSubmitting:
-                activeAction?.matches(
-                  actionType: action,
-                  unifiedTitleId: titleId,
-                ) ??
-                false,
-            isEnabled: !isAnyActionActive,
-            onPressed: () => _submitAction(context, ref, action),
+        if (_statusMessage != null) ...[
+          _ActionStatusBanner(
+            message: _statusMessage!,
+            isError: _statusIsError,
           ),
-        DecoratedBox(
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              colors: [
-                MiloColors.primary.withValues(alpha: 0.9),
-                MiloColors.primaryDim,
-              ],
-            ),
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(
-              color: MiloColors.primary.withValues(alpha: 0.4),
-              width: 1,
-            ),
-            boxShadow: [
-              BoxShadow(
-                color: MiloColors.primary.withValues(alpha: 0.2),
-                blurRadius: 16,
-                spreadRadius: 1,
+          const SizedBox(height: 10),
+        ],
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final action in supported)
+              _ActionButton(
+                label: _formatActionLabel(action),
+                isSubmitting:
+                    (_pendingAction == action &&
+                    activeAction?.matches(
+                          actionType: action,
+                          unifiedTitleId: widget.titleId,
+                        ) ==
+                        true),
+                isEnabled: !isAnyActionActive,
+                onPressed: () => _submitAction(context, action),
               ),
-            ],
-          ),
-          child: TextButton.icon(
-            onPressed: onAskMilo,
-            style: TextButton.styleFrom(
-              foregroundColor: MiloColors.onSurface,
-              padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 16),
-              shape: RoundedRectangleBorder(
+            DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  colors: [
+                    MiloColors.primary.withValues(alpha: 0.9),
+                    MiloColors.primaryDim,
+                  ],
+                ),
                 borderRadius: BorderRadius.circular(14),
+                border: Border.all(
+                  color: MiloColors.primary.withValues(alpha: 0.4),
+                  width: 1,
+                ),
+                boxShadow: [
+                  BoxShadow(
+                    color: MiloColors.primary.withValues(alpha: 0.2),
+                    blurRadius: 16,
+                    spreadRadius: 1,
+                  ),
+                ],
+              ),
+              child: TextButton.icon(
+                onPressed: isAnyActionActive ? null : widget.onAskMilo,
+                style: TextButton.styleFrom(
+                  foregroundColor: MiloColors.onSurface,
+                  padding: const EdgeInsets.symmetric(
+                    vertical: 14,
+                    horizontal: 16,
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                ),
+                icon: const Icon(Icons.auto_awesome_rounded, size: 15),
+                label: const Text(
+                  'Ask Milo',
+                  style: TextStyle(
+                    fontFamily: 'Inter',
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0.2,
+                  ),
+                ),
               ),
             ),
-            icon: const Icon(Icons.auto_awesome_rounded, size: 15),
-            label: const Text(
-              'Ask Milo',
-              style: TextStyle(
-                fontFamily: 'Inter',
-                fontSize: 13,
-                fontWeight: FontWeight.w700,
-                letterSpacing: 0.2,
-              ),
-            ),
-          ),
+          ],
         ),
+        if (widget.onOpenDetails != null) ...[
+          const SizedBox(height: 12),
+          OutlinedButton.icon(
+            onPressed: isAnyActionActive ? null : widget.onOpenDetails,
+            style: OutlinedButton.styleFrom(
+              foregroundColor: MiloColors.onSurface,
+              side: BorderSide(
+                color: MiloColors.outlineVariant.withValues(alpha: 0.15),
+              ),
+              padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 16),
+            ),
+            icon: const Icon(Icons.open_in_full_rounded, size: 16),
+            label: const Text('Open details'),
+          ),
+        ],
       ],
     );
   }
 
-  Future<void> _submitAction(
-    BuildContext context,
-    WidgetRef ref,
-    String action,
-  ) async {
+  Future<void> _submitAction(BuildContext context, String action) async {
+    setState(() {
+      _pendingAction = action;
+      _statusMessage = null;
+    });
+
     final controller = ref.read(discoverControllerProvider.notifier);
     final result = await controller.submitAction(
       actionType: action,
-      unifiedTitleId: titleId,
-      feedId: feedId,
-      sectionId: sectionId,
+      unifiedTitleId: widget.titleId,
+      feedId: widget.feedId,
+      sectionId: widget.sectionId,
     );
     if (!context.mounted) return;
+
+    setState(() {
+      _pendingAction = null;
+      _statusMessage = result.message;
+      _statusIsError = !result.isSuccess;
+    });
 
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
@@ -666,6 +716,46 @@ class _ActionArea extends ConsumerWidget {
           behavior: SnackBarBehavior.floating,
         ),
       );
+
+    if (result.isSuccess) {
+      Navigator.of(context).pop();
+    }
+  }
+}
+
+class _ActionStatusBanner extends StatelessWidget {
+  const _ActionStatusBanner({required this.message, required this.isError});
+
+  final String message;
+  final bool isError;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      decoration: BoxDecoration(
+        color: isError
+            ? MiloColors.error.withValues(alpha: 0.12)
+            : MiloColors.primary.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: isError
+              ? MiloColors.error.withValues(alpha: 0.3)
+              : MiloColors.primary.withValues(alpha: 0.25),
+        ),
+      ),
+      child: Text(
+        message,
+        style: TextStyle(
+          fontFamily: 'Inter',
+          fontSize: 13,
+          height: 1.35,
+          color: isError ? MiloColors.error : MiloColors.primary,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+    );
   }
 }
 

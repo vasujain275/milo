@@ -702,7 +702,7 @@ class _RelatedTitleCard extends StatelessWidget {
   }
 }
 
-class _ActionArea extends ConsumerWidget {
+class _ActionArea extends ConsumerStatefulWidget {
   const _ActionArea({
     required this.titleId,
     required this.feedId,
@@ -718,16 +718,32 @@ class _ActionArea extends ConsumerWidget {
   final VoidCallback? onAskMilo;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_ActionArea> createState() => _ActionAreaState();
+}
+
+class _ActionAreaState extends ConsumerState<_ActionArea> {
+  String? _statusMessage;
+  bool _statusIsError = false;
+  String? _pendingAction;
+
+  @override
+  Widget build(BuildContext context) {
     final activeAction = ref.watch(discoverControllerProvider).activeAction;
-    final actionOrder = supportedActions.isNotEmpty
-        ? supportedActions
+    final actionOrder = widget.supportedActions.isNotEmpty
+        ? widget.supportedActions
         : _defaultDiscoverActions;
     final isAnyActionActive = activeAction != null;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (_statusMessage != null) ...[
+          _ActionStatusBanner(
+            message: _statusMessage!,
+            isError: _statusIsError,
+          ),
+          const SizedBox(height: 10),
+        ],
         DecoratedBox(
           decoration: BoxDecoration(
             gradient: LinearGradient(
@@ -750,7 +766,7 @@ class _ActionArea extends ConsumerWidget {
             ],
           ),
           child: TextButton.icon(
-            onPressed: onAskMilo,
+            onPressed: isAnyActionActive ? null : widget.onAskMilo,
             style: TextButton.styleFrom(
               foregroundColor: MiloColors.onSurface,
               padding: const EdgeInsets.symmetric(vertical: 14),
@@ -779,13 +795,14 @@ class _ActionArea extends ConsumerWidget {
               _ActionButton(
                 label: _formatActionLabel(action),
                 isSubmitting:
+                    (_pendingAction == action &&
                     activeAction?.matches(
-                      actionType: action,
-                      unifiedTitleId: titleId,
-                    ) ??
-                    false,
+                          actionType: action,
+                          unifiedTitleId: widget.titleId,
+                        ) ==
+                        true),
                 isEnabled: !isAnyActionActive,
-                onPressed: () => _submitAction(context, ref, action),
+                onPressed: () => _submitAction(context, action),
               ),
           ],
         ),
@@ -793,19 +810,27 @@ class _ActionArea extends ConsumerWidget {
     );
   }
 
-  Future<void> _submitAction(
-    BuildContext context,
-    WidgetRef ref,
-    String action,
-  ) async {
+  Future<void> _submitAction(BuildContext context, String action) async {
+    setState(() {
+      _pendingAction = action;
+      _statusMessage = null;
+    });
+
     final controller = ref.read(discoverControllerProvider.notifier);
     final result = await controller.submitAction(
       actionType: action,
-      unifiedTitleId: titleId,
-      feedId: feedId,
-      sectionId: sectionId,
+      unifiedTitleId: widget.titleId,
+      feedId: widget.feedId,
+      sectionId: widget.sectionId,
     );
     if (!context.mounted) return;
+
+    setState(() {
+      _pendingAction = null;
+      _statusMessage = result.message;
+      _statusIsError = !result.isSuccess;
+    });
+
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(
@@ -815,6 +840,42 @@ class _ActionArea extends ConsumerWidget {
           behavior: SnackBarBehavior.floating,
         ),
       );
+  }
+}
+
+class _ActionStatusBanner extends StatelessWidget {
+  const _ActionStatusBanner({required this.message, required this.isError});
+
+  final String message;
+  final bool isError;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      decoration: BoxDecoration(
+        color: isError
+            ? MiloColors.error.withValues(alpha: 0.12)
+            : MiloColors.primary.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: isError
+              ? MiloColors.error.withValues(alpha: 0.3)
+              : MiloColors.primary.withValues(alpha: 0.25),
+        ),
+      ),
+      child: Text(
+        message,
+        style: TextStyle(
+          fontFamily: 'Inter',
+          fontSize: 13,
+          height: 1.35,
+          color: isError ? MiloColors.error : MiloColors.primary,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+    );
   }
 }
 
