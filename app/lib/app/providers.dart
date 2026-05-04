@@ -191,18 +191,30 @@ final profileRepositoryProvider = Provider<ProfileRepository>((ref) {
 class ProfileScreenState {
   final ProfileResponse? profile;
   final bool isLoading;
+  final bool isRefreshing;
+  final bool isStale;
   final String? error;
 
-  const ProfileScreenState({this.profile, this.isLoading = false, this.error});
+  const ProfileScreenState({
+    this.profile,
+    this.isLoading = false,
+    this.isRefreshing = false,
+    this.isStale = false,
+    this.error,
+  });
 
   ProfileScreenState copyWith({
     ProfileResponse? profile,
     bool? isLoading,
+    bool? isRefreshing,
+    bool? isStale,
     String? error,
   }) {
     return ProfileScreenState(
       profile: profile ?? this.profile,
       isLoading: isLoading ?? this.isLoading,
+      isRefreshing: isRefreshing ?? this.isRefreshing,
+      isStale: isStale ?? this.isStale,
       error: error,
     );
   }
@@ -214,9 +226,12 @@ class ProfileScreenNotifier extends AsyncNotifier<ProfileScreenState> {
     _markConnectionConnecting(ref);
     try {
       final repo = ref.read(profileRepositoryProvider);
-      final profile = await repo.getProfile();
+      final snapshot = await repo.getProfile();
       _markConnectionConnected(ref);
-      return ProfileScreenState(profile: profile);
+      return ProfileScreenState(
+        profile: snapshot.profile,
+        isStale: snapshot.isStale,
+      );
     } on DioException catch (e) {
       _updateConnectionStatusForError(ref, e);
       rethrow;
@@ -227,22 +242,49 @@ class ProfileScreenNotifier extends AsyncNotifier<ProfileScreenState> {
   }
 
   Future<void> refresh() async {
-    state = const AsyncValue.loading();
-    state = await AsyncValue.guard(() async {
-      _markConnectionConnecting(ref);
-      try {
-        final repo = ref.read(profileRepositoryProvider);
-        final profile = await repo.getProfile();
-        _markConnectionConnected(ref);
-        return ProfileScreenState(profile: profile);
-      } on DioException catch (e) {
-        _updateConnectionStatusForError(ref, e);
-        rethrow;
-      } catch (e) {
-        _markConnectionConnected(ref);
-        rethrow;
+    final currentState = state.valueOrNull;
+    if (currentState?.profile != null) {
+      state = AsyncValue.data(
+        currentState!.copyWith(isRefreshing: true, error: null),
+      );
+    } else {
+      state = const AsyncValue.loading();
+    }
+
+    _markConnectionConnecting(ref);
+    try {
+      final repo = ref.read(profileRepositoryProvider);
+      final snapshot = await repo.getProfile();
+      _markConnectionConnected(ref);
+      state = AsyncValue.data(
+        ProfileScreenState(
+          profile: snapshot.profile,
+          isStale: snapshot.isStale,
+        ),
+      );
+    } on DioException catch (e) {
+      _updateConnectionStatusForError(ref, e);
+      if (currentState?.profile != null) {
+        state = AsyncValue.data(
+          currentState!.copyWith(
+            isRefreshing: false,
+            isStale: true,
+            error: null,
+          ),
+        );
+        return;
       }
-    });
+      state = AsyncValue.error(e, StackTrace.current);
+    } catch (e) {
+      _markConnectionConnected(ref);
+      if (currentState?.profile != null) {
+        state = AsyncValue.data(
+          currentState!.copyWith(isRefreshing: false, error: null),
+        );
+        return;
+      }
+      state = AsyncValue.error(e, StackTrace.current);
+    }
   }
 }
 
