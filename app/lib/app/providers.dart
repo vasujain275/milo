@@ -1,4 +1,6 @@
+import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../core/api/api_client.dart';
 import '../core/api/auth_api.dart';
 import '../core/api/provider_api.dart';
@@ -6,9 +8,36 @@ import '../core/api/provider_models.dart';
 import '../core/auth/auth_service.dart';
 import '../core/auth/auth_state.dart';
 import '../core/auth/token_storage.dart';
+import 'shell/connection_indicator.dart';
 import '../features/profile/data/profile_api.dart';
 import '../features/profile/data/profile_repository.dart';
 import '../features/profile/data/profile_models.dart';
+
+void _setConnectionStatus(Ref ref, ConnectionStatus status) {
+  ref.read(connectionStatusProvider.notifier).state = status;
+}
+
+void _markConnectionConnecting(Ref ref) {
+  _setConnectionStatus(ref, ConnectionStatus.connecting);
+}
+
+void _markConnectionConnected(Ref ref) {
+  _setConnectionStatus(ref, ConnectionStatus.connected);
+}
+
+void _markConnectionDisconnected(Ref ref) {
+  _setConnectionStatus(ref, ConnectionStatus.disconnected);
+}
+
+void _updateConnectionStatusForError(Ref ref, Object error) {
+  if (error is DioException) {
+    if (error.isNetworkFailure) {
+      _markConnectionDisconnected(ref);
+    } else {
+      _markConnectionConnected(ref);
+    }
+  }
+}
 
 /// Token storage provider
 final tokenStorageProvider = Provider<TokenStorage>((ref) {
@@ -43,6 +72,7 @@ class AuthNotifier extends AsyncNotifier<AuthState> {
     final hasTokens = await tokenStorage.hasTokens();
     if (hasTokens) {
       // Try to refresh and get user info
+      _markConnectionConnecting(ref);
       try {
         final authApi = ref.read(authApiProvider);
         final refreshToken = await tokenStorage.getRefreshToken();
@@ -52,13 +82,20 @@ class AuthNotifier extends AsyncNotifier<AuthState> {
             accessToken: response.accessToken,
             refreshToken: response.refreshToken,
           );
+          _markConnectionConnected(ref);
           return AuthState.authenticated(
             user: response.user,
             accessToken: response.accessToken,
           );
         }
-      } catch (e) {
-        // Refresh failed, clear tokens and show login
+        _markConnectionConnected(ref);
+      } on DioException catch (e) {
+        _updateConnectionStatusForError(ref, e);
+        if (e.isAuthFailure) {
+          await tokenStorage.clearTokens();
+        }
+      } catch (_) {
+        _markConnectionConnected(ref);
         await tokenStorage.clearTokens();
       }
     }
@@ -82,6 +119,7 @@ class AuthNotifier extends AsyncNotifier<AuthState> {
       }
 
       // 2. Exchange with backend
+      _markConnectionConnecting(ref);
       final response = await authApi.googleAuth(idToken: idToken);
 
       // 3. Store tokens
@@ -89,6 +127,7 @@ class AuthNotifier extends AsyncNotifier<AuthState> {
         accessToken: response.accessToken,
         refreshToken: response.refreshToken,
       );
+      _markConnectionConnected(ref);
 
       // 4. Update state with authenticated user
       state = AsyncValue.data(
@@ -97,7 +136,11 @@ class AuthNotifier extends AsyncNotifier<AuthState> {
           accessToken: response.accessToken,
         ),
       );
+    } on DioException catch (e) {
+      _updateConnectionStatusForError(ref, e);
+      state = AsyncValue.data(AuthState.error(e.toString()));
     } on Exception catch (e) {
+      _markConnectionConnected(ref);
       state = AsyncValue.data(AuthState.error(e.toString()));
     }
   }
@@ -109,7 +152,11 @@ class AuthNotifier extends AsyncNotifier<AuthState> {
 
       // Logout from backend (ignore errors - we're logging out anyway)
       try {
+        _markConnectionConnecting(ref);
         await authApi.logout();
+        _markConnectionConnected(ref);
+      } on DioException catch (e) {
+        _updateConnectionStatusForError(ref, e);
       } catch (_) {}
 
       // Clear local state
@@ -164,17 +211,37 @@ class ProfileScreenState {
 class ProfileScreenNotifier extends AsyncNotifier<ProfileScreenState> {
   @override
   Future<ProfileScreenState> build() async {
-    final repo = ref.read(profileRepositoryProvider);
-    final profile = await repo.getProfile();
-    return ProfileScreenState(profile: profile);
+    _markConnectionConnecting(ref);
+    try {
+      final repo = ref.read(profileRepositoryProvider);
+      final profile = await repo.getProfile();
+      _markConnectionConnected(ref);
+      return ProfileScreenState(profile: profile);
+    } on DioException catch (e) {
+      _updateConnectionStatusForError(ref, e);
+      rethrow;
+    } catch (e) {
+      _markConnectionConnected(ref);
+      rethrow;
+    }
   }
 
   Future<void> refresh() async {
     state = const AsyncValue.loading();
     state = await AsyncValue.guard(() async {
-      final repo = ref.read(profileRepositoryProvider);
-      final profile = await repo.getProfile();
-      return ProfileScreenState(profile: profile);
+      _markConnectionConnecting(ref);
+      try {
+        final repo = ref.read(profileRepositoryProvider);
+        final profile = await repo.getProfile();
+        _markConnectionConnected(ref);
+        return ProfileScreenState(profile: profile);
+      } on DioException catch (e) {
+        _updateConnectionStatusForError(ref, e);
+        rethrow;
+      } catch (e) {
+        _markConnectionConnected(ref);
+        rethrow;
+      }
     });
   }
 }
@@ -225,11 +292,17 @@ class ProviderConnectionsNotifier
   @override
   Future<ProviderConnectionsState> build() async {
     // Load existing connections from API
+    _markConnectionConnecting(ref);
     try {
       final api = ref.read(providerApiProvider);
       final connections = await api.listConnections();
+      _markConnectionConnected(ref);
       return ProviderConnectionsState(connections: connections);
+    } on DioException catch (e) {
+      _updateConnectionStatusForError(ref, e);
+      return ProviderConnectionsState(error: e.toString());
     } catch (e) {
+      _markConnectionConnected(ref);
       return ProviderConnectionsState(error: e.toString());
     }
   }
@@ -249,19 +322,33 @@ class ProviderConnectionsNotifier
           error: null,
         ),
       );
+      _markConnectionConnecting(ref);
 
       final api = ref.read(providerApiProvider);
       final response = await api.getAuthUrl(provider);
 
       // Store state for verification in callback
       _pendingState = response.state;
+      _markConnectionConnected(ref);
 
       state = AsyncValue.data(
         (state.valueOrNull ?? currentState).copyWith(isLoading: false),
       );
 
       return response.authUrl;
+    } on DioException catch (e) {
+      _updateConnectionStatusForError(ref, e);
+      final currentState = state.valueOrNull ?? ProviderConnectionsState();
+      state = AsyncValue.data(
+        currentState.copyWith(
+          isLoading: false,
+          connectingProvider: null,
+          error: 'Failed to start OAuth flow: ${e.toString()}',
+        ),
+      );
+      return null;
     } catch (e) {
+      _markConnectionConnected(ref);
       final currentState = state.valueOrNull ?? ProviderConnectionsState();
       state = AsyncValue.data(
         currentState.copyWith(
@@ -292,6 +379,7 @@ class ProviderConnectionsNotifier
       state = AsyncValue.data(
         currentState.copyWith(isLoading: true, error: null),
       );
+      _markConnectionConnecting(ref);
 
       final api = ref.read(providerApiProvider);
       await api.exchangeCode(provider, code, receivedState);
@@ -301,6 +389,7 @@ class ProviderConnectionsNotifier
 
       // Refresh connections list
       final connections = await api.listConnections();
+      _markConnectionConnected(ref);
 
       state = AsyncValue.data(
         ProviderConnectionsState(
@@ -309,7 +398,19 @@ class ProviderConnectionsNotifier
           connectingProvider: null,
         ),
       );
+    } on DioException catch (e) {
+      _updateConnectionStatusForError(ref, e);
+      final currentState = state.valueOrNull ?? ProviderConnectionsState();
+      state = AsyncValue.data(
+        currentState.copyWith(
+          isLoading: false,
+          connectingProvider: null,
+          error: 'Failed to complete OAuth flow: ${e.toString()}',
+        ),
+      );
+      rethrow;
     } catch (e) {
+      _markConnectionConnected(ref);
       final currentState = state.valueOrNull ?? ProviderConnectionsState();
       state = AsyncValue.data(
         currentState.copyWith(
@@ -330,17 +431,30 @@ class ProviderConnectionsNotifier
       state = AsyncValue.data(
         currentState.copyWith(isLoading: true, error: null),
       );
+      _markConnectionConnecting(ref);
 
       final api = ref.read(providerApiProvider);
       await api.disconnect(provider);
 
       // Refresh connections list
       final connections = await api.listConnections();
+      _markConnectionConnected(ref);
 
       state = AsyncValue.data(
         ProviderConnectionsState(connections: connections, isLoading: false),
       );
+    } on DioException catch (e) {
+      _updateConnectionStatusForError(ref, e);
+      final currentState = state.valueOrNull ?? ProviderConnectionsState();
+      state = AsyncValue.data(
+        currentState.copyWith(
+          isLoading: false,
+          error: 'Failed to disconnect provider: ${e.toString()}',
+        ),
+      );
+      rethrow;
     } catch (e) {
+      _markConnectionConnected(ref);
       final currentState = state.valueOrNull ?? ProviderConnectionsState();
       state = AsyncValue.data(
         currentState.copyWith(
@@ -359,14 +473,26 @@ class ProviderConnectionsNotifier
       state = AsyncValue.data(
         currentState.copyWith(isLoading: true, error: null),
       );
+      _markConnectionConnecting(ref);
 
       final api = ref.read(providerApiProvider);
       final connections = await api.listConnections();
+      _markConnectionConnected(ref);
 
       state = AsyncValue.data(
         ProviderConnectionsState(connections: connections, isLoading: false),
       );
+    } on DioException catch (e) {
+      _updateConnectionStatusForError(ref, e);
+      final currentState = state.valueOrNull ?? ProviderConnectionsState();
+      state = AsyncValue.data(
+        currentState.copyWith(
+          isLoading: false,
+          error: 'Failed to refresh connections: ${e.toString()}',
+        ),
+      );
     } catch (e) {
+      _markConnectionConnected(ref);
       final currentState = state.valueOrNull ?? ProviderConnectionsState();
       state = AsyncValue.data(
         currentState.copyWith(
