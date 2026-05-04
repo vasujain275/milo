@@ -349,6 +349,7 @@ class _SectionCard extends StatelessWidget {
 class _TasteMemorySection extends StatelessWidget {
   final List<ProfileTasteCategory> categories;
   const _TasteMemorySection({required this.categories});
+
   @override
   Widget build(BuildContext context) {
     if (categories.isEmpty) {
@@ -359,53 +360,175 @@ class _TasteMemorySection extends StatelessWidget {
         ),
       );
     }
+
+    final populatedCategories = categories
+        .where((category) => category.items.isNotEmpty)
+        .toList();
+    final totalItems = populatedCategories.fold<int>(
+      0,
+      (sum, category) => sum + category.items.length,
+    );
+
     return _SectionCard(
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
-          children: categories.map((category) {
-            final label = category.label;
-            final items = category.items;
-            return Padding(
-              padding: const EdgeInsets.only(bottom: 14),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    label,
-                    style: const TextStyle(
-                      fontFamily: 'Inter',
-                      fontSize: 14,
-                      fontWeight: FontWeight.w600,
-                      color: MiloColors.onSurface,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: items
-                        .map(
-                          (item) => Chip(
-                            label: Text(item),
-                            backgroundColor: MiloColors.surfaceContainerHigh,
-                            labelStyle: const TextStyle(
-                              color: MiloColors.onSurface,
-                              fontSize: 12,
-                            ),
-                          ),
-                        )
-                        .toList(),
-                  ),
-                ],
+          children: [
+            if (populatedCategories.isNotEmpty && totalItems > 0) ...[
+              const Text(
+                'Taste Mix',
+                style: TextStyle(
+                  fontFamily: 'Inter',
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                  color: MiloColors.onSurface,
+                ),
               ),
-            );
-          }).toList(),
+              const SizedBox(height: 8),
+              Text(
+                'See which taste categories shape most of your recommendations.',
+                style: TextStyle(
+                  fontFamily: 'Inter',
+                  fontSize: 12,
+                  color: MiloColors.onSurfaceVariant,
+                  height: 1.4,
+                ),
+              ),
+              const SizedBox(height: 12),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(999),
+                child: SizedBox(
+                  height: 12,
+                  child: Row(
+                    children: populatedCategories.map((category) {
+                      final color = _tasteCategoryColor(category.label);
+                      final flex = category.items.length;
+                      return Expanded(
+                        flex: flex,
+                        child: Tooltip(
+                          message:
+                              '${category.label}: ${category.items.length} signals',
+                          child: Container(color: color),
+                        ),
+                      );
+                    }).toList(),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+              ...populatedCategories.map((category) {
+                final count = category.items.length;
+                final share = ((count / totalItems) * 100).round();
+                final color = _tasteCategoryColor(category.label);
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 10,
+                        height: 10,
+                        decoration: BoxDecoration(
+                          color: color,
+                          borderRadius: BorderRadius.circular(99),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          category.label,
+                          style: const TextStyle(
+                            fontFamily: 'Inter',
+                            fontSize: 13,
+                            color: MiloColors.onSurface,
+                          ),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Text(
+                        '$share%',
+                        style: const TextStyle(
+                          fontFamily: 'Inter',
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: MiloColors.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              }),
+              const SizedBox(height: 20),
+            ],
+            ...categories.map((category) {
+              final label = category.label;
+              final items = category.items;
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      label,
+                      style: const TextStyle(
+                        fontFamily: 'Inter',
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                        color: MiloColors.onSurface,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    if (items.isEmpty)
+                      const Text(
+                        'No saved signals in this category yet.',
+                        style: TextStyle(
+                          fontFamily: 'Inter',
+                          fontSize: 12,
+                          color: MiloColors.onSurfaceVariant,
+                        ),
+                      )
+                    else
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: items
+                            .map(
+                              (item) => Chip(
+                                label: Text(item),
+                                backgroundColor:
+                                    MiloColors.surfaceContainerHigh,
+                                labelStyle: const TextStyle(
+                                  color: MiloColors.onSurface,
+                                  fontSize: 12,
+                                ),
+                                side: BorderSide.none,
+                                padding: EdgeInsets.zero,
+                              ),
+                            )
+                            .toList(),
+                      ),
+                  ],
+                ),
+              );
+            }),
+          ],
         ),
       ),
     );
   }
+}
+
+Color _tasteCategoryColor(String label) {
+  const palette = [
+    MiloColors.primary,
+    Color(0xFF8B5CF6),
+    Color(0xFF22C55E),
+    Color(0xFFF59E0B),
+    Color(0xFFEF4444),
+    Color(0xFF06B6D4),
+  ];
+  return palette[label.hashCode.abs() % palette.length];
 }
 
 class _AiMemorySection extends ConsumerWidget {
