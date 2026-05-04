@@ -70,7 +70,7 @@ final routerProvider = Provider<GoRouter>((ref) {
       }
 
       if (onboardingStatus.completed) {
-        return isOnOnboardingOnly ? '/home/chat' : null;
+        return isOnOnboardingOnly ? '/home/discover' : null;
       }
 
       if (isOnStartScreen || isOnSplash) {
