@@ -19,6 +19,19 @@ Main graded flow:
 
 **Onboarding → Discover → Title actions**
 
+Completed slices on main:
+
+- onboarding hardening
+- discover/title action hardening
+- offline status plumbing
+
+Remaining DoD work:
+
+- real cached/offline support
+- real visualization
+- tests/validation
+- submission docs/assets
+
 ## Important notes
 
 - Custom backend is acceptable

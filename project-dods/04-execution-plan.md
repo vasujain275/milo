@@ -2,10 +2,15 @@
 
 Recommended order. Small wins first. Big blockers early.
 
+## Completed so far
+1. onboarding hardening
+2. discover/title action hardening
+3. offline status plumbing
+
 ## Phase 1 — lock grading-critical product path
 1. verify onboarding → Discover → title actions end-to-end
 2. fix dead ends, invalid inputs, empty states
-3. add no-internet + offline/cached support
+3. add real cached/offline support
 
 ## Phase 2 — satisfy hard DoD requirements
 1. add real visualization
