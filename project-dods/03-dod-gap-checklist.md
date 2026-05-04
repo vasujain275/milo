@@ -7,7 +7,7 @@ Status key:
 - ❓ verify
 
 ## 1. Functional completeness
-- 🟡 Main shell, onboarding, Discover, Library, Profile exist; limited offline snapshot fallbacks now exist in Discover/Profile/Library
+- 🟡 Main shell, onboarding, Discover, Library, Profile exist; limited offline snapshot fallbacks now exist in Discover/Profile/Library; Profile now has a meaningful taste mix visualization
 - ✅ Main graded flow chosen: onboarding → Discover → title actions
 - ✅ Discover title actions are considered real/submission-ready
 - 🟡 Need final pass on any remaining dead ends, invalid input, empty states outside the completed slices
@@ -42,14 +42,14 @@ Status key:
 - ❓ Need evidence/demo path for testing this logic
 
 ## 7. Data visualization / insight layer
-- ❌ Real visualization still needs to be added
-- ❌ Need to explain what insight it gives the user
+- ✅ Meaningful visualization now exists on Profile (taste mix visualization)
+- ❓ Need to explain what insight it gives the user
 
 ## 8. Testing & validation
-- ❌ Flutter widget tests not confirmed
-- ❌ Flutter integration tests not confirmed
+- ✅ Flutter widget tests confirmed; unit tests also exist under `app/test`
+- ❓ Flutter integration tests not confirmed yet; optional if time allows
 - ❌ Manual testing scenarios not documented yet
-- 🎯 Goal: do both if possible
+- 🎯 Goal: cover core flows with unit/widget tests and add integration tests if time allows
 
 ## 9. Performance optimization
 - 🟡 Architecture suggests decent performance
@@ -76,8 +76,8 @@ Status key:
 ## Biggest current blockers
 
 1. durable offline/cached support
-2. real visualization
-3. tests
-4. icon + splash
-5. README/report/disclosure
-6. APK generation
+2. icon + splash
+3. README/report/disclosure
+4. APK generation
+5. manual validation docs
+6. optional integration tests

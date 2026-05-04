@@ -28,7 +28,8 @@
 
 ## Validation assets
 - [ ] manual test scenarios document
-- [ ] widget tests
+- [x] unit tests
+- [x] widget tests
 - [ ] integration tests
 - [ ] no-internet/offline verification notes for Discover/Profile/Library snapshot fallbacks
 
