@@ -4,10 +4,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../app/theme/colors.dart';
+import '../../../titles/data/title_detail_models.dart';
+import '../../../titles/presentation/title_popup_dialog.dart';
 import '../../controller/discover_controller.dart';
 import '../../data/discover_models.dart';
 
-class DiscoverCardSheet extends ConsumerWidget {
+class DiscoverCardSheet extends ConsumerStatefulWidget {
   const DiscoverCardSheet({
     super.key,
     required this.card,
@@ -22,13 +24,22 @@ class DiscoverCardSheet extends ConsumerWidget {
   final BuildContext scaffoldContext;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<DiscoverCardSheet> createState() => _DiscoverCardSheetState();
+}
+
+class _DiscoverCardSheetState extends ConsumerState<DiscoverCardSheet> {
+  String? _statusMessage;
+  bool _statusIsError = false;
+  String? _pendingAction;
+
+  @override
+  Widget build(BuildContext context) {
     final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
     final discoverState = ref.watch(discoverControllerProvider);
     final activeAction = discoverState.activeAction;
     final isSubmittingAnyAction = activeAction != null;
-    final availableActions = card.availableActions.isNotEmpty
-        ? card.availableActions
+    final availableActions = widget.card.availableActions.isNotEmpty
+        ? widget.card.availableActions
         : _defaultDiscoverActions;
 
     return Padding(
@@ -62,7 +73,7 @@ class DiscoverCardSheet extends ConsumerWidget {
                 ),
                 const SizedBox(height: 20),
                 Text(
-                  card.canonicalName,
+                  widget.card.canonicalName,
                   style: const TextStyle(
                     fontFamily: 'Manrope',
                     fontSize: 24,
@@ -79,10 +90,10 @@ class DiscoverCardSheet extends ConsumerWidget {
                     color: MiloColors.onSurfaceVariant,
                   ),
                 ),
-                if (card.shortRationale.isNotEmpty) ...[
+                if (widget.card.shortRationale.isNotEmpty) ...[
                   const SizedBox(height: 16),
                   Text(
-                    card.shortRationale,
+                    widget.card.shortRationale,
                     style: const TextStyle(
                       fontFamily: 'Inter',
                       fontSize: 14,
@@ -91,6 +102,34 @@ class DiscoverCardSheet extends ConsumerWidget {
                     ),
                   ),
                 ],
+                const SizedBox(height: 16),
+                if (_statusMessage != null) ...[
+                  _ActionStatusBanner(
+                    message: _statusMessage!,
+                    isError: _statusIsError,
+                  ),
+                  const SizedBox(height: 16),
+                ],
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    onPressed: isSubmittingAnyAction ? null : _openTitle,
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: MiloColors.onSurface,
+                      side: BorderSide(
+                        color: MiloColors.outlineVariant.withValues(
+                          alpha: 0.15,
+                        ),
+                      ),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 14,
+                      ),
+                    ),
+                    icon: const Icon(Icons.open_in_new_rounded, size: 18),
+                    label: const Text('Open title'),
+                  ),
+                ),
                 const SizedBox(height: 20),
                 const Text(
                   'Available actions',
@@ -110,13 +149,14 @@ class DiscoverCardSheet extends ConsumerWidget {
                       _ActionButton(
                         label: _formatLabel(action),
                         isSubmitting:
+                            (_pendingAction == action &&
                             activeAction?.matches(
-                              actionType: action,
-                              unifiedTitleId: card.unifiedTitleId,
-                            ) ??
-                            false,
+                                  actionType: action,
+                                  unifiedTitleId: widget.card.unifiedTitleId,
+                                ) ==
+                                true),
                         isEnabled: !isSubmittingAnyAction,
-                        onPressed: () => _submitAction(context, ref, action),
+                        onPressed: () => _submitAction(context, action),
                       ),
                   ],
                 ),
@@ -130,27 +170,56 @@ class DiscoverCardSheet extends ConsumerWidget {
 
   String get _metadata {
     final values = <String>[
-      if (card.year != null) card.year.toString(),
-      if (card.titleType.isNotEmpty) _formatLabel(card.titleType),
+      if (widget.card.year != null) widget.card.year.toString(),
+      if (widget.card.titleType.isNotEmpty) _formatLabel(widget.card.titleType),
     ];
     return values.join(' • ');
   }
 
-  Future<void> _submitAction(
-    BuildContext context,
-    WidgetRef ref,
-    String action,
-  ) async {
-    final messenger = ScaffoldMessenger.of(scaffoldContext);
+  void _openTitle() {
+    final card = widget.card;
+    TitlePopupDialog.show(
+      context: context,
+      titleId: card.unifiedTitleId,
+      fallbackTitle: card.canonicalName,
+      fallbackTitleType: card.titleType,
+      fallbackPosterUrl: card.posterUrl,
+      fallbackYear: card.year,
+      supportedActions: card.availableActions,
+      feedId: widget.feedId,
+      sectionId: widget.sectionId,
+      discoverContext: card.recommendationContext == null
+          ? null
+          : TitleRecommendationContext(
+              rationale: card.recommendationContext!.rationale,
+              matchedSignals: card.recommendationContext!.matchedSignals,
+              sectionNarration: card.recommendationContext!.sectionNarration,
+            ),
+    );
+  }
+
+  Future<void> _submitAction(BuildContext context, String action) async {
+    setState(() {
+      _pendingAction = action;
+      _statusMessage = null;
+    });
+
+    final messenger = ScaffoldMessenger.of(widget.scaffoldContext);
     final controller = ref.read(discoverControllerProvider.notifier);
     final result = await controller.submitAction(
       actionType: action,
-      unifiedTitleId: card.unifiedTitleId,
-      feedId: feedId,
-      sectionId: sectionId,
+      unifiedTitleId: widget.card.unifiedTitleId,
+      feedId: widget.feedId,
+      sectionId: widget.sectionId,
     );
 
     if (!context.mounted) return;
+
+    setState(() {
+      _pendingAction = null;
+      _statusMessage = result.message;
+      _statusIsError = !result.isSuccess;
+    });
 
     messenger
       ..hideCurrentSnackBar()
@@ -165,6 +234,42 @@ class DiscoverCardSheet extends ConsumerWidget {
     if (result.isSuccess) {
       Navigator.of(context).pop();
     }
+  }
+}
+
+class _ActionStatusBanner extends StatelessWidget {
+  const _ActionStatusBanner({required this.message, required this.isError});
+
+  final String message;
+  final bool isError;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      decoration: BoxDecoration(
+        color: isError
+            ? MiloColors.error.withValues(alpha: 0.12)
+            : MiloColors.primary.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: isError
+              ? MiloColors.error.withValues(alpha: 0.3)
+              : MiloColors.primary.withValues(alpha: 0.25),
+        ),
+      ),
+      child: Text(
+        message,
+        style: TextStyle(
+          fontFamily: 'Inter',
+          fontSize: 13,
+          height: 1.35,
+          color: isError ? MiloColors.error : MiloColors.primary,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+    );
   }
 }
 
