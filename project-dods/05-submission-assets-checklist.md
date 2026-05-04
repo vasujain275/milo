@@ -30,7 +30,7 @@
 - [ ] manual test scenarios document
 - [ ] widget tests
 - [ ] integration tests
-- [ ] no-internet/offline verification notes
+- [ ] no-internet/offline verification notes for Discover/Profile/Library snapshot fallbacks
 
 ## Extension story assets
 - [ ] extension 1 writeup: durable taste memory / personalization

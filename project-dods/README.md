@@ -24,10 +24,13 @@ Completed slices on main:
 - onboarding hardening
 - discover/title action hardening
 - offline status plumbing
+- Discover stale cache fallback
+- Profile offline snapshot fallback
+- Library offline snapshot fallback
 
 Remaining DoD work:
 
-- real cached/offline support
+- durable cached/offline support (current fallbacks still use temp storage)
 - real visualization
 - tests/validation
 - submission docs/assets
