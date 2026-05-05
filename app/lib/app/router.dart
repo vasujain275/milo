@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -28,12 +29,13 @@ final routerProvider = Provider<GoRouter>((ref) {
   return GoRouter(
     navigatorKey: _rootNavigatorKey,
     initialLocation: '/splash',
-    debugLogDiagnostics: true,
+    debugLogDiagnostics: kDebugMode,
     redirect: (context, state) async {
       final location = state.matchedLocation;
       final isOnSplash = location == '/splash';
       final isOnStartScreen = location == '/';
       final isOnAniListConnect = location == '/anilist-connect';
+      final isOnTraktConnect = location == '/trakt-connect';
       final isOnIntent = location == '/intent';
       final isOnQuiz = location == '/quiz';
       final isOnHome = location.startsWith('/home');
@@ -44,7 +46,11 @@ final routerProvider = Provider<GoRouter>((ref) {
           isOnQuiz ||
           isOnAniListConnect;
       final isProtected =
-          isOnIntent || isOnQuiz || isOnAniListConnect || isOnHome;
+          isOnIntent ||
+          isOnQuiz ||
+          isOnAniListConnect ||
+          isOnTraktConnect ||
+          isOnHome;
 
       final isAuthenticated = await ref
           .read(authProvider.future)
@@ -73,7 +79,7 @@ final routerProvider = Provider<GoRouter>((ref) {
         return isOnOnboardingOnly ? '/home/discover' : null;
       }
 
-      if (isOnStartScreen || isOnSplash) {
+      if (isOnStartScreen || isOnSplash || isOnTraktConnect) {
         return nextOnboardingRoute();
       }
 

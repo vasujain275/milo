@@ -441,23 +441,14 @@ class _TasteQuizScreenState extends ConsumerState<TasteQuizScreen> {
       return _buildShimmerGrid();
     }
 
-    final moviesAsync = ref.watch(
-      contentOptionsProvider((genre: genre, contentIntent: contentIntent)),
-    );
+    final request = (genre: genre, contentIntent: contentIntent);
+    final moviesAsync = ref.watch(contentOptionsProvider(request));
 
     return moviesAsync.when(
       data: (movies) => _buildMovieGridContent(movies, selected),
       loading: () => _buildShimmerGrid(),
-      error: (error, _) => Container(
-        padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          color: MiloColors.surfaceContainerHigh,
-          borderRadius: BorderRadius.circular(12),
-        ),
-        child: Text(
-          'Failed to load content: $error',
-          style: const TextStyle(color: MiloColors.onSurfaceVariant),
-        ),
+      error: (_, _) => _buildContentLoadError(
+        onRetry: () => ref.invalidate(contentOptionsProvider(request)),
       ),
     );
   }
@@ -588,25 +579,58 @@ class _TasteQuizScreenState extends ConsumerState<TasteQuizScreen> {
           },
         ),
         const SizedBox(height: 24),
-        // Load more button
-        OutlinedButton.icon(
-          onPressed: () {
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(content: Text('More content coming soon!')),
-            );
-          },
-          icon: const Icon(Icons.add, size: 20),
-          label: const Text('Load more'),
-          style: OutlinedButton.styleFrom(
-            foregroundColor: MiloColors.onSurface,
-            side: const BorderSide(color: MiloColors.outlineVariant),
-            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(100),
+      ],
+    );
+  }
+
+  Widget _buildContentLoadError({required VoidCallback onRetry}) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        color: MiloColors.surfaceContainerHigh,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: MiloColors.outlineVariant),
+      ),
+      child: Column(
+        children: [
+          const Icon(
+            Icons.image_not_supported_outlined,
+            color: MiloColors.onSurfaceVariant,
+            size: 32,
+          ),
+          const SizedBox(height: 10),
+          Text(
+            'Couldn\'t load these picks.',
+            style: Theme.of(context).textTheme.titleSmall?.copyWith(
+              color: MiloColors.onSurface,
+              fontWeight: FontWeight.w700,
+            ),
+            textAlign: TextAlign.center,
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'Check your connection and try again.',
+            style: Theme.of(
+              context,
+            ).textTheme.bodySmall?.copyWith(color: MiloColors.onSurfaceVariant),
+            textAlign: TextAlign.center,
+          ),
+          const SizedBox(height: 14),
+          OutlinedButton.icon(
+            onPressed: onRetry,
+            icon: const Icon(Icons.refresh, size: 18),
+            label: const Text('Retry'),
+            style: OutlinedButton.styleFrom(
+              foregroundColor: MiloColors.onSurface,
+              side: const BorderSide(color: MiloColors.outlineVariant),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(100),
+              ),
             ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 
@@ -740,11 +764,7 @@ class _TasteQuizScreenState extends ConsumerState<TasteQuizScreen> {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            const Icon(
-              Icons.error_outline,
-              size: 48,
-              color: MiloColors.error,
-            ),
+            const Icon(Icons.error_outline, size: 48, color: MiloColors.error),
             const SizedBox(height: 16),
             Text(
               'Couldn\'t load the quiz.',

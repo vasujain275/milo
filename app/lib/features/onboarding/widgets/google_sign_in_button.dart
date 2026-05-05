@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import '../../../app/providers.dart';
 import '../../../app/theme/colors.dart';
+import '../../../core/auth/auth_state.dart';
 
 /// Custom Google Sign-In button following Milo design system
 /// White background, rounded-full, with blue glow effect
@@ -50,16 +52,11 @@ class GoogleSignInButton extends ConsumerWidget {
                     ),
                   )
                 else ...[
-                  // Google logo
-                  Image.network(
-                    'https://www.gstatic.com/firebasejs/ui/2.0.0/images/auth/google.svg',
+                  SvgPicture.asset(
+                    'assets/icons/google.svg',
                     width: 24,
                     height: 24,
-                    errorBuilder: (context, error, stackTrace) => const Icon(
-                      Icons.g_mobiledata,
-                      size: 24,
-                      color: Color(0xFF1A1A1A),
-                    ),
+                    semanticsLabel: 'Google',
                   ),
                   const SizedBox(width: 12),
                   const Text(
@@ -82,6 +79,22 @@ class GoogleSignInButton extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    ref.listen<AsyncValue<AuthState>>(authProvider, (previous, next) {
+      final state = next.valueOrNull;
+      final previousState = previous?.valueOrNull;
+      if (state is AuthError && previousState != state) {
+        final messenger = ScaffoldMessenger.maybeOf(context);
+        messenger?.hideCurrentSnackBar();
+        messenger?.showSnackBar(
+          SnackBar(
+            content: Text(state.message),
+            backgroundColor: MiloColors.error,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    });
+
     final authState = ref.watch(authProvider);
 
     return authState.when(
@@ -90,19 +103,7 @@ class GoogleSignInButton extends ConsumerWidget {
         unauthenticated: () => _buildButton(context, ref, isLoading: false),
         loading: () => _buildButton(context, ref, isLoading: true),
         authenticated: (user, accessToken) => const SizedBox.shrink(),
-        error: (message) {
-          // Show error snackbar
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text(message),
-                backgroundColor: Colors.red,
-                behavior: SnackBarBehavior.floating,
-              ),
-            );
-          });
-          return _buildButton(context, ref, isLoading: false);
-        },
+        error: (message) => _buildButton(context, ref, isLoading: false),
       ),
       loading: () => _buildButton(context, ref, isLoading: true),
       error: (error, stackTrace) =>

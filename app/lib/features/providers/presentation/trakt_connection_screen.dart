@@ -77,6 +77,11 @@ class _TraktConnectionScreenState extends ConsumerState<TraktConnectionScreen>
       final authUrl = await notifier.startOAuthFlow('trakt');
       if (authUrl == null) {
         if (mounted) {
+          final message = ref
+              .read(providerConnectionsProvider)
+              .valueOrNull
+              ?.error;
+          _showError(message ?? 'Could not start Trakt connection.');
           setState(() {
             _isConnecting = false;
           });
@@ -103,10 +108,17 @@ class _TraktConnectionScreenState extends ConsumerState<TraktConnectionScreen>
           // Return to Profile screen after successful connection
           context.pop();
         }
+      } else if (mounted) {
+        _showError('Connection failed. Please try again.');
       }
     } catch (e) {
-      // User cancelled or error occurred
-      debugPrint('Trakt OAuth error: $e');
+      if (mounted && e.toString().contains('CANCELED') == false) {
+        final message = ref
+            .read(providerConnectionsProvider)
+            .valueOrNull
+            ?.error;
+        _showError(message ?? 'Connection error. Please try again.');
+      }
     } finally {
       if (mounted) {
         setState(() {
@@ -131,8 +143,14 @@ class _TraktConnectionScreenState extends ConsumerState<TraktConnectionScreen>
         // Return to Profile screen after disconnection
         context.pop();
       }
-    } catch (e) {
-      debugPrint('Failed to disconnect Trakt: $e');
+    } catch (_) {
+      if (mounted) {
+        final message = ref
+            .read(providerConnectionsProvider)
+            .valueOrNull
+            ?.error;
+        _showError(message ?? 'Failed to disconnect. Please try again.');
+      }
     } finally {
       if (mounted) {
         setState(() {
@@ -140,6 +158,18 @@ class _TraktConnectionScreenState extends ConsumerState<TraktConnectionScreen>
         });
       }
     }
+  }
+
+  void _showError(String message) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(message),
+          backgroundColor: MiloColors.error,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
   }
 
   @override

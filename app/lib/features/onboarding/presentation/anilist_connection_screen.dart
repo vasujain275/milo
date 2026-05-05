@@ -79,6 +79,11 @@ class _AniListConnectionScreenState
       final authUrl = await notifier.startOAuthFlow('anilist');
       if (authUrl == null) {
         if (mounted) {
+          final message = ref
+              .read(providerConnectionsProvider)
+              .valueOrNull
+              ?.error;
+          _showError(message ?? 'Could not start AniList connection.');
           setState(() {
             _isConnecting = false;
           });
@@ -94,11 +99,9 @@ class _AniListConnectionScreenState
       );
 
       // Parse the callback URL to get code and state
-      debugPrint('AniList OAuth callback URL: $result');
       final uri = Uri.parse(result);
       final code = uri.queryParameters['code'];
       final state = uri.queryParameters['state'];
-      debugPrint('AniList OAuth code: $code, state: $state');
 
       if (code != null && state != null) {
         await notifier.completeOAuthFlow('anilist', code, state);
@@ -110,30 +113,16 @@ class _AniListConnectionScreenState
             context.go('/quiz');
           }
         }
-      } else {
-        // Missing code or state - show error
-        debugPrint(
-          'AniList OAuth missing params - code: $code, state: $state, url: $result',
-        );
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('Connection failed. Please try again.'),
-              backgroundColor: Colors.red,
-            ),
-          );
-        }
+      } else if (mounted) {
+        _showError('Connection failed. Please try again.');
       }
     } catch (e) {
-      // User cancelled or error occurred
-      debugPrint('AniList OAuth error: $e');
       if (mounted && e.toString().contains('CANCELED') == false) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Connection error: ${e.toString()}'),
-            backgroundColor: Colors.red,
-          ),
-        );
+        final message = ref
+            .read(providerConnectionsProvider)
+            .valueOrNull
+            ?.error;
+        _showError(message ?? 'Connection error. Please try again.');
       }
     } finally {
       if (mounted) {
@@ -159,15 +148,13 @@ class _AniListConnectionScreenState
         // Return to Profile screen after disconnection
         context.pop();
       }
-    } catch (e) {
-      debugPrint('Failed to disconnect AniList: $e');
+    } catch (_) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Failed to disconnect. Please try again.'),
-            backgroundColor: Colors.red,
-          ),
-        );
+        final message = ref
+            .read(providerConnectionsProvider)
+            .valueOrNull
+            ?.error;
+        _showError(message ?? 'Failed to disconnect. Please try again.');
       }
     } finally {
       if (mounted) {
@@ -176,6 +163,18 @@ class _AniListConnectionScreenState
         });
       }
     }
+  }
+
+  void _showError(String message) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(message),
+          backgroundColor: MiloColors.error,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
   }
 
   @override

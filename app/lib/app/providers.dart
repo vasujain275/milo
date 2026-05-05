@@ -138,10 +138,12 @@ class AuthNotifier extends AsyncNotifier<AuthState> {
       );
     } on DioException catch (e) {
       _updateConnectionStatusForError(ref, e);
-      state = AsyncValue.data(AuthState.error(e.toString()));
-    } on Exception catch (e) {
+      state = AsyncValue.data(AuthState.error(e.userMessage));
+    } catch (_) {
       _markConnectionConnected(ref);
-      state = AsyncValue.data(AuthState.error(e.toString()));
+      state = const AsyncValue.data(
+        AuthState.error('Sign-in failed. Please try again.'),
+      );
     }
   }
 
@@ -342,10 +344,12 @@ class ProviderConnectionsNotifier
       return ProviderConnectionsState(connections: connections);
     } on DioException catch (e) {
       _updateConnectionStatusForError(ref, e);
-      return ProviderConnectionsState(error: e.toString());
-    } catch (e) {
+      return ProviderConnectionsState(error: e.userMessage);
+    } catch (_) {
       _markConnectionConnected(ref);
-      return ProviderConnectionsState(error: e.toString());
+      return const ProviderConnectionsState(
+        error: 'Could not load provider connections.',
+      );
     }
   }
 
@@ -385,18 +389,18 @@ class ProviderConnectionsNotifier
         currentState.copyWith(
           isLoading: false,
           connectingProvider: null,
-          error: 'Failed to start OAuth flow: ${e.toString()}',
+          error: e.userMessage,
         ),
       );
       return null;
-    } catch (e) {
+    } catch (_) {
       _markConnectionConnected(ref);
       final currentState = state.valueOrNull ?? ProviderConnectionsState();
       state = AsyncValue.data(
         currentState.copyWith(
           isLoading: false,
           connectingProvider: null,
-          error: 'Failed to start OAuth flow: ${e.toString()}',
+          error: 'Could not start provider connection. Please try again.',
         ),
       );
       return null;
@@ -447,18 +451,18 @@ class ProviderConnectionsNotifier
         currentState.copyWith(
           isLoading: false,
           connectingProvider: null,
-          error: 'Failed to complete OAuth flow: ${e.toString()}',
+          error: e.userMessage,
         ),
       );
       rethrow;
-    } catch (e) {
+    } catch (_) {
       _markConnectionConnected(ref);
       final currentState = state.valueOrNull ?? ProviderConnectionsState();
       state = AsyncValue.data(
         currentState.copyWith(
           isLoading: false,
           connectingProvider: null,
-          error: 'Failed to complete OAuth flow: ${e.toString()}',
+          error: 'Could not complete provider connection. Please try again.',
         ),
       );
       rethrow;
@@ -489,19 +493,16 @@ class ProviderConnectionsNotifier
       _updateConnectionStatusForError(ref, e);
       final currentState = state.valueOrNull ?? ProviderConnectionsState();
       state = AsyncValue.data(
-        currentState.copyWith(
-          isLoading: false,
-          error: 'Failed to disconnect provider: ${e.toString()}',
-        ),
+        currentState.copyWith(isLoading: false, error: e.userMessage),
       );
       rethrow;
-    } catch (e) {
+    } catch (_) {
       _markConnectionConnected(ref);
       final currentState = state.valueOrNull ?? ProviderConnectionsState();
       state = AsyncValue.data(
         currentState.copyWith(
           isLoading: false,
-          error: 'Failed to disconnect provider: ${e.toString()}',
+          error: 'Could not disconnect provider. Please try again.',
         ),
       );
       rethrow;
@@ -528,18 +529,15 @@ class ProviderConnectionsNotifier
       _updateConnectionStatusForError(ref, e);
       final currentState = state.valueOrNull ?? ProviderConnectionsState();
       state = AsyncValue.data(
-        currentState.copyWith(
-          isLoading: false,
-          error: 'Failed to refresh connections: ${e.toString()}',
-        ),
+        currentState.copyWith(isLoading: false, error: e.userMessage),
       );
-    } catch (e) {
+    } catch (_) {
       _markConnectionConnected(ref);
       final currentState = state.valueOrNull ?? ProviderConnectionsState();
       state = AsyncValue.data(
         currentState.copyWith(
           isLoading: false,
-          error: 'Failed to refresh connections: ${e.toString()}',
+          error: 'Could not refresh provider connections.',
         ),
       );
     }

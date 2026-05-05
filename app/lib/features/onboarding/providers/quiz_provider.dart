@@ -1,8 +1,10 @@
+import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:milo/features/onboarding/data/models/onboarding_poster.dart';
 import 'package:milo/features/onboarding/data/models/quiz_models.dart';
 import 'package:milo/features/onboarding/data/quiz_repository.dart';
 import 'package:milo/app/providers.dart';
+import 'package:milo/core/api/api_client.dart';
 
 /// Repository provider
 final quizRepositoryProvider = Provider<QuizRepository>((ref) {
@@ -70,8 +72,10 @@ class QuizNotifier extends StateNotifier<QuizState> {
     try {
       final questions = await _repository.getQuestions();
       state = state.copyWith(questions: questions, currentIndex: 0);
-    } catch (e) {
-      state = state.copyWith(error: e.toString());
+    } on DioException catch (e) {
+      state = state.copyWith(error: e.userMessage);
+    } catch (_) {
+      state = state.copyWith(error: 'Could not load the quiz.');
     }
   }
 
@@ -116,8 +120,14 @@ class QuizNotifier extends StateNotifier<QuizState> {
 
       state = state.copyWith(isSubmitting: false);
       return true;
-    } catch (e) {
-      state = state.copyWith(isSubmitting: false, error: e.toString());
+    } on DioException catch (e) {
+      state = state.copyWith(isSubmitting: false, error: e.userMessage);
+      return false;
+    } catch (_) {
+      state = state.copyWith(
+        isSubmitting: false,
+        error: 'Could not save your taste profile. Please try again.',
+      );
       return false;
     }
   }

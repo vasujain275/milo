@@ -77,7 +77,7 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
         );
 
         if (onboardingStatus.completed) {
-          nextRoute = '/home/chat';
+          nextRoute = '/home/discover';
         } else if (onboardingStatus.contentIntent == null) {
           nextRoute = '/intent';
         } else if (onboardingStatus.contentIntent == 'western_only') {

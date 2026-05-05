@@ -28,6 +28,30 @@ extension DioExceptionConnectionClassification on DioException {
   }
 
   bool get isAuthFailure => response?.statusCode == 401;
+
+  String get userMessage {
+    final responseData = response?.data;
+    if (responseData is Map && responseData['error'] is String) {
+      return responseData['error'] as String;
+    }
+
+    if (isNetworkFailure) {
+      return 'Could not reach Milo. Check your connection and try again.';
+    }
+
+    final statusCode = response?.statusCode;
+    if (statusCode == 401) {
+      return 'Your session expired. Please sign in again.';
+    }
+    if (statusCode == 409) {
+      return 'A required step is missing. Please finish it and try again.';
+    }
+    if (statusCode != null && statusCode >= 500) {
+      return 'Milo is having trouble right now. Try again in a moment.';
+    }
+
+    return 'Something went wrong. Please try again.';
+  }
 }
 
 class ApiClient {
