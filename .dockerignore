@@ -1,0 +1,26 @@
+# Git and editor metadata
+.git
+.gitignore
+.opencode
+.ruff_cache
+**/.DS_Store
+**/.idea
+
+# Flutter build/cache output
+app/.dart_tool
+app/build
+app/.flutter-plugins-dependencies
+
+# Go build/runtime artifacts
+api/bin
+api/tmp
+api/.air.toml
+api/.env
+api/coverage.out
+api/coverage.html
+
+# Local infra secrets
+infra/.env
+
+# Project-only docs not needed for API image
+project-dods

@@ -105,52 +105,47 @@ These are the strongest extensions because they build directly on the current pr
 
 ### Backend / infra startup order
 
-1. **Create the backend env file**
+1. **Create the Docker infra env file**
 
    ```bash
-   cp api/.env.example api/.env
+   cp infra/.env.example infra/.env
    ```
 
 2. **Fill required backend values**
 
    Minimum required values include:
-   - `DATABASE_URL`
-   - `REDIS_URL`
+   - `POSTGRES_PASSWORD`
    - `GOOGLE_CLIENT_ID` *(use the **Web Application** client ID, not the Android client ID)*
    - `JWT_SECRET`
    - `TOKEN_ENCRYPT_KEY`
+   - `TMDB_API_KEY`
 
    Common feature-dependent values:
    - `ANILIST_CLIENT_ID`, `ANILIST_CLIENT_SECRET`
    - `TRAKT_CLIENT_ID`, `TRAKT_CLIENT_SECRET`
 
-3. **Start PostgreSQL and Redis**
+3. **Start PostgreSQL, Redis, and the API with Docker**
 
    ```bash
-   cd api
-   task docker:up
+   cd infra
+   docker compose up -d --build
    ```
 
 4. **Run database migrations**
 
    ```bash
-   cd api
-   task migrate:up
+   cd infra
+   docker compose run --rm api migrate up
    ```
 
-5. **Start the Go API**
+5. **Check the API**
 
    ```bash
-   cd api
-   task dev
+   curl http://localhost:7007/health
+   curl http://localhost:7007/ready
    ```
 
-   Alternative documented run command:
-
-   ```bash
-   cd api
-   task run
-   ```
+   For homelab hosting, point Cloudflare Tunnel at `http://localhost:7007` for `milo-api.vasujain.me`. See `infra/README.md` for full Docker, tunnel, backup, and restore docs.
 
 ### App startup
 
@@ -179,7 +174,10 @@ flutter run --dart-define=GOOGLE_WEB_CLIENT_ID=your-web-client-id.apps.googleuse
 flutter run --dart-define=GOOGLE_WEB_CLIENT_ID=your-web-client-id.apps.googleusercontent.com --dart-define=ANDROID_DEVICE_HOST=192.168.1.42
 
 # Full backend override if needed
-flutter run --dart-define=GOOGLE_WEB_CLIENT_ID=your-web-client-id.apps.googleusercontent.com --dart-define=API_BASE_URL=http://192.168.1.42:8080
+flutter run --dart-define=GOOGLE_WEB_CLIENT_ID=your-web-client-id.apps.googleusercontent.com --dart-define=API_BASE_URL=http://192.168.1.42:7007
+
+# Homelab / Cloudflare Tunnel
+flutter run --dart-define=GOOGLE_WEB_CLIENT_ID=your-web-client-id.apps.googleusercontent.com --dart-define=API_BASE_URL=https://milo-api.vasujain.me
 ```
 
 ### Android emulator / device host notes

@@ -202,68 +202,34 @@ The Go backend provides authentication, data storage, and provider integrations.
 
 #### Option A: Docker Compose (Recommended)
 
+The repo has a homelab-ready Docker bundle in `infra/` with the API, PostgreSQL + pgvector, and Redis.
+
 ```bash
-cd api
+cd infra
+cp .env.example .env
+# Fill secrets in .env, especially GOOGLE_CLIENT_ID, JWT_SECRET, TOKEN_ENCRYPT_KEY, TMDB_API_KEY.
+docker compose up -d --build
 
-# Create docker-compose.yaml if it doesn't exist:
-cat > docker-compose.yaml << 'EOF'
-version: '3.8'
+# Run embedded database migrations.
+docker compose run --rm api migrate up
 
-services:
-  postgres:
-    image: postgres:16-alpine
-    container_name: milo-postgres
-    environment:
-      POSTGRES_USER: milo
-      POSTGRES_PASSWORD: milo
-      POSTGRES_DB: milo
-    ports:
-      - "5432:5432"
-    volumes:
-      - postgres_data:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U milo"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-
-  redis:
-    image: redis:7-alpine
-    container_name: milo-redis
-    ports:
-      - "6379:6379"
-    volumes:
-      - redis_data:/data
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-
-volumes:
-  postgres_data:
-  redis_data:
-EOF
-
-# Start services
-docker compose up -d
-
-# Verify services are running
+# Verify services and API.
 docker compose ps
-
-# Check logs
-docker compose logs -f
+curl http://localhost:7007/health
+curl http://localhost:7007/ready
 ```
 
-**Expected**: Both services show status `Up (healthy)`.
+**Expected**: Services show healthy and the API responds on host port `7007`.
+
+For homelab hosting, point Cloudflare Tunnel at `http://localhost:7007` for `milo-api.vasujain.me`. Full operations docs live in `infra/README.md`.
 
 #### Option B: Native Installation
 
 Install PostgreSQL and Redis natively:
 
-**PostgreSQL 14+**:
-- macOS: `brew install postgresql@16`
-- Ubuntu: `sudo apt install postgresql-16`
+**PostgreSQL 16 + pgvector**:
+- macOS: `brew install postgresql@16 pgvector`
+- Ubuntu: install PostgreSQL 16 and the pgvector extension package for your distro
 - Create database and user:
   ```sql
   CREATE DATABASE milo;

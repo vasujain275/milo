@@ -1,0 +1,81 @@
+name: milo
+
+services:
+  api:
+    build:
+      context: ..
+      dockerfile: infra/api/Dockerfile
+    image: milo-api:local
+    container_name: milo-api
+    restart: unless-stopped
+    env_file:
+      - ./.env
+    environment:
+      ENV: ${ENV:-production}
+      PORT: "8080"
+      DATABASE_URL: postgres://${POSTGRES_USER:-milo}:${POSTGRES_PASSWORD:-milo}@postgres:5432/${POSTGRES_DB:-milo}?sslmode=disable
+      REDIS_URL: redis://redis:6379
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:?set GOOGLE_CLIENT_ID in infra/.env}
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in infra/.env}
+      TOKEN_ENCRYPT_KEY: ${TOKEN_ENCRYPT_KEY:?set TOKEN_ENCRYPT_KEY in infra/.env}
+      TMDB_API_KEY: ${TMDB_API_KEY:-}
+      GOOGLE_GENERATIVE_AI_API_KEY: ${GOOGLE_GENERATIVE_AI_API_KEY:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      ANILIST_CLIENT_ID: ${ANILIST_CLIENT_ID:-}
+      ANILIST_CLIENT_SECRET: ${ANILIST_CLIENT_SECRET:-}
+      ANILIST_REDIRECT_URI: ${ANILIST_REDIRECT_URI:-milo://auth/callback}
+      TRAKT_CLIENT_ID: ${TRAKT_CLIENT_ID:-}
+      TRAKT_CLIENT_SECRET: ${TRAKT_CLIENT_SECRET:-}
+      TRAKT_REDIRECT_URI: ${TRAKT_REDIRECT_URI:-milo://auth/callback}
+      ACCESS_TOKEN_TTL: ${ACCESS_TOKEN_TTL:-15m}
+      REFRESH_TOKEN_TTL: ${REFRESH_TOKEN_TTL:-168h}
+    ports:
+      - "${API_HOST_PORT:-7007}:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: milo-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-milo}
+      POSTGRES_USER: ${POSTGRES_USER:-milo}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-milo}
+    ports:
+      - "${POSTGRES_HOST_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    container_name: milo-redis
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "${REDIS_HOST_PORT:-6379}:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  postgres_data:
+  redis_data:

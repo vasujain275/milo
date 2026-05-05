@@ -1,1 +1,4 @@
 .opencode/
+
+# Local infra secrets
+infra/.env
