@@ -378,8 +378,8 @@ func (s *service) generateTokens(ctx context.Context, user postgres.User, sessio
 	}, nil
 }
 
-// findRefreshToken finds a refresh token by verifying bcrypt hash against all active tokens
-// NOTE: For MVP, this queries all non-revoked tokens and checks hash.
+// findRefreshToken finds a refresh token by verifying bcrypt hash against all non-expired tokens.
+// NOTE: Includes revoked tokens so refresh-token reuse can be detected.
 // Performance: O(n) where n = number of active tokens across all users
 // With MaxSessionsPerUser=5, 1000 users, ~1-2 tokens/session: ~5k-10k iterations max (acceptable for MVP)
 //
@@ -388,7 +388,7 @@ func (s *service) generateTokens(ctx context.Context, user postgres.User, sessio
 // 2. Use Redis cache for token_hash -> token_id lookups
 // 3. Shard tokens by user_id range
 func (s *service) findRefreshToken(ctx context.Context, rawToken string) (*postgres.RefreshToken, error) {
-	// Get all active (non-revoked, non-expired) tokens
+	// Get all non-expired tokens, including revoked ones for reuse detection.
 	tokens, err := s.repo.GetAllActiveRefreshTokens(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("get active tokens: %w", err)

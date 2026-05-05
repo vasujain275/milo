@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:shimmer/shimmer.dart';
 import 'package:milo/app/theme/colors.dart';
+import 'package:milo/app/providers.dart';
 import 'package:milo/app/shell/milo_top_bar.dart';
 import 'package:milo/features/onboarding/data/models/quiz_models.dart';
 import 'package:milo/features/onboarding/providers/quiz_provider.dart';
@@ -59,9 +60,18 @@ class _TasteQuizScreenState extends ConsumerState<TasteQuizScreen> {
 
   Future<void> _submitQuiz() async {
     final success = await ref.read(quizNotifierProvider.notifier).submitQuiz();
-    if (success && mounted) {
+    if (!mounted) return;
+
+    if (success) {
       ref.invalidate(onboardingStatusProvider);
       context.go('/home/discover');
+      return;
+    }
+
+    final error = ref.read(quizNotifierProvider).error;
+    if (error?.contains('AniList connection required') ?? false) {
+      ref.invalidate(providerConnectionsProvider);
+      context.go('/anilist-connect');
     }
   }
 

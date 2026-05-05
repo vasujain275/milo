@@ -29,9 +29,9 @@ UPDATE refresh_tokens SET revoked = true WHERE session_id = $1;
 DELETE FROM refresh_tokens WHERE expires_at < NOW() - INTERVAL '7 days';
 
 -- name: GetAllActiveRefreshTokens :many
--- Used for token refresh - finds matching token by bcrypt hash verification
--- Returns all non-revoked, non-expired tokens (limited for safety)
+-- Used for token refresh - finds matching token by bcrypt hash verification.
+-- Includes revoked, non-expired tokens so reuse detection can revoke the family.
 SELECT * FROM refresh_tokens 
-WHERE revoked = false AND expires_at > NOW()
+WHERE expires_at > NOW()
 ORDER BY created_at DESC
 LIMIT 10000;

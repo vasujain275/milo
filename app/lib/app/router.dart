@@ -35,6 +35,8 @@ final routerProvider = Provider<GoRouter>((ref) {
       final isOnSplash = location == '/splash';
       final isOnStartScreen = location == '/';
       final isOnAniListConnect = location == '/anilist-connect';
+      final isOnAniListProfileConnect =
+          isOnAniListConnect && state.uri.queryParameters['from'] == 'profile';
       final isOnTraktConnect = location == '/trakt-connect';
       final isOnIntent = location == '/intent';
       final isOnQuiz = location == '/quiz';
@@ -44,7 +46,7 @@ final routerProvider = Provider<GoRouter>((ref) {
           isOnStartScreen ||
           isOnIntent ||
           isOnQuiz ||
-          isOnAniListConnect;
+          (isOnAniListConnect && !isOnAniListProfileConnect);
       final isProtected =
           isOnIntent ||
           isOnQuiz ||
@@ -93,6 +95,7 @@ final routerProvider = Provider<GoRouter>((ref) {
       }
 
       if (isOnAniListConnect) {
+        if (isOnAniListProfileConnect) return null;
         return isAniListConnected ? '/quiz' : null;
       }
 
@@ -103,8 +106,7 @@ final routerProvider = Provider<GoRouter>((ref) {
               : null;
         }
 
-        if (isOnHome || isOnQuiz || isOnAniListConnect) return '/quiz';
-        if (isOnIntent) return '/quiz';
+        if (isOnHome || isOnAniListConnect || isOnIntent) return '/quiz';
       }
 
       return null;
@@ -275,7 +277,7 @@ final routerProvider = Provider<GoRouter>((ref) {
               ),
             ],
           ),
-          // Branch 1: Chat is the default landing surface after onboarding.
+          // Branch 1: Chat stays available as a main tab.
           StatefulShellBranch(
             navigatorKey: _chatNavigatorKey,
             routes: [

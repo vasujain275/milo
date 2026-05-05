@@ -92,13 +92,13 @@ func (q *Queries) GetActiveRefreshTokensBySession(ctx context.Context, sessionID
 
 const getAllActiveRefreshTokens = `-- name: GetAllActiveRefreshTokens :many
 SELECT id, session_id, family_id, generation, token_hash, expires_at, revoked, created_at FROM refresh_tokens 
-WHERE revoked = false AND expires_at > NOW()
+WHERE expires_at > NOW()
 ORDER BY created_at DESC
 LIMIT 10000
 `
 
-// Used for token refresh - finds matching token by bcrypt hash verification
-// Returns all non-revoked, non-expired tokens (limited for safety)
+// Used for token refresh - finds matching token by bcrypt hash verification.
+// Includes revoked, non-expired tokens so reuse detection can revoke the family.
 func (q *Queries) GetAllActiveRefreshTokens(ctx context.Context) ([]RefreshToken, error) {
 	rows, err := q.db.Query(ctx, getAllActiveRefreshTokens)
 	if err != nil {

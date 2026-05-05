@@ -1,9 +1,11 @@
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:milo/app/theme/colors.dart';
 import 'package:milo/features/onboarding/providers/quiz_provider.dart';
 import 'package:milo/app/providers.dart';
+import 'package:milo/core/api/api_client.dart';
 
 class IntentScreen extends ConsumerStatefulWidget {
   const IntentScreen({super.key});
@@ -33,9 +35,25 @@ class _IntentScreenState extends ConsumerState<IntentScreen> {
       } else {
         if (mounted) context.go('/quiz');
       }
+    } on DioException catch (e) {
+      if (mounted) _showError(e.userMessage);
+    } catch (_) {
+      if (mounted) _showError('Could not save your choice. Please try again.');
     } finally {
       if (mounted) setState(() => _loading = false);
     }
+  }
+
+  void _showError(String message) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(message),
+          backgroundColor: MiloColors.error,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
   }
 
   @override

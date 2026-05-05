@@ -295,6 +295,8 @@ final profileScreenProvider =
       return ProfileScreenNotifier();
     });
 
+const _providerConnectionsUnset = Object();
+
 /// Provider connections state
 class ProviderConnectionsState {
   final List<ProviderConnection> connections;
@@ -313,14 +315,19 @@ class ProviderConnectionsState {
   ProviderConnectionsState copyWith({
     List<ProviderConnection>? connections,
     bool? isLoading,
-    String? error,
-    String? connectingProvider,
+    Object? error = _providerConnectionsUnset,
+    Object? connectingProvider = _providerConnectionsUnset,
   }) {
     return ProviderConnectionsState(
       connections: connections ?? this.connections,
       isLoading: isLoading ?? this.isLoading,
-      error: error ?? this.error,
-      connectingProvider: connectingProvider ?? this.connectingProvider,
+      error: identical(error, _providerConnectionsUnset)
+          ? this.error
+          : error as String?,
+      connectingProvider:
+          identical(connectingProvider, _providerConnectionsUnset)
+          ? this.connectingProvider
+          : connectingProvider as String?,
     );
   }
 
