@@ -87,24 +87,3 @@ func (e *TokenEncryptor) Decrypt(encoded string) (string, error) {
 
 	return string(plaintext), nil
 }
-
-// EncryptWithNonce encrypts using a specific nonce (for token updates)
-func (e *TokenEncryptor) EncryptWithNonce(plaintext string, nonceB64 string) (string, error) {
-	if plaintext == "" {
-		return "", nil
-	}
-
-	nonceBytes, err := base64.StdEncoding.DecodeString(nonceB64)
-	if err != nil {
-		return "", fmt.Errorf("decode nonce: %w", err)
-	}
-
-	if len(nonceBytes) != e.aead.NonceSize() {
-		return "", errors.New("invalid nonce size")
-	}
-
-	ciphertextBytes := e.aead.Seal(nil, nonceBytes, []byte(plaintext), nil)
-	combined := append(nonceBytes, ciphertextBytes...)
-
-	return base64.StdEncoding.EncodeToString(combined), nil
-}

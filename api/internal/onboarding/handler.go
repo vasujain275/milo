@@ -1,6 +1,7 @@
 package onboarding
 
 import (
+	"errors"
 	"net/http"
 	"strconv"
 
@@ -116,11 +117,24 @@ func (h *Handler) SubmitQuiz(w http.ResponseWriter, r *http.Request) {
 
 	resp, err := h.service.SubmitQuiz(r.Context(), userID, &req)
 	if err != nil {
-		h.logger.Error("failed to submit quiz", "error", err, "user_id", userID)
-		utils.WriteJSON(w, http.StatusInternalServerError, utils.Response{
-			Success: false,
-			Error:   "Failed to save quiz responses",
-		})
+		switch {
+		case errors.Is(err, ErrContentIntentRequired):
+			utils.WriteJSON(w, http.StatusBadRequest, utils.Response{
+				Success: false,
+				Error:   "Choose a content intent before completing onboarding",
+			})
+		case errors.Is(err, ErrAniListRequired):
+			utils.WriteJSON(w, http.StatusConflict, utils.Response{
+				Success: false,
+				Error:   "AniList connection required before completing anime-enabled onboarding",
+			})
+		default:
+			h.logger.Error("failed to submit quiz", "error", err, "user_id", userID)
+			utils.WriteJSON(w, http.StatusInternalServerError, utils.Response{
+				Success: false,
+				Error:   "Failed to save quiz responses",
+			})
+		}
 		return
 	}
 

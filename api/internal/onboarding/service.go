@@ -3,6 +3,7 @@ package onboarding
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math/rand"
 	"strconv"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/vasujain275/milo/internal/adapters/postgres"
 	"github.com/vasujain275/milo/internal/anilist"
@@ -71,6 +73,10 @@ func (s *Service) GetOnboardingStatus(ctx context.Context, userID uuid.UUID) (*O
 }
 
 func (s *Service) SubmitQuiz(ctx context.Context, userID uuid.UUID, req *SubmitQuizRequest) (*SubmitQuizResponse, error) {
+	if err := s.validateCompletionGate(ctx, userID); err != nil {
+		return nil, err
+	}
+
 	// Save nickname
 	if req.Nickname != "" {
 		if err := s.db.UpdateUserNickname(ctx, postgres.UpdateUserNicknameParams{
@@ -116,6 +122,36 @@ func (s *Service) SubmitQuiz(ctx context.Context, userID uuid.UUID, req *SubmitQ
 		Message:     "Welcome to Milo! Your taste profile has been saved.",
 		CompletedAt: now,
 	}, nil
+}
+
+func (s *Service) validateCompletionGate(ctx context.Context, userID uuid.UUID) error {
+	user, err := s.db.GetUserByID(ctx, uuidToPgtype(userID))
+	if err != nil {
+		return err
+	}
+	if !user.ContentIntent.Valid {
+		return ErrContentIntentRequired
+	}
+
+	intent := ContentIntent(user.ContentIntent.String)
+	if intent == ContentIntentWesternOnly {
+		return nil
+	}
+	if intent != ContentIntentAnimeOnly && intent != ContentIntentMixed {
+		return ErrContentIntentRequired
+	}
+
+	_, err = s.db.GetProviderToken(ctx, postgres.GetProviderTokenParams{
+		UserID:   uuidToPgtype(userID),
+		Provider: "anilist",
+	})
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrAniListRequired
+		}
+		return err
+	}
+	return nil
 }
 
 func (s *Service) savePreferencesFromAnswers(ctx context.Context, userID uuid.UUID, answers []QuizAnswer) error {

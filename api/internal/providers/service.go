@@ -171,7 +171,7 @@ func (s *service) HandleCallback(ctx context.Context, userID uuid.UUID, provider
 
 	var refreshEncrypted pgtype.Text
 	if tokenData.RefreshToken != nil && *tokenData.RefreshToken != "" {
-		encrypted, err := s.encryptor.EncryptWithNonce(*tokenData.RefreshToken, nonce)
+		encrypted, _, err := s.encryptor.Encrypt(*tokenData.RefreshToken)
 		if err != nil {
 			return nil, fmt.Errorf("encrypt refresh token: %w", err)
 		}
@@ -311,7 +311,7 @@ func (s *service) RefreshToken(ctx context.Context, userID uuid.UUID, provider s
 
 	var refreshEncrypted pgtype.Text
 	if tokenData.RefreshToken != nil && *tokenData.RefreshToken != "" {
-		encrypted, err := s.encryptor.EncryptWithNonce(*tokenData.RefreshToken, nonce)
+		encrypted, _, err := s.encryptor.Encrypt(*tokenData.RefreshToken)
 		if err != nil {
 			return fmt.Errorf("encrypt refresh token: %w", err)
 		}

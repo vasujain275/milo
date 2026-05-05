@@ -148,8 +148,7 @@ class _AuthInterceptor extends Interceptor {
     RequestInterceptorHandler handler,
   ) async {
     // Skip auth header for public endpoints
-    final publicPaths = ['/auth/google', '/auth/refresh'];
-    if (publicPaths.any((p) => options.path.contains(p))) {
+    if (_isPublicAuthPath(options.path)) {
       return handler.next(options);
     }
 
@@ -162,6 +161,10 @@ class _AuthInterceptor extends Interceptor {
 
   @override
   void onError(DioException err, ErrorInterceptorHandler handler) async {
+    if (_isPublicAuthPath(err.requestOptions.path)) {
+      return handler.next(err);
+    }
+
     if (err.response?.statusCode == 401 && !_isRefreshing) {
       _isRefreshing = true;
       try {
@@ -195,5 +198,9 @@ class _AuthInterceptor extends Interceptor {
       }
     }
     handler.next(err);
+  }
+
+  bool _isPublicAuthPath(String path) {
+    return path.contains('/auth/google') || path.contains('/auth/refresh');
   }
 }

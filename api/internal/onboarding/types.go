@@ -1,6 +1,9 @@
 package onboarding
 
-import "time"
+import (
+	"errors"
+	"time"
+)
 
 type ContentIntent string
 
@@ -8,6 +11,11 @@ const (
 	ContentIntentWesternOnly ContentIntent = "western_only"
 	ContentIntentAnimeOnly   ContentIntent = "anime_only"
 	ContentIntentMixed       ContentIntent = "mixed"
+)
+
+var (
+	ErrContentIntentRequired = errors.New("content intent required before completing onboarding")
+	ErrAniListRequired       = errors.New("anilist connection required before completing anime-enabled onboarding")
 )
 
 // Question types
