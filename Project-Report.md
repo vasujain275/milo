@@ -21,7 +21,18 @@ _Working draft intended to be pasted into Google Docs later, with generated/inse
 14. Conclusion & Future Scope
 
 ## 1. Project Overview
-_Planned content to be developed after exploration and user Q&A._
+
+Milo is an Android-first Flutter application designed as a taste-aware recommendation companion for anime and western media discovery. The project focuses on helping users move from broad browsing to more intentional viewing choices by combining onboarding, personalized discovery, title-level actions, and lightweight conversational guidance in a single mobile experience.
+
+At its core, Milo is built around a graded flow that starts with onboarding, continues into the Discover surface, and then leads users into specific title actions such as opening details, reviewing recommendations, and taking follow-up actions on a title. The currently implemented product surfaces include onboarding, Discover, Library, Profile, title details and actions, provider linking, and chat. Chat is a real feature in the current application and supports the broader discovery experience rather than serving as a placeholder concept.
+
+The app is implemented with a Flutter frontend and a custom Go backend. It integrates with Google Sign-In, AniList, Trakt, and TMDb to support authentication, catalog data, and cross-provider media discovery. This structure keeps the experience focused on practical recommendation workflows while remaining extensible for future personalization and content-management features.
+
+Milo also supports limited offline use: users can still browse cached content when network access is unavailable. In this sense, the project aims to provide a polished, dependable companion for media discovery rather than a fully offline media library.
+
+<!-- IMAGE PROMPT TODO: White background, professional 2D vector illustration of the Milo app overview showing Android phone, onboarding, Discover, Library, Profile, and chat screens connected by arrows; colorful meaningful logos/icons for Flutter, Google Sign-In, AniList, Trakt, and TMDb; clear labels and a clean academic layout. -->
+<!-- IMAGE PROMPT TODO: White background, professional 2D vector diagram of the Milo recommendation flow from onboarding to discovery to title actions, with colorful meaningful icons for anime and western media, cache/offline browsing, and provider linking; clear labels, minimal shadows, polished 2D vector style. -->
+
 
 ## 2. Problem Framing & Scope
 _Planned content to be developed after exploration and user Q&A._
