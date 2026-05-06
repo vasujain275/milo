@@ -338,12 +338,9 @@ func main() {
 	discoverHandler := discover.NewHandler(discoverService)
 
 	// Chat service and handler (bounded SSE model loop)
-	chatAPIKey := env.GetString("GOOGLE_GENERATIVE_AI_API_KEY", "")
+	chatAPIKey := env.GetString("OPENAI_API_KEY", "")
 	if chatAPIKey == "" {
-		chatAPIKey = env.GetString("GEMINI_API_KEY", "")
-	}
-	if chatAPIKey == "" {
-		logger.Warn("GOOGLE_GENERATIVE_AI_API_KEY and GEMINI_API_KEY are missing; chat will return a clear provider-not-configured error")
+		logger.Warn("OPENAI_API_KEY is missing; chat will return a clear provider-not-configured error")
 	}
 	toolRegistry, err := agent.NewReadOnlyRegistry(agent.ReadOnlyToolDeps{
 		FeedProvider:              discoverService,
@@ -360,7 +357,7 @@ func main() {
 	if err != nil {
 		logger.Fatal("Failed to build agent tool registry", "error", err)
 	}
-	chatModel := env.GetString("GOAI_MODEL", "gemini-2.5-flash")
+	chatModel := env.GetString("GOAI_MODEL", "gpt-5.4-mini")
 	var chatRunner agent.Runner
 	if chatAPIKey != "" {
 		chatRuntime := agent.NewRuntime(chatModel, chatAPIKey)

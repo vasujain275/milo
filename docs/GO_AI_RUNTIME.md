@@ -28,7 +28,8 @@ Related docs:
 - Pure Go AI runtime
 - One Go deploy first, modular internals
 - No FastAPI target
-- `goai` is the model/provider abstraction layer
+- `goai` is the model/provider abstraction layer for chat
+- OpenAI is the current chat provider, with default model `gpt-5.4-mini`
 - PocketFlow-Go is required for bounded flows
 - One bounded agent with tools
 - No supervisor

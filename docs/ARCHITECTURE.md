@@ -322,7 +322,7 @@ The locked target AI shape is:
 Flutter App
   -> Go API (public edge, auth boundary, product truth)
        -> Go AI runtime (same deploy first, modular internals)
-            -> goai model/provider abstraction
+            -> goai model/provider abstraction (OpenAI chat, default `gpt-5.4-mini`)
             -> PocketFlow-Go bounded orchestration for bounded flows
             -> Postgres + pgvector retrieval
             -> provider APIs when needed
