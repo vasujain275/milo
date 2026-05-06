@@ -247,8 +247,76 @@ Taken together, these patterns show why the implementation is more than a UI pro
 _This figure should communicate the whole feature ecosystem and the shared implementation patterns that connect it._
 
 ## 6. Custom Logic / Intelligence Layer
-<!-- IMAGE PROMPT TODO: White-background 2D vector diagram/illustration with colorful meaningful logos/icons and clear labels. -->
-_Planned content to be developed after exploration and user Q&A._
+
+### Overview of the Intelligence Layer
+Milo’s intelligence layer is best understood as a practical personalization pipeline rather than a single opaque “AI feature.” It combines onboarding intent capture, provider-linked watch history, preference signals, feed ranking context, and structured chat support into one coherent decision-making layer. The goal is to make discovery feel adaptive and context-aware while still remaining transparent about where the signals come from and how they are used.
+
+This layer matters because Milo is not trying to generate recommendations from scratch in isolation. Instead, it assembles a recommendation context from user-provided inputs, linked-provider history, and action feedback, then uses that context to shape what appears in Discover, what gets surfaced in title detail views, and what the chat surface can present back to the user. In practice, the intelligence story is shared across browsing and conversation: Discover provides ranked options, while chat provides a structured way to explain them, continue them, or convert them into follow-up actions.
+
+### Input Signals
+Milo collects a small but meaningful set of user signals that are sufficient for practical personalization without overclaiming. The first signal source is onboarding intent capture, where the app asks users what they like, what they want more of, and how they generally discover media. The second source is the taste quiz and preference flow, which helps create an initial taste profile before the app has much behavioral history.
+
+The third source is provider linking. Once AniList, Trakt, or other supported services are connected, Milo can draw on watch-history and library context that the user already has elsewhere. This matters because the app does not rely on a blank-slate profile; it can immediately ground recommendations in existing media behavior. A fourth source is in-app interaction feedback, such as opening a title, dismissing a recommendation, saving an item, or asking for related suggestions in chat.
+
+These signals are intentionally complementary. Onboarding gives explicit intent, provider history gives real behavior, and in-app actions show what the user is responding to right now. Together they produce a more stable personalization profile than any one input alone.
+
+<!-- IMAGE PROMPT TODO: White background, professional 2D vector illustration of the intelligence pipeline from onboarding intent capture, taste quiz, and provider linking into a unified personalization layer; colorful meaningful logos/icons, clear labels, and a clean technical layout. -->
+_This figure should communicate how Milo gathers explicit and implicit user signals before recommendation generation._
+
+### Recommendation Context Generation
+After inputs are collected, Milo shapes them into recommendation context models that can be reused by multiple surfaces. The important idea is that the app does not treat each screen as an isolated request. Instead, it builds a shared context that can summarize taste direction, provider-linked history, recent engagement, and title-level affinity signals in a form the rest of the system can use.
+
+That context drives the Discover feed, title enrichment, and chat responses in different ways. In Discover, it helps the backend determine which cards should appear and which signals should be surfaced as rationale. In title detail views, it helps enrich the page with context such as why a title is relevant or what part of the user’s history makes it a good match. In chat, it allows the assistant surface to present recommendations and follow-up options without needing to rediscover the user’s preferences from zero every time.
+
+The implementation is therefore less about a single magical ranking pass and more about maintaining a consistent context model that other parts of the app can rely on. That keeps the experience coherent: the feed, the detail view, and the chat surface all speak the same personalization language.
+
+<!-- IMAGE PROMPT TODO: White background, professional 2D vector diagram of signal fusion into recommendation context models, showing taste profile, watch history, recent actions, and title affinity converging into shared context objects; colorful meaningful logos/icons, clear labels, and a polished 2D style. -->
+_This figure should communicate how multiple signals are fused into reusable context for the app’s recommendation surfaces._
+
+### Feedback and Action Loop
+A major part of Milo’s intelligence layer is that it learns from actions, not only from static profile data. Discover is action-aware: when a user opens a title, saves it, dismisses it, or continues toward a detail screen, that action can be used to update the experience. This creates a feedback loop where the feed becomes more aligned with what the user actually does, not just what they said they liked during onboarding.
+
+The feedback loop is deliberately lightweight and transparent. The app does not need to claim autonomous reasoning to be useful here. It only needs to recognize that positive and negative interactions are informative, then use those interactions to tune subsequent recommendations and reduce repeated mismatches. That is enough to improve relevance while preserving user control.
+
+This same loop extends into chat. Chat can present recommendation cards, memory proposals, and action confirmations, then use those responses as additional context for future interactions. In that sense, chat is not an isolated feature; it is part of the same behavioral feedback system that powers the feed.
+
+<!-- IMAGE PROMPT TODO: White background, professional 2D vector illustration of the feedback loop with Discover card actions, save/dismiss/open events, update arrows, and a return path into improved recommendations; colorful meaningful logos/icons, clear labels, and a technical 2D layout. -->
+_This figure should communicate how user actions feed back into personalization over time._
+
+### Structured Chat Intelligence
+Chat is treated as an equal component of the intelligence story, not as a side feature. Its role is to provide a structured assistant surface that can present recommendations, memory proposals, and follow-up actions while receiving handoff context from other parts of the app. This means chat is most useful when it has access to the same personalization and history context that powers the rest of Milo.
+
+The chat implementation is intentionally structured rather than free-form. The payloads are shaped so the UI can render recommendation cards, confirmation prompts, and context-aware suggestions in a predictable way. That makes chat feel like a product surface instead of a raw message dump. It also allows the app to stay honest about what the assistant is doing: rendering guided responses, summarizing known context, and exposing actions the user can take next.
+
+Because chat and Discover share the same broader intelligence layer, the user can move from exploration to explanation without switching mental models. Discover can surface a candidate title, while chat can explain why it surfaced, ask for clarification, or propose a next action. This gives the app a more complete guidance loop without overstating the system as autonomous.
+
+<!-- IMAGE PROMPT TODO: White background, professional 2D vector diagram of structured chat payload rendering, showing assistant context handoff, recommendation cards, memory proposals, and action confirmations as discrete UI blocks; colorful meaningful logos/icons, clear labels, and professional 2D styling. -->
+_This figure should communicate how chat receives context and renders structured, actionable responses._
+
+### Normalization and Data Shaping
+A large part of the intelligence work happens before any recommendation is shown. Milo normalizes provider histories, library records, and title details into consistent internal shapes so the UI and recommendation logic can work across anime and western media without special-casing every source. This is especially important because upstream services do not share identical metadata conventions, watch-state semantics, or catalog structures.
+
+Watch-history normalization ensures that provider-linked records can be compared consistently. Library normalization and filtering make it possible to present a clean, relevant browse surface even when the underlying data is messy or incomplete. Title detail enrichment adds context to individual items so the user sees more than a raw card: they get a richer, more legible explanation of why the title matters in their profile.
+
+This shaping work is not flashy, but it is the reason the app feels stable. Good personalization depends on clean input objects, consistent field naming, and predictable fallbacks. Without that layer, the recommendation surfaces would become fragmented and difficult to trust.
+
+<!-- IMAGE PROMPT TODO: White background, professional 2D vector illustration of data normalization showing provider-specific watch histories, library items, and title metadata being converted into a single clean internal schema; colorful meaningful logos/icons, clear labels, and a polished technical look. -->
+_This figure should communicate how Milo standardizes heterogeneous provider data before it reaches the UI._
+
+### Honest Scope Notes / What It Does Not Claim
+Milo’s intelligence layer should be described as balanced and practical. It is personalized, context-aware, and feedback-driven, but it is not positioned as fully autonomous, deeply reasoned, or self-directed. The system uses structured product logic to connect signals and actions, not hype-heavy claims about hidden intelligence.
+
+It is also important not to overstate the recommendation engine as a black-box miracle. The useful behavior comes from a combination of explicit onboarding inputs, linked-history normalization, and action-aware feed updates. That is a strong product approach because it is explainable and debuggable, and users can understand why the app is making a suggestion.
+
+In short, the intelligence layer is real and meaningful, but it remains grounded in practical app logic. The value is in personalization that feels responsive, grounded, and consistent across the feed and chat, not in pretending the system does more than it actually does.
+
+### Section Summary
+Milo’s Custom Logic / Intelligence Layer is a hybrid of practical personalization pipeline, recommendation context generation, action-aware feed updates, and structured chat support. Onboarding and provider history create the initial signal base, normalization turns those signals into usable app data, Discover and title detail views consume the resulting context, and chat provides an equally important assistant surface for explanation and follow-through.
+
+This design makes the app feel intelligent in a grounded way: it responds to what users tell it, what their linked services already know, and what they do inside the app. That combination is what gives Milo its recommendation quality and its conversational usefulness without requiring exaggerated claims.
+
+<!-- IMAGE PROMPT TODO: White background, professional 2D vector summary diagram combining the intelligence pipeline, signal fusion, feedback loop, structured chat payloads, data normalization, and title detail enrichment into one cohesive system; colorful meaningful logos/icons, clear labels, and a clean academic layout. -->
+_This figure should communicate the whole intelligence layer as one integrated personalization and support system._
 
 ## 7. Backend & Integration
 <!-- IMAGE PROMPT TODO: White-background 2D vector diagram/illustration with colorful meaningful logos/icons and clear labels. -->
