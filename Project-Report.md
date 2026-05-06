@@ -177,8 +177,74 @@ There are also some polish and accessibility caveats to keep in mind. The dark-f
 _This figure should communicate the balance between polished presentation, usability, and the current implementation limits._
 
 ## 5. Feature Implementation Breakdown
-<!-- IMAGE PROMPT TODO: White-background 2D vector diagram/illustration with colorful meaningful logos/icons and clear labels. -->
-_Planned content to be developed after exploration and user Q&A._
+
+Milo’s implemented feature set is organized around a graded user journey rather than a flat collection of screens. The core flow is intentionally preserved as onboarding -> Discover -> title actions, because that is where the product’s recommendation value is proven in practice. Supporting surfaces then extend that flow: Chat provides conversational guidance, Library preserves history and synced context, Profile exposes account and taste state, and offline snapshot support keeps the app usable when live data is unavailable.
+
+### 5.1 Onboarding & Gating
+Onboarding is the first substantive implementation layer in the app, because it captures user intent before the main shell is exposed. The flow is not just a welcome screen; it is part of the routing model. Riverpod-managed state tracks whether a user has completed onboarding, authenticated successfully, and satisfied the provider-linking prerequisites needed to make the recommendation experience meaningful. The router then uses that state to redirect users into the correct step instead of letting them fall into an empty home screen.
+
+This gating matters because Milo is not designed as a generic browse-only app. The app becomes useful once it knows enough about the user’s taste, identity, and linked services to personalize discovery and keep later surfaces coherent. In other words, onboarding is a functional dependency of the product, not a cosmetic introduction.
+
+<!-- IMAGE PROMPT TODO: White background, professional 2D vector diagram of Milo onboarding and gating, showing sign-in, preference capture, provider linking, and a route gate before the main shell; colorful meaningful logos/icons, clear labels, clean academic layout. -->
+_This figure should communicate how onboarding collects intent and controls entry into the main app._
+
+### 5.2 Discover
+Discover is the main recommendation surface and the center of day-to-day usage. It presents a feed of titles shaped by backend data and provider-linked context, with the Flutter client responsible for rendering cards, handling loading states, and keeping the interaction fast enough for repeated browsing. The implementation follows the app’s feature-first structure: a Riverpod controller requests data through a repository, transforms the result into UI-ready state, and drives the feed without forcing the UI to know about network details.
+
+The surface is intentionally built to support quick scanning and quick judgment. Cards emphasize imagery, basic metadata, and short labels so the user can decide what deserves a closer look. That design choice is important because the app’s job is not simply to display recommendations; it is to reduce the work needed to move from broad browsing into a concrete title decision.
+
+<!-- IMAGE PROMPT TODO: White background, professional 2D vector flow diagram of onboarding feeding into the Discover recommendation surface, with arrows from captured taste and provider data into a card-based feed; colorful meaningful logos/icons, clear labels, polished 2D style. -->
+_This figure should communicate the transition from user setup into personalized discovery._
+
+### 5.3 Title Actions & Detail Flow
+Title actions are what make Milo more than a browsing shell. From Discover, a user can open a title detail view, inspect richer metadata, and continue into follow-up actions without losing the broader browsing context. The implementation uses routed navigation and focused controllers so that title-specific data can be loaded independently of the feed, instead of collapsing the entire page into a single monolithic state.
+
+This detail flow is important because it turns discovery into decision-making. Discover establishes interest, but the detail layer provides the depth needed to act on that interest. The app therefore moves the user from high-level browsing to a more deliberate title-level view while keeping the path lightweight enough to feel responsive.
+
+<!-- IMAGE PROMPT TODO: White background, professional 2D vector diagram of Discover to title detail to title actions flow, showing a card tap expanding into a detail sheet and action buttons; colorful meaningful logos/icons, clear labels, clear arrows, 2D technical illustration. -->
+_This figure should communicate how the app moves from browsing to concrete title-level decision making._
+
+### 5.4 Chat
+Chat is a real shell feature and a major subsystem, not a placeholder concept. It sits alongside Discover in the primary navigation because conversational guidance is part of the intended product experience. The implementation uses the same architectural pattern as the rest of the app: routed access, controller-managed message state, and backend-backed responses that keep the client focused on presentation rather than on conversational orchestration.
+
+Chat should be described carefully and honestly. It is a substantial implemented surface that helps users ask for guidance, interpret recommendations, and continue the discovery flow, but it is not presented as an autonomous assistant with unlimited reasoning or hidden capabilities. Its importance comes from how it supports the app’s broader recommendation journey rather than from exaggerated AI claims.
+
+<!-- IMAGE PROMPT TODO: White background, professional 2D vector diagram of the Milo chat subsystem in the main shell, showing user messages, backend response path, controller state, and links back to Discover/title detail; colorful meaningful logos/icons, clear labels, professional 2D style. -->
+_This figure should communicate that chat is a first-class product surface integrated with the rest of the app._
+
+### 5.5 Library
+Library supports synced and history-oriented browsing. It gives the user a place to return to previously seen, saved, or tracked items, which complements Discover’s more transient recommendation feed. Implementation-wise, Library reuses the same controller/repository separation as the rest of the client so that filtering, grouping, and list presentation remain isolated from API details.
+
+This surface matters because discovery tools are only useful when users can revisit context. Library provides that continuity by turning previous activity into an organized browseable state instead of leaving all history buried in provider accounts or external services. It also supports a calmer, more retrospective interaction model than Discover, which makes the overall app feel more complete.
+
+<!-- IMAGE PROMPT TODO: White background, professional 2D vector illustration of the Library surface with synced items, history content, filters, and watch-state badges; colorful meaningful logos/icons, clear labels, clean professional layout. -->
+_This figure should communicate Library as the organized history and saved-content surface._
+
+### 5.6 Profile
+Profile exposes account state, linked provider status, and the user’s taste mix in a compact but informative way. It is not just a settings page. The implementation brings together identity, provider linkage, and summary-level personalization data so the user can see how the system understands their media profile. That makes Profile a context surface that reinforces trust in the rest of the recommendation experience.
+
+The taste visualization aspect matters because it makes the app’s personalization logic visible instead of opaque. By showing provider/account state together with a taste-oriented summary, the screen explains why Discover is populated the way it is and where the current data comes from. This is especially important in a cross-provider app, where identity and preference are split across multiple external services.
+
+<!-- IMAGE PROMPT TODO: White background, professional 2D vector diagram of the Profile surface showing provider/account state, taste mix visualization, and linked-service indicators; colorful meaningful logos/icons, clear labels, polished 2D style. -->
+_This figure should communicate how Profile ties together identity, providers, and taste visualization._
+
+### 5.7 Offline Snapshot Support
+Offline support in Milo is intentionally limited and should be described as snapshot-based continuity rather than full offline-first persistence. Discover, Profile, and Library can present cached content when the network is unavailable, which helps the app remain usable during temporary connectivity issues. The implementation is a fallback read path, not a complete local replica of every feature.
+
+A key part of the design is that network failure is treated differently from authentication failure. If the network is down, the client can fall back to cached snapshots and signal that the data may be stale. If the user is not authenticated or has not completed onboarding/provider setup, the app should route them through the appropriate gating flow instead. That distinction keeps the experience honest about why data is missing and what the user can do next.
+
+<!-- IMAGE PROMPT TODO: White background, professional 2D vector diagram showing Discover, Profile, and Library using cached snapshot cards when offline, with a distinct network-failure path separate from auth/onboarding gating; colorful meaningful logos/icons, clear labels, clean technical layout. -->
+_This figure should communicate the limited offline behavior and the difference between network failure and auth gating._
+
+### 5.8 Cross-Cutting Patterns / Why the Implementation Is Substantial
+The implementation is substantial because the same architectural patterns recur across multiple major features. Riverpod provides state management, repositories isolate data access, controllers own feature behavior, and go_router enforces the navigation and gating model. This keeps each feature focused while still allowing the app to behave as a single connected product.
+
+Custom theming is another cross-cutting layer. It keeps Discover, Chat, Library, Profile, onboarding, and title detail visually coherent, which matters because the app is intentionally framed as one guided experience rather than a set of separate tools. Backend integration is equally important: the client does not fake provider-linked behavior locally, but instead relies on the Go service and the provider ecosystem to shape real application state.
+
+Taken together, these patterns show why the implementation is more than a UI prototype. Milo has real product surfaces, real routing and gating logic, real provider-backed discovery, real chat, and a deliberate fallback strategy for limited offline continuity.
+
+<!-- IMAGE PROMPT TODO: White background, professional 2D vector feature map of Milo showing onboarding, Discover, title actions, Chat, Library, Profile, and offline snapshot support connected by shared Riverpod, repository, routing, theme, and backend integration layers; colorful meaningful logos/icons, clear labels, professional 2D layout. -->
+_This figure should communicate the whole feature ecosystem and the shared implementation patterns that connect it._
 
 ## 6. Custom Logic / Intelligence Layer
 <!-- IMAGE PROMPT TODO: White-background 2D vector diagram/illustration with colorful meaningful logos/icons and clear labels. -->
