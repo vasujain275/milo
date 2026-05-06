@@ -73,6 +73,11 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                   if (message.metadata?['type'] == 'graph') {
                     return GraphSnippet(snippet: message.metadata!['snippet']);
                   }
+                  if (message.metadata?['type'] == 'title_cards') {
+                    return TitleCardsList(
+                      content: message.metadata!['content'],
+                    );
+                  }
                   return const SizedBox.shrink();
                 },
                 customBottomWidget: AnimatedPadding(
@@ -168,6 +173,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
           if (content is ChatRecommendationContent) 'content': content,
           if (content is ChatMemoryProposalContent) 'content': content,
           if (content is ChatGraphSnippetContent) 'snippet': content.snippet,
+          if (content is ChatTitleCardsContent) 'content': content,
         },
       );
     }).toList();
@@ -177,6 +183,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     if (content is ChatRecommendationContent) return 'recommendation';
     if (content is ChatMemoryProposalContent) return 'memory';
     if (content is ChatGraphSnippetContent) return 'graph';
+    if (content is ChatTitleCardsContent) return 'title_cards';
     return 'unknown';
   }
 }

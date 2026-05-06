@@ -14,7 +14,8 @@ abstract class ChatRepository {
     String runId, {
     required void Function(String status) onRunStatus,
     required void Function(String chunk) onMessageDelta,
-    required void Function(String text) onMessageCompleted,
+    required void Function(List<ChatMessageContent> contents)
+    onMessageCompleted,
     required void Function(String message) onRunError,
   });
   Future<void> stopRun(String runId);
@@ -73,7 +74,8 @@ class ChatApiRepository implements ChatRepository {
     String runId, {
     required void Function(String status) onRunStatus,
     required void Function(String chunk) onMessageDelta,
-    required void Function(String text) onMessageCompleted,
+    required void Function(List<ChatMessageContent> contents)
+    onMessageCompleted,
     required void Function(String message) onRunError,
   }) async {
     final response = await _client.dio.get<ResponseBody>(
@@ -109,7 +111,7 @@ class ChatApiRepository implements ChatRepository {
           onMessageDelta(_stringValue(decoded['text']) ?? payload);
           break;
         case chatMessageCompletedEventName:
-          onMessageCompleted(_completedText(decoded, payload));
+          onMessageCompleted(_completedContents(decoded, payload));
           break;
         case chatRunErrorEventName:
           onRunError(_stringValue(decoded['message']) ?? payload);
@@ -184,6 +186,75 @@ List<ChatMessage> _parseMessages(Object? rawMessages) {
       .toList();
 }
 
+List<ChatMessageContent> _messageContents(
+  Map<String, dynamic> map,
+  String? fallbackText,
+) {
+  final content = map['content'] ?? map['text'];
+  if (content is String) return [ChatTextContent(content)];
+
+  final parts = map['parts'];
+  if (parts is! List) {
+    if (fallbackText != null && fallbackText.isNotEmpty) {
+      return [ChatTextContent(fallbackText)];
+    }
+    return [];
+  }
+
+  final contents = <ChatMessageContent>[];
+  final buffer = StringBuffer();
+  List<ChatTitleCardItem>? currentTitleCards;
+
+  for (final part in parts.whereType<Map>()) {
+    final type = _stringValue(part['type']);
+    if (type == 'text') {
+      final text = _stringValue(part['text']);
+      if (text != null) buffer.write(text);
+    } else if (type == 'title_cards') {
+      final items = part['items'];
+      if (items is List) {
+        currentTitleCards ??= [];
+        for (final item in items.whereType<Map>()) {
+          final titleId = _stringValue(item['title_id']);
+          final title = _stringValue(item['title']);
+          final mediaType = _stringValue(item['media_type']);
+          if (titleId != null && title != null && mediaType != null) {
+            final providers = item['provider_ids'];
+            currentTitleCards.add(
+              ChatTitleCardItem(
+                titleId: titleId,
+                mediaType: mediaType,
+                title: title,
+                year: item['year'] is num
+                    ? (item['year'] as num).toInt()
+                    : null,
+                posterUrl: _stringValue(item['poster_url']),
+                quickReason: _stringValue(item['quick_reason']),
+                providerIds: (providers is List)
+                    ? providers.whereType<String>().toList()
+                    : const [],
+              ),
+            );
+          }
+        }
+      }
+    }
+  }
+
+  if (buffer.isNotEmpty) {
+    contents.add(ChatTextContent(buffer.toString()));
+  }
+  if (currentTitleCards != null && currentTitleCards.isNotEmpty) {
+    contents.add(ChatTitleCardsContent(items: currentTitleCards));
+  }
+
+  if (contents.isEmpty && fallbackText != null && fallbackText.isNotEmpty) {
+    contents.add(ChatTextContent(fallbackText));
+  }
+
+  return contents;
+}
+
 ChatMessage? _parseMessage(
   Object? rawMessage, {
   ChatMessageRole fallbackRole = ChatMessageRole.assistant,
@@ -208,53 +279,26 @@ ChatMessage? _parseMessage(
       ? ChatMessageRole.assistant
       : fallbackRole;
   final createdAt = _parseDateTime(map['created_at'] ?? map['createdAt']);
-  final content = _messageText(map) ?? fallbackText ?? '';
   return ChatMessage(
     id:
         _stringValue(map['id']) ??
         'message-${DateTime.now().microsecondsSinceEpoch}',
     role: role,
     createdAt: createdAt ?? DateTime.now(),
-    contents: [ChatTextContent(content)],
+    contents: _messageContents(map, fallbackText),
   );
 }
 
-String? _messageText(Map<String, dynamic> map) {
-  final content = map['content'] ?? map['text'];
-  if (content is String) return content;
-
-  final parts = map['parts'];
-  if (parts is! List) return null;
-
-  final textParts = parts.whereType<Map>().where((part) {
-    final type = _stringValue(part['type']);
-    return type == 'text';
-  });
-  final buffer = StringBuffer();
-  for (final part in textParts) {
-    final text = _stringValue(part['text']);
-    if (text != null) buffer.write(text);
-  }
-  return buffer.isEmpty ? null : buffer.toString();
-}
-
-String _completedText(Map<String, dynamic> decoded, String fallback) {
+List<ChatMessageContent> _completedContents(
+  Map<String, dynamic> decoded,
+  String fallback,
+) {
   final data = decoded['data'];
   if (data is Map<String, dynamic>) {
-    final parts = data['parts'];
-    if (parts is List) {
-      final buffer = StringBuffer();
-      for (final part in parts.whereType<Map>()) {
-        final type = _stringValue(part['type']);
-        if (type != 'text') continue;
-        final text = _stringValue(part['text']);
-        if (text != null) buffer.write(text);
-      }
-      if (buffer.isNotEmpty) return buffer.toString();
-    }
+    final contents = _messageContents(data, fallback);
+    if (contents.isNotEmpty) return contents;
   }
-
-  return _stringValue(decoded['text']) ?? fallback;
+  return [ChatTextContent(_stringValue(decoded['text']) ?? fallback)];
 }
 
 DateTime? _parseDateTime(Object? value) {

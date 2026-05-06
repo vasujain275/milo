@@ -9,6 +9,151 @@ import '../../discover/data/discover_models.dart';
 import '../controller/chat_controller.dart';
 import '../models/chat_models.dart';
 
+class TitleCardsList extends StatelessWidget {
+  const TitleCardsList({super.key, required this.content});
+  final ChatTitleCardsContent content;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 8.0, bottom: 8.0, right: 16.0),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: content.items.map((item) {
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 8.0),
+            child: _CompactTitleCard(item: item),
+          );
+        }).toList(),
+      ),
+    );
+  }
+}
+
+class _CompactTitleCard extends StatelessWidget {
+  const _CompactTitleCard({required this.item});
+  final ChatTitleCardItem item;
+
+  String get _semanticsLabel {
+    final details = <String>[item.title];
+    final metadata = [
+      if (item.mediaType.trim().isNotEmpty) item.mediaType,
+      if (item.year != null) item.year.toString(),
+    ].join(', ');
+    if (metadata.isNotEmpty) details.add(metadata);
+    final reason = item.quickReason?.trim();
+    if (reason != null && reason.isNotEmpty) {
+      details.add(reason);
+    }
+    details.add('Double tap to open details');
+    return details.join('. ');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      label: _semanticsLabel,
+      child: InkWell(
+        onTap: () {
+          TitlePopupDialog.show(
+            context: context,
+            titleId: item.titleId,
+            fallbackTitle: item.title,
+            fallbackTitleType: item.mediaType,
+            fallbackPosterUrl: item.posterUrl,
+            fallbackYear: item.year,
+            feedId: '',
+            sectionId: '',
+            supportedActions: const [],
+          );
+        },
+        borderRadius: BorderRadius.circular(12),
+        child: Ink(
+          decoration: BoxDecoration(
+            color: MiloColors.surfaceContainerHigh,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: MiloColors.outline.withValues(alpha: 0.2),
+            ),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(8.0),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(8),
+                  child: Container(
+                    width: 60,
+                    height: 90,
+                    color: MiloColors.surfaceContainerHighest,
+                    child: item.posterUrl != null
+                        ? Image.network(
+                            item.posterUrl!,
+                            fit: BoxFit.cover,
+                            errorBuilder: (context, error, stackTrace) =>
+                                const Icon(
+                                  Icons.movie,
+                                  color: MiloColors.onSurfaceVariant,
+                                ),
+                          )
+                        : const Icon(
+                            Icons.movie,
+                            color: MiloColors.onSurfaceVariant,
+                          ),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        item.title,
+                        style: const TextStyle(
+                          color: MiloColors.onSurface,
+                          fontSize: 16,
+                          fontWeight: FontWeight.w600,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        '${item.year ?? ''} • ${item.mediaType}'.trim(),
+                        style: const TextStyle(
+                          color: MiloColors.onSurfaceVariant,
+                          fontSize: 12,
+                        ),
+                      ),
+                      if (item.quickReason != null &&
+                          item.quickReason!.isNotEmpty) ...[
+                        const SizedBox(height: 6),
+                        Text(
+                          item.quickReason!,
+                          style: const TextStyle(
+                            color: MiloColors.onSurfaceVariant,
+                            fontSize: 13,
+                            fontStyle: FontStyle.italic,
+                          ),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class ChatBubblelessAssistantText extends StatelessWidget {
   const ChatBubblelessAssistantText({super.key, required this.text});
   final String text;

@@ -159,10 +159,10 @@ class ChatController extends StateNotifier<ChatState> {
             _flushAssistantDelta,
           );
         },
-        onMessageCompleted: (text) {
+        onMessageCompleted: (contents) {
           if (!_isCurrentRun(runId)) return;
           _flushAssistantDelta();
-          _finalizeAssistantText(text);
+          _finalizeAssistantContents(contents);
         },
         onRunError: (message) {
           if (!_isCurrentRun(runId)) return;
@@ -199,20 +199,21 @@ class ChatController extends StateNotifier<ChatState> {
     _syncAssistantMessage();
   }
 
-  void _finalizeAssistantText(String completedText) {
+  void _finalizeAssistantContents(List<ChatMessageContent> contents) {
     if (_assistantMessageId == null || !mounted) return;
-    if (completedText.isEmpty) {
-      _syncAssistantMessage();
-      return;
-    }
 
-    if (_assistantText.isEmpty) {
-      _assistantText = completedText;
-    } else if (completedText.length > _assistantText.length &&
-        completedText.startsWith(_assistantText)) {
-      _assistantText = completedText;
+    final msgs = List<ChatMessage>.from(state.messages);
+    final idx = msgs.indexWhere((m) => m.id == _assistantMessageId);
+    if (idx != -1) {
+      final old = msgs[idx];
+      msgs[idx] = ChatMessage(
+        id: old.id,
+        role: old.role,
+        createdAt: old.createdAt,
+        contents: contents,
+      );
+      state = state.copyWith(messages: msgs);
     }
-    _syncAssistantMessage();
   }
 
   void _syncAssistantMessage() {

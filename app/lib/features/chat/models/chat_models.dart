@@ -149,6 +149,31 @@ class ChatGraphSnippetContent extends ChatMessageContent {
   final String snippet;
 }
 
+class ChatTitleCardItem {
+  const ChatTitleCardItem({
+    required this.titleId,
+    required this.mediaType,
+    required this.title,
+    this.year,
+    this.posterUrl,
+    this.quickReason,
+    this.providerIds = const [],
+  });
+
+  final String titleId;
+  final String mediaType;
+  final String title;
+  final int? year;
+  final String? posterUrl;
+  final String? quickReason;
+  final List<String> providerIds;
+}
+
+class ChatTitleCardsContent extends ChatMessageContent {
+  const ChatTitleCardsContent({required this.items});
+  final List<ChatTitleCardItem> items;
+}
+
 @immutable
 class ChatMessage {
   const ChatMessage({
