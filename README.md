@@ -180,6 +180,14 @@ flutter run --dart-define=GOOGLE_WEB_CLIENT_ID=your-web-client-id.apps.googleuse
 flutter run --dart-define=GOOGLE_WEB_CLIENT_ID=your-web-client-id.apps.googleusercontent.com --dart-define=API_BASE_URL=https://milo-api.vasujain.me
 ```
 
+## Release automation
+
+- `VERSION` is source of truth for releases.
+- Push a change to `VERSION` on `main`.
+- GitHub Actions builds and pushes multi-arch images to `ghcr.io/vasujain275/milo`.
+- Published tags: `ghcr.io/vasujain275/milo:<version>` and `ghcr.io/vasujain275/milo:latest`.
+- The workflow also creates or updates the matching git tag and GitHub Release.
+
 ### Android emulator / device host notes
 
 - **Android emulator** uses `http://10.0.2.2:8080` by default
