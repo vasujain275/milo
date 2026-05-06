@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_svg/flutter_svg.dart';
+
 import '../../../app/providers.dart';
 import '../../../app/theme/colors.dart';
 import '../../../core/auth/auth_state.dart';
@@ -18,7 +19,11 @@ class GoogleSignInButton extends ConsumerWidget {
     BuildContext context,
     WidgetRef ref, {
     required bool isLoading,
+    required bool isContinuing,
+    required String label,
   }) {
+    final showSpinner = isLoading || isContinuing;
+
     return Container(
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(100),
@@ -34,7 +39,9 @@ class GoogleSignInButton extends ConsumerWidget {
         color: Colors.white,
         borderRadius: BorderRadius.circular(100),
         child: InkWell(
-          onTap: isLoading ? null : () => _handleSignIn(context, ref),
+          onTap: (isLoading || isContinuing)
+              ? null
+              : () => _handleSignIn(context, ref),
           borderRadius: BorderRadius.circular(100),
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
@@ -42,7 +49,7 @@ class GoogleSignInButton extends ConsumerWidget {
               mainAxisSize: MainAxisSize.min,
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                if (isLoading)
+                if (showSpinner)
                   const SizedBox(
                     width: 24,
                     height: 24,
@@ -59,9 +66,12 @@ class GoogleSignInButton extends ConsumerWidget {
                     semanticsLabel: 'Google',
                   ),
                   const SizedBox(width: 12),
-                  const Text(
-                    'Continue with Google',
-                    style: TextStyle(
+                ],
+                if (!isLoading || isContinuing) ...[
+                  if (showSpinner) const SizedBox(width: 12),
+                  Text(
+                    label,
+                    style: const TextStyle(
                       fontFamily: 'Inter',
                       fontSize: 16,
                       fontWeight: FontWeight.w600,
@@ -99,15 +109,56 @@ class GoogleSignInButton extends ConsumerWidget {
 
     return authState.when(
       data: (state) => state.when(
-        initial: () => _buildButton(context, ref, isLoading: false),
-        unauthenticated: () => _buildButton(context, ref, isLoading: false),
-        loading: () => _buildButton(context, ref, isLoading: true),
-        authenticated: (user, accessToken) => const SizedBox.shrink(),
-        error: (message) => _buildButton(context, ref, isLoading: false),
+        initial: () => _buildButton(
+          context,
+          ref,
+          isLoading: false,
+          isContinuing: false,
+          label: 'Continue with Google',
+        ),
+        unauthenticated: () => _buildButton(
+          context,
+          ref,
+          isLoading: false,
+          isContinuing: false,
+          label: 'Continue with Google',
+        ),
+        loading: () => _buildButton(
+          context,
+          ref,
+          isLoading: true,
+          isContinuing: false,
+          label: 'Continue with Google',
+        ),
+        authenticated: (user, accessToken) => _buildButton(
+          context,
+          ref,
+          isLoading: false,
+          isContinuing: true,
+          label: 'Continuing...',
+        ),
+        error: (message) => _buildButton(
+          context,
+          ref,
+          isLoading: false,
+          isContinuing: false,
+          label: 'Continue with Google',
+        ),
       ),
-      loading: () => _buildButton(context, ref, isLoading: true),
-      error: (error, stackTrace) =>
-          _buildButton(context, ref, isLoading: false),
+      loading: () => _buildButton(
+        context,
+        ref,
+        isLoading: true,
+        isContinuing: false,
+        label: 'Continue with Google',
+      ),
+      error: (error, stackTrace) => _buildButton(
+        context,
+        ref,
+        isLoading: false,
+        isContinuing: false,
+        label: 'Continue with Google',
+      ),
     );
   }
 }
