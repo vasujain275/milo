@@ -25,6 +25,10 @@ type fakeChatStore struct {
 	primaryConversation postgres.Conversation
 	primaryErr          error
 
+	titlesByID              map[string]postgres.UnifiedTitle
+	titleProviderIDs        map[string][]postgres.TitleProviderID
+	getTitleByIDArgs        []pgtype.UUID
+	getProviderIDArgs       []pgtype.UUID
 	createConversationArgs  []postgres.CreateConversationParams
 	createMessageArgs       []postgres.CreateMessageParams
 	listMessagesArgs        []postgres.ListMessagesParams
@@ -154,6 +158,26 @@ func (f *fakeChatStore) GetPrimaryConversationByUser(_ context.Context, _ pgtype
 		return postgres.Conversation{}, f.primaryErr
 	}
 	return f.primaryConversation, nil
+}
+
+func (f *fakeChatStore) GetUnifiedTitleByID(_ context.Context, id pgtype.UUID) (postgres.UnifiedTitle, error) {
+	f.getTitleByIDArgs = append(f.getTitleByIDArgs, id)
+	if f.titlesByID != nil {
+		if title, ok := f.titlesByID[uuid.UUID(id.Bytes).String()]; ok {
+			return title, nil
+		}
+	}
+	return postgres.UnifiedTitle{}, pgx.ErrNoRows
+}
+
+func (f *fakeChatStore) GetTitleProviderIDs(_ context.Context, id pgtype.UUID) ([]postgres.TitleProviderID, error) {
+	f.getProviderIDArgs = append(f.getProviderIDArgs, id)
+	if f.titleProviderIDs != nil {
+		if rows, ok := f.titleProviderIDs[uuid.UUID(id.Bytes).String()]; ok {
+			return rows, nil
+		}
+	}
+	return nil, pgx.ErrNoRows
 }
 
 func (f *fakeChatStore) CreateConversation(_ context.Context, arg postgres.CreateConversationParams) (postgres.Conversation, error) {
@@ -481,13 +505,30 @@ func TestMessageCompletedEventSupportsConfirmActionPart(t *testing.T) {
 
 func TestStreamRunEventsEmitsTypedEvents(t *testing.T) {
 	userID := uuid.New()
+	titleID := uuid.New()
 	runner := &fakeAgentRunner{events: []agent.Event{
 		{Type: "delta", Text: "Hello "},
-		{Type: "tool_result", ToolResult: &agent.ToolResult{TitleRefs: []agent.TitleReference{{TitleID: "legacy-1", UnifiedTitleID: "title-1", MediaType: "anime", Title: "Planetes", Year: 2003, QuickReason: "Grounded workplace sci-fi.", ProviderIDs: map[string]string{"anilist": "329"}}, {TitleID: "title-1", UnifiedTitleID: "title-1", MediaType: "anime", Title: "Planetes (duplicate)"}}}},
+		{Type: "tool_result", ToolResult: &agent.ToolResult{TitleRefs: []agent.TitleReference{{TitleID: "legacy-1", UnifiedTitleID: titleID.String(), MediaType: "anime", Title: "Planetes", Year: 2003, QuickReason: "Grounded workplace sci-fi.", ProviderIDs: map[string]string{"anilist": "329", "mal": "4524"}}, {TitleID: titleID.String(), UnifiedTitleID: titleID.String(), MediaType: "anime", Title: "Planetes (duplicate)", ProviderIDs: map[string]string{"anilist": "999"}}}}},
 		{Type: "delta", Text: "world"},
 		{Type: "done"},
 	}}
-	svc := &Service{runner: runner}
+	store := &fakeChatStore{
+		titlesByID: map[string]postgres.UnifiedTitle{
+			titleID.String(): {
+				ID:            uuidToPgtype(titleID),
+				CanonicalName: "Planetes",
+				TitleType:     "anime",
+				Year:          pgtype.Int4{Int32: 2003, Valid: true},
+				PosterUrl:     pgtype.Text{String: "https://catalog.example.com/poster.jpg", Valid: true},
+			},
+		},
+		titleProviderIDs: map[string][]postgres.TitleProviderID{
+			titleID.String(): {
+				{Provider: "anilist", ProviderID: "329"},
+			},
+		},
+	}
+	svc := &Service{store: store, runner: runner}
 	svc.ensureRegistry().QueueRun(userID, "conv-1", "run-123", "Tell me something", nil)
 	ctx := auth.WithUserID(context.Background(), userID)
 	var events []struct {
@@ -552,11 +593,20 @@ func TestStreamRunEventsEmitsTypedEvents(t *testing.T) {
 		t.Fatalf("completed title cards part = %+v, want one deduped card", got)
 	}
 	card := completed.Data.Parts[1].Items[0]
-	if card.TitleID != "title-1" || card.MediaType != "anime" || card.Title != "Planetes" || card.Year != 2003 || card.QuickReason != "Grounded workplace sci-fi." {
-		t.Fatalf("completed card = %+v, want mapped unified title ref", card)
+	if card.TitleID != titleID.String() || card.MediaType != "anime" || card.Title != "Planetes" || card.Year != 2003 || card.PosterURL != "https://catalog.example.com/poster.jpg" || card.QuickReason != "Grounded workplace sci-fi." {
+		t.Fatalf("completed card = %+v, want catalog-first title card", card)
 	}
 	if card.ProviderIDs["anilist"] != "329" {
 		t.Fatalf("completed card provider_ids = %+v, want anilist mapping", card.ProviderIDs)
+	}
+	if card.ProviderIDs["mal"] != "4524" {
+		t.Fatalf("completed card provider_ids = %+v, want merged agent provider ids for missing providers", card.ProviderIDs)
+	}
+	if got := len(store.getTitleByIDArgs); got == 0 {
+		t.Fatal("GetUnifiedTitleByID calls = 0, want catalog lookup")
+	}
+	if got := len(store.getProviderIDArgs); got == 0 {
+		t.Fatal("GetTitleProviderIDs calls = 0, want catalog provider hydration")
 	}
 
 	if events[5].name != RunStatusEventName {
@@ -564,6 +614,50 @@ func TestStreamRunEventsEmitsTypedEvents(t *testing.T) {
 	}
 	if got := events[5].data.(RunStatusEvent); got.Status != RunCompletedStatus || got.RunID != "run-123" {
 		t.Fatalf("events[5].data = %+v, want completed status", got)
+	}
+}
+
+func TestStreamRunEventsFallsBackToAgentTitleCardWhenCatalogMissing(t *testing.T) {
+	userID := uuid.New()
+	titleID := uuid.New()
+	runner := &fakeAgentRunner{events: []agent.Event{
+		{Type: "delta", Text: "Hello "},
+		{Type: "tool_result", ToolResult: &agent.ToolResult{TitleRefs: []agent.TitleReference{{TitleID: "legacy-title-1", UnifiedTitleID: titleID.String(), MediaType: "manga", Title: "Agent Title", Year: 1998, PosterURL: "https://agent.example.com/poster.jpg", QuickReason: "agent rationale", ProviderIDs: map[string]string{"anilist": "111", "mal": "222"}}}}},
+		{Type: "delta", Text: "world"},
+		{Type: "done"},
+	}}
+	store := &fakeChatStore{}
+	svc := &Service{store: store, runner: runner}
+	svc.ensureRegistry().QueueRun(userID, "conv-1", "run-123", "Tell me something", nil)
+	ctx := auth.WithUserID(context.Background(), userID)
+
+	var events []struct {
+		name string
+		data any
+	}
+	if err := svc.StreamRunEvents(ctx, "run-123", func(name string, data any) error {
+		events = append(events, struct {
+			name string
+			data any
+		}{name: name, data: data})
+		return nil
+	}); err != nil {
+		t.Fatalf("StreamRunEvents() error = %v", err)
+	}
+
+	completed := events[4].data.(MessageCompletedEvent)
+	card := completed.Data.Parts[1].Items[0]
+	if card.TitleID != titleID.String() || card.MediaType != "manga" || card.Title != "Agent Title" || card.Year != 1998 || card.PosterURL != "https://agent.example.com/poster.jpg" || card.QuickReason != "agent rationale" {
+		t.Fatalf("fallback card = %+v, want agent title card values", card)
+	}
+	if card.ProviderIDs["anilist"] != "111" || card.ProviderIDs["mal"] != "222" {
+		t.Fatalf("fallback card provider_ids = %+v, want agent provider ids", card.ProviderIDs)
+	}
+	if got := len(store.getTitleByIDArgs); got != 1 {
+		t.Fatalf("GetUnifiedTitleByID calls = %d, want 1 lookup attempt", got)
+	}
+	if got := len(store.getProviderIDArgs); got != 0 {
+		t.Fatalf("GetTitleProviderIDs calls = %d, want 0 when title lookup misses", got)
 	}
 }
 

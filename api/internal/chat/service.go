@@ -43,6 +43,8 @@ type Store interface {
 	CreateChatPendingAction(ctx context.Context, arg postgres.CreateChatPendingActionParams) (postgres.ChatPendingAction, error)
 	GetChatPendingActionByIDAndUser(ctx context.Context, arg postgres.GetChatPendingActionByIDAndUserParams) (postgres.ChatPendingAction, error)
 	UpdateChatPendingActionStatus(ctx context.Context, arg postgres.UpdateChatPendingActionStatusParams) (postgres.ChatPendingAction, error)
+	GetUnifiedTitleByID(ctx context.Context, id pgtype.UUID) (postgres.UnifiedTitle, error)
+	GetTitleProviderIDs(ctx context.Context, unifiedTitleID pgtype.UUID) ([]postgres.TitleProviderID, error)
 }
 
 type Service struct {
@@ -252,23 +254,7 @@ func (s *Service) StreamRunEvents(ctx context.Context, runID string, emit func(s
 		return nil
 	}
 	collectTitleCards := func(refs []agent.TitleReference) []TitleCardItem {
-		if len(refs) == 0 {
-			return nil
-		}
-		items := make([]TitleCardItem, 0, len(refs))
-		seen := make(map[string]struct{}, len(refs))
-		for _, ref := range refs {
-			item := titleCardItemFromAgentReference(ref)
-			if item.TitleID == "" {
-				continue
-			}
-			if _, ok := seen[item.TitleID]; ok {
-				continue
-			}
-			seen[item.TitleID] = struct{}{}
-			items = append(items, item)
-		}
-		return items
+		return s.collectTitleCards(ctx, refs)
 	}
 	buildCompletedEvent := func(text string, refs []agent.TitleReference) MessageCompletedEvent {
 		parts := []MessagePart{TextPart(text)}
@@ -407,6 +393,70 @@ func (s *Service) StreamRunEvents(ctx context.Context, runID string, emit func(s
 	return emit(RunStatusEventName, NewRunStatusEvent(runID, RunCompletedStatus))
 }
 
+func (s *Service) collectTitleCards(ctx context.Context, refs []agent.TitleReference) []TitleCardItem {
+	if len(refs) == 0 {
+		return nil
+	}
+	items := make([]TitleCardItem, 0, len(refs))
+	seen := make(map[string]struct{}, len(refs))
+	for _, ref := range refs {
+		item := s.titleCardItemFromReference(ctx, ref)
+		if item.TitleID == "" {
+			continue
+		}
+		if _, ok := seen[item.TitleID]; ok {
+			continue
+		}
+		seen[item.TitleID] = struct{}{}
+		items = append(items, item)
+	}
+	return items
+}
+
+func (s *Service) titleCardItemFromReference(ctx context.Context, ref agent.TitleReference) TitleCardItem {
+	item := titleCardItemFromAgentReference(ref)
+	if s.store == nil {
+		return item
+	}
+
+	catalogID, ok := canonicalTitleIDFromAgentReference(ref)
+	if !ok {
+		return item
+	}
+
+	title, err := s.store.GetUnifiedTitleByID(ctx, catalogID)
+	if err != nil {
+		return item
+	}
+
+	item = TitleCardItem{
+		TitleID:     pgUUIDString(title.ID),
+		MediaType:   strings.TrimSpace(title.TitleType),
+		Title:       strings.TrimSpace(title.CanonicalName),
+		QuickReason: strings.TrimSpace(ref.QuickReason),
+	}
+	if title.Year.Valid {
+		item.Year = int(title.Year.Int32)
+	}
+	if title.PosterUrl.Valid {
+		item.PosterURL = strings.TrimSpace(title.PosterUrl.String)
+	}
+
+	providerIDs := titleProviderIDsFromCatalog(ctx, s.store, title.ID)
+	item.ProviderIDs = mergeMissingStringMaps(providerIDs, ref.ProviderIDs)
+	return item
+}
+
+func canonicalTitleIDFromAgentReference(ref agent.TitleReference) (pgtype.UUID, bool) {
+	if id, err := uuid.Parse(strings.TrimSpace(ref.UnifiedTitleID)); err == nil {
+		return uuidToPgtype(id), true
+	}
+	if id, err := uuid.Parse(strings.TrimSpace(ref.TitleID)); err == nil {
+		return uuidToPgtype(id), true
+	}
+	return pgtype.UUID{}, false
+}
+
 func titleCardItemFromAgentReference(ref agent.TitleReference) TitleCardItem {
 	titleID := strings.TrimSpace(ref.UnifiedTitleID)
 	if titleID == "" {
@@ -424,6 +474,44 @@ func titleCardItemFromAgentReference(ref agent.TitleReference) TitleCardItem {
 		item.ProviderIDs = cloneStringMap(ref.ProviderIDs)
 	}
 	return item
+}
+
+func titleProviderIDsFromCatalog(ctx context.Context, store Store, titleID pgtype.UUID) map[string]string {
+	providerRows, err := store.GetTitleProviderIDs(ctx, titleID)
+	if err != nil {
+		return nil
+	}
+	providerIDs := make(map[string]string, len(providerRows))
+	for _, providerRow := range providerRows {
+		provider := strings.TrimSpace(providerRow.Provider)
+		providerID := strings.TrimSpace(providerRow.ProviderID)
+		if provider == "" || providerID == "" {
+			continue
+		}
+		providerIDs[provider] = providerID
+	}
+	return providerIDs
+}
+
+func mergeMissingStringMaps(primary, secondary map[string]string) map[string]string {
+	if len(primary) == 0 && len(secondary) == 0 {
+		return nil
+	}
+	out := cloneStringMap(primary)
+	if out == nil {
+		out = make(map[string]string, len(secondary))
+	}
+	for key, value := range secondary {
+		key = strings.TrimSpace(key)
+		value = strings.TrimSpace(value)
+		if key == "" || value == "" {
+			continue
+		}
+		if _, ok := out[key]; !ok {
+			out[key] = value
+		}
+	}
+	return out
 }
 
 func cloneStringMap(input map[string]string) map[string]string {
