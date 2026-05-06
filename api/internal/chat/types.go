@@ -10,6 +10,11 @@ const (
 )
 
 const (
+	MessagePartTextType       = "text"
+	MessagePartTitleCardsType = "title_cards"
+)
+
+const (
 	RunQueuedStatus    = "queued"
 	RunRunningStatus   = "running"
 	RunStreamingStatus = "streaming"
@@ -57,9 +62,20 @@ type ActionControlResponse struct {
 	Status   string `json:"status"`
 }
 
+type TitleCardItem struct {
+	TitleID     string            `json:"title_id"`
+	MediaType   string            `json:"media_type"`
+	Title       string            `json:"title"`
+	Year        int               `json:"year"`
+	PosterURL   string            `json:"poster_url,omitempty"`
+	QuickReason string            `json:"quick_reason,omitempty"`
+	ProviderIDs map[string]string `json:"provider_ids,omitempty"`
+}
+
 type MessagePart struct {
-	Type string `json:"type"`
-	Text string `json:"text,omitempty"`
+	Type  string          `json:"type"`
+	Text  string          `json:"text,omitempty"`
+	Items []TitleCardItem `json:"items,omitempty"`
 }
 
 type MessageCompletedData struct {
@@ -91,7 +107,11 @@ type RunErrorEvent struct {
 }
 
 func TextPart(text string) MessagePart {
-	return MessagePart{Type: "text", Text: text}
+	return MessagePart{Type: MessagePartTextType, Text: text}
+}
+
+func TitleCardsPart(items ...TitleCardItem) MessagePart {
+	return MessagePart{Type: MessagePartTitleCardsType, Items: items}
 }
 
 func NewRunStatusEvent(runID, status string) RunStatusEvent {

@@ -2,6 +2,7 @@ package chat
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"testing"
 	"time"
@@ -126,6 +127,75 @@ func TestListMessagesReturnsThreadHistory(t *testing.T) {
 	}
 	if got := len(store.listMessagesArgs); got != 1 {
 		t.Fatalf("ListMessages calls = %d, want 1", got)
+	}
+}
+
+func TestMessageCompletedEventSupportsTextAndTitleCardsParts(t *testing.T) {
+	event := NewMessageCompletedEvent(
+		"run-123",
+		TextPart("here are some picks"),
+		TitleCardsPart(TitleCardItem{
+			TitleID:     "title-123",
+			MediaType:   "anime",
+			Title:       "Planetes",
+			Year:        2003,
+			PosterURL:   "https://example.com/poster.jpg",
+			QuickReason: "Grounded workplace sci-fi with mature pacing.",
+			ProviderIDs: map[string]string{"anilist": "329"},
+		}),
+	)
+
+	if event.Type != MessageCompletedName || event.RunID != "run-123" {
+		t.Fatalf("event = %+v, want typed completed event", event)
+	}
+	if got := len(event.Data.Parts); got != 2 {
+		t.Fatalf("len(Parts) = %d, want 2", got)
+	}
+	if got := event.Data.Parts[0]; got.Type != MessagePartTextType || got.Text != "here are some picks" {
+		t.Fatalf("text part = %+v, want text payload", got)
+	}
+	if got := event.Data.Parts[1]; got.Type != MessagePartTitleCardsType || len(got.Items) != 1 {
+		t.Fatalf("title cards part = %+v, want one title card", got)
+	}
+	card := event.Data.Parts[1].Items[0]
+	if card.TitleID != "title-123" || card.MediaType != "anime" || card.Title != "Planetes" || card.Year != 2003 || card.PosterURL != "https://example.com/poster.jpg" || card.QuickReason != "Grounded workplace sci-fi with mature pacing." {
+		t.Fatalf("title card = %+v, want canonical title card fields", card)
+	}
+	if got := card.ProviderIDs["anilist"]; got != "329" {
+		t.Fatalf("provider_ids[anilist] = %q, want 329", got)
+	}
+
+	payload, err := json.Marshal(event)
+	if err != nil {
+		t.Fatalf("json.Marshal() error = %v", err)
+	}
+	var decoded struct {
+		Type  string `json:"type"`
+		RunID string `json:"run_id"`
+		Data  struct {
+			Parts []struct {
+				Type  string `json:"type"`
+				Text  string `json:"text,omitempty"`
+				Items []struct {
+					TitleID     string            `json:"title_id"`
+					MediaType   string            `json:"media_type"`
+					Title       string            `json:"title"`
+					Year        int               `json:"year"`
+					PosterURL   string            `json:"poster_url,omitempty"`
+					QuickReason string            `json:"quick_reason,omitempty"`
+					ProviderIDs map[string]string `json:"provider_ids,omitempty"`
+				} `json:"items,omitempty"`
+			} `json:"parts"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(payload, &decoded); err != nil {
+		t.Fatalf("json.Unmarshal() error = %v", err)
+	}
+	if decoded.Type != MessageCompletedName || decoded.RunID != "run-123" {
+		t.Fatalf("decoded event = %+v, want typed completed event", decoded)
+	}
+	if got := decoded.Data.Parts[1].Items[0]; got.TitleID != "title-123" || got.MediaType != "anime" || got.Title != "Planetes" || got.Year != 2003 || got.ProviderIDs["anilist"] != "329" {
+		t.Fatalf("decoded title card = %+v, want canonical title card json", got)
 	}
 }
 

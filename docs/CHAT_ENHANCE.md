@@ -209,13 +209,13 @@ Rules:
   "type": "title_cards",
   "items": [
     {
-      "titleId": "uuid",
-      "mediaType": "anime",
+      "title_id": "uuid",
+      "media_type": "anime",
       "title": "Planetes",
       "year": 2003,
-      "posterUrl": "https://...",
-      "quickReason": "Grounded workplace sci-fi with mature pacing.",
-      "providerIds": {
+      "poster_url": "https://...",
+      "quick_reason": "Grounded workplace sci-fi with mature pacing.",
+      "provider_ids": {
         "anilist": "329"
       }
     }
