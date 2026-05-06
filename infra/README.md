@@ -40,6 +40,8 @@ docker compose pull api
 docker compose up -d
 ```
 
+By default, `AUTO_MIGRATE=true` runs embedded Goose migrations before the API starts. Pending migrations apply on every container restart; if none are pending, startup continues without changes.
+
 Or use the homelab deploy helper:
 
 ```bash
@@ -48,7 +50,7 @@ printf '%s' '<github-classic-token-with-read:packages>' > GHCR_TOKEN
 ./deploy.sh
 ```
 
-Run database migrations with the API image:
+Manual migration command, if needed:
 
 ```bash
 docker compose run --rm api migrate up

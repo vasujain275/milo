@@ -87,7 +87,14 @@ func main() {
 
 	// Connect to PostgreSQL
 	ctx := context.Background()
-	dbPool, err := pgxpool.New(ctx, env.GetString("DATABASE_URL", ""))
+	databaseURL := env.GetString("DATABASE_URL", "")
+	if databaseURL == "" {
+		logger.Fatal("DATABASE_URL is required")
+	}
+	if env.GetBool("AUTO_MIGRATE", false) {
+		runStartupMigrations(databaseURL, logger)
+	}
+	dbPool, err := pgxpool.New(ctx, databaseURL)
 	if err != nil {
 		logger.Fatal("Failed to connect to database", "error", err)
 	}
@@ -401,6 +408,25 @@ func main() {
 	}
 
 	logger.Info("Server stopped")
+}
+
+func runStartupMigrations(dbURL string, logger *logging.Logger) {
+	sqlDB, err := sql.Open("pgx", dbURL)
+	if err != nil {
+		logger.Fatal("Failed to open database for migrations", "error", err)
+	}
+	defer sqlDB.Close()
+
+	goose.SetBaseFS(migrations.Migrations)
+	if err := goose.SetDialect("postgres"); err != nil {
+		logger.Fatal("Failed to set migration dialect", "error", err)
+	}
+
+	logger.Info("Running pending database migrations")
+	if err := goose.Up(sqlDB, "."); err != nil {
+		logger.Fatal("Database migrations failed", "error", err)
+	}
+	logger.Info("Database migrations complete")
 }
 
 func runMigrations() {
