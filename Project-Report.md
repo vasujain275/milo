@@ -122,8 +122,59 @@ Finally, because the system depends on third-party provider integrations, some b
 _This figure should summarize ownership boundaries so the report can explain which logic lives on-device and which logic lives on the server._
 
 ## 4. UI/UX Design
-<!-- IMAGE PROMPT TODO: White-background 2D vector diagram/illustration with colorful meaningful logos/icons and clear labels. -->
-_Planned content to be developed after exploration and user Q&A._
+
+### Design Philosophy
+Milo’s UI/UX approach combines premium visual polish with guided usability. The experience is intentionally dark-first and cinematic, using a noir-inspired tone that suits entertainment discovery while still keeping the interface readable and task-oriented. Rather than relying on dense menus, the app guides users through a clear progression: onboarding, Discover, title details, and follow-up actions.
+
+This balance is important because the product is meant to feel refined without becoming difficult to use. The visual layer creates atmosphere, but the interaction layer keeps the app approachable for first-time users and efficient for repeat visits. The overall goal is to reduce decision friction while preserving a sense of quality and identity across the app.
+
+<!-- IMAGE PROMPT TODO: White background, professional 2D vector design system board for Milo showing the dark-first theme, typography hierarchy, rounded cards, glassmorphism overlays, and minimal chrome; colorful meaningful logos/icons and clear labels. -->
+_This figure should communicate the overall visual language and the premium-but-guided tone of the interface._
+
+### Visual Language
+The interface uses typography-led hierarchy, rounded cards, blur or glassmorphism-style overlays, and minimal chrome to keep attention on content. The design language is strongest on the Discover surface, title detail views, and chat, where cards and layered surfaces create a structured but modern presentation. Motion is used sparingly, mainly to reinforce identity through title animation and state changes rather than to decorate every screen.
+
+The color strategy and surface treatment are designed to work well in a dark-first environment. This helps images, badges, and key actions stand out, while maintaining a consistent premium feel across onboarding, Discover, Library, Profile, and chat. The result is more cinematic than utilitarian, but still organized enough for daily use.
+
+<!-- IMAGE PROMPT TODO: White background, professional 2D vector screen-flow montage showing onboarding, Discover, title details, Library, Profile, and Chat with numbered arrows and clear labels; colorful meaningful logos/icons and a clean professional layout. -->
+_This figure should communicate how the core screens connect into a single guided experience._
+
+### Interaction Design
+Interaction design in Milo is centered on progressive disclosure. The user is first guided through onboarding and account setup, then into the Discover card feed, and from there into popups or detail views when a title deserves more attention. This Discover card → popup/detail flow keeps the first screen lightweight while still making deeper information easy to reach.
+
+The same philosophy extends across the rest of the app. Library and Profile surface secondary account and history information without competing with the main discovery journey, and chat is designed as a structured, card-driven conversational surface rather than a plain text thread. The title-level interaction model is therefore consistent: show enough context to act, then reveal detail only when requested.
+
+<!-- IMAGE PROMPT TODO: White background, professional 2D vector microinteraction diagram showing onboarding steps, Discover card tap, popup/detail expansion, connection indicator pulse, and sign-in button state changes; colorful meaningful icons, clear labels, professional 2D style. -->
+_This figure should communicate the app’s key microinteractions and the way guidance is layered into the flow._
+
+### Feedback & Resilience
+Milo uses a clear feedback model so users can understand what the app is doing at all times. Loading states, retry affordances, stale snapshot hints, success and failure banners, and a pulsing connection dot all help reduce uncertainty during network-dependent actions. This is especially important in Discover and chat, where data may be live, cached, or temporarily unavailable.
+
+Offline continuity is handled in a practical, honest way. Discover, Profile, and Library can continue to present snapshot-based content when connectivity is lost, but the interface signals that the data may be stale rather than pretending it is fully current. This approach preserves usability without overstating resilience.
+
+<!-- IMAGE PROMPT TODO: White background, professional 2D vector offline continuity illustration showing live state, cached snapshot state, loading, retry, success banner, failure banner, and a pulsing connection dot; colorful meaningful icons, clear labels, and polished technical annotation. -->
+_This figure should communicate how the UI keeps users oriented when the connection changes._
+
+### Reusability
+Several UI elements are designed as reusable pieces rather than one-off screen decorations. The app theme, color treatment, title motion, connection indicator, chat cards, discover rails, and sign-in button create a shared component vocabulary across the product. This improves consistency and makes the experience feel like one app instead of separate feature silos.
+
+Reusable components are especially visible in the Discover and chat surfaces, where card layouts and state indicators recur in predictable ways. That consistency also supports implementation efficiency, because the same design primitives can be adapted across onboarding, title detail, Library, and Profile with limited visual drift.
+
+<!-- IMAGE PROMPT TODO: White background, professional 2D vector component library board showing reusable Milo UI pieces such as app theme, colors, title motion, connection indicator, chat cards, discover rails, and sign-in button; colorful meaningful logos/icons, clear labels. -->
+_This figure should communicate the shared design components that make the interface consistent across screens._
+
+### UX Strengths
+The strongest UX quality in Milo is the combination of atmosphere and direction. The app feels polished, but it does not leave the user to figure everything out alone. Guided onboarding, clear state feedback, and progressive disclosure all help maintain momentum from first launch to title-level action.
+
+A second strength is that the experience acknowledges different kinds of content surfaces. Discover is optimized for exploration, title details for deeper inspection, Library for persistence, Profile for account context, and chat for guided support. Each surface has its own role without losing the common visual language.
+
+### Current Limitations
+The design should be described carefully as a strong product interface, not a formal documented design system. While the reusable components and theme elements create consistency, the project does not yet claim a full enterprise-grade design-system process or governance model.
+
+There are also some polish and accessibility caveats to keep in mind. The dark-first style and layered blur effects are visually strong, but they must be handled carefully for contrast, readability, and motion comfort. In addition, offline behavior is snapshot-based rather than fully durable offline persistence, so the UI should continue to signal freshness and availability honestly.
+
+<!-- IMAGE PROMPT TODO: White background, professional 2D vector comparison diagram of UX strengths and limitations, showing premium polish, guided onboarding, reusable components, and snapshot-based offline caveats with colorful meaningful icons and clear labels. -->
+_This figure should communicate the balance between polished presentation, usability, and the current implementation limits._
 
 ## 5. Feature Implementation Breakdown
 <!-- IMAGE PROMPT TODO: White-background 2D vector diagram/illustration with colorful meaningful logos/icons and clear labels. -->
