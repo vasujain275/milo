@@ -19,11 +19,11 @@ const defaultSystemPrompt = "You are Milo, a concise movie and anime recommendat
 
 type toolEventDeduper struct {
 	mu   sync.Mutex
-	seen map[string]struct{}
+	seen map[string]bool
 }
 
 func newToolEventDeduper() *toolEventDeduper {
-	return &toolEventDeduper{seen: make(map[string]struct{})}
+	return &toolEventDeduper{seen: make(map[string]bool)}
 }
 
 func (d *toolEventDeduper) Allow(event Event) bool {
@@ -31,12 +31,20 @@ func (d *toolEventDeduper) Allow(event Event) bool {
 	if !ok {
 		return true
 	}
+	hasRefs := false
+	if event.Type == "tool_result" && event.ToolResult != nil {
+		hasRefs = len(event.ToolResult.TitleRefs) > 0
+	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if _, exists := d.seen[key]; exists {
+	if seenRefs, exists := d.seen[key]; exists {
+		if !seenRefs && hasRefs {
+			d.seen[key] = true
+			return true
+		}
 		return false
 	}
-	d.seen[key] = struct{}{}
+	d.seen[key] = hasRefs
 	return true
 }
 
@@ -278,6 +286,25 @@ func (r *Runtime) Stream(ctx context.Context, req Request, emit func(Event) erro
 				return failureErr
 			}
 			deduper := newToolEventDeduper()
+			titleRefsMu := sync.Mutex{}
+			titleRefsByCallID := make(map[string][]TitleReference)
+			storeTitleRefs := func(callID string, refs []TitleReference) {
+				if strings.TrimSpace(callID) == "" || len(refs) == 0 {
+					return
+				}
+				titleRefsMu.Lock()
+				titleRefsByCallID[callID] = cloneTitleRefs(refs)
+				titleRefsMu.Unlock()
+			}
+			loadTitleRefs := func(callID string) []TitleReference {
+				if strings.TrimSpace(callID) == "" {
+					return nil
+				}
+				titleRefsMu.Lock()
+				refs := titleRefsByCallID[callID]
+				titleRefsMu.Unlock()
+				return cloneTitleRefs(refs)
+			}
 			send := func(event Event) {
 				if haveErr() != nil || haveFailure() != nil {
 					return
@@ -311,7 +338,9 @@ func (r *Runtime) Stream(ctx context.Context, req Request, emit func(Event) erro
 						if info.Error != nil {
 							toolErr = info.Error.Error()
 						}
-						send(Event{Type: "tool_result", ToolResult: &ToolResult{ID: info.ToolCallID, Name: info.ToolName, Step: info.Step, Output: info.Output, Error: toolErr, Skipped: info.Skipped}})
+						refs := titleRefsForToolOutput(info.Output)
+						storeTitleRefs(info.ToolCallID, refs)
+						send(Event{Type: "tool_result", ToolResult: &ToolResult{ID: info.ToolCallID, Name: info.ToolName, Step: info.Step, Output: info.Output, Error: toolErr, Skipped: info.Skipped, TitleRefs: refs}})
 					}),
 				}, toolOpts...)...,
 			)
@@ -333,7 +362,7 @@ func (r *Runtime) Stream(ctx context.Context, req Request, emit func(Event) erro
 						send(Event{Type: "tool_call", ToolCall: &ToolCall{ID: chunk.ToolCallID, Name: chunk.ToolName, Input: json.RawMessage(chunk.ToolInput)}})
 					}
 				case provider.ChunkToolResult:
-					send(Event{Type: "tool_result", ToolResult: &ToolResult{ID: chunk.ToolCallID, Name: chunk.ToolName}})
+					send(Event{Type: "tool_result", ToolResult: &ToolResult{ID: chunk.ToolCallID, Name: chunk.ToolName, TitleRefs: loadTitleRefs(chunk.ToolCallID)}})
 				case provider.ChunkError:
 					if chunk.Error != nil {
 						return handleStreamErr("chunk_error", chunk.Error)

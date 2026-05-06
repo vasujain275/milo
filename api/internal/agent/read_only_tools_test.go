@@ -375,7 +375,7 @@ func TestGetDiscoverFeedToolPropagatesError(t *testing.T) {
 }
 
 func TestSearchTitlesToolValidatesAndClampsInput(t *testing.T) {
-	searcher := &fakeTitleSearcher{items: []entities.UnifiedTitle{{ID: "1", CanonicalName: "Inception"}}}
+	searcher := &fakeTitleSearcher{items: []entities.UnifiedTitle{{ID: "1", CanonicalName: "Inception", TitleType: entities.TitleTypeMovie}}}
 	reg, err := NewReadOnlyRegistry(ReadOnlyToolDeps{TitleSearcher: searcher})
 	if err != nil {
 		t.Fatalf("NewReadOnlyRegistry() error = %v", err)
@@ -403,6 +403,13 @@ func TestSearchTitlesToolValidatesAndClampsInput(t *testing.T) {
 	}
 	if len(decoded.Items) != 1 || decoded.Items[0].ID != "1" || decoded.Items[0].CanonicalName != "Inception" {
 		t.Fatalf("decoded output = %+v", decoded)
+	}
+	refs := titleRefsForToolOutput(got)
+	if len(refs) != 1 {
+		t.Fatalf("titleRefsForToolOutput() = %+v, want 1 ref", refs)
+	}
+	if refs[0].TitleID != "1" || refs[0].UnifiedTitleID != "1" || refs[0].MediaType != entities.TitleTypeMovie || refs[0].Title != "Inception" {
+		t.Fatalf("refs[0] = %+v", refs[0])
 	}
 }
 
@@ -459,6 +466,16 @@ func TestGetRecommendationFeedToolSuccessAndTrimsCards(t *testing.T) {
 	}
 	if len(decoded.Sections) != 1 || len(decoded.Sections[0].Cards) != 2 {
 		t.Fatalf("decoded output = %+v", decoded)
+	}
+	refs := titleRefsForToolOutput(got)
+	if len(refs) != 2 {
+		t.Fatalf("titleRefsForToolOutput() = %+v, want 2 refs", refs)
+	}
+	if refs[0].TitleID != "1" || refs[0].UnifiedTitleID != "1" || refs[0].MediaType != "movie" || refs[0].Title != "One" {
+		t.Fatalf("refs[0] = %+v", refs[0])
+	}
+	if refs[1].TitleID != "2" || refs[1].UnifiedTitleID != "2" || refs[1].Title != "Two" {
+		t.Fatalf("refs[1] = %+v", refs[1])
 	}
 }
 
@@ -669,6 +686,13 @@ func TestGetTitleDetailsToolSuccess(t *testing.T) {
 	}
 	if decoded.ID != id.String() || decoded.CanonicalName != "Inception" || decoded.TitleType != entities.TitleTypeMovie {
 		t.Fatalf("decoded output = %+v", decoded)
+	}
+	refs := titleRefsForToolOutput(got)
+	if len(refs) != 1 {
+		t.Fatalf("titleRefsForToolOutput() = %+v, want 1 ref", refs)
+	}
+	if refs[0].TitleID != id.String() || refs[0].UnifiedTitleID != id.String() || refs[0].MediaType != entities.TitleTypeMovie || refs[0].Title != "Inception" {
+		t.Fatalf("refs[0] = %+v", refs[0])
 	}
 }
 

@@ -55,12 +55,25 @@ type ToolCall struct {
 
 // ToolResult captures the outcome of a tool invocation.
 type ToolResult struct {
-	ID      string `json:"id,omitempty"`
-	Name    string `json:"name,omitempty"`
-	Step    int    `json:"step,omitempty"`
-	Output  string `json:"output,omitempty"`
-	Error   string `json:"error,omitempty"`
-	Skipped bool   `json:"skipped,omitempty"`
+	ID        string           `json:"id,omitempty"`
+	Name      string           `json:"name,omitempty"`
+	Step      int              `json:"step,omitempty"`
+	Output    string           `json:"output,omitempty"`
+	Error     string           `json:"error,omitempty"`
+	Skipped   bool             `json:"skipped,omitempty"`
+	TitleRefs []TitleReference `json:"title_refs,omitempty"`
+}
+
+// TitleReference is structured title metadata surfaced from tool results.
+type TitleReference struct {
+	TitleID        string            `json:"title_id,omitempty"`
+	UnifiedTitleID string            `json:"unified_title_id,omitempty"`
+	MediaType      string            `json:"media_type,omitempty"`
+	Title          string            `json:"title,omitempty"`
+	Year           int               `json:"year,omitempty"`
+	PosterURL      string            `json:"poster_url,omitempty"`
+	QuickReason    string            `json:"quick_reason,omitempty"`
+	ProviderIDs    map[string]string `json:"provider_ids,omitempty"`
 }
 
 // Runner streams assistant events.

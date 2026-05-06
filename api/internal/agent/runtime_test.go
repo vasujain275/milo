@@ -134,6 +134,61 @@ func TestRuntimeStreamEmitsToolChunks(t *testing.T) {
 	}
 }
 
+func TestRuntimeStreamEmitsTitleRefsFromToolOutput(t *testing.T) {
+	output, err := marshalToolResultYAML(recommendationFeedOutput{Sections: []recommendationFeedSection{{
+		SectionID: "section-1",
+		Title:     "Top Picks",
+		Cards: []recommendationFeedCard{{
+			UnifiedTitleID: "title-1",
+			TitleType:      "movie",
+			CanonicalName:  "Inception",
+			PosterURL:      "https://example.com/poster.jpg",
+			Year:           2010,
+			ShortRationale: "Mind-bending sci-fi thriller.",
+		}},
+	}}})
+	if err != nil {
+		t.Fatalf("marshalToolResultYAML() error = %v", err)
+	}
+	r := &Runtime{
+		model:  "gpt-5-mini",
+		apiKey: "test-key",
+		streamText: func(_ context.Context, _ provider.LanguageModel, opts ...goai.Option) (streamHandle, error) {
+			invokeToolCallbacks(t, opts,
+				goai.ToolCallStartInfo{ToolCallID: "call-1", ToolName: "get_recommendation_feed", Step: 1, Input: json.RawMessage(`{}`)},
+				goai.ToolCallInfo{ToolCallID: "call-1", ToolName: "get_recommendation_feed", Step: 1, Input: json.RawMessage(`{}`), Output: output},
+			)
+			return fakeStream{
+				chunks: []provider.StreamChunk{{Type: provider.ChunkToolResult, ToolCallID: "call-1", ToolName: "get_recommendation_feed"}},
+			}, nil
+		},
+	}
+
+	var events []Event
+	if err := r.Stream(context.Background(), Request{Message: "Tell me something"}, func(event Event) error {
+		events = append(events, event)
+		return nil
+	}); err != nil {
+		t.Fatalf("Stream() error = %v", err)
+	}
+	if got := len(events); got != 3 {
+		t.Fatalf("len(events) = %d, want 3", got)
+	}
+	if events[1].ToolResult == nil {
+		t.Fatalf("events[1] = %+v, want tool_result", events[1])
+	}
+	if got := events[1].ToolResult.TitleRefs; len(got) != 1 {
+		t.Fatalf("events[1].ToolResult.TitleRefs = %+v, want 1 ref", got)
+	} else {
+		if got[0].TitleID != "title-1" || got[0].UnifiedTitleID != "title-1" || got[0].MediaType != "movie" || got[0].Title != "Inception" {
+			t.Fatalf("title ref = %+v, want canonical card metadata", got[0])
+		}
+		if got[0].Year != 2010 || got[0].PosterURL != "https://example.com/poster.jpg" || got[0].QuickReason != "Mind-bending sci-fi thriller." {
+			t.Fatalf("title ref = %+v, want year/poster/quick reason", got[0])
+		}
+	}
+}
+
 func TestToolEventDeduperDedupesDuplicateSources(t *testing.T) {
 	deduper := newToolEventDeduper()
 	wantInput := json.RawMessage(`{"title":"Inception"}`)
