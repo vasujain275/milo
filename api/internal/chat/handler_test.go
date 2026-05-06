@@ -70,6 +70,37 @@ func TestChatEndpointsReturnTypedResponses(t *testing.T) {
 		}
 	})
 
+	t.Run("send message with handoff", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/chat/messages", strings.NewReader(`{"message":"Tell me about this title","handoff":{"source_surface":"title","title_id":"title-123","title_name":"Planetes","feed_id":"feed-1","section_id":"section-2","card_id":"card-9","media_type":"anime","prompt":"Open this title in chat","rationale":"user tapped ask milo","context":"title detail surface"}}`))
+		req.Header.Set("Content-Type", "application/json")
+		req = req.WithContext(userCtx)
+		w := httptest.NewRecorder()
+
+		handler.SendMessage(w, req)
+
+		if w.Code != http.StatusAccepted {
+			t.Fatalf("status = %d, want %d", w.Code, http.StatusAccepted)
+		}
+		var resp struct {
+			Success bool `json:"success"`
+			Data    struct {
+				RunID          string `json:"run_id"`
+				ConversationID string `json:"conversation_id"`
+				Status         string `json:"status"`
+			} `json:"data"`
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+			t.Fatalf("json.Unmarshal() error = %v", err)
+		}
+		if !resp.Success || resp.Data.RunID == "" || resp.Data.ConversationID == "" || resp.Data.Status != "queued" {
+			t.Fatalf("response = %+v", resp)
+		}
+		run, ok := service.ensureRegistry().GetRun(resp.Data.RunID)
+		if !ok || run.handoff == nil || run.handoff.SourceSurface != "title" || run.handoff.TitleID != "title-123" || run.handoff.FeedID != "feed-1" || run.handoff.SectionID != "section-2" {
+			t.Fatalf("run.handoff = %+v, want stored handoff", run.handoff)
+		}
+	})
+
 	t.Run("list messages", func(t *testing.T) {
 		req := httptest.NewRequest(http.MethodGet, "/api/v1/chat/messages", nil)
 		req = req.WithContext(userCtx)

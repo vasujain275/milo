@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -206,6 +207,70 @@ func TestSendMessageReturnsQueuedRun(t *testing.T) {
 	}
 }
 
+func TestSendMessageStoresHandoffAndStreamsItToRunnerContext(t *testing.T) {
+	store := &fakeChatStore{primaryErr: pgx.ErrNoRows}
+	runner := &fakeAgentRunner{}
+	svc := &Service{store: store, runner: runner}
+	ctx := auth.WithUserID(context.Background(), uuid.New())
+	handoff := &SendMessageHandoff{
+		SourceSurface: "title",
+		Prompt:        "Open this title in chat",
+		TitleID:       "title-123",
+		TitleName:     "Planetes",
+		MediaType:     "anime",
+		FeedID:        "feed-1",
+		SectionID:     "section-2",
+		CardID:        "card-9",
+		Rationale:     "user tapped ask milo",
+		Context:       "title detail surface",
+	}
+
+	resp, err := svc.SendMessage(ctx, SendMessageRequest{Message: "Tell me something", Handoff: handoff})
+	if err != nil {
+		t.Fatalf("SendMessage() error = %v", err)
+	}
+
+	run, ok := svc.ensureRegistry().GetRun(resp.RunID)
+	if !ok {
+		t.Fatal("GetRun() = not found, want queued run")
+	}
+	if run.handoff == nil || run.handoff.SourceSurface != "title" || run.handoff.TitleID != "title-123" || run.handoff.FeedID != "feed-1" || run.handoff.SectionID != "section-2" {
+		t.Fatalf("run.handoff = %+v, want stored handoff", run.handoff)
+	}
+
+	if err := svc.StreamRunEvents(ctx, resp.RunID, func(string, any) error { return nil }); err != nil {
+		t.Fatalf("StreamRunEvents() error = %v", err)
+	}
+	for _, want := range []string{`"source_surface":"title"`, `"title_id":"title-123"`, `"feed_id":"feed-1"`, `"section_id":"section-2"`} {
+		if !strings.Contains(runner.req.Context, want) {
+			t.Fatalf("runner context missing %q: %q", want, runner.req.Context)
+		}
+	}
+}
+
+func TestSendMessageRejectsInvalidHandoffSourceSurface(t *testing.T) {
+	store := &fakeChatStore{primaryErr: pgx.ErrNoRows}
+	svc := &Service{store: store}
+	ctx := auth.WithUserID(context.Background(), uuid.New())
+
+	_, err := svc.SendMessage(ctx, SendMessageRequest{
+		Message: "Tell me something",
+		Handoff: &SendMessageHandoff{SourceSurface: "movie", Prompt: "Open this title in chat"},
+	})
+	if err == nil {
+		t.Fatal("SendMessage() error = nil, want invalid handoff source_surface error")
+	}
+	if !strings.Contains(err.Error(), "source_surface") {
+		t.Fatalf("SendMessage() error = %v, want source_surface validation error", err)
+	}
+	if got := len(store.createConversationArgs); got != 0 {
+		t.Fatalf("CreateConversation calls = %d, want 0", got)
+	}
+	if got := len(store.createMessageArgs); got != 0 {
+		t.Fatalf("CreateMessage calls = %d, want 0", got)
+	}
+}
+
 func TestSendMessageRejectsBlankMessage(t *testing.T) {
 	svc := &Service{store: &fakeChatStore{primaryErr: pgx.ErrNoRows}}
 	ctx := auth.WithUserID(context.Background(), uuid.New())
@@ -358,7 +423,7 @@ func TestStreamRunEventsEmitsTypedEvents(t *testing.T) {
 		{Type: "done"},
 	}}
 	svc := &Service{runner: runner}
-	svc.ensureRegistry().QueueRun(userID, "conv-1", "run-123", "Tell me something")
+	svc.ensureRegistry().QueueRun(userID, "conv-1", "run-123", "Tell me something", nil)
 	ctx := auth.WithUserID(context.Background(), userID)
 	var events []struct {
 		name string
@@ -380,6 +445,9 @@ func TestStreamRunEventsEmitsTypedEvents(t *testing.T) {
 	}
 	if runner.req.Message != "Tell me something" {
 		t.Fatalf("runner request message = %q, want queued prompt", runner.req.Message)
+	}
+	if runner.req.Context != "" {
+		t.Fatalf("runner request context = %q, want empty without handoff or memory", runner.req.Context)
 	}
 
 	if events[0].name != RunStatusEventName {
@@ -760,7 +828,7 @@ func TestStopRunIsIdempotent(t *testing.T) {
 	userID := uuid.New()
 	ctx := auth.WithUserID(context.Background(), userID)
 	runID := uuid.NewString()
-	svc.ensureRegistry().QueueRun(userID, "conv-1", runID, "hello")
+	svc.ensureRegistry().QueueRun(userID, "conv-1", runID, "hello", nil)
 
 	for i := 0; i < 2; i++ {
 		resp, err := svc.StopRun(ctx, runID)
@@ -783,7 +851,7 @@ func TestStreamRunEventsRejectsEmptyRunID(t *testing.T) {
 func TestStreamRunEventsStopsOnEmitterError(t *testing.T) {
 	userID := uuid.New()
 	svc := &Service{}
-	svc.ensureRegistry().QueueRun(userID, "conv-1", "run-123", "hello")
+	svc.ensureRegistry().QueueRun(userID, "conv-1", "run-123", "hello", nil)
 	ctx := auth.WithUserID(context.Background(), userID)
 	wantErr := errors.New("boom")
 	count := 0

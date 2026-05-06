@@ -110,6 +110,11 @@ func (s *Service) SendMessage(ctx context.Context, req SendMessageRequest) (Send
 		return SendMessageResponse{}, fmt.Errorf("message is required")
 	}
 
+	handoff, err := normalizeSendMessageHandoff(req.Handoff)
+	if err != nil {
+		return SendMessageResponse{}, err
+	}
+
 	conversation, err := s.ensurePrimaryConversation(ctx, userID)
 	if err != nil {
 		return SendMessageResponse{}, err
@@ -126,7 +131,7 @@ func (s *Service) SendMessage(ctx context.Context, req SendMessageRequest) (Send
 	runID := uuid.NewString()
 	conversationID := pgUUIDString(conversation.ID)
 	registry := s.ensureRegistry()
-	registry.QueueRun(userID, conversationID, runID, message)
+	registry.QueueRun(userID, conversationID, runID, message, handoff)
 
 	if s.logger != nil {
 		s.logger.Info("chat message accepted", "run_id", runID, "conversation_id", conversationID, "message_length", len(message))
@@ -343,6 +348,12 @@ func (s *Service) StreamRunEvents(ctx context.Context, runID string, emit func(s
 				agentContext = string(raw)
 			}
 		}
+	}
+	if handoffContext := serializedHandoffContext(run.handoff); handoffContext != "" {
+		if agentContext != "" {
+			agentContext += "\n"
+		}
+		agentContext += handoffContext
 	}
 
 	var responseText strings.Builder
@@ -665,6 +676,47 @@ func authenticatedUserID(ctx context.Context) (uuid.UUID, error) {
 	return userID, nil
 }
 
+func normalizeSendMessageHandoff(handoff *SendMessageHandoff) (*SendMessageHandoff, error) {
+	if handoff == nil {
+		return nil, nil
+	}
+
+	normalized := &SendMessageHandoff{
+		SourceSurface: strings.TrimSpace(handoff.SourceSurface),
+		Prompt:        strings.TrimSpace(handoff.Prompt),
+		TitleID:       strings.TrimSpace(handoff.TitleID),
+		TitleName:     strings.TrimSpace(handoff.TitleName),
+		MediaType:     strings.TrimSpace(handoff.MediaType),
+		FeedID:        strings.TrimSpace(handoff.FeedID),
+		SectionID:     strings.TrimSpace(handoff.SectionID),
+		CardID:        strings.TrimSpace(handoff.CardID),
+		Rationale:     strings.TrimSpace(handoff.Rationale),
+		Context:       strings.TrimSpace(handoff.Context),
+	}
+
+	switch normalized.SourceSurface {
+	case "", "discover", "title", "library":
+	default:
+		return nil, fmt.Errorf("handoff source_surface is invalid")
+	}
+
+	if *normalized == (SendMessageHandoff{}) {
+		return nil, nil
+	}
+	return normalized, nil
+}
+
+func serializedHandoffContext(handoff *SendMessageHandoff) string {
+	if handoff == nil {
+		return ""
+	}
+	raw, err := json.Marshal(handoff)
+	if err != nil {
+		return ""
+	}
+	return string(raw)
+}
+
 func uuidToPgtype(id uuid.UUID) pgtype.UUID {
 	return pgtype.UUID{Bytes: id, Valid: true}
 }
@@ -687,6 +739,7 @@ type runRecord struct {
 	userID         uuid.UUID
 	conversationID string
 	message        string
+	handoff        *SendMessageHandoff
 	status         string
 	cancel         context.CancelFunc
 }
@@ -698,7 +751,7 @@ func newRunRegistry() *runRegistry {
 	}
 }
 
-func (r *runRegistry) QueueRun(userID uuid.UUID, conversationID, runID, message string) {
+func (r *runRegistry) QueueRun(userID uuid.UUID, conversationID, runID, message string, handoff *SendMessageHandoff) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
@@ -717,6 +770,7 @@ func (r *runRegistry) QueueRun(userID uuid.UUID, conversationID, runID, message 
 		userID:         userID,
 		conversationID: conversationID,
 		message:        message,
+		handoff:        cloneSendMessageHandoff(handoff),
 		status:         RunQueuedStatus,
 	}
 	r.activeByConversation[conversationID] = runID
@@ -807,4 +861,12 @@ func (r *runRegistry) isTerminal(runID string) bool {
 
 func (r *runRecord) isTerminal() bool {
 	return r.status == RunCompletedStatus || r.status == RunStoppedStatus
+}
+
+func cloneSendMessageHandoff(handoff *SendMessageHandoff) *SendMessageHandoff {
+	if handoff == nil {
+		return nil
+	}
+	clone := *handoff
+	return &clone
 }

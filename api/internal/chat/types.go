@@ -39,9 +39,23 @@ const (
 	ActionWatchedMarkKind  = "watched_mark"
 )
 
+type SendMessageHandoff struct {
+	SourceSurface string `json:"source_surface,omitempty"`
+	Prompt        string `json:"prompt,omitempty"`
+	TitleID       string `json:"title_id,omitempty"`
+	TitleName     string `json:"title_name,omitempty"`
+	MediaType     string `json:"media_type,omitempty"`
+	FeedID        string `json:"feed_id,omitempty"`
+	SectionID     string `json:"section_id,omitempty"`
+	CardID        string `json:"card_id,omitempty"`
+	Rationale     string `json:"rationale,omitempty"`
+	Context       string `json:"context,omitempty"`
+}
+
 type SendMessageRequest struct {
-	Message        string `json:"message"`
-	ConversationID string `json:"conversation_id,omitempty"`
+	Message        string              `json:"message"`
+	ConversationID string              `json:"conversation_id,omitempty"`
+	Handoff        *SendMessageHandoff `json:"handoff,omitempty"`
 }
 
 type SendMessageResponse struct {
