@@ -2,3 +2,6 @@
 
 # Local infra secrets
 infra/.env
+
+# Local release/signing secrets
+.secrets/
