@@ -612,8 +612,66 @@ _This figure should communicate why the app prefers graceful degradation over a 
 _This figure should communicate the lifecycle of a typical request and how the UI responds to each outcome._
 
 ## 11. Output (Screenshots + Flow)
-<!-- IMAGE PROMPT TODO: White-background 2D vector diagram/illustration with colorful meaningful logos/icons and clear labels. -->
-_Planned content to be developed after exploration and user Q&A._
+
+### Demo Flow Overview
+This section should read as a guided product walkthrough, not a raw screenshot dump. The main story is the graded user journey: splash/start -> intent capture -> taste quiz -> provider linking -> populated Discover feed -> title popup/detail -> title action state. That order matters because it shows how the app becomes useful only after onboarding and provider context are in place.
+
+Chat should appear only as a brief supporting presence in the overall output, because the strongest demonstration is the discovery-to-decision flow. Likewise, offline continuity should be shown as a pragmatic fallback rather than a headline feature. The screenshots should stay grounded in real screens and real app states, with no staged or empty views presented as if they were core outcomes.
+
+<!-- IMAGE PROMPT TODO: White background, professional 2D vector main flow strip showing splash/start -> intent capture -> taste quiz -> provider linking -> Discover populated feed -> title popup/detail -> title action state; colorful meaningful logos/icons, clear labels, and a clean report-ready layout. -->
+_This figure should communicate the full graded story in one horizontal walkthrough and establish the primary sequence of the report._
+
+### Core Graded Flow Screens
+The highest-value screenshots should cover the core screens that prove the product works end to end: onboarding intent, taste quiz, provider linking, Discover with populated recommendations, title popup/detail, and the title action state after the user engages with a card. Together, these shots show that Milo is not just a UI shell; it guides a user from setup into a live recommendation experience and then into a concrete title decision.
+
+Each screenshot should be framed to explain what it proves. Onboarding proves entry gating and intent capture. The taste quiz proves preference collection. Provider linking proves that external identity and watch context are being connected. Discover proves that the feed is populated and personalized. Title detail and title action state prove that the app supports follow-through, not just browsing.
+
+<!-- IMAGE PROMPT TODO: White background, professional 2D vector onboarding sequence board showing app entry, intent capture, and taste quiz steps with clear labels and colorful meaningful icons/logos; polished professional 2D style. -->
+_This figure should communicate how Milo captures initial user intent before unlocking the main app._
+
+<!-- IMAGE PROMPT TODO: White background, professional 2D vector provider linking screen board with connected-service cards, status labels, and clear authentication/link states; colorful meaningful logos/icons, clear labels, polished 2D style. -->
+_This figure should communicate how external account linkage grounds the experience in real provider context._
+
+<!-- IMAGE PROMPT TODO: White background, professional 2D vector Discover hero mock showing a populated recommendation feed with prominent cards, labels, and tasteful imagery; colorful meaningful logos/icons, clear labels, clean professional layout. -->
+_This figure should communicate that the main feed is populated, readable, and ready for browsing._
+
+<!-- IMAGE PROMPT TODO: White background, professional 2D vector title popup/detail and title action flow showing a card expanding into a detail sheet, metadata area, and an active action state; colorful meaningful logos/icons, clear labels, polished 2D style. -->
+_This figure should communicate how browsing turns into a concrete title-level decision._
+
+### Supporting Product Screens
+Supporting screenshots should extend the story without taking focus away from the main graded flow. Library is important because it shows organized persistence and filtering behavior, especially when the user needs to narrow a larger set of saved or tracked items. Profile is important because it makes the taste mix visible and helps explain why Discover is populated the way it is. Chat may be shown as a small supporting screen or inset, but only to demonstrate that it exists as a real companion surface inside the shell.
+
+These screenshots should be selective. The report should avoid weak, empty, duplicate, or debug-looking states, because those do not strengthen the product story. The goal is to show the best grounded evidence of the implemented surfaces, not every possible screen variant.
+
+<!-- IMAGE PROMPT TODO: White background, professional 2D vector Profile taste visualization close-up with a taste mix chart, provider badges, and short explanatory labels; colorful meaningful logos/icons, clear labels, polished 2D style. -->
+_This figure should communicate how Profile summarizes taste identity and linked-service context._
+
+<!-- IMAGE PROMPT TODO: White background, professional 2D vector Library filters and no-match state board showing filter chips, grouped items, and a clean empty-result message; colorful meaningful logos/icons, clear labels, professional 2D style. -->
+_This figure should communicate that Library supports practical filtering and clear feedback when no items match._
+
+<!-- IMAGE PROMPT TODO: White background, professional 2D vector chat presence inset showing a brief message exchange beside the main shell navigation; colorful meaningful logos/icons, clear labels, minimal but polished 2D style. -->
+_This figure should communicate that chat is present as a supporting companion surface, not the main visual story._
+
+### Offline Continuity Screens
+Offline screenshots should show continuity across the real product surfaces: Discover, Profile, and Library can continue to render cached content when the network is unavailable. These images should be clearly labeled as cached fallback states so the report stays honest about what is live and what is stored. The point is not to claim full offline-first behavior; it is to show graceful degradation and continued usability.
+
+A good comparison is a side-by-side or before/after view that contrasts a live populated screen with its cached offline equivalent. That makes the continuity easy to understand while also reinforcing that the app handles network loss without collapsing into a blank or broken experience.
+
+<!-- IMAGE PROMPT TODO: White background, professional 2D vector offline continuity comparison showing live Discover/Profile/Library screens beside cached fallback versions with clear offline labels; colorful meaningful logos/icons, clear labels, polished 2D style. -->
+_This figure should communicate that the app preserves continuity when connectivity drops without overstating full offline support._
+
+### What the Output Demonstrates
+Taken together, the screenshots should prove four things: the app has a real onboarding gate, the Discover feed is meaningfully populated, title actions turn browsing into decision-making, and the broader shell remains coherent through Library, Profile, chat, and cached fallback states. That combination is what makes the output section feel like a working product narrative rather than a collection of isolated images.
+
+The report should also show the submission as a polished demo board or end-to-end showcase page so the reviewer can understand the app in one pass. That final board should emphasize the main graded flow first and keep the supporting screens visually subordinate.
+
+<!-- IMAGE PROMPT TODO: White background, professional 2D vector submission demo board combining the main flow strip, onboarding sequence, Discover hero, title action, Profile taste close-up, Library filters, offline continuity comparison, and a small chat inset; colorful meaningful logos/icons, clear labels, polished report-ready layout. -->
+_This figure should communicate the final submission as a complete but clearly prioritized product walkthrough._
+
+### Summary
+Section 11 should feel like the visual proof of the report. The best output is a guided demo story that starts with onboarding intent and ends with title action, then uses supporting screens only where they reinforce the main flow. Chat remains a brief support note, while offline continuity is shown honestly as a cached fallback.
+
+The result should be grounded, professional, and easy to follow: a reviewer should be able to look at the screenshots and immediately understand how Milo moves from first launch to a personalized, title-aware discovery experience.
 
 ## 12. AI Usage Disclosure
 _Planned content to be developed after exploration and user Q&A._
