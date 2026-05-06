@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:milo/app/providers.dart';
+import 'package:milo/core/auth/auth_models.dart';
 import 'package:milo/core/auth/auth_state.dart';
 import 'package:milo/features/onboarding/widgets/google_sign_in_button.dart';
 
@@ -31,9 +32,7 @@ void main() {
       ProviderScope(
         overrides: [authProvider.overrideWith(() => notifier)],
         child: const MaterialApp(
-          home: Scaffold(
-            body: Center(child: GoogleSignInButton()),
-          ),
+          home: Scaffold(body: Center(child: GoogleSignInButton())),
         ),
       ),
     );
@@ -46,6 +45,37 @@ void main() {
     expect(notifier.signInCalls, 0);
   });
 
+  testWidgets('shows a continuing state while authenticated redirects', (
+    tester,
+  ) async {
+    final notifier = FakeAuthNotifier(
+      const AuthState.authenticated(
+        user: AuthUser(
+          id: 'user-1',
+          email: 'user@example.com',
+          name: 'Test User',
+        ),
+        accessToken: 'token',
+      ),
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [authProvider.overrideWith(() => notifier)],
+        child: const MaterialApp(
+          home: Scaffold(body: Center(child: GoogleSignInButton())),
+        ),
+      ),
+    );
+
+    await tester.pump();
+    await tester.pump();
+
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    expect(find.text('Continuing...'), findsOneWidget);
+    expect(find.text('Continue with Google'), findsNothing);
+  });
+
   testWidgets('shows a loading spinner while sign-in is loading', (
     tester,
   ) async {
@@ -55,9 +85,7 @@ void main() {
       ProviderScope(
         overrides: [authProvider.overrideWith(() => notifier)],
         child: const MaterialApp(
-          home: Scaffold(
-            body: Center(child: GoogleSignInButton()),
-          ),
+          home: Scaffold(body: Center(child: GoogleSignInButton())),
         ),
       ),
     );
@@ -76,9 +104,7 @@ void main() {
       ProviderScope(
         overrides: [authProvider.overrideWith(() => notifier)],
         child: const MaterialApp(
-          home: Scaffold(
-            body: Center(child: GoogleSignInButton()),
-          ),
+          home: Scaffold(body: Center(child: GoogleSignInButton())),
         ),
       ),
     );
