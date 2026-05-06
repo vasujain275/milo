@@ -228,12 +228,12 @@ Rules:
 ```json
 {
   "type": "confirm_action",
-  "actionId": "uuid",
+  "action_id": "uuid",
   "kind": "watchlist_add",
-  "titleId": "uuid",
+  "title_id": "uuid",
   "label": "Add Planetes to your watchlist?",
-  "confirmText": "Add",
-  "cancelText": "Cancel"
+  "confirm_text": "Add",
+  "cancel_text": "Cancel"
 }
 ```
 

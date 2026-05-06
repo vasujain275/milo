@@ -446,24 +446,44 @@ func (s *Service) StopRun(ctx context.Context, runID string) (RunControlResponse
 }
 
 func (s *Service) CreatePendingAction(ctx context.Context, req CreatePendingActionRequest) (ActionControlResponse, error) {
-	userID, err := authenticatedUserID(ctx)
+	action, err := s.createPendingAction(ctx, req)
 	if err != nil {
 		return ActionControlResponse{}, err
 	}
+
+	return ActionControlResponse{ActionID: pgUUIDString(action.ID), Status: action.Status}, nil
+}
+
+func (s *Service) CreatePendingActionPart(ctx context.Context, req CreatePendingActionRequest, label, confirmText, cancelText string) (MessagePart, error) {
+	action, err := s.createPendingAction(ctx, req)
+	if err != nil {
+		return MessagePart{}, err
+	}
+
+	part := ConfirmActionPart(pgUUIDString(action.ID), action.Kind, pgUUIDString(action.TitleID), label, confirmText, cancelText)
+	part.Status = action.Status
+	return part, nil
+}
+
+func (s *Service) createPendingAction(ctx context.Context, req CreatePendingActionRequest) (postgres.ChatPendingAction, error) {
+	userID, err := authenticatedUserID(ctx)
+	if err != nil {
+		return postgres.ChatPendingAction{}, err
+	}
 	if s.store == nil {
-		return ActionControlResponse{}, fmt.Errorf("chat store is not configured")
+		return postgres.ChatPendingAction{}, fmt.Errorf("chat store is not configured")
 	}
 
 	kind := strings.TrimSpace(req.Kind)
 	if kind == "" {
-		return ActionControlResponse{}, fmt.Errorf("kind is required")
+		return postgres.ChatPendingAction{}, fmt.Errorf("kind is required")
 	}
 
 	var conversationID pgtype.UUID
 	if strings.TrimSpace(req.ConversationID) != "" {
 		parsedConversationID, err := uuid.Parse(strings.TrimSpace(req.ConversationID))
 		if err != nil {
-			return ActionControlResponse{}, fmt.Errorf("conversation id is invalid")
+			return postgres.ChatPendingAction{}, fmt.Errorf("conversation id is invalid")
 		}
 		conversationID = uuidToPgtype(parsedConversationID)
 	}
@@ -472,7 +492,7 @@ func (s *Service) CreatePendingAction(ctx context.Context, req CreatePendingActi
 	if strings.TrimSpace(req.TitleID) != "" {
 		parsedTitleID, err := uuid.Parse(strings.TrimSpace(req.TitleID))
 		if err != nil {
-			return ActionControlResponse{}, fmt.Errorf("title id is invalid")
+			return postgres.ChatPendingAction{}, fmt.Errorf("title id is invalid")
 		}
 		titleID = uuidToPgtype(parsedTitleID)
 	}
@@ -482,7 +502,7 @@ func (s *Service) CreatePendingAction(ctx context.Context, req CreatePendingActi
 		payload = json.RawMessage(`{}`)
 	}
 
-	action, err := s.store.CreateChatPendingAction(ctx, postgres.CreateChatPendingActionParams{
+	return s.store.CreateChatPendingAction(ctx, postgres.CreateChatPendingActionParams{
 		UserID:         uuidToPgtype(userID),
 		ConversationID: conversationID,
 		Kind:           kind,
@@ -490,11 +510,6 @@ func (s *Service) CreatePendingAction(ctx context.Context, req CreatePendingActi
 		Payload:        []byte(payload),
 		Status:         ActionPendingStatus,
 	})
-	if err != nil {
-		return ActionControlResponse{}, err
-	}
-
-	return ActionControlResponse{ActionID: pgUUIDString(action.ID), Status: action.Status}, nil
 }
 
 func (s *Service) ConfirmAction(ctx context.Context, actionID string) (ActionControlResponse, error) {

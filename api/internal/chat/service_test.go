@@ -306,6 +306,49 @@ func TestMessageCompletedEventSupportsTextAndTitleCardsParts(t *testing.T) {
 	}
 }
 
+func TestMessageCompletedEventSupportsConfirmActionPart(t *testing.T) {
+	event := NewMessageCompletedEvent(
+		"run-456",
+		TextPart("Should I add this to your watchlist?"),
+		ConfirmActionPart("action-123", ActionWatchlistAddKind, "title-123", "Add Planetes to your watchlist?", "Add", "Cancel"),
+	)
+
+	if got := len(event.Data.Parts); got != 2 {
+		t.Fatalf("len(Parts) = %d, want 2", got)
+	}
+	part := event.Data.Parts[1]
+	if part.Type != MessagePartConfirmActionType || part.ActionID != "action-123" || part.Kind != ActionWatchlistAddKind || part.TitleID != "title-123" || part.Label != "Add Planetes to your watchlist?" || part.ConfirmText != "Add" || part.CancelText != "Cancel" {
+		t.Fatalf("confirm action part = %+v, want canonical confirm action fields", part)
+	}
+
+	payload, err := json.Marshal(event)
+	if err != nil {
+		t.Fatalf("json.Marshal() error = %v", err)
+	}
+	var decoded struct {
+		Data struct {
+			Parts []struct {
+				Type        string `json:"type"`
+				Text        string `json:"text,omitempty"`
+				ActionID    string `json:"action_id,omitempty"`
+				Kind        string `json:"kind,omitempty"`
+				TitleID     string `json:"title_id,omitempty"`
+				Label       string `json:"label,omitempty"`
+				ConfirmText string `json:"confirm_text,omitempty"`
+				CancelText  string `json:"cancel_text,omitempty"`
+				Status      string `json:"status,omitempty"`
+			} `json:"parts"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(payload, &decoded); err != nil {
+		t.Fatalf("json.Unmarshal() error = %v", err)
+	}
+	got := decoded.Data.Parts[1]
+	if got.Type != MessagePartConfirmActionType || got.ActionID != "action-123" || got.Kind != ActionWatchlistAddKind || got.TitleID != "title-123" || got.Label != "Add Planetes to your watchlist?" || got.ConfirmText != "Add" || got.CancelText != "Cancel" {
+		t.Fatalf("decoded confirm action part = %+v, want snake_case confirm action json", got)
+	}
+}
+
 func TestStreamRunEventsEmitsTypedEvents(t *testing.T) {
 	userID := uuid.New()
 	runner := &fakeAgentRunner{events: []agent.Event{

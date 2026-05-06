@@ -13,8 +13,9 @@ const (
 )
 
 const (
-	MessagePartTextType       = "text"
-	MessagePartTitleCardsType = "title_cards"
+	MessagePartTextType          = "text"
+	MessagePartTitleCardsType    = "title_cards"
+	MessagePartConfirmActionType = "confirm_action"
 )
 
 const (
@@ -96,9 +97,16 @@ type TitleCardItem struct {
 }
 
 type MessagePart struct {
-	Type  string          `json:"type"`
-	Text  string          `json:"text,omitempty"`
-	Items []TitleCardItem `json:"items,omitempty"`
+	Type        string          `json:"type"`
+	Text        string          `json:"text,omitempty"`
+	Items       []TitleCardItem `json:"items,omitempty"`
+	ActionID    string          `json:"action_id,omitempty"`
+	Kind        string          `json:"kind,omitempty"`
+	TitleID     string          `json:"title_id,omitempty"`
+	Label       string          `json:"label,omitempty"`
+	ConfirmText string          `json:"confirm_text,omitempty"`
+	CancelText  string          `json:"cancel_text,omitempty"`
+	Status      string          `json:"status,omitempty"`
 }
 
 type MessageCompletedData struct {
@@ -135,6 +143,18 @@ func TextPart(text string) MessagePart {
 
 func TitleCardsPart(items ...TitleCardItem) MessagePart {
 	return MessagePart{Type: MessagePartTitleCardsType, Items: items}
+}
+
+func ConfirmActionPart(actionID, kind, titleID, label, confirmText, cancelText string) MessagePart {
+	return MessagePart{
+		Type:        MessagePartConfirmActionType,
+		ActionID:    actionID,
+		Kind:        kind,
+		TitleID:     titleID,
+		Label:       label,
+		ConfirmText: confirmText,
+		CancelText:  cancelText,
+	}
 }
 
 func NewRunStatusEvent(runID, status string) RunStatusEvent {
