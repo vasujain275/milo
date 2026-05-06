@@ -83,7 +83,11 @@ func TestChatEndpointsReturnTypedResponses(t *testing.T) {
 	})
 
 	t.Run("stream run events", func(t *testing.T) {
-		req := httptest.NewRequest(http.MethodGet, "/api/v1/chat/runs/run-123/events", nil)
+		sendResp, err := service.SendMessage(userCtx, SendMessageRequest{Message: "Tell me about this title"})
+		if err != nil {
+			t.Fatalf("SendMessage() error = %v", err)
+		}
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/chat/runs/"+sendResp.RunID+"/events", nil)
 		req = req.WithContext(userCtx)
 		w := httptest.NewRecorder()
 
@@ -96,7 +100,7 @@ func TestChatEndpointsReturnTypedResponses(t *testing.T) {
 			t.Fatalf("Content-Type = %q, want text/event-stream", got)
 		}
 		body := w.Body.String()
-		for _, want := range []string{"event: run.status", "event: message.delta", "event: message.completed", `"status":"running"`, `"status":"completed"`} {
+		for _, want := range []string{"event: run.status", "event: message.delta", "event: message.completed", `"status":"running"`, `"status":"streaming"`, `"status":"completed"`} {
 			if !strings.Contains(body, want) {
 				t.Fatalf("response body missing %q: %q", want, body)
 			}
@@ -104,7 +108,11 @@ func TestChatEndpointsReturnTypedResponses(t *testing.T) {
 	})
 
 	t.Run("stop run", func(t *testing.T) {
-		req := httptest.NewRequest(http.MethodPost, "/api/v1/chat/runs/run-123/stop", nil)
+		sendResp, err := service.SendMessage(userCtx, SendMessageRequest{Message: "Stop this run"})
+		if err != nil {
+			t.Fatalf("SendMessage() error = %v", err)
+		}
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/chat/runs/"+sendResp.RunID+"/stop", nil)
 		req = req.WithContext(userCtx)
 		w := httptest.NewRecorder()
 
@@ -113,7 +121,7 @@ func TestChatEndpointsReturnTypedResponses(t *testing.T) {
 		if w.Code != http.StatusOK {
 			t.Fatalf("status = %d, want %d", w.Code, http.StatusOK)
 		}
-		if body := w.Body.String(); !strings.Contains(body, `"run_id":"run-123"`) || !strings.Contains(body, `"status":"stopped"`) {
+		if body := w.Body.String(); !strings.Contains(body, `"run_id":"`+sendResp.RunID+`"`) || !strings.Contains(body, `"status":"stopped"`) {
 			t.Fatalf("response body = %q", body)
 		}
 	})
@@ -151,9 +159,15 @@ func TestChatEndpointsReturnTypedResponses(t *testing.T) {
 
 func TestStreamRunEventsLogsWriteFailures(t *testing.T) {
 	logger, observed := newObservedLogger()
-	handler := NewHandler(&Service{}, logger)
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/chat/runs/run-123/events", nil)
-	req = req.WithContext(auth.WithUserID(req.Context(), uuid.New()))
+	svc := &Service{store: &fakeChatStore{primaryConversation: postgresConversationForTest()}}
+	userCtx := auth.WithUserID(context.Background(), uuid.New())
+	sendResp, err := svc.SendMessage(userCtx, SendMessageRequest{Message: "hello"})
+	if err != nil {
+		t.Fatalf("SendMessage() error = %v", err)
+	}
+	handler := NewHandler(svc, logger)
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/chat/runs/"+sendResp.RunID+"/events", nil)
+	req = req.WithContext(userCtx)
 	w := &failingStreamWriter{err: errors.New("write failed")}
 
 	handler.StreamRunEvents(w, req)

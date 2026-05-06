@@ -27,6 +27,9 @@ type fakeChatStore struct {
 
 func (f *fakeChatStore) GetPrimaryConversationByUser(_ context.Context, _ pgtype.UUID) (postgres.Conversation, error) {
 	if f.primaryErr != nil {
+		if f.primaryErr == pgx.ErrNoRows && f.primaryConversation.ID.Valid {
+			return f.primaryConversation, nil
+		}
 		return postgres.Conversation{}, f.primaryErr
 	}
 	return f.primaryConversation, nil
@@ -127,13 +130,16 @@ func TestListMessagesReturnsThreadHistory(t *testing.T) {
 }
 
 func TestStreamRunEventsEmitsTypedEvents(t *testing.T) {
+	userID := uuid.New()
 	svc := &Service{}
+	svc.ensureRegistry().QueueRun(userID, "conv-1", "run-123")
+	ctx := auth.WithUserID(context.Background(), userID)
 	var events []struct {
 		name string
 		data any
 	}
 
-	err := svc.StreamRunEvents(context.Background(), "run-123", func(name string, data any) error {
+	err := svc.StreamRunEvents(ctx, "run-123", func(name string, data any) error {
 		events = append(events, struct {
 			name string
 			data any
@@ -143,47 +149,158 @@ func TestStreamRunEventsEmitsTypedEvents(t *testing.T) {
 	if err != nil {
 		t.Fatalf("StreamRunEvents() error = %v", err)
 	}
-	if got := len(events); got != 4 {
-		t.Fatalf("len(events) = %d, want 4", got)
+	if got := len(events); got != 7 {
+		t.Fatalf("len(events) = %d, want 7", got)
 	}
 
 	if events[0].name != RunStatusEventName {
 		t.Fatalf("events[0].name = %q, want %q", events[0].name, RunStatusEventName)
 	}
-	if got := events[0].data.(RunStatusEvent); got.Status != "running" || got.RunID != "run-123" {
+	if got := events[0].data.(RunStatusEvent); got.Status != RunRunningStatus || got.RunID != "run-123" {
 		t.Fatalf("events[0].data = %+v, want running status", got)
 	}
 
-	if events[1].name != MessageDeltaEventName {
-		t.Fatalf("events[1].name = %q, want %q", events[1].name, MessageDeltaEventName)
+	if events[1].name != RunStatusEventName {
+		t.Fatalf("events[1].name = %q, want %q", events[1].name, RunStatusEventName)
 	}
-	if got := events[1].data.(MessageDeltaEvent); got.Text == "" || got.RunID != "run-123" {
-		t.Fatalf("events[1].data = %+v, want delta text", got)
+	if got := events[1].data.(RunStatusEvent); got.Status != RunStreamingStatus || got.RunID != "run-123" {
+		t.Fatalf("events[1].data = %+v, want streaming status", got)
 	}
 
-	if events[2].name != MessageCompletedName {
-		t.Fatalf("events[2].name = %q, want %q", events[2].name, MessageCompletedName)
+	for i := 2; i <= 4; i++ {
+		if events[i].name != MessageDeltaEventName {
+			t.Fatalf("events[%d].name = %q, want %q", i, events[i].name, MessageDeltaEventName)
+		}
+		if got := events[i].data.(MessageDeltaEvent); got.Text == "" || got.RunID != "run-123" {
+			t.Fatalf("events[%d].data = %+v, want delta text", i, got)
+		}
 	}
-	completed := events[2].data.(MessageCompletedEvent)
+
+	if events[5].name != MessageCompletedName {
+		t.Fatalf("events[5].name = %q, want %q", events[5].name, MessageCompletedName)
+	}
+	completed := events[5].data.(MessageCompletedEvent)
 	if completed.RunID != "run-123" || len(completed.Data.Parts) != 1 || completed.Data.Parts[0].Type != "text" {
-		t.Fatalf("events[2].data = %+v, want completed text part", completed)
+		t.Fatalf("events[5].data = %+v, want completed text part", completed)
 	}
 
-	if events[3].name != RunStatusEventName {
-		t.Fatalf("events[3].name = %q, want %q", events[3].name, RunStatusEventName)
+	if events[6].name != RunStatusEventName {
+		t.Fatalf("events[6].name = %q, want %q", events[6].name, RunStatusEventName)
 	}
-	if got := events[3].data.(RunStatusEvent); got.Status != "completed" || got.RunID != "run-123" {
-		t.Fatalf("events[3].data = %+v, want completed status", got)
+	if got := events[6].data.(RunStatusEvent); got.Status != RunCompletedStatus || got.RunID != "run-123" {
+		t.Fatalf("events[6].data = %+v, want completed status", got)
+	}
+}
+
+func TestStopRunPreventsCompletionAndEmitsStopped(t *testing.T) {
+	store := &fakeChatStore{primaryErr: pgx.ErrNoRows}
+	svc := &Service{store: store}
+	ctx := auth.WithUserID(context.Background(), uuid.New())
+	resp, err := svc.SendMessage(ctx, SendMessageRequest{Message: "hello"})
+	if err != nil {
+		t.Fatalf("SendMessage() error = %v", err)
+	}
+
+	var events []struct {
+		name string
+		data any
+	}
+	err = svc.StreamRunEvents(ctx, resp.RunID, func(name string, data any) error {
+		events = append(events, struct {
+			name string
+			data any
+		}{name: name, data: data})
+		if name == MessageDeltaEventName {
+			_, stopErr := svc.StopRun(ctx, resp.RunID)
+			return stopErr
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("StreamRunEvents() error = %v", err)
+	}
+	if got := len(events); got != 4 {
+		t.Fatalf("len(events) = %d, want 4", got)
+	}
+	if got := events[len(events)-1].data.(RunStatusEvent); got.Status != RunStoppedStatus {
+		t.Fatalf("final event = %+v, want stopped", got)
+	}
+	for _, ev := range events {
+		if ev.name == MessageCompletedName {
+			t.Fatal("message.completed emitted after stop")
+		}
+	}
+}
+
+func TestSendMessageSupersedesPreviousActiveRun(t *testing.T) {
+	store := &fakeChatStore{primaryErr: pgx.ErrNoRows}
+	svc := &Service{store: store}
+	ctx := auth.WithUserID(context.Background(), uuid.New())
+	first, err := svc.SendMessage(ctx, SendMessageRequest{Message: "first"})
+	if err != nil {
+		t.Fatalf("first SendMessage() error = %v", err)
+	}
+
+	var events []struct {
+		name string
+		data any
+	}
+	err = svc.StreamRunEvents(ctx, first.RunID, func(name string, data any) error {
+		events = append(events, struct {
+			name string
+			data any
+		}{name: name, data: data})
+		if name == MessageDeltaEventName {
+			_, sendErr := svc.SendMessage(ctx, SendMessageRequest{Message: "second"})
+			return sendErr
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("StreamRunEvents() error = %v", err)
+	}
+	if got := len(events); got != 4 {
+		t.Fatalf("len(events) = %d, want 4", got)
+	}
+	if got := events[len(events)-1].data.(RunStatusEvent); got.Status != RunStoppedStatus {
+		t.Fatalf("final event = %+v, want stopped", got)
+	}
+	for _, ev := range events {
+		if ev.name == MessageCompletedName {
+			t.Fatal("message.completed emitted for superseded run")
+		}
+	}
+	if run, ok := svc.ensureRegistry().GetRun(first.RunID); !ok || run.status != RunStoppedStatus {
+		t.Fatalf("first run state = %+v, want stopped", run)
+	}
+}
+
+func TestWrongUserCannotStreamOrStopRun(t *testing.T) {
+	store := &fakeChatStore{primaryErr: pgx.ErrNoRows}
+	svc := &Service{store: store}
+	ownerCtx := auth.WithUserID(context.Background(), uuid.New())
+	resp, err := svc.SendMessage(ownerCtx, SendMessageRequest{Message: "hello"})
+	if err != nil {
+		t.Fatalf("SendMessage() error = %v", err)
+	}
+
+	otherCtx := auth.WithUserID(context.Background(), uuid.New())
+	if err := svc.StreamRunEvents(otherCtx, resp.RunID, func(string, any) error { return nil }); err == nil {
+		t.Fatal("StreamRunEvents() error = nil, want forbidden")
+	}
+	if _, err := svc.StopRun(otherCtx, resp.RunID); err == nil {
+		t.Fatal("StopRun() error = nil, want forbidden")
 	}
 }
 
 func TestRunAndActionControlsValidateIDs(t *testing.T) {
 	svc := &Service{}
+	ctx := auth.WithUserID(context.Background(), uuid.New())
 	tests := []struct {
 		name string
 		fn   func() error
 	}{
-		{name: "stop run", fn: func() error { _, err := svc.StopRun(context.Background(), " "); return err }},
+		{name: "stop run", fn: func() error { _, err := svc.StopRun(ctx, " "); return err }},
 		{name: "confirm action", fn: func() error { _, err := svc.ConfirmAction(context.Background(), " "); return err }},
 		{name: "cancel action", fn: func() error { _, err := svc.CancelAction(context.Background(), " "); return err }},
 	}
@@ -198,8 +315,12 @@ func TestRunAndActionControlsValidateIDs(t *testing.T) {
 
 func TestRunAndActionControlsReturnTypedStatuses(t *testing.T) {
 	svc := &Service{}
+	userID := uuid.New()
+	ctx := auth.WithUserID(context.Background(), userID)
+	runID := uuid.NewString()
+	svc.ensureRegistry().QueueRun(userID, "conv-1", runID)
 
-	runResp, err := svc.StopRun(context.Background(), uuid.NewString())
+	runResp, err := svc.StopRun(ctx, runID)
 	if err != nil {
 		t.Fatalf("StopRun() error = %v", err)
 	}
@@ -224,6 +345,24 @@ func TestRunAndActionControlsReturnTypedStatuses(t *testing.T) {
 	}
 }
 
+func TestStopRunIsIdempotent(t *testing.T) {
+	svc := &Service{}
+	userID := uuid.New()
+	ctx := auth.WithUserID(context.Background(), userID)
+	runID := uuid.NewString()
+	svc.ensureRegistry().QueueRun(userID, "conv-1", runID)
+
+	for i := 0; i < 2; i++ {
+		resp, err := svc.StopRun(ctx, runID)
+		if err != nil {
+			t.Fatalf("StopRun() call %d error = %v", i+1, err)
+		}
+		if resp.Status != "stopped" {
+			t.Fatalf("StopRun() call %d status = %q, want stopped", i+1, resp.Status)
+		}
+	}
+}
+
 func TestStreamRunEventsRejectsEmptyRunID(t *testing.T) {
 	svc := &Service{}
 	if err := svc.StreamRunEvents(context.Background(), " ", func(string, any) error { return nil }); err == nil {
@@ -232,10 +371,13 @@ func TestStreamRunEventsRejectsEmptyRunID(t *testing.T) {
 }
 
 func TestStreamRunEventsStopsOnEmitterError(t *testing.T) {
+	userID := uuid.New()
 	svc := &Service{}
+	svc.ensureRegistry().QueueRun(userID, "conv-1", "run-123")
+	ctx := auth.WithUserID(context.Background(), userID)
 	wantErr := errors.New("boom")
 	count := 0
-	err := svc.StreamRunEvents(context.Background(), "run-123", func(string, any) error {
+	err := svc.StreamRunEvents(ctx, "run-123", func(string, any) error {
 		count++
 		if count == 2 {
 			return wantErr

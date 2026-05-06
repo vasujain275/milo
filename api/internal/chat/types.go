@@ -9,6 +9,14 @@ const (
 	RunErrorEventName     = "run.error"
 )
 
+const (
+	RunQueuedStatus    = "queued"
+	RunRunningStatus   = "running"
+	RunStreamingStatus = "streaming"
+	RunCompletedStatus = "completed"
+	RunStoppedStatus   = "stopped"
+)
+
 type SendMessageRequest struct {
 	Message        string `json:"message"`
 	ConversationID string `json:"conversation_id,omitempty"`

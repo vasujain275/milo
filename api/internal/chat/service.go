@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -38,14 +39,21 @@ type Service struct {
 	store         Store
 	sessionMemory SessionMemory
 	logger        *logging.Logger
+
+	registryMu sync.Mutex
+	registry   *runRegistry
 }
 
 func NewService(model, apiKey string, feedProvider ...FeedProvider) *Service {
-	return &Service{}
+	return &Service{registry: newRunRegistry()}
 }
 
 func NewServiceWithRegistry(model, apiKey string, registry any, feedProvider ...FeedProvider) *Service {
-	return NewService(model, apiKey, feedProvider...)
+	svc := NewService(model, apiKey, feedProvider...)
+	if runRegistry, ok := registry.(*runRegistry); ok && runRegistry != nil {
+		svc.registry = runRegistry
+	}
+	return svc
 }
 
 func (s *Service) SetStore(store Store) {
@@ -58,6 +66,15 @@ func (s *Service) SetSessionMemory(sessionMemory SessionMemory) {
 
 func (s *Service) SetLogger(logger *logging.Logger) {
 	s.logger = logger
+}
+
+func (s *Service) ensureRegistry() *runRegistry {
+	s.registryMu.Lock()
+	defer s.registryMu.Unlock()
+	if s.registry == nil {
+		s.registry = newRunRegistry()
+	}
+	return s.registry
 }
 
 func (s *Service) SendMessage(ctx context.Context, req SendMessageRequest) (SendMessageResponse, error) {
@@ -89,10 +106,13 @@ func (s *Service) SendMessage(ctx context.Context, req SendMessageRequest) (Send
 
 	runID := uuid.NewString()
 	conversationID := pgUUIDString(conversation.ID)
+	registry := s.ensureRegistry()
+	registry.QueueRun(userID, conversationID, runID)
+
 	if s.logger != nil {
 		s.logger.Info("chat message accepted", "run_id", runID, "conversation_id", conversationID, "message_length", len(message))
 	}
-	return SendMessageResponse{RunID: runID, ConversationID: conversationID, Status: "queued"}, nil
+	return SendMessageResponse{RunID: runID, ConversationID: conversationID, Status: RunQueuedStatus}, nil
 }
 
 func (s *Service) ListMessages(ctx context.Context, req ListMessagesRequest) (ListMessagesResponse, error) {
@@ -159,39 +179,115 @@ func (s *Service) StreamRunEvents(ctx context.Context, runID string, emit func(s
 		return fmt.Errorf("run id is required")
 	}
 
-	if s.logger != nil {
-		s.logger.Info("chat run stream started", "run_id", runID)
+	userID, err := authenticatedUserID(ctx)
+	if err != nil {
+		return err
 	}
 
-	placeholderText := "Placeholder response from the chat skeleton."
+	registry := s.ensureRegistry()
+	run, ok := registry.GetRun(runID)
+	if !ok {
+		return fmt.Errorf("run not found")
+	}
+	if run.userID != userID {
+		return fmt.Errorf("forbidden")
+	}
+
+	if run.status == RunStoppedStatus {
+		return emit(RunStatusEventName, NewRunStatusEvent(runID, RunStoppedStatus))
+	}
+	if run.status == RunCompletedStatus {
+		return emit(RunStatusEventName, NewRunStatusEvent(runID, RunCompletedStatus))
+	}
+
+	streamCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	registry.AttachCancel(runID, cancel)
+
+	placeholderChunks := []string{"Placeholder ", "response ", "from the chat skeleton."}
+	placeholderText := strings.Join(placeholderChunks, "")
+
+	isStopped := func() bool {
+		return streamCtx.Err() != nil || registry.IsStopped(runID)
+	}
+	stopRun := func() error {
+		registry.MarkStopped(runID)
+		return emit(RunStatusEventName, NewRunStatusEvent(runID, RunStoppedStatus))
+	}
 
 	steps := []struct {
 		event string
 		data  any
 	}{
-		{RunStatusEventName, NewRunStatusEvent(runID, "running")},
-		{MessageDeltaEventName, NewMessageDeltaEvent(runID, placeholderText)},
-		{MessageCompletedName, NewMessageCompletedEvent(runID, TextPart(placeholderText))},
-		{RunStatusEventName, NewRunStatusEvent(runID, "completed")},
+		{RunStatusEventName, NewRunStatusEvent(runID, RunRunningStatus)},
+		{RunStatusEventName, NewRunStatusEvent(runID, RunStreamingStatus)},
 	}
 
 	for _, step := range steps {
-		if err := ctx.Err(); err != nil {
-			return err
+		if isStopped() {
+			return stopRun()
+		}
+		if !registry.AdvanceStatus(runID, step.data.(RunStatusEvent).Status) {
+			return stopRun()
 		}
 		if err := emit(step.event, step.data); err != nil {
 			return err
 		}
+		if isStopped() {
+			return stopRun()
+		}
 	}
-	return nil
+
+	for _, chunk := range placeholderChunks {
+		if isStopped() {
+			return stopRun()
+		}
+		if err := emit(MessageDeltaEventName, NewMessageDeltaEvent(runID, chunk)); err != nil {
+			return err
+		}
+		if isStopped() {
+			return stopRun()
+		}
+	}
+
+	if isStopped() {
+		return stopRun()
+	}
+	if !registry.AdvanceStatus(runID, RunCompletedStatus) {
+		return stopRun()
+	}
+	if err := emit(MessageCompletedName, NewMessageCompletedEvent(runID, TextPart(placeholderText))); err != nil {
+		return err
+	}
+	if isStopped() {
+		return stopRun()
+	}
+
+	return emit(RunStatusEventName, NewRunStatusEvent(runID, RunCompletedStatus))
 }
 
-func (s *Service) StopRun(_ context.Context, runID string) (RunControlResponse, error) {
+func (s *Service) StopRun(ctx context.Context, runID string) (RunControlResponse, error) {
+	userID, err := authenticatedUserID(ctx)
+	if err != nil {
+		return RunControlResponse{}, err
+	}
+
 	runID = strings.TrimSpace(runID)
 	if runID == "" {
 		return RunControlResponse{}, fmt.Errorf("run id is required")
 	}
-	return RunControlResponse{RunID: runID, Status: "stopped"}, nil
+
+	registry := s.ensureRegistry()
+	run, ok := registry.GetRun(runID)
+	if !ok {
+		return RunControlResponse{}, fmt.Errorf("run not found")
+	}
+	if run.userID != userID {
+		return RunControlResponse{}, fmt.Errorf("forbidden")
+	}
+
+	registry.MarkStopped(runID)
+	return RunControlResponse{RunID: runID, Status: RunStoppedStatus}, nil
 }
 
 func (s *Service) ConfirmAction(_ context.Context, actionID string) (ActionControlResponse, error) {
@@ -246,4 +342,135 @@ func pgUUIDString(id pgtype.UUID) string {
 		return ""
 	}
 	return uuid.UUID(id.Bytes).String()
+}
+
+type runRegistry struct {
+	mu                   sync.Mutex
+	runs                 map[string]*runRecord
+	activeByConversation map[string]string
+}
+
+type runRecord struct {
+	runID          string
+	userID         uuid.UUID
+	conversationID string
+	status         string
+	cancel         context.CancelFunc
+}
+
+func newRunRegistry() *runRegistry {
+	return &runRegistry{
+		runs:                 make(map[string]*runRecord),
+		activeByConversation: make(map[string]string),
+	}
+}
+
+func (r *runRegistry) QueueRun(userID uuid.UUID, conversationID, runID string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	if prevRunID := r.activeByConversation[conversationID]; prevRunID != "" {
+		if prev := r.runs[prevRunID]; prev != nil && prev.userID == userID && !prev.isTerminal() {
+			prev.status = RunStoppedStatus
+			if prev.cancel != nil {
+				prev.cancel()
+				prev.cancel = nil
+			}
+		}
+	}
+
+	r.runs[runID] = &runRecord{
+		runID:          runID,
+		userID:         userID,
+		conversationID: conversationID,
+		status:         RunQueuedStatus,
+	}
+	r.activeByConversation[conversationID] = runID
+}
+
+func (r *runRegistry) GetRun(runID string) (runRecord, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	run, ok := r.runs[runID]
+	if !ok {
+		return runRecord{}, false
+	}
+	return *run, true
+}
+
+func (r *runRegistry) AttachCancel(runID string, cancel context.CancelFunc) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	if run := r.runs[runID]; run != nil {
+		run.cancel = cancel
+	}
+}
+
+func (r *runRegistry) IsStopped(runID string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	run := r.runs[runID]
+	return run != nil && run.status == RunStoppedStatus
+}
+
+func (r *runRegistry) SetStatus(runID, status string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	if run := r.runs[runID]; run != nil {
+		run.status = status
+		if run.isTerminal() && r.activeByConversation[run.conversationID] == runID {
+			delete(r.activeByConversation, run.conversationID)
+		}
+	}
+}
+
+func (r *runRegistry) AdvanceStatus(runID, status string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	run := r.runs[runID]
+	if run == nil || run.isTerminal() {
+		return false
+	}
+	run.status = status
+	if run.isTerminal() && r.activeByConversation[run.conversationID] == runID {
+		delete(r.activeByConversation, run.conversationID)
+	}
+	return true
+}
+
+func (r *runRegistry) MarkCompleted(runID string) {
+	r.SetStatus(runID, RunCompletedStatus)
+}
+
+func (r *runRegistry) MarkStopped(runID string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	if run := r.runs[runID]; run != nil {
+		run.status = RunStoppedStatus
+		if run.cancel != nil {
+			run.cancel()
+			run.cancel = nil
+		}
+		if r.activeByConversation[run.conversationID] == runID {
+			delete(r.activeByConversation, run.conversationID)
+		}
+	}
+}
+
+func (r *runRegistry) isTerminal(runID string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	run := r.runs[runID]
+	return run != nil && run.isTerminal()
+}
+
+func (r *runRecord) isTerminal() bool {
+	return r.status == RunCompletedStatus || r.status == RunStoppedStatus
 }
