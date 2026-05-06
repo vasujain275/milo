@@ -16,6 +16,7 @@ import (
 	"github.com/vasujain275/milo/internal/auth"
 	"github.com/vasujain275/milo/internal/discover"
 	"github.com/vasujain275/milo/internal/logging"
+	"github.com/vasujain275/milo/internal/memory"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zaptest/observer"
 )
@@ -53,6 +54,70 @@ type discoverActionRequest struct {
 type fakeDiscoverActionRecorder struct {
 	calls []recordedDiscoverAction
 	err   error
+}
+
+type fakeSessionMemory struct {
+	state       memory.SessionState
+	hasState    bool
+	getErr      error
+	upserts     []memory.SessionStateInput
+	compactions []fakeCompactionCall
+	memoryCtx   []fakeMemoryContextCall
+}
+
+type fakeCompactionCall struct {
+	userID         uuid.UUID
+	conversationID uuid.UUID
+	query          string
+	limit          int
+}
+
+type fakeMemoryContextCall struct {
+	userID uuid.UUID
+	query  string
+	limit  int
+}
+
+func (f *fakeSessionMemory) GetSessionState(_ context.Context, _userID, _conversationID uuid.UUID) (memory.SessionState, error) {
+	if !f.hasState {
+		if f.getErr != nil {
+			return memory.SessionState{}, f.getErr
+		}
+		return memory.SessionState{}, pgx.ErrNoRows
+	}
+	return f.state, nil
+}
+
+func (f *fakeSessionMemory) UpsertSessionState(_ context.Context, _userID, _conversationID uuid.UUID, input memory.SessionStateInput) (memory.SessionState, error) {
+	f.upserts = append(f.upserts, input)
+	f.state = memory.SessionState{
+		CurrentIntent:           input.CurrentIntent,
+		ActiveConstraints:       append([]string(nil), input.ActiveConstraints...),
+		SourceHandoff:           input.SourceHandoff,
+		RecentTitleDecisionIDs:  append([]uuid.UUID(nil), input.RecentTitleDecisionIDs...),
+		PendingConfirmActions:   append([]memory.SessionActionRef(nil), input.PendingConfirmActions...),
+		UnresolvedUserQuestions: append([]string(nil), input.UnresolvedUserQuestions...),
+		CurrentMoodContext:      input.CurrentMoodContext,
+		ToolResultRefs:          append([]memory.SessionRef(nil), input.ToolResultRefs...),
+		CandidatePoolRefs:       append([]memory.SessionRef(nil), input.CandidatePoolRefs...),
+		LastResponseSummary:     input.LastResponseSummary,
+		RawTurnWindow:           append([]memory.SessionTurn(nil), input.RawTurnWindow...),
+		CompactionMetadata:      cloneAnyMap(input.CompactionMetadata),
+		PromptBudgetPct:         input.PromptBudgetPct,
+		LastCompactedAt:         input.LastCompactedAt,
+	}
+	f.hasState = true
+	return f.state, nil
+}
+
+func (f *fakeSessionMemory) CompactSessionStateForConversation(_ context.Context, userID, conversationID uuid.UUID, query string, limit int) (memory.SessionCompactionResult, error) {
+	f.compactions = append(f.compactions, fakeCompactionCall{userID: userID, conversationID: conversationID, query: query, limit: limit})
+	return memory.SessionCompactionResult{UserID: userID, Query: query, Limit: limit, Summary: "compact summary"}, nil
+}
+
+func (f *fakeSessionMemory) GetMemoryContext(_ context.Context, userID uuid.UUID, query string, limit int) (memory.RetrievalResult, error) {
+	f.memoryCtx = append(f.memoryCtx, fakeMemoryContextCall{userID: userID, query: query, limit: limit})
+	return memory.RetrievalResult{}, nil
 }
 
 func (f *fakeDiscoverActionRecorder) RecordAction(_ context.Context, userID uuid.UUID, req discover.ActionRequest) (*discover.ActionResponse, error) {
@@ -499,6 +564,99 @@ func TestStreamRunEventsEmitsTypedEvents(t *testing.T) {
 	}
 	if got := events[5].data.(RunStatusEvent); got.Status != RunCompletedStatus || got.RunID != "run-123" {
 		t.Fatalf("events[5].data = %+v, want completed status", got)
+	}
+}
+
+func TestStreamRunEventsUpdatesCompletedSessionState(t *testing.T) {
+	userID := uuid.New()
+	titleID := uuid.New()
+	runner := &fakeAgentRunner{events: []agent.Event{
+		{Type: "delta", Text: "Hello "},
+		{Type: "tool_result", ToolResult: &agent.ToolResult{TitleRefs: []agent.TitleReference{{TitleID: "legacy-1", UnifiedTitleID: titleID.String(), MediaType: "anime", Title: "Planetes", Year: 2003, QuickReason: "Grounded workplace sci-fi."}}}},
+		{Type: "delta", Text: "world"},
+		{Type: "done"},
+	}}
+	mem := &fakeSessionMemory{hasState: true, state: memory.SessionState{RawTurnWindow: []memory.SessionTurn{
+		{Role: "user", Content: "u1"},
+		{Role: "assistant", Content: "a1"},
+		{Role: "user", Content: "u2"},
+		{Role: "assistant", Content: "a2"},
+		{Role: "user", Content: "u3"},
+		{Role: "assistant", Content: "a3"},
+		{Role: "user", Content: "u4"},
+		{Role: "assistant", Content: "a4"},
+		{Role: "user", Content: "u5"},
+		{Role: "assistant", Content: "a5"},
+	}}}
+	store := &fakeChatStore{primaryErr: pgx.ErrNoRows}
+	svc := &Service{store: store, runner: runner, sessionMemory: mem}
+	ctx := auth.WithUserID(context.Background(), userID)
+	handoff := &SendMessageHandoff{SourceSurface: "title", Prompt: "Open this title in chat", TitleID: "title-42", TitleName: "Planetes", MediaType: "anime", FeedID: "feed-1", SectionID: "section-2", CardID: "card-9", Rationale: "user tapped ask milo", Context: "title detail surface"}
+	resp, err := svc.SendMessage(ctx, SendMessageRequest{Message: "Tell me something", Handoff: handoff})
+	if err != nil {
+		t.Fatalf("SendMessage() error = %v", err)
+	}
+	if err := svc.StreamRunEvents(ctx, resp.RunID, func(string, any) error { return nil }); err != nil {
+		t.Fatalf("StreamRunEvents() error = %v", err)
+	}
+	if got := len(mem.upserts); got != 1 {
+		t.Fatalf("UpsertSessionState calls = %d, want 1", got)
+	}
+	input := mem.upserts[0]
+	if got := len(input.RawTurnWindow); got != 12 {
+		t.Fatalf("raw turn window = %d, want 12", got)
+	}
+	if input.LastResponseSummary == nil || *input.LastResponseSummary != "Hello world" {
+		t.Fatalf("last response summary = %+v, want compact assistant response", input.LastResponseSummary)
+	}
+	if input.SourceHandoff == nil || input.SourceHandoff.Source != "title" || input.SourceHandoff.Target != "title-42" || input.SourceHandoff.Notes != "Open this title in chat" {
+		t.Fatalf("source handoff = %+v, want mapped run handoff", input.SourceHandoff)
+	}
+	if got := len(input.RecentTitleDecisionIDs); got != 1 || input.RecentTitleDecisionIDs[0] != titleID {
+		t.Fatalf("recent title decision ids = %+v, want emitted title ref", input.RecentTitleDecisionIDs)
+	}
+	if got := len(mem.compactions); got != 1 {
+		t.Fatalf("CompactSessionStateForConversation calls = %d, want 1", got)
+	}
+	if got := mem.compactions[0].query; got != "Tell me something" {
+		t.Fatalf("compaction query = %q, want prompt", got)
+	}
+	if got := mem.compactions[0].limit; got != 10 {
+		t.Fatalf("compaction limit = %d, want 10", got)
+	}
+}
+
+func TestStreamRunEventsStoppedRunDoesNotWriteSessionState(t *testing.T) {
+	userID := uuid.New()
+	runner := &fakeAgentRunner{events: []agent.Event{
+		{Type: "delta", Text: "Hello "},
+		{Type: "delta", Text: "world"},
+		{Type: "done"},
+	}}
+	mem := &fakeSessionMemory{}
+	store := &fakeChatStore{primaryErr: pgx.ErrNoRows}
+	svc := &Service{store: store, runner: runner, sessionMemory: mem}
+	ctx := auth.WithUserID(context.Background(), userID)
+	resp, err := svc.SendMessage(ctx, SendMessageRequest{Message: "hello"})
+	if err != nil {
+		t.Fatalf("SendMessage() error = %v", err)
+	}
+
+	err = svc.StreamRunEvents(ctx, resp.RunID, func(name string, data any) error {
+		if name == MessageDeltaEventName {
+			_, stopErr := svc.StopRun(ctx, resp.RunID)
+			return stopErr
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("StreamRunEvents() error = %v", err)
+	}
+	if got := len(mem.upserts); got != 0 {
+		t.Fatalf("UpsertSessionState calls = %d, want 0", got)
+	}
+	if got := len(mem.compactions); got != 0 {
+		t.Fatalf("CompactSessionStateForConversation calls = %d, want 0", got)
 	}
 }
 

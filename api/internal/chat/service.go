@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -319,12 +320,14 @@ func (s *Service) StreamRunEvents(ctx context.Context, runID string, emit func(s
 		if !registry.AdvanceStatus(runID, RunCompletedStatus) {
 			return stopRun()
 		}
-		if err := emit(MessageCompletedName, buildCompletedEvent(placeholderText, nil)); err != nil {
+		completedEvent := buildCompletedEvent(placeholderText, nil)
+		if err := emit(MessageCompletedName, completedEvent); err != nil {
 			return err
 		}
 		if isStopped() {
 			return stopRun()
 		}
+		s.recordCompletedSessionState(ctx, run, placeholderText, completedEvent)
 
 		return emit(RunStatusEventName, NewRunStatusEvent(runID, RunCompletedStatus))
 	}
@@ -392,12 +395,14 @@ func (s *Service) StreamRunEvents(ctx context.Context, runID string, emit func(s
 	if !registry.AdvanceStatus(runID, RunCompletedStatus) {
 		return stopRun()
 	}
-	if err := emit(MessageCompletedName, buildCompletedEvent(responseText.String(), collectedTitleRefs)); err != nil {
+	completedEvent := buildCompletedEvent(responseText.String(), collectedTitleRefs)
+	if err := emit(MessageCompletedName, completedEvent); err != nil {
 		return err
 	}
 	if isStopped() {
 		return stopRun()
 	}
+	s.recordCompletedSessionState(ctx, run, responseText.String(), completedEvent)
 
 	return emit(RunStatusEventName, NewRunStatusEvent(runID, RunCompletedStatus))
 }
@@ -426,6 +431,178 @@ func cloneStringMap(input map[string]string) map[string]string {
 		return nil
 	}
 	out := make(map[string]string, len(input))
+	for key, value := range input {
+		out[key] = value
+	}
+	return out
+}
+
+func (s *Service) recordCompletedSessionState(ctx context.Context, run runRecord, assistantResponse string, completedEvent MessageCompletedEvent) {
+	if s.sessionMemory == nil {
+		return
+	}
+
+	conversationID, err := uuid.Parse(strings.TrimSpace(run.conversationID))
+	if err != nil {
+		return
+	}
+
+	state, err := s.sessionMemory.GetSessionState(ctx, run.userID, conversationID)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		if s.logger != nil {
+			s.logger.Warn("chat session state read failed after completion", "run_id", run.runID, "conversation_id", run.conversationID, "error", err)
+		}
+		return
+	}
+
+	titleDecisionIDs, confirmActions := completedSessionRefs(completedEvent)
+	now := time.Now().UTC()
+	rawTurns := append([]memory.SessionTurn(nil), state.RawTurnWindow...)
+	rawTurns = append(rawTurns,
+		memory.SessionTurn{Role: "user", Content: strings.TrimSpace(run.message), CreatedAt: now},
+		memory.SessionTurn{Role: "assistant", Content: strings.TrimSpace(assistantResponse), CreatedAt: now},
+	)
+	summary := compactAssistantResponseSummary(assistantResponse)
+	input := memory.SessionStateInput{
+		CurrentIntent:           state.CurrentIntent,
+		ActiveConstraints:       append([]string(nil), state.ActiveConstraints...),
+		SourceHandoff:           state.SourceHandoff,
+		RecentTitleDecisionIDs:  append([]uuid.UUID(nil), state.RecentTitleDecisionIDs...),
+		PendingConfirmActions:   append([]memory.SessionActionRef(nil), state.PendingConfirmActions...),
+		UnresolvedUserQuestions: append([]string(nil), state.UnresolvedUserQuestions...),
+		CurrentMoodContext:      state.CurrentMoodContext,
+		ToolResultRefs:          append([]memory.SessionRef(nil), state.ToolResultRefs...),
+		CandidatePoolRefs:       append([]memory.SessionRef(nil), state.CandidatePoolRefs...),
+		LastResponseSummary:     &summary,
+		RawTurnWindow:           capSessionTurns(rawTurns, 12),
+		CompactionMetadata:      cloneAnyMap(state.CompactionMetadata),
+		PromptBudgetPct:         estimateSessionPromptBudgetPct(rawTurns, assistantResponse),
+		LastCompactedAt:         state.LastCompactedAt,
+	}
+	if run.handoff != nil {
+		input.SourceHandoff = sessionHandoffFromSendMessageHandoff(run.handoff)
+	}
+	if len(titleDecisionIDs) > 0 {
+		input.RecentTitleDecisionIDs = append(input.RecentTitleDecisionIDs, titleDecisionIDs...)
+	}
+	if len(confirmActions) > 0 {
+		input.PendingConfirmActions = append(input.PendingConfirmActions, confirmActions...)
+	}
+
+	updatedState, err := s.sessionMemory.UpsertSessionState(ctx, run.userID, conversationID, input)
+	if err != nil {
+		if s.logger != nil {
+			s.logger.Warn("chat session state upsert failed after completion", "run_id", run.runID, "conversation_id", run.conversationID, "error", err)
+		}
+		return
+	}
+
+	if !memory.ShouldCompactSession(updatedState, updatedState.PromptBudgetPct, countSessionTurns(updatedState.RawTurnWindow, "user"), run.handoff != nil || len(titleDecisionIDs) > 0 || len(confirmActions) > 0) {
+		return
+	}
+
+	if _, err := s.sessionMemory.CompactSessionStateForConversation(ctx, run.userID, conversationID, strings.TrimSpace(run.message), 10); err != nil {
+		if s.logger != nil {
+			s.logger.Warn("chat session compaction failed after completion", "run_id", run.runID, "conversation_id", run.conversationID, "error", err)
+		}
+	}
+}
+
+func completedSessionRefs(event MessageCompletedEvent) ([]uuid.UUID, []memory.SessionActionRef) {
+	titleDecisionIDs := make([]uuid.UUID, 0)
+	confirmActions := make([]memory.SessionActionRef, 0)
+	for _, part := range event.Data.Parts {
+		switch part.Type {
+		case MessagePartTitleCardsType:
+			for _, item := range part.Items {
+				if id, err := uuid.Parse(strings.TrimSpace(item.TitleID)); err == nil {
+					titleDecisionIDs = append(titleDecisionIDs, id)
+				}
+			}
+		case MessagePartConfirmActionType:
+			if actionID := strings.TrimSpace(part.ActionID); actionID != "" {
+				confirmActions = append(confirmActions, memory.SessionActionRef{ID: actionID, Kind: strings.TrimSpace(part.Kind), Label: strings.TrimSpace(part.Label)})
+			}
+		}
+	}
+	return titleDecisionIDs, confirmActions
+}
+
+func sessionHandoffFromSendMessageHandoff(handoff *SendMessageHandoff) *memory.SessionHandoff {
+	if handoff == nil {
+		return nil
+	}
+	return &memory.SessionHandoff{
+		Source: strings.TrimSpace(handoff.SourceSurface),
+		Target: firstNonEmpty(strings.TrimSpace(handoff.TitleID), strings.TrimSpace(handoff.SectionID), strings.TrimSpace(handoff.FeedID)),
+		Notes:  firstNonEmpty(strings.TrimSpace(handoff.Prompt), strings.TrimSpace(handoff.Rationale), strings.TrimSpace(handoff.Context)),
+	}
+}
+
+func compactAssistantResponseSummary(text string) string {
+	normalized := strings.Join(strings.Fields(strings.TrimSpace(text)), " ")
+	if normalized == "" {
+		return "assistant response"
+	}
+	if len(normalized) <= 160 {
+		return normalized
+	}
+	return strings.TrimSpace(normalized[:160])
+}
+
+func estimateSessionPromptBudgetPct(rawTurns []memory.SessionTurn, summary string) float32 {
+	turnFactor := float32(len(rawTurns)) / 12
+	if turnFactor > 1 {
+		turnFactor = 1
+	}
+	summaryFactor := float32(len(summary)) / 160
+	if summaryFactor > 1 {
+		summaryFactor = 1
+	}
+	budget := (turnFactor * 0.7) + (summaryFactor * 0.3)
+	if budget < 0 {
+		return 0
+	}
+	if budget > 1 {
+		return 1
+	}
+	return budget
+}
+
+func countSessionTurns(turns []memory.SessionTurn, role string) int {
+	count := 0
+	for _, turn := range turns {
+		if strings.EqualFold(strings.TrimSpace(turn.Role), role) {
+			count++
+		}
+	}
+	return count
+}
+
+func capSessionTurns(turns []memory.SessionTurn, limit int) []memory.SessionTurn {
+	if limit <= 0 {
+		return nil
+	}
+	if len(turns) <= limit {
+		return append([]memory.SessionTurn(nil), turns...)
+	}
+	return append([]memory.SessionTurn(nil), turns[len(turns)-limit:]...)
+}
+
+func firstNonEmpty(values ...string) string {
+	for _, value := range values {
+		if trimmed := strings.TrimSpace(value); trimmed != "" {
+			return trimmed
+		}
+	}
+	return ""
+}
+
+func cloneAnyMap(input map[string]any) map[string]any {
+	if len(input) == 0 {
+		return nil
+	}
+	out := make(map[string]any, len(input))
 	for key, value := range input {
 		out[key] = value
 	}
