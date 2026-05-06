@@ -128,7 +128,8 @@ These are the strongest extensions because they build directly on the current pr
 
    ```bash
    cd infra
-   docker compose up -d --build
+   docker compose pull api
+   docker compose up -d
    ```
 
 4. **Run database migrations**

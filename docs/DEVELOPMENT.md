@@ -207,8 +207,9 @@ The repo has a homelab-ready Docker bundle in `infra/` with the API, PostgreSQL 
 ```bash
 cd infra
 cp .env.example .env
-# Fill secrets in .env, especially GOOGLE_CLIENT_ID, JWT_SECRET, TOKEN_ENCRYPT_KEY, TMDB_API_KEY.
-docker compose up -d --build
+# Fill secrets in .env, especially MILO_VERSION, GOOGLE_CLIENT_ID, JWT_SECRET, TOKEN_ENCRYPT_KEY, TMDB_API_KEY.
+docker compose pull api
+docker compose up -d
 
 # Run embedded database migrations.
 docker compose run --rm api migrate up

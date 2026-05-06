@@ -6,7 +6,7 @@ Docker bundle for homelab hosting the Milo Go API with PostgreSQL + pgvector and
 
 | Service | Image/build | Purpose | Host port |
 |---|---|---|---|
-| `api` | `infra/api/Dockerfile` | Milo Go API | `7007 -> 8080` |
+| `api` | `ghcr.io/vasujain275/milo:<version>` | Milo Go API | `7007 -> 8080` |
 | `postgres` | `pgvector/pgvector:pg16` | Primary database + vector extension | `5432` |
 | `redis` | `redis:7-alpine` | Cache/readiness/supporting runtime | `6379` |
 
@@ -25,6 +25,7 @@ $EDITOR .env
 
 Fill at least:
 
+- `MILO_VERSION` — image tag to deploy, example `v0.1.0`
 - `POSTGRES_PASSWORD`
 - `GOOGLE_CLIENT_ID` — Google **Web Application** OAuth client ID
 - `JWT_SECRET` — `openssl rand -base64 32`
@@ -34,7 +35,8 @@ Fill at least:
 Start stack:
 
 ```bash
-docker compose up -d --build
+docker compose pull api
+docker compose up -d
 ```
 
 Run database migrations with the API image:
@@ -94,8 +96,11 @@ cd infra
 docker compose up -d
 docker compose down
 
-# Rebuild API after code changes
-docker compose up -d --build api
+# Pull a newer released API image
+docker compose pull api
+
+# Restart stack on the selected image tag
+docker compose up -d
 
 # Run migrations
 docker compose run --rm api migrate up
@@ -127,6 +132,8 @@ Backup Redis append-only data by stopping the stack and copying the `redis_data`
 ## Notes
 
 - `infra/docker-compose.yml` is the main homelab stack.
+- The API image comes from GHCR: `ghcr.io/vasujain275/milo`.
+- Change `MILO_VERSION` in `infra/.env` to roll forward or pin a specific release.
 - `infra/pg/` is kept for the older Postgres-only local development flow.
 - The API listens on container port `8080`; compose publishes it on host port `7007` by default.
 - Do not commit `infra/.env`; it contains secrets.

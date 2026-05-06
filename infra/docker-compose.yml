@@ -2,10 +2,7 @@ name: milo
 
 services:
   api:
-    build:
-      context: ..
-      dockerfile: infra/api/Dockerfile
-    image: milo-api:local
+    image: ${MILO_IMAGE:-ghcr.io/vasujain275/milo}:${MILO_VERSION:-latest}
     container_name: milo-api
     restart: unless-stopped
     env_file:
