@@ -561,8 +561,55 @@ A second limitation is that offline validation is snapshot-based. That is intent
 _This figure should communicate the limited remaining validation gaps without overstating them._
 
 ## 10. Performance & Optimization
-<!-- IMAGE PROMPT TODO: White-background 2D vector diagram/illustration with colorful meaningful logos/icons and clear labels. -->
-_Planned content to be developed after exploration and user Q&A._
+
+### Performance Goals
+The primary performance goal for Milo is perceived performance: the app should feel fast, predictable, and responsive even when it is waiting on network-backed data. That means users should always see a clear state for loading, success, empty results, or failure instead of being left with a blank or ambiguous screen.
+
+### Frontend Responsiveness
+The frontend is structured to keep update scope narrow. Scoped Riverpod state limits rebuilds to the parts of the UI that actually depend on changing data, while AsyncValue-driven rendering makes loading and error states explicit at the widget level. Shell routes also help the main app stay stable while individual feature areas change, and short transitions keep navigation changes feeling smooth rather than disruptive.
+
+Cached image loading further improves the impression of responsiveness by avoiding unnecessary visual resets when content is revisited. The result is a UI that can present data, placeholders, and refreshed content in a controlled way without making the user wait for the entire screen to recompose.
+
+### Caching Strategy
+Milo uses feature-level snapshot fallback caches for Discover, Profile, and Library. These caches are not framed as full offline persistence; instead, they preserve useful content when live requests are unavailable and give the user a stale-data hint so the app remains honest about freshness.
+
+This approach improves continuity in the screens users visit most often. When refreshes succeed, the interface can update in place. When refreshes fail, the app can still keep previously visible content on screen instead of blanking the view and forcing the user to start over.
+
+### Network Resilience
+Network failure is treated as a different condition from authentication failure. If the network is unavailable, the app can fall back to cached snapshots and present a separate failure state that explains the connectivity issue. If the user is not authenticated or has not completed the required setup flow, the app routes them through the appropriate onboarding or sign-in path instead.
+
+That distinction keeps the experience readable and prevents one kind of problem from being mistaken for another. It also makes recovery clearer, because the user can tell whether they need to retry a request, restore connectivity, or complete account setup.
+
+### Perceived Performance
+Several UI choices are aimed directly at making the app feel responsive during normal use. Progress indicators and skeleton/loading states show that work is happening, stale-data banners explain when cached content is being shown, and local action feedback makes saves, dismissals, and other title actions feel immediate.
+
+This immediate feedback is especially important in recommendation and library flows, where the user expects a quick response after an interaction. Even when the app must wait for network confirmation in the background, the interface can reflect the user’s intent right away and reconcile the final state once the request completes.
+
+### Limits and Trade-offs
+The implementation deliberately avoids unsupported performance claims. There are no fabricated benchmark numbers here, and the report should not imply FPS targets, server throughput guarantees, or predictive prefetching behavior that is not part of the current build.
+
+The chosen optimization strategy is practical rather than maximal. It prioritizes visible responsiveness, controlled rebuilds, safe caching, and graceful degradation over more aggressive techniques that would add complexity without a clear product benefit for the current scope.
+
+### Summary
+Overall, Milo is optimized to feel steady under ordinary app use. Scoped client state, explicit loading and error handling, cached imagery, feature-level snapshot caches, and clear network-state handling combine to keep the app usable and understandable while avoiding unsupported claims about raw speed.
+
+<!-- IMAGE PROMPT TODO: White background, professional 2D vector illustration of a performance optimization stack for Milo showing scoped Riverpod state, shell routes, AsyncValue rendering, cached images, and short transitions; colorful meaningful logos/icons, clear labels, polished technical style. -->
+_This figure should communicate the frontend techniques that make the app feel responsive without relying on benchmark claims._
+
+<!-- IMAGE PROMPT TODO: White background, professional 2D vector flow diagram of offline fallback behavior for Discover, Profile, and Library, showing live data, snapshot cache, stale-data banner, and retry path; colorful meaningful logos/icons, clear labels, polished 2D style. -->
+_This figure should communicate how cached snapshots preserve continuity when live requests fail._
+
+<!-- IMAGE PROMPT TODO: White background, professional 2D vector UI collage of perceived performance states with skeletons, progress indicators, stale-data banners, and immediate local action feedback after saves or dismissals; colorful meaningful logos/icons, clear labels, professional layout. -->
+_This figure should communicate the user-facing cues that make the app feel fast and reassuring._
+
+<!-- IMAGE PROMPT TODO: White background, professional 2D vector diagram of caching layers by feature, separating Discover, Profile, and Library snapshot caches from live network requests and refresh updates; colorful meaningful logos/icons, clear labels, clean technical layout. -->
+_This figure should communicate that caching is implemented per feature rather than as a single vague app-wide fallback._
+
+<!-- IMAGE PROMPT TODO: White background, professional 2D vector comparison diagram of resilience versus blank screen behavior, showing network failure with cached content on one side and an empty failed screen on the other; colorful meaningful logos/icons, clear labels, polished report style. -->
+_This figure should communicate why the app prefers graceful degradation over a hard failure state._
+
+<!-- IMAGE PROMPT TODO: White background, professional 2D vector request lifecycle diagram showing request start, loading state, success update, classified network failure, classified auth failure, and local UI reconciliation; colorful meaningful logos/icons, clear labels, clean professional style. -->
+_This figure should communicate the lifecycle of a typical request and how the UI responds to each outcome._
 
 ## 11. Output (Screenshots + Flow)
 <!-- IMAGE PROMPT TODO: White-background 2D vector diagram/illustration with colorful meaningful logos/icons and clear labels. -->
