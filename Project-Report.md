@@ -319,8 +319,90 @@ This design makes the app feel intelligent in a grounded way: it responds to wha
 _This figure should communicate the whole intelligence layer as one integrated personalization and support system._
 
 ## 7. Backend & Integration
-<!-- IMAGE PROMPT TODO: White-background 2D vector diagram/illustration with colorful meaningful logos/icons and clear labels. -->
-_Planned content to be developed after exploration and user Q&A._
+
+Milo’s backend is best understood as a hybrid of integration backbone and product logic layer. It is the system that turns multiple upstream identities and catalogs into one coherent app state, and it is also the layer that decides how onboarding, discovery, memory, and chat should behave once those inputs are available. That makes the backend more than a transport tier: it is the canonical authority for identity, provider linkage, entity resolution, and the state transitions that connect the app’s major features.
+
+The implementation is centered on Go with chi for routing, PostgreSQL for durable storage, pgx and sqlc for typed data access, Redis for cache acceleration, goose for migrations, JWT-based session handling, Google identity verification, and encrypted provider tokens for third-party access. External integrations currently include Google, AniList, Trakt, and TMDb, with the chat runtime able to use an OpenAI-backed configuration when enabled. The overall shape is deliberately practical: the backend keeps the app honest about what is canonical, what is linked, what is cached, and what is only a transient runtime concern.
+
+### Backend as the Integration Backbone
+The backend owns the parts of the product that need a single source of truth. That includes authentication and session lifecycle, provider link state, canonicalization of provider IDs into unified titles, watch history import and persistence, onboarding completion state, profile and memory retrieval, Discover feed generation and action recording, and chat orchestration. In other words, the backend is where the app decides who the user is, what services are connected, which titles refer to the same entity across providers, and how those facts should shape the user experience.
+
+This integration role is visible in the route design as well. The API groups together auth, provider connections, titles, watch history, onboarding, metadata, profile, discover, and chat under one authenticated application surface. That arrangement keeps cross-cutting product logic close to the data it depends on, rather than scattering the same rules across multiple isolated services.
+
+<!-- IMAGE PROMPT TODO: White background, professional 2D vector system overview of the Milo backend showing Go API at the center connected to PostgreSQL, Redis, Google identity verification, AniList, Trakt, TMDb, onboarding, memory, Discover, and chat; colorful meaningful logos/icons, clear labels, clean technical layout. -->
+_This figure should communicate the backend as the integration backbone and product logic layer._
+
+### Core Stack and Runtime Services
+Milo’s backend stack is intentionally conservative and typed. Go provides the service runtime; chi handles HTTP routing and middleware; pgx and sqlc keep database access explicit; PostgreSQL holds the durable state; Redis accelerates cacheable reads and short-lived backend work; and goose manages schema evolution in a repeatable way. That combination is well suited to a product that depends on persistent user state, provider-linked records, and a number of API surfaces that need to stay consistent with each other.
+
+The runtime services are organized around clear domains rather than one large monolith. Auth handles Google verification and JWT/session lifecycle. Providers manages OAuth linking and token refresh. Entities resolves provider-specific IDs into unified titles and canonical metadata. Onboarding captures preference and readiness state. Watch history imports and persists provider activity. Discover generates and refreshes feeds, while profile and memory expose the current understanding of the user. Chat sits on top of the same services so that conversations can see the same canonical data that powers the feed.
+
+<!-- IMAGE PROMPT TODO: White background, professional 2D vector module map of the Milo backend showing Go, chi, pgx, sqlc, PostgreSQL, Redis, goose, JWT, and service domains such as auth, providers, entities, onboarding, discover, profile, memory, watch history, and chat; colorful meaningful logos/icons, clear labels. -->
+_This figure should communicate the backend module layout and the role of each runtime service._
+
+### External Integrations
+The external integration surface is intentionally narrow and purposeful. Google is used for identity verification, while AniList, Trakt, and TMDb supply the media ecosystem data that makes Milo useful across anime and western catalogs. The backend mediates those integrations so the client does not need to understand provider-specific authentication quirks, title ID formats, or metadata inconsistencies.
+
+This mediation is especially important for entity resolution. A title may be known through one provider, imported from another, and enriched through TMDb, but the application still needs one unified record. Milo therefore treats provider integrations as inputs to the application model rather than as independent features exposed directly to the mobile client.
+
+For chat, the external model runtime is optional and configuration-driven. When enabled, it works inside the backend’s orchestration layer instead of bypassing it, which keeps the conversation surface subject to the same identity, memory, and action rules as the rest of the app.
+
+<!-- IMAGE PROMPT TODO: White background, professional 2D vector integration diagram showing Google, AniList, Trakt, TMDb, and an optional OpenAI-backed chat runtime feeding into the Milo backend via labeled arrows; colorful meaningful logos/icons, clear labels, polished 2D style. -->
+_This figure should communicate how external services feed the backend without being exposed directly to the client._
+
+### Authentication and Provider Linking
+The authentication flow is intentionally structured as Google login → backend verification → JWT/session issuance → provider OAuth linking → encrypted token storage. That sequence matters because Milo treats backend-authenticated identity as the source of truth. The mobile client may store tokens locally for convenience, but the backend decides whether a session is valid, which providers are linked, and whether the user is ready to enter the main shell.
+
+Provider linking is first-class rather than an afterthought. Once the user is authenticated, the backend can direct the app through AniList or Trakt connection flows, persist encrypted provider tokens, and later refresh those tokens without exposing secrets to the frontend. That design keeps sensitive provider credentials off the device as much as possible and makes the linked-provider state durable across app restarts.
+
+This flow also supports the app’s gating model. Onboarding and provider connection are not merely onboarding screens; they are stateful checkpoints that determine whether the user has enough identity and taste context for the rest of the app to function well.
+
+<!-- IMAGE PROMPT TODO: White background, professional 2D vector flow diagram of Google login, backend verification, JWT/session issuance, provider OAuth link, and encrypted token storage; colorful meaningful logos/icons, clear labels, clean technical layout. -->
+_This figure should communicate the auth and provider-link lifecycle end to end._
+
+### Data Ownership and Persistence Model
+PostgreSQL is the canonical source of truth for durable Milo state. That includes users, sessions, provider tokens, linked-provider metadata, unified titles, watch history, onboarding state, profile data, memory records, Discover action records, and chat messages or pending actions. The database is therefore not just a storage detail; it is the foundation that keeps the product coherent across repeated sessions and multiple connected services.
+
+Redis plays a narrower but still important role. It accelerates provider data reads, feed refresh support, and other short-lived cache paths, but it is not treated as the canonical record. That distinction matters because the backend still depends on PostgreSQL for durable correctness, while Redis is used to reduce latency and avoid repeated expensive provider calls.
+
+The frontend/backend split follows the same ownership model. The backend owns auth truth, provider link state, canonicalization, onboarding, recommendations, memory, chat state, and backend-generated events. The frontend owns rendering, local token storage, navigation, and limited offline fallback caching. That separation keeps the authoritative data on the server while still allowing the mobile app to remain responsive and tolerant of temporary network loss.
+
+<!-- IMAGE PROMPT TODO: White background, professional 2D vector responsibility split diagram showing backend-owned truth, persistence, canonicalization, recommendations, memory, and chat state versus frontend-owned rendering, local token storage, navigation, and offline fallback caching; colorful meaningful logos/icons, clear labels. -->
+_This figure should communicate the ownership boundary between the server and the client._
+
+### Chat Backend Integration
+Chat is the most integration-heavy part of the backend and the subsection where Milo’s product logic becomes most visible. The chat API exposes authenticated routes for message creation and listing, run event streaming over SSE, stop controls for active runs, and confirm/cancel actions for pending product operations. That route shape is important because it lets the client treat chat as a stateful run model rather than as a simple request/response endpoint.
+
+The backend persists messages and pending actions so the conversation can continue across sessions and so the UI can render actionable state instead of ephemeral text alone. Chat runs are streamed through SSE, which gives the frontend incremental updates without requiring a bespoke socket protocol. The backend can emit status changes, partial outputs, and action prompts while keeping a single authenticated HTTP boundary.
+
+More importantly, chat is integrated with the same domain services that power the rest of the app. It can access memory services, profile data, Discover context, and tool-backed helpers through the backend’s internal service layer. That means a conversation can be grounded in the user’s linked providers, current profile state, and known memory records instead of starting from zero on every message.
+
+This is also where the product’s cautious tone matters. The chat backend is real, useful, and structurally substantial, but it should still be described as an evolving orchestration surface rather than an unlimited assistant. Its quality depends on the underlying memory, entity, and recommendation services, and on the configured model runtime when chat generation is enabled. The architecture is solid, but the most advanced conversational behavior remains the area most likely to evolve over time.
+
+<!-- IMAGE PROMPT TODO: White background, professional 2D vector chat pipeline showing authenticated chat routes, message creation/listing, SSE run streaming, stop/confirm/cancel actions, persisted messages, pending actions, and shared memory/profile/discover tool access; colorful meaningful logos/icons, clear labels, polished technical layout. -->
+_This figure should communicate how the chat backend orchestrates runs, streams events, and binds into shared app services._
+
+### Caching and Refresh Strategy
+Milo uses a cache-aware refresh model rather than pretending every request should hit an upstream provider in real time. Redis supports feed refresh and provider-data caching, while provider-specific cache layers and refresh logic reduce unnecessary work against third-party APIs. This is especially relevant for Discover and metadata retrieval, where repeated requests can otherwise become expensive or inconsistent.
+
+The refresh strategy is pragmatic: PostgreSQL holds the durable record, Redis absorbs transient acceleration, and provider clients are wrapped with cache-aware behavior where it is safe to do so. That approach improves responsiveness and resilience without elevating Redis into a second source of truth. It also keeps the backend honest about freshness, which matters when the client may fall back to local cache for limited offline continuity.
+
+<!-- IMAGE PROMPT TODO: White background, professional 2D vector caching and refresh architecture showing PostgreSQL as canonical storage, Redis as acceleration, provider caches, refresh jobs, and feed rebuild paths; colorful meaningful logos/icons, clear labels, clean 2D technical style. -->
+_This figure should communicate how durable state, cache acceleration, and provider refresh work together._
+
+### Strengths and Trade-offs
+The strongest backend quality is the separation of concerns. Milo’s server is not a thin proxy, and the mobile client is not pretending to own durable truth. Instead, the backend centralizes the rules that actually need to be shared: authentication, provider linking, canonical entity resolution, onboarding state, recommendation generation, memory retrieval, and chat orchestration. That makes the system easier to reason about and gives the product a stable core.
+
+A second strength is that provider linking is treated as a core product capability. Encrypted provider tokens, provider-aware entity resolution, and watch history import/persistence all make the app feel grounded in real user data rather than synthetic placeholders.
+
+A third strength is the reuse of shared services across features. The same normalization and memory layers inform both Discover and chat, which helps the product feel coherent instead of fragmented into disconnected features.
+
+The trade-offs are real as well. This backend is necessarily more complex than a simple mobile API because it owns identity, persistence, caching, provider orchestration, and chat event streaming at the same time. Chat in particular is the most ambitious and integration-heavy surface, so it deserves careful validation and should be understood as a system that can still mature.
+
+There are also explicit limits to the caching model. Redis is an accelerator, not a canonical store, and the mobile app’s offline fallback is not a full synchronization engine. That is a sensible trade-off for the current scope, but it means the report should describe the offline story as limited continuity rather than complete local parity.
+
+<!-- IMAGE PROMPT TODO: White background, professional 2D vector comparison board summarizing backend strengths and trade-offs, including separation of concerns, encrypted provider tokens, shared services, backend complexity, chat maturity caution, and Redis-not-canonical note; colorful meaningful logos/icons, clear labels. -->
+_This figure should communicate the backend’s strengths alongside the practical limits that remain._
 
 ## 8. Data Visualization & Insights
 <!-- IMAGE PROMPT TODO: White-background 2D vector diagram/illustration with colorful meaningful logos/icons and clear labels. -->
