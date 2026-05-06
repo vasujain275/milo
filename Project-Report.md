@@ -405,8 +405,76 @@ There are also explicit limits to the caching model. Redis is an accelerator, no
 _This figure should communicate the backend’s strengths alongside the practical limits that remain._
 
 ## 8. Data Visualization & Insights
-<!-- IMAGE PROMPT TODO: White-background 2D vector diagram/illustration with colorful meaningful logos/icons and clear labels. -->
-_Planned content to be developed after exploration and user Q&A._
+
+### Purpose of Insights
+Milo’s insight surfaces are designed to make personalization visible, not to pretend the app has a full analytics suite. The report-worthy value here is that the product exposes meaningful, user-facing summaries of taste and recommendation reasoning in the same places where people make decisions: the Profile screen and the Discover surface. That keeps the experience grounded in the app’s core purpose, which is helping users understand what they like and why a title is being surfaced to them.
+
+The implementation is intentionally balanced. The Profile screen provides a compact but expressive summary of taste composition through the Taste Mix visualization, while Discover provides explanation surfaces that help users read a recommendation as a guided suggestion rather than a black box. Together, these two areas create a practical insight layer that supports trust, exploration, and follow-through.
+
+<!-- IMAGE PROMPT TODO: White background, professional 2D vector illustration of the Milo insights story with a Profile Taste Mix card on one side and Discover explanation cards on the other, connected by arrows showing “taste summary” and “recommendation reasoning”; colorful meaningful logos/icons, clear labels, clean report layout. -->
+_This figure should communicate that Milo’s insights are split between profile-level taste visibility and discover-level recommendation explanation._
+
+### Profile Taste Mix
+The strongest built visualization is the Taste Mix on the Profile screen. It presents a proportional colored bar with category labels, percentages, item counts, and tooltips tied to taste-memory categories. This makes the user’s taste profile readable at a glance while still allowing the screen to carry enough detail for a meaningful summary. Rather than showing a decorative chart, the component communicates which categories currently dominate the user’s stored taste signals.
+
+This is valuable because it turns an otherwise hidden personalization model into something the user can inspect. If one category has most of the signal, the bar and percentage labels make that dominance visible. If several categories are represented, the distribution shows a more balanced taste profile. The design is simple, but it is still a real visualization because it encodes relative share, category identity, and signal magnitude in one compact UI element.
+
+<!-- IMAGE PROMPT TODO: White background, professional 2D vector illustration of the Profile Taste Mix bar with multiple colored segments, percentage labels, category names, counts, and tooltip callouts for taste-memory categories; colorful meaningful logos/icons, clear labels, polished 2D style. -->
+_This figure should communicate how the Taste Mix summarizes a user’s current taste composition at a glance._
+
+<!-- IMAGE PROMPT TODO: White background, professional 2D vector taste-memory breakdown card showing category chips, counts, and a proportional bar with clear labels and hover tooltips; colorful meaningful logos/icons, clean professional layout. -->
+_This figure should communicate the supporting detail behind the Taste Mix summary card._
+
+### What Data Powers It
+The Taste Mix is powered by taste-memory categories and the total signal count available in the user profile. The key point is that it uses populated categories rather than inventing values for empty states. That keeps the visualization defensible: only categories with real data contribute to the displayed mix, and the total is based on the current signal set instead of a fabricated score.
+
+This makes the component easy to explain in a report. The bar is not an abstract “preference score”; it is a proportional representation of how the current taste-memory categories are distributed. The labels and tooltips provide the supporting metadata, while the percentages make the relative composition legible for the user.
+
+<!-- IMAGE PROMPT TODO: White background, professional 2D vector data flow diagram from taste-memory categories and total signal count into the Profile Taste Mix visualization; colorful meaningful logos/icons, clear labels, and a clean technical style. -->
+_This figure should communicate the data inputs that feed the profile visualization._
+
+### How It Is Computed
+The Taste Mix computation is intentionally straightforward and transparent. The app reads the populated taste-memory categories, totals their signal counts, and calculates each category’s share as a percentage of the full signal set. In other words, the visualization is based on category share over total signal count, not on hidden weighting, predictive scoring, or advanced modeling claims.
+
+That simplicity is a strength because it keeps the result explainable. If the user’s profile contains more signals in one category, that category occupies a larger portion of the bar. If the distribution changes over time, the visualization can reflect that shift without needing any opaque transformation. The report can therefore describe the feature as meaningful computation, but not as analytics beyond what the implementation actually performs.
+
+### Discover Recommendation Explanations
+Discover adds the second major insight layer through explanation surfaces attached to recommendations. Instead of showing only a card grid, the app can present structured context such as rationale, matchedSignals, sectionNarration, and contextual handoff prompts. These fields help the interface explain why a title appears and how the user can continue interacting with it.
+
+This is a strong product choice because the feed becomes easier to trust. A rationale can summarize the match in plain language, matchedSignals can point to the specific signals that informed the suggestion, sectionNarration can frame a group of recommendations as a coherent section, and handoff prompts can move the user toward a title action or follow-up conversation. The result is not a predictive dashboard; it is an explanation layer that makes recommendation decisions legible inside the app.
+
+Recommendation context models already exist in the data models and UI surfaces, so this is not just a conceptual note in the report. The implementation supports a structured handoff between the backend’s recommendation context and the client’s visible explanation components, which keeps the user-facing story consistent across Discover and related screens.
+
+<!-- IMAGE PROMPT TODO: White background, professional 2D vector diagram of a recommendation rationale card showing rationale text, matchedSignals chips, sectionNarration header, and contextual handoff prompt button; colorful meaningful logos/icons, clear labels, polished 2D style. -->
+_This figure should communicate how Discover explains a recommendation using structured context fields._
+
+<!-- IMAGE PROMPT TODO: White background, professional 2D vector illustration of the Discover explanation surface inside a card-based feed, with a recommendation card, rationale callout, matched signal badges, and a handoff prompt leading to title detail; colorful meaningful logos/icons, clear labels. -->
+_This figure should communicate the user-facing explanation layer that sits directly in Discover._
+
+### User Value
+These two insight surfaces serve different but complementary purposes. Profile Taste Mix helps users understand themselves: it summarizes the current composition of their taste memory and gives them a quick, visual sense of where their preferences are concentrated. Discover explanations help users understand the system: they show why a title is being recommended and which signals made it relevant.
+
+That combination is important because it supports both confidence and action. Users can verify that the app’s idea of their taste makes sense, then immediately see how that taste influences recommendations. This reduces the feeling that Milo is merely pushing content and instead frames it as a guided companion with visible reasoning.
+
+A practical side effect is that these surfaces can help users refine their own inputs. If the Taste Mix does not reflect what they expected, they have a clear signal that their profile or linked data may need attention. If a Discover explanation highlights unexpected matched signals, the user can better understand how the app is interpreting their history.
+
+<!-- IMAGE PROMPT TODO: White background, professional 2D vector before/after storytelling illustration showing a user inspecting the Taste Mix, then seeing a Discover recommendation explanation and taking action toward a title detail page; colorful meaningful logos/icons, clear labels, clean report composition. -->
+_This figure should communicate how insight turns into a concrete user action flow._
+
+<!-- IMAGE PROMPT TODO: White background, professional 2D vector concept board showing “insight to action” with Taste Mix, recommendation rationale, title detail, and action buttons connected in sequence; colorful meaningful logos/icons, clear labels, professional 2D style. -->
+_This figure should communicate how the insight layer supports movement from understanding to decision-making._
+
+### Limitations
+The current implementation should be described honestly as a focused insight layer, not a data-science dashboard. It does not claim advanced analytics, ML experimentation, predictive modeling, or autonomous insight generation. The Taste Mix is a clear and useful proportional summary, but it is still a summary of available categories and counts rather than a deeper behavioral model.
+
+The Discover explanation surfaces are similarly bounded. They can explain recommendation context in a structured way, but they do not guarantee a complete causal explanation for every ranking decision. Some nuance still depends on backend data availability and the quality of the signals that were captured in the first place.
+
+These limits are acceptable because the feature is aligned with the app’s real goals. Milo needs to make recommendation logic understandable and useful, not to overpromise a machine-learning analytics platform that it does not actually implement.
+
+### Summary
+Section 8 shows that Milo’s data visualization and insight layer is small in scope but high in product relevance. The Profile Taste Mix turns taste-memory categories into a readable proportional visualization, and Discover uses explanation surfaces to make recommendation context visible at the moment of choice. Both are grounded in existing implementation details and both contribute directly to the app’s core purpose.
+
+In short, the insight layer is meaningful because it helps users see their taste, understand recommendation context, and move forward with confidence. That makes it a real custom contribution to the product rather than a decorative chart or an overstated analytics feature.
 
 ## 9. Testing & Validation
 <!-- IMAGE PROMPT TODO: White-background 2D vector diagram/illustration with colorful meaningful logos/icons and clear labels. -->
