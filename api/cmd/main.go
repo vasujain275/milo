@@ -360,10 +360,19 @@ func main() {
 	if err != nil {
 		logger.Fatal("Failed to build agent tool registry", "error", err)
 	}
-	chatService := chat.NewServiceWithRegistry(env.GetString("GOAI_MODEL", "gemini-2.5-flash"), chatAPIKey, toolRegistry, discoverService)
+	chatModel := env.GetString("GOAI_MODEL", "gemini-2.5-flash")
+	var chatRunner agent.Runner
+	if chatAPIKey != "" {
+		chatRuntime := agent.NewRuntime(chatModel, chatAPIKey)
+		chatRuntime.SetRegistry(toolRegistry)
+		chatRuntime.SetLogger(logger)
+		chatRunner = chatRuntime
+	}
+	chatService := chat.NewService(chatModel, chatAPIKey, discoverService)
 	chatService.SetStore(queries)
 	chatService.SetLogger(logger)
 	chatService.SetSessionMemory(memoryService)
+	chatService.SetAgentRunner(chatRunner)
 	chatHandler := chat.NewHandler(chatService, logger)
 
 	// Start metadata refresher in background

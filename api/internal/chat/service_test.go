@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/vasujain275/milo/internal/adapters/postgres"
+	"github.com/vasujain275/milo/internal/agent"
 	"github.com/vasujain275/milo/internal/auth"
 	"github.com/vasujain275/milo/internal/logging"
 	"go.uber.org/zap"
@@ -24,6 +25,22 @@ type fakeChatStore struct {
 	createConversationArgs []postgres.CreateConversationParams
 	createMessageArgs      []postgres.CreateMessageParams
 	listMessagesArgs       []postgres.ListMessagesParams
+}
+
+type fakeAgentRunner struct {
+	req    agent.Request
+	events []agent.Event
+	err    error
+}
+
+func (f *fakeAgentRunner) Stream(_ context.Context, req agent.Request, emit func(agent.Event) error) error {
+	f.req = req
+	for _, event := range f.events {
+		if err := emit(event); err != nil {
+			return err
+		}
+	}
+	return f.err
 }
 
 func (f *fakeChatStore) GetPrimaryConversationByUser(_ context.Context, _ pgtype.UUID) (postgres.Conversation, error) {
@@ -201,8 +218,14 @@ func TestMessageCompletedEventSupportsTextAndTitleCardsParts(t *testing.T) {
 
 func TestStreamRunEventsEmitsTypedEvents(t *testing.T) {
 	userID := uuid.New()
-	svc := &Service{}
-	svc.ensureRegistry().QueueRun(userID, "conv-1", "run-123")
+	runner := &fakeAgentRunner{events: []agent.Event{
+		{Type: "delta", Text: "Hello "},
+		{Type: "tool_result", ToolResult: &agent.ToolResult{TitleRefs: []agent.TitleReference{{TitleID: "legacy-1", UnifiedTitleID: "title-1", MediaType: "anime", Title: "Planetes", Year: 2003, QuickReason: "Grounded workplace sci-fi.", ProviderIDs: map[string]string{"anilist": "329"}}, {TitleID: "title-1", UnifiedTitleID: "title-1", MediaType: "anime", Title: "Planetes (duplicate)"}}}},
+		{Type: "delta", Text: "world"},
+		{Type: "done"},
+	}}
+	svc := &Service{runner: runner}
+	svc.ensureRegistry().QueueRun(userID, "conv-1", "run-123", "Tell me something")
 	ctx := auth.WithUserID(context.Background(), userID)
 	var events []struct {
 		name string
@@ -219,8 +242,11 @@ func TestStreamRunEventsEmitsTypedEvents(t *testing.T) {
 	if err != nil {
 		t.Fatalf("StreamRunEvents() error = %v", err)
 	}
-	if got := len(events); got != 7 {
-		t.Fatalf("len(events) = %d, want 7", got)
+	if got := len(events); got != 6 {
+		t.Fatalf("len(events) = %d, want 6", got)
+	}
+	if runner.req.Message != "Tell me something" {
+		t.Fatalf("runner request message = %q, want queued prompt", runner.req.Message)
 	}
 
 	if events[0].name != RunStatusEventName {
@@ -237,7 +263,7 @@ func TestStreamRunEventsEmitsTypedEvents(t *testing.T) {
 		t.Fatalf("events[1].data = %+v, want streaming status", got)
 	}
 
-	for i := 2; i <= 4; i++ {
+	for i := 2; i <= 3; i++ {
 		if events[i].name != MessageDeltaEventName {
 			t.Fatalf("events[%d].name = %q, want %q", i, events[i].name, MessageDeltaEventName)
 		}
@@ -246,19 +272,32 @@ func TestStreamRunEventsEmitsTypedEvents(t *testing.T) {
 		}
 	}
 
-	if events[5].name != MessageCompletedName {
+	if events[4].name != MessageCompletedName {
 		t.Fatalf("events[5].name = %q, want %q", events[5].name, MessageCompletedName)
 	}
-	completed := events[5].data.(MessageCompletedEvent)
-	if completed.RunID != "run-123" || len(completed.Data.Parts) != 1 || completed.Data.Parts[0].Type != "text" {
-		t.Fatalf("events[5].data = %+v, want completed text part", completed)
+	completed := events[4].data.(MessageCompletedEvent)
+	if completed.RunID != "run-123" || len(completed.Data.Parts) != 2 || completed.Data.Parts[0].Type != "text" {
+		t.Fatalf("events[4].data = %+v, want completed text + title cards", completed)
+	}
+	if completed.Data.Parts[0].Text != "Hello world" {
+		t.Fatalf("completed text = %q, want concatenated deltas", completed.Data.Parts[0].Text)
+	}
+	if got := completed.Data.Parts[1]; got.Type != MessagePartTitleCardsType || len(got.Items) != 1 {
+		t.Fatalf("completed title cards part = %+v, want one deduped card", got)
+	}
+	card := completed.Data.Parts[1].Items[0]
+	if card.TitleID != "title-1" || card.MediaType != "anime" || card.Title != "Planetes" || card.Year != 2003 || card.QuickReason != "Grounded workplace sci-fi." {
+		t.Fatalf("completed card = %+v, want mapped unified title ref", card)
+	}
+	if card.ProviderIDs["anilist"] != "329" {
+		t.Fatalf("completed card provider_ids = %+v, want anilist mapping", card.ProviderIDs)
 	}
 
-	if events[6].name != RunStatusEventName {
-		t.Fatalf("events[6].name = %q, want %q", events[6].name, RunStatusEventName)
+	if events[5].name != RunStatusEventName {
+		t.Fatalf("events[5].name = %q, want %q", events[5].name, RunStatusEventName)
 	}
-	if got := events[6].data.(RunStatusEvent); got.Status != RunCompletedStatus || got.RunID != "run-123" {
-		t.Fatalf("events[6].data = %+v, want completed status", got)
+	if got := events[5].data.(RunStatusEvent); got.Status != RunCompletedStatus || got.RunID != "run-123" {
+		t.Fatalf("events[5].data = %+v, want completed status", got)
 	}
 }
 
@@ -388,7 +427,7 @@ func TestRunAndActionControlsReturnTypedStatuses(t *testing.T) {
 	userID := uuid.New()
 	ctx := auth.WithUserID(context.Background(), userID)
 	runID := uuid.NewString()
-	svc.ensureRegistry().QueueRun(userID, "conv-1", runID)
+	svc.ensureRegistry().QueueRun(userID, "conv-1", runID, "hello")
 
 	runResp, err := svc.StopRun(ctx, runID)
 	if err != nil {
@@ -420,7 +459,7 @@ func TestStopRunIsIdempotent(t *testing.T) {
 	userID := uuid.New()
 	ctx := auth.WithUserID(context.Background(), userID)
 	runID := uuid.NewString()
-	svc.ensureRegistry().QueueRun(userID, "conv-1", runID)
+	svc.ensureRegistry().QueueRun(userID, "conv-1", runID, "hello")
 
 	for i := 0; i < 2; i++ {
 		resp, err := svc.StopRun(ctx, runID)
@@ -443,7 +482,7 @@ func TestStreamRunEventsRejectsEmptyRunID(t *testing.T) {
 func TestStreamRunEventsStopsOnEmitterError(t *testing.T) {
 	userID := uuid.New()
 	svc := &Service{}
-	svc.ensureRegistry().QueueRun(userID, "conv-1", "run-123")
+	svc.ensureRegistry().QueueRun(userID, "conv-1", "run-123", "hello")
 	ctx := auth.WithUserID(context.Background(), userID)
 	wantErr := errors.New("boom")
 	count := 0

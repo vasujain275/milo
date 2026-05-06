@@ -2,6 +2,7 @@ package chat
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -11,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/vasujain275/milo/internal/adapters/postgres"
+	"github.com/vasujain275/milo/internal/agent"
 	"github.com/vasujain275/milo/internal/auth"
 	"github.com/vasujain275/milo/internal/discover"
 	"github.com/vasujain275/milo/internal/logging"
@@ -38,6 +40,7 @@ type Store interface {
 type Service struct {
 	store         Store
 	sessionMemory SessionMemory
+	runner        agent.Runner
 	logger        *logging.Logger
 
 	registryMu sync.Mutex
@@ -62,6 +65,10 @@ func (s *Service) SetStore(store Store) {
 
 func (s *Service) SetSessionMemory(sessionMemory SessionMemory) {
 	s.sessionMemory = sessionMemory
+}
+
+func (s *Service) SetAgentRunner(runner agent.Runner) {
+	s.runner = runner
 }
 
 func (s *Service) SetLogger(logger *logging.Logger) {
@@ -107,7 +114,7 @@ func (s *Service) SendMessage(ctx context.Context, req SendMessageRequest) (Send
 	runID := uuid.NewString()
 	conversationID := pgUUIDString(conversation.ID)
 	registry := s.ensureRegistry()
-	registry.QueueRun(userID, conversationID, runID)
+	registry.QueueRun(userID, conversationID, runID, message)
 
 	if s.logger != nil {
 		s.logger.Info("chat message accepted", "run_id", runID, "conversation_id", conversationID, "message_length", len(message))
@@ -214,49 +221,155 @@ func (s *Service) StreamRunEvents(ctx context.Context, runID string, emit func(s
 		registry.MarkStopped(runID)
 		return emit(RunStatusEventName, NewRunStatusEvent(runID, RunStoppedStatus))
 	}
-
-	steps := []struct {
-		event string
-		data  any
-	}{
-		{RunStatusEventName, NewRunStatusEvent(runID, RunRunningStatus)},
-		{RunStatusEventName, NewRunStatusEvent(runID, RunStreamingStatus)},
-	}
-
-	for _, step := range steps {
-		if isStopped() {
+	emitStatus := func(status string) error {
+		if !registry.AdvanceStatus(runID, status) {
 			return stopRun()
 		}
-		if !registry.AdvanceStatus(runID, step.data.(RunStatusEvent).Status) {
-			return stopRun()
-		}
-		if err := emit(step.event, step.data); err != nil {
+		if err := emit(RunStatusEventName, NewRunStatusEvent(runID, status)); err != nil {
 			return err
 		}
 		if isStopped() {
 			return stopRun()
 		}
+		return nil
+	}
+	collectTitleCards := func(refs []agent.TitleReference) []TitleCardItem {
+		if len(refs) == 0 {
+			return nil
+		}
+		items := make([]TitleCardItem, 0, len(refs))
+		seen := make(map[string]struct{}, len(refs))
+		for _, ref := range refs {
+			item := titleCardItemFromAgentReference(ref)
+			if item.TitleID == "" {
+				continue
+			}
+			if _, ok := seen[item.TitleID]; ok {
+				continue
+			}
+			seen[item.TitleID] = struct{}{}
+			items = append(items, item)
+		}
+		return items
+	}
+	buildCompletedEvent := func(text string, refs []agent.TitleReference) MessageCompletedEvent {
+		parts := []MessagePart{TextPart(text)}
+		if items := collectTitleCards(refs); len(items) > 0 {
+			parts = append(parts, TitleCardsPart(items...))
+		}
+		return NewMessageCompletedEvent(runID, parts...)
 	}
 
-	for _, chunk := range placeholderChunks {
+	if s.runner == nil {
+		steps := []struct {
+			event string
+			data  any
+		}{
+			{RunStatusEventName, NewRunStatusEvent(runID, RunRunningStatus)},
+			{RunStatusEventName, NewRunStatusEvent(runID, RunStreamingStatus)},
+		}
+
+		for _, step := range steps {
+			if isStopped() {
+				return stopRun()
+			}
+			if !registry.AdvanceStatus(runID, step.data.(RunStatusEvent).Status) {
+				return stopRun()
+			}
+			if err := emit(step.event, step.data); err != nil {
+				return err
+			}
+			if isStopped() {
+				return stopRun()
+			}
+		}
+
+		for _, chunk := range placeholderChunks {
+			if isStopped() {
+				return stopRun()
+			}
+			if err := emit(MessageDeltaEventName, NewMessageDeltaEvent(runID, chunk)); err != nil {
+				return err
+			}
+			if isStopped() {
+				return stopRun()
+			}
+		}
+
 		if isStopped() {
 			return stopRun()
 		}
-		if err := emit(MessageDeltaEventName, NewMessageDeltaEvent(runID, chunk)); err != nil {
+		if !registry.AdvanceStatus(runID, RunCompletedStatus) {
+			return stopRun()
+		}
+		if err := emit(MessageCompletedName, buildCompletedEvent(placeholderText, nil)); err != nil {
 			return err
 		}
 		if isStopped() {
 			return stopRun()
 		}
+
+		return emit(RunStatusEventName, NewRunStatusEvent(runID, RunCompletedStatus))
 	}
 
+	if err := emitStatus(RunRunningStatus); err != nil {
+		return err
+	}
+	if err := emitStatus(RunStreamingStatus); err != nil {
+		return err
+	}
+
+	prompt := strings.TrimSpace(run.message)
+	if prompt == "" {
+		return fmt.Errorf("run message is required")
+	}
+
+	agentContext := ""
+	if s.sessionMemory != nil {
+		if contextResult, err := s.sessionMemory.GetMemoryContext(streamCtx, userID, prompt, 10); err == nil {
+			if raw, err := json.Marshal(contextResult); err == nil && string(raw) != "{}" {
+				agentContext = string(raw)
+			}
+		}
+	}
+
+	var responseText strings.Builder
+	var collectedTitleRefs []agent.TitleReference
+	emitAgentEvent := func(event agent.Event) error {
+		if isStopped() {
+			return context.Canceled
+		}
+		switch event.Type {
+		case "delta":
+			if event.Text == "" {
+				return nil
+			}
+			responseText.WriteString(event.Text)
+			return emit(MessageDeltaEventName, NewMessageDeltaEvent(runID, event.Text))
+		case "tool_result":
+			if event.ToolResult != nil && len(event.ToolResult.TitleRefs) > 0 {
+				collectedTitleRefs = append(collectedTitleRefs, event.ToolResult.TitleRefs...)
+			}
+			return nil
+		default:
+			return nil
+		}
+	}
+
+	err = s.runner.Stream(streamCtx, agent.Request{Message: prompt, Context: agentContext}, emitAgentEvent)
+	if err != nil {
+		if isStopped() || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			return stopRun()
+		}
+		return err
+	}
 	if isStopped() {
 		return stopRun()
 	}
 	if !registry.AdvanceStatus(runID, RunCompletedStatus) {
 		return stopRun()
 	}
-	if err := emit(MessageCompletedName, NewMessageCompletedEvent(runID, TextPart(placeholderText))); err != nil {
+	if err := emit(MessageCompletedName, buildCompletedEvent(responseText.String(), collectedTitleRefs)); err != nil {
 		return err
 	}
 	if isStopped() {
@@ -264,6 +377,36 @@ func (s *Service) StreamRunEvents(ctx context.Context, runID string, emit func(s
 	}
 
 	return emit(RunStatusEventName, NewRunStatusEvent(runID, RunCompletedStatus))
+}
+
+func titleCardItemFromAgentReference(ref agent.TitleReference) TitleCardItem {
+	titleID := strings.TrimSpace(ref.UnifiedTitleID)
+	if titleID == "" {
+		titleID = strings.TrimSpace(ref.TitleID)
+	}
+	item := TitleCardItem{
+		TitleID:     titleID,
+		MediaType:   strings.TrimSpace(ref.MediaType),
+		Title:       strings.TrimSpace(ref.Title),
+		Year:        ref.Year,
+		PosterURL:   strings.TrimSpace(ref.PosterURL),
+		QuickReason: strings.TrimSpace(ref.QuickReason),
+	}
+	if len(ref.ProviderIDs) > 0 {
+		item.ProviderIDs = cloneStringMap(ref.ProviderIDs)
+	}
+	return item
+}
+
+func cloneStringMap(input map[string]string) map[string]string {
+	if len(input) == 0 {
+		return nil
+	}
+	out := make(map[string]string, len(input))
+	for key, value := range input {
+		out[key] = value
+	}
+	return out
 }
 
 func (s *Service) StopRun(ctx context.Context, runID string) (RunControlResponse, error) {
@@ -354,6 +497,7 @@ type runRecord struct {
 	runID          string
 	userID         uuid.UUID
 	conversationID string
+	message        string
 	status         string
 	cancel         context.CancelFunc
 }
@@ -365,7 +509,7 @@ func newRunRegistry() *runRegistry {
 	}
 }
 
-func (r *runRegistry) QueueRun(userID uuid.UUID, conversationID, runID string) {
+func (r *runRegistry) QueueRun(userID uuid.UUID, conversationID, runID, message string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
@@ -383,6 +527,7 @@ func (r *runRegistry) QueueRun(userID uuid.UUID, conversationID, runID string) {
 		runID:          runID,
 		userID:         userID,
 		conversationID: conversationID,
+		message:        message,
 		status:         RunQueuedStatus,
 	}
 	r.activeByConversation[conversationID] = runID
