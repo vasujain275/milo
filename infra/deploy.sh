@@ -8,6 +8,16 @@ TOKEN_FILE="$SCRIPT_DIR/GHCR_TOKEN"
 DEFAULT_IMAGE="ghcr.io/vasujain275/milo"
 GHCR_USERNAME="${GHCR_USERNAME:-vasujain275}"
 
+usage() {
+  echo "Usage: $0 [image-tag]" >&2
+  echo "If image-tag is omitted, deploys latest regardless of MILO_VERSION in .env." >&2
+}
+
+if [[ $# -gt 1 ]]; then
+  usage
+  exit 1
+fi
+
 if ! command -v docker >/dev/null 2>&1; then
   echo "docker not found" >&2
   exit 1
@@ -38,8 +48,15 @@ source "$ENV_FILE"
 set +a
 
 MILO_IMAGE="${MILO_IMAGE:-$DEFAULT_IMAGE}"
-MILO_VERSION="${MILO_VERSION:-latest}"
+if [[ $# -eq 1 ]]; then
+  MILO_VERSION="$1"
+else
+  MILO_VERSION="latest"
+fi
+export MILO_IMAGE MILO_VERSION
 IMAGE_REF="${MILO_IMAGE}:${MILO_VERSION}"
+
+echo "Deploying $IMAGE_REF"
 
 ensure_ghcr_auth() {
   echo "Checking GHCR access for $IMAGE_REF"
