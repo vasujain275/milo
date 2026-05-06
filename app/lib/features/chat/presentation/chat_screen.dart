@@ -51,75 +51,121 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         bottom: false,
         child: Column(
           children: [
-            Expanded(
-              child: Chat(
-                messages: state.messages.reversed
-                    .map((msg) => _convertMessage(msg))
-                    .expand((list) => list)
-                    .toList(),
-                user: _currentUser,
-                onSendPressed: (_) {}, // Handled by custom composer
-                theme: const DefaultChatTheme(
-                  backgroundColor: MiloColors.surface,
-                  primaryColor: MiloColors.primary,
-                  secondaryColor: MiloColors.surface,
-                ),
-                customMessageBuilder: (message, {required int messageWidth}) {
-                  if (message.metadata?['type'] == 'recommendation') {
-                    return RecommendationCard(
-                      content: message.metadata!['content'],
-                    );
-                  }
-                  if (message.metadata?['type'] == 'memory') {
-                    return MemoryProposalCard(
-                      content: message.metadata!['content'],
-                    );
-                  }
-                  if (message.metadata?['type'] == 'graph') {
-                    return GraphSnippet(snippet: message.metadata!['snippet']);
-                  }
-                  if (message.metadata?['type'] == 'title_cards') {
-                    return TitleCardsList(
-                      content: message.metadata!['content'],
-                    );
-                  }
-                  if (message.metadata?['type'] == 'confirm_action') {
-                    return ConfirmActionCard(
-                      content: message.metadata!['content'],
-                    );
-                  }
-                  return const SizedBox.shrink();
-                },
-                customBottomWidget: AnimatedPadding(
-                  duration: const Duration(milliseconds: 180),
-                  padding: EdgeInsets.only(
-                    bottom: MediaQuery.viewInsetsOf(context).bottom > 0
-                        ? MediaQuery.viewInsetsOf(context).bottom
-                        : (MediaQuery.paddingOf(context).bottom == 0
-                              ? 84.0
-                              : MediaQuery.paddingOf(context).bottom + 72.0),
+            if (state.isLoading)
+              const Expanded(child: Center(child: CircularProgressIndicator()))
+            else if (state.messages.isEmpty && state.error == null)
+              Expanded(
+                child: Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.chat_bubble_outline_rounded,
+                        size: 48,
+                        color: MiloColors.onSurfaceVariant.withValues(
+                          alpha: 0.5,
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      Text(
+                        'Start a conversation',
+                        style: TextStyle(
+                          fontFamily: 'Inter',
+                          color: MiloColors.onSurfaceVariant.withValues(
+                            alpha: 0.8,
+                          ),
+                          fontSize: 16,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        'Ask Milo for recommendations or chat about movies.',
+                        style: TextStyle(
+                          fontFamily: 'Inter',
+                          color: MiloColors.onSurfaceVariant.withValues(
+                            alpha: 0.6,
+                          ),
+                          fontSize: 14,
+                        ),
+                        textAlign: TextAlign.center,
+                      ),
+                    ],
                   ),
-                  child: ChatComposer(
-                    controller: _composerController,
-                    isSending: state.isSending,
-                    onSend: (text) async {
-                      final currentText = text;
-                      _composerController.clear();
-                      await ref
-                          .read(chatControllerProvider.notifier)
-                          .sendMessage(currentText);
+                ),
+              )
+            else
+              Expanded(
+                child: Chat(
+                  messages: state.messages.reversed
+                      .map((msg) => _convertMessage(msg))
+                      .expand((list) => list)
+                      .toList(),
+                  user: _currentUser,
+                  onSendPressed: (_) {}, // Handled by custom composer
+                  theme: const DefaultChatTheme(
+                    backgroundColor: MiloColors.surface,
+                    primaryColor: MiloColors.primary,
+                    secondaryColor: MiloColors.surface,
+                  ),
+                  customMessageBuilder: (message, {required int messageWidth}) {
+                    if (message.metadata?['type'] == 'recommendation') {
+                      return RecommendationCard(
+                        content: message.metadata!['content'],
+                      );
+                    }
+                    if (message.metadata?['type'] == 'memory') {
+                      return MemoryProposalCard(
+                        content: message.metadata!['content'],
+                      );
+                    }
+                    if (message.metadata?['type'] == 'graph') {
+                      return GraphSnippet(
+                        snippet: message.metadata!['snippet'],
+                      );
+                    }
+                    if (message.metadata?['type'] == 'title_cards') {
+                      return TitleCardsList(
+                        content: message.metadata!['content'],
+                      );
+                    }
+                    if (message.metadata?['type'] == 'confirm_action') {
+                      return ConfirmActionCard(
+                        content: message.metadata!['content'],
+                      );
+                    }
+                    return const SizedBox.shrink();
+                  },
+                  customBottomWidget: AnimatedPadding(
+                    duration: const Duration(milliseconds: 180),
+                    padding: EdgeInsets.only(
+                      bottom: MediaQuery.viewInsetsOf(context).bottom > 0
+                          ? MediaQuery.viewInsetsOf(context).bottom
+                          : (MediaQuery.paddingOf(context).bottom == 0
+                                ? 84.0
+                                : MediaQuery.paddingOf(context).bottom + 72.0),
+                    ),
+                    child: ChatComposer(
+                      controller: _composerController,
+                      isSending: state.isSending,
+                      onSend: (text) async {
+                        final currentText = text;
+                        _composerController.clear();
+                        await ref
+                            .read(chatControllerProvider.notifier)
+                            .sendMessage(currentText);
 
-                      if (ref.read(chatControllerProvider).error != null &&
-                          mounted) {
-                        if (_composerController.text.isEmpty) {
-                          _composerController.text = currentText;
+                        if (ref.read(chatControllerProvider).error != null &&
+                            mounted) {
+                          if (_composerController.text.isEmpty) {
+                            _composerController.text = currentText;
+                          }
                         }
-                      }
-                    },
+                      },
+                    ),
                   ),
                 ),
               ),
-            ),
             if (state.error != null)
               Padding(
                 padding: const EdgeInsets.symmetric(
@@ -150,6 +196,21 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                           ),
                         ),
                       ),
+                      if (state.messages.isEmpty)
+                        IconButton(
+                          icon: const Icon(
+                            Icons.refresh,
+                            color: MiloColors.error,
+                            size: 20,
+                          ),
+                          onPressed: () {
+                            ref
+                                .read(chatControllerProvider.notifier)
+                                .loadConversation();
+                          },
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints(),
+                        ),
                     ],
                   ),
                 ),

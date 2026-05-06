@@ -980,6 +980,12 @@ class _ChatComposerState extends ConsumerState<ChatComposer> {
                     focusNode: _focusNode,
                     minLines: 1,
                     maxLines: 5,
+                    textInputAction: TextInputAction.send,
+                    onSubmitted: (text) {
+                      if (!widget.isSending && text.trim().isNotEmpty) {
+                        widget.onSend(text);
+                      }
+                    },
                     style: const TextStyle(
                       fontFamily: 'Inter',
                       color: MiloColors.onSurface,
@@ -1004,46 +1010,69 @@ class _ChatComposerState extends ConsumerState<ChatComposer> {
                 const SizedBox(width: 8),
                 Padding(
                   padding: const EdgeInsets.only(bottom: 2),
-                  child: GestureDetector(
-                    onTap: () {
-                      if (widget.isSending) return;
-                      if (widget.controller.text.trim().isNotEmpty) {
-                        widget.onSend(widget.controller.text);
-                      }
-                    },
-                    child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 200),
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: (_isFocused && !widget.isSending)
-                            ? MiloColors.onSurface.withValues(alpha: 0.08)
-                            : Colors.transparent,
-                        shape: BoxShape.circle,
-                      ),
-                      child: widget.isSending
-                          ? GestureDetector(
+                  child: widget.isSending
+                      ? Semantics(
+                          label: 'Stop generating',
+                          button: true,
+                          child: Tooltip(
+                            message: 'Stop generating',
+                            child: GestureDetector(
                               onTap: () {
                                 ref
                                     .read(chatControllerProvider.notifier)
                                     .stopSending();
                               },
-                              child: const Icon(
-                                Icons.stop_circle_outlined,
-                                size: 24,
-                                color: MiloColors.onSurface,
+                              child: AnimatedContainer(
+                                duration: const Duration(milliseconds: 200),
+                                padding: const EdgeInsets.all(12),
+                                decoration: const BoxDecoration(
+                                  color: Colors.transparent,
+                                  shape: BoxShape.circle,
+                                ),
+                                child: const Icon(
+                                  Icons.stop_circle_outlined,
+                                  size: 24,
+                                  color: MiloColors.onSurface,
+                                ),
                               ),
-                            )
-                          : Icon(
-                              Icons.arrow_upward_rounded,
-                              size: 20,
-                              color: _isFocused
-                                  ? MiloColors.onSurface
-                                  : MiloColors.onSurfaceVariant.withValues(
-                                      alpha: 0.5,
-                                    ),
                             ),
-                    ),
-                  ),
+                          ),
+                        )
+                      : Semantics(
+                          label: 'Send message',
+                          button: true,
+                          child: Tooltip(
+                            message: 'Send message',
+                            child: GestureDetector(
+                              onTap: () {
+                                if (widget.controller.text.trim().isNotEmpty) {
+                                  widget.onSend(widget.controller.text);
+                                }
+                              },
+                              child: AnimatedContainer(
+                                duration: const Duration(milliseconds: 200),
+                                padding: const EdgeInsets.all(12),
+                                decoration: BoxDecoration(
+                                  color: _isFocused
+                                      ? MiloColors.onSurface.withValues(
+                                          alpha: 0.08,
+                                        )
+                                      : Colors.transparent,
+                                  shape: BoxShape.circle,
+                                ),
+                                child: Icon(
+                                  Icons.arrow_upward_rounded,
+                                  size: 20,
+                                  color: _isFocused
+                                      ? MiloColors.onSurface
+                                      : MiloColors.onSurfaceVariant.withValues(
+                                          alpha: 0.5,
+                                        ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
                 ),
               ],
             ),
