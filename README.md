@@ -187,7 +187,19 @@ flutter run --dart-define=GOOGLE_WEB_CLIENT_ID=your-web-client-id.apps.googleuse
 - Push a change to `VERSION` on `main`.
 - GitHub Actions builds and pushes multi-arch images to `ghcr.io/vasujain275/milo`.
 - Published tags: `ghcr.io/vasujain275/milo:<version>` and `ghcr.io/vasujain275/milo:latest`.
-- The workflow also creates or updates the matching git tag and GitHub Release.
+- GitHub Actions also builds a signed Android release APK with `GOOGLE_WEB_CLIENT_ID` and `API_BASE_URL` from repo secrets.
+- The workflow creates or updates the matching git tag and GitHub Release, then attaches the APK.
+
+Required repo secrets:
+
+- `GOOGLE_WEB_CLIENT_ID`
+- `API_BASE_URL`
+- `ANDROID_KEYSTORE_BASE64`
+- `ANDROID_KEYSTORE_PASSWORD`
+- `ANDROID_KEY_ALIAS`
+- `ANDROID_KEY_PASSWORD`
+
+See `docs/ANDROID_RELEASE.md` for keystore generation and Google Cloud Console setup.
 
 ### Android emulator / device host notes
 
