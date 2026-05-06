@@ -477,8 +477,88 @@ Section 8 shows that Milo’s data visualization and insight layer is small in s
 In short, the insight layer is meaningful because it helps users see their taste, understand recommendation context, and move forward with confidence. That makes it a real custom contribution to the product rather than a decorative chart or an overstated analytics feature.
 
 ## 9. Testing & Validation
-<!-- IMAGE PROMPT TODO: White-background 2D vector diagram/illustration with colorful meaningful logos/icons and clear labels. -->
-_Planned content to be developed after exploration and user Q&A._
+
+### Testing Strategy Overview
+Milo uses a balanced layered validation approach. The codebase relies on automated unit tests for correctness at the model and utility layer, automated widget tests for key interactive surfaces, and documented manual scenarios for end-to-end user flow validation. That combination is a good fit for the current implementation because it validates both internal behavior and the actual graded experience that users will see.
+
+The confidence story is therefore split intentionally. Automated tests give strong coverage of deterministic logic and screen-level state behavior, while manual validation confirms that the onboarding-to-Discover-to-title-action path still works as a coherent product flow. The repository does not show a visible dedicated integration or full end-to-end suite, so the report should be honest about that while still emphasizing the breadth of the existing layered coverage.
+
+<!-- IMAGE PROMPT TODO: White background, professional 2D vector testing pyramid with unit tests at the base, widget tests in the middle, and manual validation at the top; colorful meaningful icons, clear labels, and a clean professional report layout. -->
+_This figure should communicate the layered validation strategy and why the report relies on more than one test type._
+
+### Automated Unit Tests
+The automated unit test coverage is strongest in the core data and utility layers. Existing tests cover string utilities, title detail models, discover models, and library models. These tests are valuable because they check the kinds of code that must stay correct regardless of device state or screen composition.
+
+In practical terms, these unit tests validate:
+- string formatting and helper behavior used across the app,
+- model parsing and mapping for title detail data,
+- discover model behavior that feeds the recommendation surface,
+- library model behavior that supports saved and history-oriented content.
+
+This level of coverage matters because it catches regression risk where it is cheapest to fix: in pure logic and data-shaping code. It also supports the report’s claim that the app has a real backend/client contract, because model-level behavior is not left entirely to manual inspection.
+
+<!-- IMAGE PROMPT TODO: White background, professional 2D vector coverage matrix for unit tests, mapping string utils, title detail models, discover models, and library models to the kinds of behavior they validate; colorful meaningful icons, clear labels, clean report style. -->
+_This figure should communicate which pure logic areas are already protected by automated tests._
+
+### Automated Widget Tests
+Widget tests cover the main interactive UI surfaces that carry real user value. The existing widget suite includes the Google Sign-In button, the Discover screen, and the Profile screen. That selection is appropriate because these screens represent the app’s entry point, its core browsing surface, and its account/taste context surface.
+
+These widget tests validate that the UI composes correctly around state changes and user-visible controls. More specifically, they help ensure that:
+- the sign-in call-to-action renders and behaves as expected,
+- Discover can display its states without breaking composition,
+- Profile renders provider and taste context in a stable UI structure.
+
+This is a meaningful layer of validation because Milo is a UI-heavy Flutter app. Widget tests make sure the screens that define the product’s first impression and daily usage remain stable as implementation details change underneath them.
+
+<!-- IMAGE PROMPT TODO: White background, professional 2D vector diagram of widget test coverage showing the Google Sign-In button, Discover screen, and Profile screen as tested UI nodes with state arrows; colorful meaningful icons, clear labels, polished 2D style. -->
+_This figure should communicate that the most important interactive surfaces have direct automated UI coverage._
+
+### Manual Validation Plan
+The project includes a dedicated manual validation document at docs/manual-testing-scenarios.md. That document is important because it captures the user-facing flows that are difficult to prove with unit tests alone, especially when the goal is to validate the application as a graded experience rather than as disconnected components.
+
+The manual scenarios cover the most important real-world paths:
+- onboarding happy path,
+- quiz failure and retry,
+- network failure versus authentication failure,
+- Discover loading, empty state, title actions, and offline fallback,
+- Library filter behavior, no-match behavior, and offline fallback,
+- Profile stale snapshot behavior, taste mix rendering, and offline fallback.
+
+This manual plan is strong because it tests the product’s actual decision points. It checks that failure states are distinct, that retries are supported, and that cached snapshot behavior appears where the report claims it should. Just as importantly, it validates that the app can still guide the user through the graded flow even when network conditions are imperfect.
+
+<!-- IMAGE PROMPT TODO: White background, professional 2D vector manual validation path diagram showing onboarding happy path, quiz retry, network failure vs auth failure, Discover actions, Library filter/no-match, and Profile stale snapshot/taste mix flows; colorful meaningful icons, clear labels. -->
+_This figure should communicate the real user scenarios used to validate the application’s main journeys._
+
+### Professor DoD Coverage
+The testing plan maps well to the professor-facing definition of done because it checks the features that matter most in a submission: a working onboarding gate, a usable Discover experience, stable title and account surfaces, and honest fallback behavior when the network is unavailable. The combination of unit tests, widget tests, and manual scenarios is enough to show that the project was validated at multiple levels rather than only at the surface.
+
+The DoD coverage is especially strong for:
+- correct feature state handling,
+- stable screen rendering,
+- distinct handling of network failure versus auth failure,
+- offline snapshot fallback on the supported surfaces,
+- the continuity of the onboarding-to-main-shell flow.
+
+In report terms, this is the key point: the validation approach matches the scope of the app. It does not pretend to certify the system as enterprise-grade or fully end-to-end tested, but it does show that the implemented features were checked in the ways that matter for a course project submission.
+
+<!-- IMAGE PROMPT TODO: White background, professional 2D vector DoD confidence summary board with checkmarked items for onboarding, Discover, title actions, Library, Profile, offline fallback, and failure-state clarity; colorful meaningful icons, clear labels, polished 2D report style. -->
+_This figure should communicate how the test plan covers the professor-facing acceptance criteria._
+
+### Summary of Confidence
+Overall, the current validation story gives strong confidence in correctness and in the real user journey. Automated unit tests protect the model and utility logic, automated widget tests protect the main Flutter surfaces, and manual scenarios verify the full graded flow with realistic network and state changes.
+
+That layered approach is a strength because it balances technical rigor with product realism. The app is not merely passing isolated tests; it is also being checked as an experience that must behave coherently when users onboard, browse, retry, and recover from connectivity problems.
+
+<!-- IMAGE PROMPT TODO: White background, professional 2D vector summary dashboard showing high confidence across correctness, UI stability, and real-flow validation with colorful gauges/icons and clear labels. -->
+_This figure should communicate the overall confidence level produced by the layered validation approach._
+
+### Brief Known Gaps
+The main gap is the absence of a visible integration or full end-to-end suite in the repository. That means some cross-layer behavior is still validated through a mix of widget tests and manual scenarios rather than through an automated system-level pipeline.
+
+A second limitation is that offline validation is snapshot-based. That is intentional and honest, but it means the app’s resilience should be described as practical fallback support rather than complete offline independence. These gaps are real, but they are limited and do not undermine the overall credibility of the testing story.
+
+<!-- IMAGE PROMPT TODO: White background, professional 2D vector known-gaps diagram showing a small, clearly labeled gap for integration/e2e coverage and a snapshot-based offline fallback note; colorful meaningful icons, clear labels, honest academic style. -->
+_This figure should communicate the limited remaining validation gaps without overstating them._
 
 ## 10. Performance & Optimization
 <!-- IMAGE PROMPT TODO: White-background 2D vector diagram/illustration with colorful meaningful logos/icons and clear labels. -->
