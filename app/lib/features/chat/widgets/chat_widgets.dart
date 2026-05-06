@@ -637,7 +637,7 @@ class GraphSnippet extends StatelessWidget {
   );
 }
 
-class ChatComposer extends StatefulWidget {
+class ChatComposer extends ConsumerStatefulWidget {
   const ChatComposer({
     super.key,
     required this.controller,
@@ -649,10 +649,10 @@ class ChatComposer extends StatefulWidget {
   final bool isSending;
 
   @override
-  State<ChatComposer> createState() => _ChatComposerState();
+  ConsumerState<ChatComposer> createState() => _ChatComposerState();
 }
 
-class _ChatComposerState extends State<ChatComposer> {
+class _ChatComposerState extends ConsumerState<ChatComposer> {
   final FocusNode _focusNode = FocusNode();
   bool _isFocused = false;
 
@@ -764,11 +764,15 @@ class _ChatComposerState extends State<ChatComposer> {
                         shape: BoxShape.circle,
                       ),
                       child: widget.isSending
-                          ? const SizedBox(
-                              width: 20,
-                              height: 20,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
+                          ? GestureDetector(
+                              onTap: () {
+                                ref
+                                    .read(chatControllerProvider.notifier)
+                                    .stopSending();
+                              },
+                              child: const Icon(
+                                Icons.stop_circle_outlined,
+                                size: 24,
                                 color: MiloColors.onSurface,
                               ),
                             )

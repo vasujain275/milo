@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_chat_types/flutter_chat_types.dart' as types;
+import 'package:flutter_chat_ui/flutter_chat_ui.dart';
 import '../../../app/theme/colors.dart';
 import '../controller/chat_controller.dart';
 import '../models/chat_models.dart';
@@ -14,6 +16,10 @@ class ChatScreen extends ConsumerStatefulWidget {
 class _ChatScreenState extends ConsumerState<ChatScreen> {
   final _composerController = TextEditingController();
   int? _consumedDraftNonce;
+
+  late final types.User _currentUser = const types.User(id: 'user');
+  late final types.User _assistantUser = const types.User(id: 'assistant');
+
   @override
   void dispose() {
     _composerController.dispose();
@@ -41,12 +47,62 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         child: Column(
           children: [
             Expanded(
-              child: ListView.separated(
-                padding: const EdgeInsets.fromLTRB(20, 24, 20, 100),
-                itemCount: state.messages.length,
-                separatorBuilder: (_, _) => const SizedBox(height: 32),
-                itemBuilder: (context, index) =>
-                    _MessageView(message: state.messages[index]),
+              child: Chat(
+                messages: state.messages.reversed
+                    .map((msg) => _convertMessage(msg))
+                    .expand((list) => list)
+                    .toList(),
+                user: _currentUser,
+                onSendPressed: (_) {}, // Handled by custom composer
+                theme: const DefaultChatTheme(
+                  backgroundColor: MiloColors.surface,
+                  primaryColor: MiloColors.primary,
+                  secondaryColor: MiloColors.surface,
+                ),
+                customMessageBuilder: (message, {required int messageWidth}) {
+                  if (message.metadata?['type'] == 'recommendation') {
+                    return RecommendationCard(
+                      content: message.metadata!['content'],
+                    );
+                  }
+                  if (message.metadata?['type'] == 'memory') {
+                    return MemoryProposalCard(
+                      content: message.metadata!['content'],
+                    );
+                  }
+                  if (message.metadata?['type'] == 'graph') {
+                    return GraphSnippet(snippet: message.metadata!['snippet']);
+                  }
+                  return const SizedBox.shrink();
+                },
+                customBottomWidget: AnimatedPadding(
+                  duration: const Duration(milliseconds: 180),
+                  padding: EdgeInsets.only(
+                    bottom: MediaQuery.viewInsetsOf(context).bottom > 0
+                        ? MediaQuery.viewInsetsOf(context).bottom
+                        : (MediaQuery.paddingOf(context).bottom == 0
+                              ? 84.0
+                              : MediaQuery.paddingOf(context).bottom + 72.0),
+                  ),
+                  child: ChatComposer(
+                    controller: _composerController,
+                    isSending: state.isSending,
+                    onSend: (text) async {
+                      final currentText = text;
+                      _composerController.clear();
+                      await ref
+                          .read(chatControllerProvider.notifier)
+                          .sendMessage(currentText);
+
+                      if (ref.read(chatControllerProvider).error != null &&
+                          mounted) {
+                        if (_composerController.text.isEmpty) {
+                          _composerController.text = currentText;
+                        }
+                      }
+                    },
+                  ),
+                ),
               ),
             ),
             if (state.error != null)
@@ -83,67 +139,44 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                   ),
                 ),
               ),
-            AnimatedPadding(
-              duration: const Duration(milliseconds: 180),
-              padding: EdgeInsets.only(
-                bottom: MediaQuery.viewInsetsOf(context).bottom > 0
-                    ? MediaQuery.viewInsetsOf(context).bottom
-                    : (MediaQuery.paddingOf(context).bottom == 0
-                          ? 84.0
-                          : MediaQuery.paddingOf(context).bottom + 72.0),
-              ),
-              child: ChatComposer(
-                controller: _composerController,
-                isSending: state.isSending,
-                onSend: (text) async {
-                  final currentText = text;
-                  _composerController.clear();
-                  await ref
-                      .read(chatControllerProvider.notifier)
-                      .sendMessage(currentText);
-
-                  // Restore draft if the request failed
-                  if (ref.read(chatControllerProvider).error != null &&
-                      mounted) {
-                    if (_composerController.text.isEmpty) {
-                      _composerController.text = currentText;
-                    }
-                  }
-                },
-              ),
-            ),
           ],
         ),
       ),
     );
   }
-}
 
-class _MessageView extends StatelessWidget {
-  const _MessageView({required this.message});
-  final ChatMessage message;
-  @override
-  Widget build(BuildContext context) {
-    final isUser = message.role == ChatMessageRole.user;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: message.contents.map((content) {
-        if (content is ChatTextContent) {
-          return isUser
-              ? ChatUserBubble(text: content.text)
-              : ChatBubblelessAssistantText(text: content.text);
-        }
-        if (content is ChatRecommendationContent) {
-          return RecommendationCard(content: content);
-        }
-        if (content is ChatMemoryProposalContent) {
-          return MemoryProposalCard(content: content);
-        }
-        if (content is ChatGraphSnippetContent) {
-          return GraphSnippet(snippet: content.snippet);
-        }
-        return const SizedBox.shrink();
-      }).toList(),
-    );
+  List<types.Message> _convertMessage(ChatMessage message) {
+    final author = message.role == ChatMessageRole.user
+        ? _currentUser
+        : _assistantUser;
+
+    return message.contents.map((content) {
+      if (content is ChatTextContent) {
+        return types.TextMessage(
+          id: '${message.id}_${content.hashCode}',
+          author: author,
+          text: content.text,
+          createdAt: message.createdAt.millisecondsSinceEpoch,
+        );
+      }
+      return types.CustomMessage(
+        id: '${message.id}_${content.hashCode}',
+        author: author,
+        createdAt: message.createdAt.millisecondsSinceEpoch,
+        metadata: {
+          'type': _getContentType(content),
+          if (content is ChatRecommendationContent) 'content': content,
+          if (content is ChatMemoryProposalContent) 'content': content,
+          if (content is ChatGraphSnippetContent) 'snippet': content.snippet,
+        },
+      );
+    }).toList();
+  }
+
+  String _getContentType(dynamic content) {
+    if (content is ChatRecommendationContent) return 'recommendation';
+    if (content is ChatMemoryProposalContent) return 'memory';
+    if (content is ChatGraphSnippetContent) return 'graph';
+    return 'unknown';
   }
 }

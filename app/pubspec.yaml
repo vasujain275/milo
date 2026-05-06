@@ -11,6 +11,10 @@ dependencies:
   flutter:
     sdk: flutter
 
+  # Chat UI
+  flutter_chat_ui: 1.6.15
+  flutter_chat_types: 3.6.2
+
   # State Management
   flutter_riverpod: ^2.5.0
   riverpod_annotation: ^2.3.0

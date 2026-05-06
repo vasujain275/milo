@@ -340,4 +340,11 @@ class ChatController extends StateNotifier<ChatState> {
     _flushTimer?.cancel();
     super.dispose();
   }
+
+  void stopSending() {
+    _flushTimer?.cancel();
+    _flushTimer = null;
+    _activeAssistantId = null;
+    state = state.copyWith(isSending: false);
+  }
 }
