@@ -15,11 +15,12 @@ final chatRepositoryProvider = Provider<ChatRepository>(
 final chatComposerDraftProvider = StateProvider<AskMiloDraft?>((ref) => null);
 
 class AskMiloDraft {
-  const AskMiloDraft({required this.text, required this.nonce});
+  const AskMiloDraft({required this.text, required this.nonce, this.handoff});
 
   final String text;
   // Forces Riverpod listeners to treat repeated same-text drafts as new events.
   final int nonce;
+  final ChatHandoffContext? handoff;
 }
 
 final chatControllerProvider = StateNotifierProvider<ChatController, ChatState>(
@@ -68,6 +69,13 @@ class ChatController extends StateNotifier<ChatState> {
   String? _activeRunId;
   String? _assistantMessageId;
   String? _conversationId;
+  ChatHandoffContext? _pendingHandoff;
+
+  void setPendingHandoff(ChatHandoffContext? handoff) {
+    if (handoff != null) {
+      _pendingHandoff = handoff;
+    }
+  }
 
   Future<void> loadConversation() async {
     state = state.copyWith(isLoading: true, error: null);
@@ -108,10 +116,14 @@ class ChatController extends StateNotifier<ChatState> {
     _assistantMessageId = null;
     _activeRunId = null;
 
+    final handoffToSend = _pendingHandoff;
+    _pendingHandoff = null;
+
     try {
       final response = await _repository.sendMessage(
         trimmed,
         conversationId: _conversationId,
+        handoff: handoffToSend,
       );
       _conversationId = response.conversationId ?? _conversationId;
 
@@ -176,6 +188,9 @@ class ChatController extends StateNotifier<ChatState> {
       _flushAssistantDelta();
     } catch (e) {
       _flushAssistantDelta();
+      if (handoffToSend != null) {
+        _pendingHandoff = handoffToSend;
+      }
       if (mounted) {
         state = state.copyWith(error: e.toString());
       }

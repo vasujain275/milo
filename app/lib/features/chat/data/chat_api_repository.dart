@@ -9,6 +9,7 @@ abstract class ChatRepository {
   Future<ChatSendMessageResponse> sendMessage(
     String text, {
     String? conversationId,
+    ChatHandoffContext? handoff,
   });
   Future<void> streamRunEvents(
     String runId, {
@@ -49,10 +50,14 @@ class ChatApiRepository implements ChatRepository {
   Future<ChatSendMessageResponse> sendMessage(
     String text, {
     String? conversationId,
+    ChatHandoffContext? handoff,
   }) async {
     final body = <String, dynamic>{'message': text};
     if (conversationId != null && conversationId.isNotEmpty) {
       body['conversation_id'] = conversationId;
+    }
+    if (handoff != null) {
+      body['handoff'] = handoff.toJson();
     }
 
     final response = await _client.dio.post('/chat/messages', data: body);

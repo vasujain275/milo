@@ -7,6 +7,7 @@ import '../../chat/controller/chat_controller.dart';
 import '../controller/library_controller.dart';
 import '../data/library_models.dart';
 import '../../titles/presentation/title_popup_dialog.dart';
+import '../../chat/models/chat_models.dart';
 
 class LibraryScreen extends ConsumerWidget {
   const LibraryScreen({super.key});
@@ -117,6 +118,15 @@ class LibraryScreen extends ConsumerWidget {
         ref.read(chatComposerDraftProvider.notifier).state = AskMiloDraft(
           text: prompt,
           nonce: DateTime.now().microsecondsSinceEpoch,
+          handoff: ChatHandoffContext(
+            sourceSurface: 'library',
+            titleId: item.id,
+            titleName: item.titleName,
+            mediaType: item.domain == LibraryContentDomain.anime
+                ? 'ANIME'
+                : 'MOVIE',
+            prompt: prompt,
+          ),
         );
         // Close the sheet first so the chat route becomes the visible target.
         Navigator.of(context).pop();

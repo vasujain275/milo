@@ -10,6 +10,7 @@ import '../../titles/data/title_detail_models.dart';
 import '../../titles/presentation/title_motion.dart';
 import 'widgets/discover_section_rail.dart';
 import '../../titles/presentation/title_popup_dialog.dart';
+import '../../chat/models/chat_models.dart';
 
 class DiscoverScreen extends ConsumerWidget {
   const DiscoverScreen({super.key});
@@ -184,6 +185,16 @@ class DiscoverScreen extends ConsumerWidget {
         ref.read(chatComposerDraftProvider.notifier).state = AskMiloDraft(
           text: prompt,
           nonce: DateTime.now().microsecondsSinceEpoch,
+          handoff: ChatHandoffContext(
+            sourceSurface: 'discover',
+            titleId: card.unifiedTitleId,
+            titleName: card.canonicalName,
+            mediaType: card.titleType,
+            feedId: feedId,
+            sectionId: sectionId,
+            rationale: card.shortRationale,
+            prompt: prompt,
+          ),
         );
         Navigator.of(context).pop();
         context.go('/home/chat');

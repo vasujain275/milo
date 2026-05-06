@@ -1,6 +1,7 @@
 import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../../app/theme/colors.dart';
 import '../../discover/controller/discover_controller.dart';
@@ -10,6 +11,8 @@ import '../data/title_detail_providers.dart';
 import 'title_motion.dart';
 import 'title_popup_dialog.dart';
 import '../../../core/utils/string_utils.dart';
+import '../../chat/controller/chat_controller.dart';
+import '../../chat/models/chat_models.dart';
 
 class TitleDetailScreen extends ConsumerStatefulWidget {
   const TitleDetailScreen({
@@ -589,7 +592,26 @@ class _RelatedTitlesRail extends ConsumerWidget {
                     supportedActions: const [],
                     feedId: feedId,
                     sectionId: sectionId,
-                    onAskMilo: onAskMilo,
+                    onAskMilo: () {
+                      final prompt =
+                          'Milo, what do you think about ${related.title}?';
+                      ref
+                          .read(chatComposerDraftProvider.notifier)
+                          .state = AskMiloDraft(
+                        text: prompt,
+                        nonce: DateTime.now().microsecondsSinceEpoch,
+                        handoff: ChatHandoffContext(
+                          sourceSurface: 'title',
+                          titleId: related.titleId,
+                          titleName: related.title,
+                          mediaType: related.titleType,
+                          context: 'Related title from title detail surface',
+                          prompt: prompt,
+                        ),
+                      );
+                      Navigator.of(context).popUntil((route) => route.isFirst);
+                      context.go('/home/chat');
+                    },
                   );
                 },
               );

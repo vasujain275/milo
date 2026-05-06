@@ -23,6 +23,47 @@ class ChatTextContent extends ChatMessageContent {
   final String text;
 }
 
+class ChatHandoffContext {
+  const ChatHandoffContext({
+    required this.sourceSurface,
+    this.prompt,
+    this.titleId,
+    this.titleName,
+    this.mediaType,
+    this.feedId,
+    this.sectionId,
+    this.cardId,
+    this.rationale,
+    this.context,
+  });
+
+  final String sourceSurface;
+  final String? prompt;
+  final String? titleId;
+  final String? titleName;
+  final String? mediaType;
+  final String? feedId;
+  final String? sectionId;
+  final String? cardId;
+  final String? rationale;
+  final String? context;
+
+  Map<String, dynamic> toJson() {
+    return {
+      'source_surface': sourceSurface,
+      if (prompt != null) 'prompt': prompt,
+      if (titleId != null) 'title_id': titleId,
+      if (titleName != null) 'title_name': titleName,
+      if (mediaType != null) 'media_type': mediaType,
+      if (feedId != null) 'feed_id': feedId,
+      if (sectionId != null) 'section_id': sectionId,
+      if (cardId != null) 'card_id': cardId,
+      if (rationale != null) 'rationale': rationale,
+      if (context != null) 'context': context,
+    };
+  }
+}
+
 @immutable
 class ChatConversationHistory {
   const ChatConversationHistory({required this.messages, this.conversationId});

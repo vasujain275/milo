@@ -34,6 +34,11 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     if (draft != null && draft.nonce != _consumedDraftNonce) {
       _consumedDraftNonce = draft.nonce;
       _composerController.text = draft.text;
+      if (draft.handoff != null) {
+        ref
+            .read(chatControllerProvider.notifier)
+            .setPendingHandoff(draft.handoff);
+      }
       WidgetsBinding.instance.addPostFrameCallback((_) {
         ref.read(chatComposerDraftProvider.notifier).state = null;
       });
