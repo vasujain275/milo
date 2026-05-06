@@ -1,5 +1,7 @@
 package chat
 
+import "time"
+
 const (
 	RunStatusEventName    = "run.status"
 	MessageDeltaEventName = "message.delta"
@@ -13,8 +15,28 @@ type SendMessageRequest struct {
 }
 
 type SendMessageResponse struct {
-	RunID  string `json:"run_id"`
-	Status string `json:"status"`
+	RunID          string `json:"run_id"`
+	ConversationID string `json:"conversation_id,omitempty"`
+	Status         string `json:"status"`
+}
+
+type ListMessagesRequest struct {
+	ConversationID string `json:"conversation_id,omitempty"`
+	Limit          int32  `json:"limit,omitempty"`
+	Offset         int32  `json:"offset,omitempty"`
+}
+
+type ThreadMessage struct {
+	ID             string    `json:"id"`
+	ConversationID string    `json:"conversation_id"`
+	Role           string    `json:"role"`
+	Content        string    `json:"content"`
+	CreatedAt      time.Time `json:"created_at"`
+}
+
+type ListMessagesResponse struct {
+	ConversationID string          `json:"conversation_id"`
+	Messages       []ThreadMessage `json:"messages"`
 }
 
 type RunControlResponse struct {

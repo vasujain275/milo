@@ -4,32 +4,125 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/vasujain275/milo/internal/adapters/postgres"
+	"github.com/vasujain275/milo/internal/auth"
 	"github.com/vasujain275/milo/internal/logging"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zaptest/observer"
 )
 
-func TestSendMessageReturnsQueuedRun(t *testing.T) {
-	svc := &Service{}
+type fakeChatStore struct {
+	primaryConversation postgres.Conversation
+	primaryErr          error
 
-	resp, err := svc.SendMessage(context.Background(), SendMessageRequest{Message: " Tell me something "})
+	createConversationArgs []postgres.CreateConversationParams
+	createMessageArgs      []postgres.CreateMessageParams
+	listMessagesArgs       []postgres.ListMessagesParams
+}
+
+func (f *fakeChatStore) GetPrimaryConversationByUser(_ context.Context, _ pgtype.UUID) (postgres.Conversation, error) {
+	if f.primaryErr != nil {
+		return postgres.Conversation{}, f.primaryErr
+	}
+	return f.primaryConversation, nil
+}
+
+func (f *fakeChatStore) CreateConversation(_ context.Context, arg postgres.CreateConversationParams) (postgres.Conversation, error) {
+	f.createConversationArgs = append(f.createConversationArgs, arg)
+	conv := postgres.Conversation{ID: arg.ID, UserID: arg.UserID}
+	f.primaryConversation = conv
+	return conv, nil
+}
+
+func (f *fakeChatStore) CreateMessage(_ context.Context, arg postgres.CreateMessageParams) (postgres.CreateMessageRow, error) {
+	f.createMessageArgs = append(f.createMessageArgs, arg)
+	return postgres.CreateMessageRow{
+		ID:             uuidToPgtype(uuid.New()),
+		ConversationID: arg.ConversationID,
+		Role:           arg.Role,
+		Content:        arg.Content,
+		CreatedAt:      pgtype.Timestamptz{Time: time.Now(), Valid: true},
+	}, nil
+}
+
+func (f *fakeChatStore) ListMessages(_ context.Context, arg postgres.ListMessagesParams) ([]postgres.Message, error) {
+	f.listMessagesArgs = append(f.listMessagesArgs, arg)
+	return []postgres.Message{
+		{
+			ID:             uuidToPgtype(uuid.New()),
+			ConversationID: arg.ConversationID,
+			Role:           "user",
+			Content:        "hi",
+			CreatedAt:      pgtype.Timestamptz{Time: time.Unix(1, 0), Valid: true},
+		},
+	}, nil
+}
+
+func TestSendMessageReturnsQueuedRun(t *testing.T) {
+	store := &fakeChatStore{primaryErr: pgx.ErrNoRows}
+	svc := &Service{store: store}
+	ctx := auth.WithUserID(context.Background(), uuid.New())
+
+	resp, err := svc.SendMessage(ctx, SendMessageRequest{Message: " Tell me something "})
 	if err != nil {
 		t.Fatalf("SendMessage() error = %v", err)
 	}
 	if resp.RunID == "" {
 		t.Fatal("SendMessage() RunID = empty, want non-empty")
 	}
+	if resp.ConversationID == "" {
+		t.Fatal("SendMessage() ConversationID = empty, want non-empty")
+	}
 	if resp.Status != "queued" {
 		t.Fatalf("SendMessage() Status = %q, want queued", resp.Status)
+	}
+	if got := len(store.createConversationArgs); got != 1 {
+		t.Fatalf("CreateConversation calls = %d, want 1", got)
+	}
+	if got := len(store.createMessageArgs); got != 1 {
+		t.Fatalf("CreateMessage calls = %d, want 1", got)
+	}
+	if got := store.createMessageArgs[0].Role; got != "user" {
+		t.Fatalf("CreateMessage role = %q, want user", got)
+	}
+	if got := store.createMessageArgs[0].Content; got != "Tell me something" {
+		t.Fatalf("CreateMessage content = %q, want trimmed message", got)
 	}
 }
 
 func TestSendMessageRejectsBlankMessage(t *testing.T) {
-	svc := &Service{}
-	if _, err := svc.SendMessage(context.Background(), SendMessageRequest{}); err == nil {
+	svc := &Service{store: &fakeChatStore{primaryErr: pgx.ErrNoRows}}
+	ctx := auth.WithUserID(context.Background(), uuid.New())
+	if _, err := svc.SendMessage(ctx, SendMessageRequest{}); err == nil {
 		t.Fatal("SendMessage() error = nil, want validation error")
+	}
+}
+
+func TestListMessagesReturnsThreadHistory(t *testing.T) {
+	store := &fakeChatStore{primaryErr: pgx.ErrNoRows}
+	svc := &Service{store: store}
+	ctx := auth.WithUserID(context.Background(), uuid.New())
+
+	resp, err := svc.ListMessages(ctx, ListMessagesRequest{})
+	if err != nil {
+		t.Fatalf("ListMessages() error = %v", err)
+	}
+	if resp.ConversationID == "" {
+		t.Fatal("ListMessages() ConversationID = empty, want non-empty")
+	}
+	if got := len(resp.Messages); got != 1 {
+		t.Fatalf("len(Messages) = %d, want 1", got)
+	}
+	if got := len(store.createConversationArgs); got != 1 {
+		t.Fatalf("CreateConversation calls = %d, want 1", got)
+	}
+	if got := len(store.listMessagesArgs); got != 1 {
+		t.Fatalf("ListMessages calls = %d, want 1", got)
 	}
 }
 

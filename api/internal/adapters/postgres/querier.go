@@ -17,9 +17,11 @@ type Querier interface {
 	CountActiveSessions(ctx context.Context, userID pgtype.UUID) (int64, error)
 	CountWatchHistory(ctx context.Context, userID pgtype.UUID) (int64, error)
 	CountWatchHistoryByStatus(ctx context.Context, arg CountWatchHistoryByStatusParams) (int64, error)
+	CreateConversation(ctx context.Context, arg CreateConversationParams) (Conversation, error)
 	CreateDiscoverAction(ctx context.Context, arg CreateDiscoverActionParams) (DiscoverAction, error)
 	CreateMemoryEvent(ctx context.Context, arg CreateMemoryEventParams) (MemoryEvent, error)
 	CreateMemoryProposal(ctx context.Context, arg CreateMemoryProposalParams) (MemoryProposal, error)
+	CreateMessage(ctx context.Context, arg CreateMessageParams) (CreateMessageRow, error)
 	CreateOAuthState(ctx context.Context, arg CreateOAuthStateParams) (OauthState, error)
 	CreateRefreshToken(ctx context.Context, arg CreateRefreshTokenParams) (RefreshToken, error)
 	CreateSession(ctx context.Context, arg CreateSessionParams) (Session, error)
@@ -29,7 +31,6 @@ type Querier interface {
 	CreateWatchEntry(ctx context.Context, arg CreateWatchEntryParams) (WatchHistory, error)
 	DeleteCachedMetadata(ctx context.Context, arg DeleteCachedMetadataParams) error
 	DeleteChatSessionState(ctx context.Context, arg DeleteChatSessionStateParams) (ChatSessionState, error)
-	EnsureConversation(ctx context.Context, arg EnsureConversationParams) error
 	DeleteExpiredProviderAPICache(ctx context.Context) error
 	DeleteMemoryEmbeddingsForFact(ctx context.Context, arg DeleteMemoryEmbeddingsForFactParams) error
 	DeleteMemoryEmbeddingsForSummary(ctx context.Context, arg DeleteMemoryEmbeddingsForSummaryParams) error
@@ -40,11 +41,12 @@ type Querier interface {
 	DeleteTitleProviderID(ctx context.Context, arg DeleteTitleProviderIDParams) error
 	DeleteUnifiedTitle(ctx context.Context, id pgtype.UUID) error
 	DeleteWatchEntry(ctx context.Context, arg DeleteWatchEntryParams) error
+	EnsureConversation(ctx context.Context, arg EnsureConversationParams) error
 	GetActiveRefreshTokensBySession(ctx context.Context, sessionID pgtype.UUID) ([]RefreshToken, error)
 	GetActiveSession(ctx context.Context, id pgtype.UUID) (Session, error)
 	GetActiveSessions(ctx context.Context, userID pgtype.UUID) ([]Session, error)
-	// Used for token refresh - finds matching token by bcrypt hash verification
-	// Returns all non-revoked, non-expired tokens (limited for safety)
+	// Used for token refresh - finds matching token by bcrypt hash verification.
+	// Includes revoked, non-expired tokens so reuse detection can revoke the family.
 	GetAllActiveRefreshTokens(ctx context.Context) ([]RefreshToken, error)
 	GetAndDeleteOAuthState(ctx context.Context, arg GetAndDeleteOAuthStateParams) (OauthState, error)
 	GetBlockedTitle(ctx context.Context, arg GetBlockedTitleParams) (BlockedTitle, error)
@@ -58,6 +60,7 @@ type Querier interface {
 	GetOAuthStateByState(ctx context.Context, state string) (OauthState, error)
 	GetOldestActiveSession(ctx context.Context, userID pgtype.UUID) (Session, error)
 	GetOnboardingStatus(ctx context.Context, id pgtype.UUID) (GetOnboardingStatusRow, error)
+	GetPrimaryConversationByUser(ctx context.Context, userID pgtype.UUID) (Conversation, error)
 	GetProviderToken(ctx context.Context, arg GetProviderTokenParams) (ProviderToken, error)
 	GetRefreshTokenByHash(ctx context.Context, tokenHash string) (RefreshToken, error)
 	GetSession(ctx context.Context, id pgtype.UUID) (Session, error)
@@ -80,6 +83,7 @@ type Querier interface {
 	ListMemoryEventsForUser(ctx context.Context, userID pgtype.UUID) ([]MemoryEvent, error)
 	ListMemoryFactsForUser(ctx context.Context, userID pgtype.UUID) ([]MemoryFact, error)
 	ListMemorySummaries(ctx context.Context, userID pgtype.UUID) ([]MemorySummary, error)
+	ListMessages(ctx context.Context, arg ListMessagesParams) ([]Message, error)
 	ListPendingMemoryProposals(ctx context.Context, userID pgtype.UUID) ([]MemoryProposal, error)
 	ListRecentDiscoverActions(ctx context.Context, arg ListRecentDiscoverActionsParams) ([]DiscoverAction, error)
 	ListRecentDiscoverActionsByTitle(ctx context.Context, arg ListRecentDiscoverActionsByTitleParams) ([]DiscoverAction, error)

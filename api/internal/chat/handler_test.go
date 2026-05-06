@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/vasujain275/milo/internal/adapters/postgres"
 	"github.com/vasujain275/milo/internal/auth"
 )
 
@@ -33,8 +34,10 @@ func (w *failingStreamWriter) Write([]byte) (int, error) {
 
 func (w *failingStreamWriter) Flush() {}
 
-func TestChatSkeletonEndpointsReturnTypedResponses(t *testing.T) {
-	handler := NewHandler(&Service{}, nil)
+func TestChatEndpointsReturnTypedResponses(t *testing.T) {
+	store := &fakeChatStore{primaryErr: nil, primaryConversation: postgresConversationForTest()}
+	service := &Service{store: store}
+	handler := NewHandler(service, nil)
 	userCtx := auth.WithUserID(context.Background(), uuid.New())
 
 	t.Run("send message", func(t *testing.T) {
@@ -51,15 +54,31 @@ func TestChatSkeletonEndpointsReturnTypedResponses(t *testing.T) {
 		var resp struct {
 			Success bool `json:"success"`
 			Data    struct {
-				RunID  string `json:"run_id"`
-				Status string `json:"status"`
+				RunID          string `json:"run_id"`
+				ConversationID string `json:"conversation_id"`
+				Status         string `json:"status"`
 			} `json:"data"`
 		}
 		if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
 			t.Fatalf("json.Unmarshal() error = %v", err)
 		}
-		if !resp.Success || resp.Data.RunID == "" || resp.Data.Status != "queued" {
+		if !resp.Success || resp.Data.RunID == "" || resp.Data.ConversationID == "" || resp.Data.Status != "queued" {
 			t.Fatalf("response = %+v", resp)
+		}
+	})
+
+	t.Run("list messages", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/chat/messages", nil)
+		req = req.WithContext(userCtx)
+		w := httptest.NewRecorder()
+
+		handler.ListMessages(w, req)
+
+		if w.Code != http.StatusOK {
+			t.Fatalf("status = %d, want %d", w.Code, http.StatusOK)
+		}
+		if body := w.Body.String(); !strings.Contains(body, `"messages"`) || !strings.Contains(body, `"role":"user"`) {
+			t.Fatalf("response body = %q", body)
 		}
 	})
 
@@ -168,6 +187,7 @@ func TestHandlersRequireAuth(t *testing.T) {
 		req  *http.Request
 	}{
 		{name: "send message", fn: handler.SendMessage, req: httptest.NewRequest(http.MethodPost, "/api/v1/chat/messages", strings.NewReader(`{"message":"hi"}`))},
+		{name: "list messages", fn: handler.ListMessages, req: httptest.NewRequest(http.MethodGet, "/api/v1/chat/messages", nil)},
 		{name: "stream", fn: handler.StreamRunEvents, req: httptest.NewRequest(http.MethodGet, "/api/v1/chat/runs/run-123/events", nil)},
 		{name: "stop", fn: handler.StopRun, req: httptest.NewRequest(http.MethodPost, "/api/v1/chat/runs/run-123/stop", nil)},
 		{name: "confirm", fn: handler.ConfirmAction, req: httptest.NewRequest(http.MethodPost, "/api/v1/chat/actions/action-123/confirm", nil)},
@@ -182,4 +202,8 @@ func TestHandlersRequireAuth(t *testing.T) {
 			}
 		})
 	}
+}
+
+func postgresConversationForTest() postgres.Conversation {
+	return postgres.Conversation{ID: uuidToPgtype(uuid.New()), UserID: uuidToPgtype(uuid.New())}
 }

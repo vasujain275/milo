@@ -361,6 +361,7 @@ func main() {
 		logger.Fatal("Failed to build agent tool registry", "error", err)
 	}
 	chatService := chat.NewServiceWithRegistry(env.GetString("GOAI_MODEL", "gemini-2.5-flash"), chatAPIKey, toolRegistry, discoverService)
+	chatService.SetStore(queries)
 	chatService.SetLogger(logger)
 	chatService.SetSessionMemory(memoryService)
 	chatHandler := chat.NewHandler(chatService, logger)

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/go-chi/chi/v5"
@@ -43,6 +44,26 @@ func (h *Handler) SendMessage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	utils.WriteSuccess(w, http.StatusAccepted, resp)
+}
+
+func (h *Handler) ListMessages(w http.ResponseWriter, r *http.Request) {
+	if _, ok := auth.GetUserID(r.Context()); !ok {
+		utils.WriteError(w, http.StatusUnauthorized, "Unauthorized")
+		return
+	}
+
+	req, err := decodeListMessagesRequest(r)
+	if err != nil {
+		utils.WriteError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	resp, err := h.service.ListMessages(r.Context(), req)
+	if err != nil {
+		utils.WriteError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	utils.WriteSuccess(w, http.StatusOK, resp)
 }
 
 func (h *Handler) StreamRunEvents(w http.ResponseWriter, r *http.Request) {
@@ -140,6 +161,32 @@ func decodeSendMessageRequest(r *http.Request) (SendMessageRequest, error) {
 	req.Message = strings.TrimSpace(req.Message)
 	req.ConversationID = strings.TrimSpace(req.ConversationID)
 	return req, nil
+}
+
+func decodeListMessagesRequest(r *http.Request) (ListMessagesRequest, error) {
+	limit := int32(50)
+	if raw := strings.TrimSpace(r.URL.Query().Get("limit")); raw != "" {
+		value, err := strconv.Atoi(raw)
+		if err != nil || value < 0 {
+			return ListMessagesRequest{}, fmt.Errorf("limit must be a non-negative integer")
+		}
+		limit = int32(value)
+	}
+
+	offset := int32(0)
+	if raw := strings.TrimSpace(r.URL.Query().Get("offset")); raw != "" {
+		value, err := strconv.Atoi(raw)
+		if err != nil || value < 0 {
+			return ListMessagesRequest{}, fmt.Errorf("offset must be a non-negative integer")
+		}
+		offset = int32(value)
+	}
+
+	return ListMessagesRequest{
+		ConversationID: strings.TrimSpace(r.URL.Query().Get("conversation_id")),
+		Limit:          limit,
+		Offset:         offset,
+	}, nil
 }
 
 func routeParam(r *http.Request, key string) string {

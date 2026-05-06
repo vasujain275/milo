@@ -135,26 +135,6 @@ type DeleteChatSessionStateParams struct {
 	ConversationID pgtype.UUID `json:"conversation_id"`
 }
 
-const ensureConversation = `-- name: EnsureConversation :exec
-INSERT INTO conversations (
-    id,
-    user_id
-) VALUES (
-    $1, $2
-)
-ON CONFLICT (id) DO NOTHING;
-`
-
-type EnsureConversationParams struct {
-	ID     pgtype.UUID `json:"id"`
-	UserID pgtype.UUID `json:"user_id"`
-}
-
-func (q *Queries) EnsureConversation(ctx context.Context, arg EnsureConversationParams) error {
-	_, err := q.db.Exec(ctx, ensureConversation, arg.ID, arg.UserID)
-	return err
-}
-
 func (q *Queries) DeleteChatSessionState(ctx context.Context, arg DeleteChatSessionStateParams) (ChatSessionState, error) {
 	row := q.db.QueryRow(ctx, deleteChatSessionState, arg.UserID, arg.ConversationID)
 	var i ChatSessionState
@@ -248,6 +228,26 @@ func (q *Queries) DeleteMemoryFact(ctx context.Context, arg DeleteMemoryFactPara
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const ensureConversation = `-- name: EnsureConversation :exec
+INSERT INTO conversations (
+    id,
+    user_id
+) VALUES (
+    $1, $2
+)
+ON CONFLICT (id) DO NOTHING
+`
+
+type EnsureConversationParams struct {
+	ID     pgtype.UUID `json:"id"`
+	UserID pgtype.UUID `json:"user_id"`
+}
+
+func (q *Queries) EnsureConversation(ctx context.Context, arg EnsureConversationParams) error {
+	_, err := q.db.Exec(ctx, ensureConversation, arg.ID, arg.UserID)
+	return err
 }
 
 const getChatSessionState = `-- name: GetChatSessionState :one

@@ -203,6 +203,7 @@ func (a *API) setupRouter() {
 		r.Group(func(r chi.Router) {
 			r.Use(a.authMiddleware.RequireAuth)
 			r.Route("/chat", func(r chi.Router) {
+				r.Get("/messages", a.chatHandler.ListMessages)
 				r.Post("/messages", a.chatHandler.SendMessage)
 				r.Get("/runs/{runId}/events", a.chatHandler.StreamRunEvents)
 				r.Post("/runs/{runId}/stop", a.chatHandler.StopRun)
