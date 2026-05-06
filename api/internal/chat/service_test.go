@@ -22,9 +22,12 @@ type fakeChatStore struct {
 	primaryConversation postgres.Conversation
 	primaryErr          error
 
-	createConversationArgs []postgres.CreateConversationParams
-	createMessageArgs      []postgres.CreateMessageParams
-	listMessagesArgs       []postgres.ListMessagesParams
+	createConversationArgs  []postgres.CreateConversationParams
+	createMessageArgs       []postgres.CreateMessageParams
+	listMessagesArgs        []postgres.ListMessagesParams
+	createPendingActionArgs []postgres.CreateChatPendingActionParams
+	updatePendingActionArgs []postgres.UpdateChatPendingActionStatusParams
+	pendingActions          map[string]postgres.ChatPendingAction
 }
 
 type fakeAgentRunner struct {
@@ -82,6 +85,59 @@ func (f *fakeChatStore) ListMessages(_ context.Context, arg postgres.ListMessage
 			CreatedAt:      pgtype.Timestamptz{Time: time.Unix(1, 0), Valid: true},
 		},
 	}, nil
+}
+
+func (f *fakeChatStore) CreateChatPendingAction(_ context.Context, arg postgres.CreateChatPendingActionParams) (postgres.ChatPendingAction, error) {
+	f.createPendingActionArgs = append(f.createPendingActionArgs, arg)
+	if f.pendingActions == nil {
+		f.pendingActions = make(map[string]postgres.ChatPendingAction)
+	}
+	id := uuid.New()
+	action := postgres.ChatPendingAction{
+		ID:             uuidToPgtype(id),
+		UserID:         arg.UserID,
+		ConversationID: arg.ConversationID,
+		Kind:           arg.Kind,
+		TitleID:        arg.TitleID,
+		Payload:        arg.Payload,
+		Status:         arg.Status,
+		CreatedAt:      pgtype.Timestamptz{Time: time.Now(), Valid: true},
+		UpdatedAt:      pgtype.Timestamptz{Time: time.Now(), Valid: true},
+	}
+	f.pendingActions[id.String()] = action
+	return action, nil
+}
+
+func (f *fakeChatStore) GetChatPendingActionByIDAndUser(_ context.Context, arg postgres.GetChatPendingActionByIDAndUserParams) (postgres.ChatPendingAction, error) {
+	if f.pendingActions == nil {
+		return postgres.ChatPendingAction{}, pgx.ErrNoRows
+	}
+	action, ok := f.pendingActions[uuid.UUID(arg.ID.Bytes).String()]
+	if !ok || action.UserID != arg.UserID {
+		return postgres.ChatPendingAction{}, pgx.ErrNoRows
+	}
+	return action, nil
+}
+
+func (f *fakeChatStore) UpdateChatPendingActionStatus(_ context.Context, arg postgres.UpdateChatPendingActionStatusParams) (postgres.ChatPendingAction, error) {
+	f.updatePendingActionArgs = append(f.updatePendingActionArgs, arg)
+	if f.pendingActions == nil {
+		return postgres.ChatPendingAction{}, pgx.ErrNoRows
+	}
+	key := uuid.UUID(arg.ID.Bytes).String()
+	action, ok := f.pendingActions[key]
+	if !ok || action.UserID != arg.UserID || action.Status != ActionPendingStatus {
+		return postgres.ChatPendingAction{}, pgx.ErrNoRows
+	}
+	action.Status = arg.Status
+	action.UpdatedAt = pgtype.Timestamptz{Time: time.Now(), Valid: true}
+	if arg.Status != ActionPendingStatus {
+		action.ResolvedAt = pgtype.Timestamptz{Time: time.Now(), Valid: true}
+	} else {
+		action.ResolvedAt = pgtype.Timestamptz{}
+	}
+	f.pendingActions[key] = action
+	return action, nil
 }
 
 func TestSendMessageReturnsQueuedRun(t *testing.T) {
@@ -410,8 +466,8 @@ func TestRunAndActionControlsValidateIDs(t *testing.T) {
 		fn   func() error
 	}{
 		{name: "stop run", fn: func() error { _, err := svc.StopRun(ctx, " "); return err }},
-		{name: "confirm action", fn: func() error { _, err := svc.ConfirmAction(context.Background(), " "); return err }},
-		{name: "cancel action", fn: func() error { _, err := svc.CancelAction(context.Background(), " "); return err }},
+		{name: "confirm action", fn: func() error { _, err := svc.ConfirmAction(ctx, " "); return err }},
+		{name: "cancel action", fn: func() error { _, err := svc.CancelAction(ctx, " "); return err }},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -422,35 +478,81 @@ func TestRunAndActionControlsValidateIDs(t *testing.T) {
 	}
 }
 
-func TestRunAndActionControlsReturnTypedStatuses(t *testing.T) {
-	svc := &Service{}
+func TestConfirmPendingActionTransitionsToConfirmed(t *testing.T) {
+	store := &fakeChatStore{pendingActions: make(map[string]postgres.ChatPendingAction)}
+	svc := &Service{store: store}
 	userID := uuid.New()
 	ctx := auth.WithUserID(context.Background(), userID)
-	runID := uuid.NewString()
-	svc.ensureRegistry().QueueRun(userID, "conv-1", runID, "hello")
-
-	runResp, err := svc.StopRun(ctx, runID)
-	if err != nil {
-		t.Fatalf("StopRun() error = %v", err)
-	}
-	if runResp.Status != "stopped" {
-		t.Fatalf("StopRun() status = %q, want stopped", runResp.Status)
+	actionID := uuid.New()
+	store.pendingActions[actionID.String()] = postgres.ChatPendingAction{
+		ID:        uuidToPgtype(actionID),
+		UserID:    uuidToPgtype(userID),
+		Status:    ActionPendingStatus,
+		CreatedAt: pgtype.Timestamptz{Time: time.Now(), Valid: true},
+		UpdatedAt: pgtype.Timestamptz{Time: time.Now(), Valid: true},
 	}
 
-	confirmResp, err := svc.ConfirmAction(context.Background(), uuid.NewString())
+	resp, err := svc.ConfirmAction(ctx, actionID.String())
 	if err != nil {
 		t.Fatalf("ConfirmAction() error = %v", err)
 	}
-	if confirmResp.Status != "confirmed" {
-		t.Fatalf("ConfirmAction() status = %q, want confirmed", confirmResp.Status)
+	if resp.ActionID != actionID.String() || resp.Status != ActionConfirmedStatus {
+		t.Fatalf("ConfirmAction() response = %+v, want confirmed", resp)
 	}
 
-	cancelResp, err := svc.CancelAction(context.Background(), uuid.NewString())
+	repeatResp, err := svc.ConfirmAction(ctx, actionID.String())
+	if err != nil {
+		t.Fatalf("ConfirmAction() repeat error = %v", err)
+	}
+	if repeatResp.Status != ActionConfirmedStatus {
+		t.Fatalf("ConfirmAction() repeat status = %q, want confirmed", repeatResp.Status)
+	}
+}
+
+func TestCancelPendingActionTransitionsToCanceled(t *testing.T) {
+	store := &fakeChatStore{pendingActions: make(map[string]postgres.ChatPendingAction)}
+	svc := &Service{store: store}
+	userID := uuid.New()
+	ctx := auth.WithUserID(context.Background(), userID)
+	actionID := uuid.New()
+	store.pendingActions[actionID.String()] = postgres.ChatPendingAction{
+		ID:        uuidToPgtype(actionID),
+		UserID:    uuidToPgtype(userID),
+		Status:    ActionPendingStatus,
+		CreatedAt: pgtype.Timestamptz{Time: time.Now(), Valid: true},
+		UpdatedAt: pgtype.Timestamptz{Time: time.Now(), Valid: true},
+	}
+
+	resp, err := svc.CancelAction(ctx, actionID.String())
 	if err != nil {
 		t.Fatalf("CancelAction() error = %v", err)
 	}
-	if cancelResp.Status != "canceled" {
-		t.Fatalf("CancelAction() status = %q, want canceled", cancelResp.Status)
+	if resp.ActionID != actionID.String() || resp.Status != ActionCanceledStatus {
+		t.Fatalf("CancelAction() response = %+v, want canceled", resp)
+	}
+}
+
+func TestActionControlsRejectWrongUserOrMissingAction(t *testing.T) {
+	store := &fakeChatStore{pendingActions: make(map[string]postgres.ChatPendingAction)}
+	svc := &Service{store: store}
+	ownerID := uuid.New()
+	actionID := uuid.New()
+	store.pendingActions[actionID.String()] = postgres.ChatPendingAction{
+		ID:        uuidToPgtype(actionID),
+		UserID:    uuidToPgtype(ownerID),
+		Status:    ActionPendingStatus,
+		CreatedAt: pgtype.Timestamptz{Time: time.Now(), Valid: true},
+		UpdatedAt: pgtype.Timestamptz{Time: time.Now(), Valid: true},
+	}
+
+	otherCtx := auth.WithUserID(context.Background(), uuid.New())
+	if _, err := svc.ConfirmAction(otherCtx, actionID.String()); err == nil {
+		t.Fatal("ConfirmAction() error = nil, want forbidden/not found")
+	}
+
+	ownerCtx := auth.WithUserID(context.Background(), ownerID)
+	if _, err := svc.CancelAction(ownerCtx, uuid.NewString()); err == nil {
+		t.Fatal("CancelAction() error = nil, want not found")
 	}
 }
 

@@ -1,6 +1,9 @@
 package chat
 
-import "time"
+import (
+	"encoding/json"
+	"time"
+)
 
 const (
 	RunStatusEventName    = "run.status"
@@ -20,6 +23,14 @@ const (
 	RunStreamingStatus = "streaming"
 	RunCompletedStatus = "completed"
 	RunStoppedStatus   = "stopped"
+)
+
+const (
+	ActionPendingStatus   = "pending"
+	ActionConfirmedStatus = "confirmed"
+	ActionCanceledStatus  = "canceled"
+	ActionExpiredStatus   = "expired"
+	ActionFailedStatus    = "failed"
 )
 
 type SendMessageRequest struct {
@@ -60,6 +71,13 @@ type RunControlResponse struct {
 type ActionControlResponse struct {
 	ActionID string `json:"action_id"`
 	Status   string `json:"status"`
+}
+
+type CreatePendingActionRequest struct {
+	ConversationID string          `json:"conversation_id,omitempty"`
+	Kind           string          `json:"kind"`
+	TitleID        string          `json:"title_id,omitempty"`
+	Payload        json.RawMessage `json:"payload,omitempty"`
 }
 
 type TitleCardItem struct {

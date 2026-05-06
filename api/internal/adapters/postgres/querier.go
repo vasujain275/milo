@@ -17,6 +17,7 @@ type Querier interface {
 	CountActiveSessions(ctx context.Context, userID pgtype.UUID) (int64, error)
 	CountWatchHistory(ctx context.Context, userID pgtype.UUID) (int64, error)
 	CountWatchHistoryByStatus(ctx context.Context, arg CountWatchHistoryByStatusParams) (int64, error)
+	CreateChatPendingAction(ctx context.Context, arg CreateChatPendingActionParams) (ChatPendingAction, error)
 	CreateConversation(ctx context.Context, arg CreateConversationParams) (Conversation, error)
 	CreateDiscoverAction(ctx context.Context, arg CreateDiscoverActionParams) (DiscoverAction, error)
 	CreateMemoryEvent(ctx context.Context, arg CreateMemoryEventParams) (MemoryEvent, error)
@@ -51,6 +52,7 @@ type Querier interface {
 	GetAndDeleteOAuthState(ctx context.Context, arg GetAndDeleteOAuthStateParams) (OauthState, error)
 	GetBlockedTitle(ctx context.Context, arg GetBlockedTitleParams) (BlockedTitle, error)
 	GetCachedMetadata(ctx context.Context, arg GetCachedMetadataParams) (TitleMetadataCache, error)
+	GetChatPendingActionByIDAndUser(ctx context.Context, arg GetChatPendingActionByIDAndUserParams) (ChatPendingAction, error)
 	GetChatSessionState(ctx context.Context, arg GetChatSessionStateParams) (ChatSessionState, error)
 	GetFreshProviderAPICache(ctx context.Context, arg GetFreshProviderAPICacheParams) (ProviderApiCache, error)
 	GetLatestTokenInFamily(ctx context.Context, familyID pgtype.UUID) (RefreshToken, error)
@@ -103,6 +105,7 @@ type Querier interface {
 	SearchMemoryFactsByCategory(ctx context.Context, arg SearchMemoryFactsByCategoryParams) ([]MemoryFact, error)
 	SearchUnifiedTitles(ctx context.Context, arg SearchUnifiedTitlesParams) ([]UnifiedTitle, error)
 	SearchUnifiedTitlesByType(ctx context.Context, arg SearchUnifiedTitlesByTypeParams) ([]UnifiedTitle, error)
+	UpdateChatPendingActionStatus(ctx context.Context, arg UpdateChatPendingActionStatusParams) (ChatPendingAction, error)
 	UpdateMemoryFact(ctx context.Context, arg UpdateMemoryFactParams) (MemoryFact, error)
 	UpdateMemoryProposalStatus(ctx context.Context, arg UpdateMemoryProposalStatusParams) (MemoryProposal, error)
 	UpdateProviderTokens(ctx context.Context, arg UpdateProviderTokensParams) error

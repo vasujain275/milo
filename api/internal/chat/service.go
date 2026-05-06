@@ -35,6 +35,9 @@ type Store interface {
 	CreateConversation(ctx context.Context, arg postgres.CreateConversationParams) (postgres.Conversation, error)
 	CreateMessage(ctx context.Context, arg postgres.CreateMessageParams) (postgres.CreateMessageRow, error)
 	ListMessages(ctx context.Context, arg postgres.ListMessagesParams) ([]postgres.Message, error)
+	CreateChatPendingAction(ctx context.Context, arg postgres.CreateChatPendingActionParams) (postgres.ChatPendingAction, error)
+	GetChatPendingActionByIDAndUser(ctx context.Context, arg postgres.GetChatPendingActionByIDAndUserParams) (postgres.ChatPendingAction, error)
+	UpdateChatPendingActionStatus(ctx context.Context, arg postgres.UpdateChatPendingActionStatusParams) (postgres.ChatPendingAction, error)
 }
 
 type Service struct {
@@ -433,20 +436,118 @@ func (s *Service) StopRun(ctx context.Context, runID string) (RunControlResponse
 	return RunControlResponse{RunID: runID, Status: RunStoppedStatus}, nil
 }
 
-func (s *Service) ConfirmAction(_ context.Context, actionID string) (ActionControlResponse, error) {
-	actionID = strings.TrimSpace(actionID)
-	if actionID == "" {
-		return ActionControlResponse{}, fmt.Errorf("action id is required")
+func (s *Service) CreatePendingAction(ctx context.Context, req CreatePendingActionRequest) (ActionControlResponse, error) {
+	userID, err := authenticatedUserID(ctx)
+	if err != nil {
+		return ActionControlResponse{}, err
 	}
-	return ActionControlResponse{ActionID: actionID, Status: "confirmed"}, nil
+	if s.store == nil {
+		return ActionControlResponse{}, fmt.Errorf("chat store is not configured")
+	}
+
+	kind := strings.TrimSpace(req.Kind)
+	if kind == "" {
+		return ActionControlResponse{}, fmt.Errorf("kind is required")
+	}
+
+	var conversationID pgtype.UUID
+	if strings.TrimSpace(req.ConversationID) != "" {
+		parsedConversationID, err := uuid.Parse(strings.TrimSpace(req.ConversationID))
+		if err != nil {
+			return ActionControlResponse{}, fmt.Errorf("conversation id is invalid")
+		}
+		conversationID = uuidToPgtype(parsedConversationID)
+	}
+
+	var titleID pgtype.UUID
+	if strings.TrimSpace(req.TitleID) != "" {
+		parsedTitleID, err := uuid.Parse(strings.TrimSpace(req.TitleID))
+		if err != nil {
+			return ActionControlResponse{}, fmt.Errorf("title id is invalid")
+		}
+		titleID = uuidToPgtype(parsedTitleID)
+	}
+
+	payload := req.Payload
+	if len(payload) == 0 {
+		payload = json.RawMessage(`{}`)
+	}
+
+	action, err := s.store.CreateChatPendingAction(ctx, postgres.CreateChatPendingActionParams{
+		UserID:         uuidToPgtype(userID),
+		ConversationID: conversationID,
+		Kind:           kind,
+		TitleID:        titleID,
+		Payload:        []byte(payload),
+		Status:         ActionPendingStatus,
+	})
+	if err != nil {
+		return ActionControlResponse{}, err
+	}
+
+	return ActionControlResponse{ActionID: pgUUIDString(action.ID), Status: action.Status}, nil
 }
 
-func (s *Service) CancelAction(_ context.Context, actionID string) (ActionControlResponse, error) {
+func (s *Service) ConfirmAction(ctx context.Context, actionID string) (ActionControlResponse, error) {
+	return s.resolvePendingAction(ctx, actionID, ActionConfirmedStatus)
+}
+
+func (s *Service) CancelAction(ctx context.Context, actionID string) (ActionControlResponse, error) {
+	return s.resolvePendingAction(ctx, actionID, ActionCanceledStatus)
+}
+
+func (s *Service) resolvePendingAction(ctx context.Context, actionID, nextStatus string) (ActionControlResponse, error) {
+	userID, err := authenticatedUserID(ctx)
+	if err != nil {
+		return ActionControlResponse{}, err
+	}
 	actionID = strings.TrimSpace(actionID)
 	if actionID == "" {
 		return ActionControlResponse{}, fmt.Errorf("action id is required")
 	}
-	return ActionControlResponse{ActionID: actionID, Status: "canceled"}, nil
+	if s.store == nil {
+		return ActionControlResponse{}, fmt.Errorf("chat store is not configured")
+	}
+	parsedActionID, err := uuid.Parse(actionID)
+	if err != nil {
+		return ActionControlResponse{}, fmt.Errorf("action id is invalid")
+	}
+
+	action, err := s.store.GetChatPendingActionByIDAndUser(ctx, postgres.GetChatPendingActionByIDAndUserParams{
+		ID:     uuidToPgtype(parsedActionID),
+		UserID: uuidToPgtype(userID),
+	})
+	if err != nil {
+		return ActionControlResponse{}, err
+	}
+
+	if action.Status == nextStatus {
+		return ActionControlResponse{ActionID: actionID, Status: action.Status}, nil
+	}
+	if action.Status != ActionPendingStatus {
+		return ActionControlResponse{ActionID: actionID, Status: action.Status}, nil
+	}
+
+	updated, err := s.store.UpdateChatPendingActionStatus(ctx, postgres.UpdateChatPendingActionStatusParams{
+		ID:     uuidToPgtype(parsedActionID),
+		UserID: uuidToPgtype(userID),
+		Status: nextStatus,
+	})
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			current, getErr := s.store.GetChatPendingActionByIDAndUser(ctx, postgres.GetChatPendingActionByIDAndUserParams{
+				ID:     uuidToPgtype(parsedActionID),
+				UserID: uuidToPgtype(userID),
+			})
+			if getErr != nil {
+				return ActionControlResponse{}, getErr
+			}
+			return ActionControlResponse{ActionID: actionID, Status: current.Status}, nil
+		}
+		return ActionControlResponse{}, err
+	}
+
+	return ActionControlResponse{ActionID: actionID, Status: updated.Status}, nil
 }
 
 func (s *Service) ensurePrimaryConversation(ctx context.Context, userID uuid.UUID) (postgres.Conversation, error) {

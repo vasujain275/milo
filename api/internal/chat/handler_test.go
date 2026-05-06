@@ -8,8 +8,10 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/vasujain275/milo/internal/adapters/postgres"
 	"github.com/vasujain275/milo/internal/auth"
 )
@@ -35,10 +37,11 @@ func (w *failingStreamWriter) Write([]byte) (int, error) {
 func (w *failingStreamWriter) Flush() {}
 
 func TestChatEndpointsReturnTypedResponses(t *testing.T) {
-	store := &fakeChatStore{primaryErr: nil, primaryConversation: postgresConversationForTest()}
+	store := &fakeChatStore{primaryErr: nil, primaryConversation: postgresConversationForTest(), pendingActions: make(map[string]postgres.ChatPendingAction)}
 	service := &Service{store: store}
 	handler := NewHandler(service, nil)
-	userCtx := auth.WithUserID(context.Background(), uuid.New())
+	userID := uuid.New()
+	userCtx := auth.WithUserID(context.Background(), userID)
 
 	t.Run("send message", func(t *testing.T) {
 		req := httptest.NewRequest(http.MethodPost, "/api/v1/chat/messages", strings.NewReader(`{"message":"Tell me about this title"}`))
@@ -127,7 +130,15 @@ func TestChatEndpointsReturnTypedResponses(t *testing.T) {
 	})
 
 	t.Run("confirm action", func(t *testing.T) {
-		req := httptest.NewRequest(http.MethodPost, "/api/v1/chat/actions/action-123/confirm", nil)
+		actionID := uuid.New()
+		store.pendingActions[actionID.String()] = postgres.ChatPendingAction{
+			ID:        uuidToPgtype(actionID),
+			UserID:    uuidToPgtype(userID),
+			Status:    ActionPendingStatus,
+			CreatedAt: pgtype.Timestamptz{Time: time.Now(), Valid: true},
+			UpdatedAt: pgtype.Timestamptz{Time: time.Now(), Valid: true},
+		}
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/chat/actions/"+actionID.String()+"/confirm", nil)
 		req = req.WithContext(userCtx)
 		w := httptest.NewRecorder()
 
@@ -136,13 +147,21 @@ func TestChatEndpointsReturnTypedResponses(t *testing.T) {
 		if w.Code != http.StatusOK {
 			t.Fatalf("status = %d, want %d", w.Code, http.StatusOK)
 		}
-		if body := w.Body.String(); !strings.Contains(body, `"action_id":"action-123"`) || !strings.Contains(body, `"status":"confirmed"`) {
+		if body := w.Body.String(); !strings.Contains(body, `"action_id":"`+actionID.String()+`"`) || !strings.Contains(body, `"status":"confirmed"`) {
 			t.Fatalf("response body = %q", body)
 		}
 	})
 
 	t.Run("cancel action", func(t *testing.T) {
-		req := httptest.NewRequest(http.MethodPost, "/api/v1/chat/actions/action-123/cancel", nil)
+		actionID := uuid.New()
+		store.pendingActions[actionID.String()] = postgres.ChatPendingAction{
+			ID:        uuidToPgtype(actionID),
+			UserID:    uuidToPgtype(userID),
+			Status:    ActionPendingStatus,
+			CreatedAt: pgtype.Timestamptz{Time: time.Now(), Valid: true},
+			UpdatedAt: pgtype.Timestamptz{Time: time.Now(), Valid: true},
+		}
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/chat/actions/"+actionID.String()+"/cancel", nil)
 		req = req.WithContext(userCtx)
 		w := httptest.NewRecorder()
 
@@ -151,7 +170,7 @@ func TestChatEndpointsReturnTypedResponses(t *testing.T) {
 		if w.Code != http.StatusOK {
 			t.Fatalf("status = %d, want %d", w.Code, http.StatusOK)
 		}
-		if body := w.Body.String(); !strings.Contains(body, `"action_id":"action-123"`) || !strings.Contains(body, `"status":"canceled"`) {
+		if body := w.Body.String(); !strings.Contains(body, `"action_id":"`+actionID.String()+`"`) || !strings.Contains(body, `"status":"canceled"`) {
 			t.Fatalf("response body = %q", body)
 		}
 	})

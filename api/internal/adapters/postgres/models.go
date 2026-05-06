@@ -247,6 +247,19 @@ type BlockedTitle struct {
 	CreatedAt      pgtype.Timestamptz `json:"created_at"`
 }
 
+type ChatPendingAction struct {
+	ID             pgtype.UUID        `json:"id"`
+	UserID         pgtype.UUID        `json:"user_id"`
+	ConversationID pgtype.UUID        `json:"conversation_id"`
+	Kind           string             `json:"kind"`
+	TitleID        pgtype.UUID        `json:"title_id"`
+	Payload        []byte             `json:"payload"`
+	Status         string             `json:"status"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
+	ResolvedAt     pgtype.Timestamptz `json:"resolved_at"`
+}
+
 type ChatSessionState struct {
 	ID                          pgtype.UUID        `json:"id"`
 	UserID                      pgtype.UUID        `json:"user_id"`
