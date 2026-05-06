@@ -53,6 +53,7 @@ dev_dependencies:
   freezed: ^2.4.0
   json_serializable: ^6.7.0
   riverpod_generator: ^2.3.0
+  flutter_launcher_icons: ^0.14.4
 
   # Testing
 
@@ -65,3 +66,21 @@ flutter:
 
   # Note: Using google_fonts package for Manrope and Inter fonts
   # No local font files needed - fonts are fetched at runtime
+
+flutter_launcher_icons:
+  android: true
+  ios: true
+  web:
+    generate: true
+    image_path: assets/images/milo_appicon.png
+    background_color: "#000000"
+    theme_color: "#000000"
+  windows:
+    generate: true
+    image_path: assets/images/milo_appicon.png
+    icon_size: 48
+  macos:
+    generate: true
+    image_path: assets/images/milo_appicon.png
+  image_path: assets/images/milo_appicon.png
+  remove_alpha_ios: true
