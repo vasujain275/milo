@@ -7,8 +7,7 @@ This project used AI tools in a limited, task-specific way. The goal was to assi
 - **Pi** — general project assistance and coordination.
 - **GPT-5.5** — planning and brainstorming.
 - **GPT-5.4** — planning and brainstorming.
-- **GPT-5.4-mini** — explorer and bounded fixer workers for focused implementation help.
-- **Gemini 3.1 Pro** — UI/UX work, including design exploration and interface ideation.
+- **GPT-5.4-mini** — explorer and bounded fixer workers for focused implementation help, including UI/UX exploration and interface ideation.
 - **Google Stitch** — wireframing support.
 - **Context7 MCP** — official documentation lookup when reference material was needed.
 
