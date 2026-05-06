@@ -13,6 +13,7 @@ import (
 	"github.com/vasujain275/milo/internal/adapters/postgres"
 	"github.com/vasujain275/milo/internal/agent"
 	"github.com/vasujain275/milo/internal/auth"
+	"github.com/vasujain275/milo/internal/discover"
 	"github.com/vasujain275/milo/internal/logging"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zaptest/observer"
@@ -34,6 +35,39 @@ type fakeAgentRunner struct {
 	req    agent.Request
 	events []agent.Event
 	err    error
+}
+
+type recordedDiscoverAction struct {
+	userID uuid.UUID
+	req    discoverActionRequest
+}
+
+type discoverActionRequest struct {
+	ActionType     string
+	UnifiedTitleID string
+	FeedID         string
+	SectionID      string
+}
+
+type fakeDiscoverActionRecorder struct {
+	calls []recordedDiscoverAction
+	err   error
+}
+
+func (f *fakeDiscoverActionRecorder) RecordAction(_ context.Context, userID uuid.UUID, req discover.ActionRequest) (*discover.ActionResponse, error) {
+	f.calls = append(f.calls, recordedDiscoverAction{
+		userID: userID,
+		req: discoverActionRequest{
+			ActionType:     req.ActionType,
+			UnifiedTitleID: req.UnifiedTitleID,
+			FeedID:         req.FeedID,
+			SectionID:      req.SectionID,
+		},
+	})
+	if f.err != nil {
+		return nil, f.err
+	}
+	return &discover.ActionResponse{Persisted: true, ActionType: req.ActionType, UnifiedTitleID: req.UnifiedTitleID, FeedID: req.FeedID, SectionID: req.SectionID}, nil
 }
 
 func (f *fakeAgentRunner) Stream(_ context.Context, req agent.Request, emit func(agent.Event) error) error {
@@ -480,13 +514,17 @@ func TestRunAndActionControlsValidateIDs(t *testing.T) {
 
 func TestConfirmPendingActionTransitionsToConfirmed(t *testing.T) {
 	store := &fakeChatStore{pendingActions: make(map[string]postgres.ChatPendingAction)}
-	svc := &Service{store: store}
+	recorder := &fakeDiscoverActionRecorder{}
+	svc := &Service{store: store, discoverActionRecorder: recorder}
 	userID := uuid.New()
 	ctx := auth.WithUserID(context.Background(), userID)
 	actionID := uuid.New()
+	titleID := uuid.New()
 	store.pendingActions[actionID.String()] = postgres.ChatPendingAction{
 		ID:        uuidToPgtype(actionID),
 		UserID:    uuidToPgtype(userID),
+		Kind:      ActionWatchlistAddKind,
+		TitleID:   uuidToPgtype(titleID),
 		Status:    ActionPendingStatus,
 		CreatedAt: pgtype.Timestamptz{Time: time.Now(), Valid: true},
 		UpdatedAt: pgtype.Timestamptz{Time: time.Now(), Valid: true},
@@ -499,6 +537,16 @@ func TestConfirmPendingActionTransitionsToConfirmed(t *testing.T) {
 	if resp.ActionID != actionID.String() || resp.Status != ActionConfirmedStatus {
 		t.Fatalf("ConfirmAction() response = %+v, want confirmed", resp)
 	}
+	if got := len(recorder.calls); got != 1 {
+		t.Fatalf("recorded actions = %d, want 1", got)
+	}
+	call := recorder.calls[0]
+	if call.userID != userID {
+		t.Fatalf("recorded user = %v, want %v", call.userID, userID)
+	}
+	if call.req.ActionType != discover.ActionAddToWatchlist || call.req.UnifiedTitleID != titleID.String() || call.req.FeedID != "chat" || call.req.SectionID != discover.ActionAddToWatchlist {
+		t.Fatalf("recorded request = %+v, want mapped watchlist action", call.req)
+	}
 
 	repeatResp, err := svc.ConfirmAction(ctx, actionID.String())
 	if err != nil {
@@ -507,11 +555,15 @@ func TestConfirmPendingActionTransitionsToConfirmed(t *testing.T) {
 	if repeatResp.Status != ActionConfirmedStatus {
 		t.Fatalf("ConfirmAction() repeat status = %q, want confirmed", repeatResp.Status)
 	}
+	if got := len(recorder.calls); got != 1 {
+		t.Fatalf("recorded actions after repeat = %d, want 1", got)
+	}
 }
 
 func TestCancelPendingActionTransitionsToCanceled(t *testing.T) {
 	store := &fakeChatStore{pendingActions: make(map[string]postgres.ChatPendingAction)}
-	svc := &Service{store: store}
+	recorder := &fakeDiscoverActionRecorder{}
+	svc := &Service{store: store, discoverActionRecorder: recorder}
 	userID := uuid.New()
 	ctx := auth.WithUserID(context.Background(), userID)
 	actionID := uuid.New()
@@ -529,6 +581,9 @@ func TestCancelPendingActionTransitionsToCanceled(t *testing.T) {
 	}
 	if resp.ActionID != actionID.String() || resp.Status != ActionCanceledStatus {
 		t.Fatalf("CancelAction() response = %+v, want canceled", resp)
+	}
+	if got := len(recorder.calls); got != 0 {
+		t.Fatalf("recorded actions = %d, want 0", got)
 	}
 }
 
@@ -553,6 +608,107 @@ func TestActionControlsRejectWrongUserOrMissingAction(t *testing.T) {
 	ownerCtx := auth.WithUserID(context.Background(), ownerID)
 	if _, err := svc.CancelAction(ownerCtx, uuid.NewString()); err == nil {
 		t.Fatal("CancelAction() error = nil, want not found")
+	}
+}
+
+func TestConfirmPendingActionSupportsNativeAndChatKinds(t *testing.T) {
+	tests := []struct {
+		name     string
+		kind     string
+		wantType string
+	}{
+		{name: "chat kind", kind: ActionWatchedMarkKind, wantType: discover.ActionMarkWatched},
+		{name: "native kind", kind: discover.ActionAddToWatchlist, wantType: discover.ActionAddToWatchlist},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			store := &fakeChatStore{pendingActions: make(map[string]postgres.ChatPendingAction)}
+			recorder := &fakeDiscoverActionRecorder{}
+			svc := &Service{store: store, discoverActionRecorder: recorder}
+			userID := uuid.New()
+			ctx := auth.WithUserID(context.Background(), userID)
+			actionID := uuid.New()
+			titleID := uuid.New()
+			store.pendingActions[actionID.String()] = postgres.ChatPendingAction{
+				ID:        uuidToPgtype(actionID),
+				UserID:    uuidToPgtype(userID),
+				Kind:      tt.kind,
+				TitleID:   uuidToPgtype(titleID),
+				Payload:   json.RawMessage(`{"feed_id":"feed-1","section_id":"section-1"}`),
+				Status:    ActionPendingStatus,
+				CreatedAt: pgtype.Timestamptz{Time: time.Now(), Valid: true},
+				UpdatedAt: pgtype.Timestamptz{Time: time.Now(), Valid: true},
+			}
+
+			resp, err := svc.ConfirmAction(ctx, actionID.String())
+			if err != nil {
+				t.Fatalf("ConfirmAction() error = %v", err)
+			}
+			if resp.Status != ActionConfirmedStatus {
+				t.Fatalf("status = %q, want confirmed", resp.Status)
+			}
+			if got := len(recorder.calls); got != 1 {
+				t.Fatalf("recorded actions = %d, want 1", got)
+			}
+			call := recorder.calls[0]
+			if call.req.ActionType != tt.wantType || call.req.UnifiedTitleID != titleID.String() || call.req.FeedID != "feed-1" || call.req.SectionID != "section-1" {
+				t.Fatalf("recorded request = %+v, want mapped durable write", call.req)
+			}
+		})
+	}
+}
+
+func TestConfirmPendingActionSkipsUnsupportedKind(t *testing.T) {
+	store := &fakeChatStore{pendingActions: make(map[string]postgres.ChatPendingAction)}
+	recorder := &fakeDiscoverActionRecorder{}
+	svc := &Service{store: store, discoverActionRecorder: recorder}
+	userID := uuid.New()
+	ctx := auth.WithUserID(context.Background(), userID)
+	actionID := uuid.New()
+	store.pendingActions[actionID.String()] = postgres.ChatPendingAction{
+		ID:        uuidToPgtype(actionID),
+		UserID:    uuidToPgtype(userID),
+		Kind:      "something_else",
+		Status:    ActionPendingStatus,
+		CreatedAt: pgtype.Timestamptz{Time: time.Now(), Valid: true},
+		UpdatedAt: pgtype.Timestamptz{Time: time.Now(), Valid: true},
+	}
+
+	resp, err := svc.ConfirmAction(ctx, actionID.String())
+	if err != nil {
+		t.Fatalf("ConfirmAction() error = %v", err)
+	}
+	if resp.Status != ActionConfirmedStatus {
+		t.Fatalf("status = %q, want confirmed", resp.Status)
+	}
+	if got := len(recorder.calls); got != 0 {
+		t.Fatalf("recorded actions = %d, want 0", got)
+	}
+}
+
+func TestConfirmPendingActionReturnsErrorWhenRecorderFails(t *testing.T) {
+	store := &fakeChatStore{pendingActions: make(map[string]postgres.ChatPendingAction)}
+	recorder := &fakeDiscoverActionRecorder{err: errors.New("durable write failed")}
+	svc := &Service{store: store, discoverActionRecorder: recorder}
+	userID := uuid.New()
+	ctx := auth.WithUserID(context.Background(), userID)
+	actionID := uuid.New()
+	store.pendingActions[actionID.String()] = postgres.ChatPendingAction{
+		ID:        uuidToPgtype(actionID),
+		UserID:    uuidToPgtype(userID),
+		Kind:      ActionWatchlistAddKind,
+		TitleID:   uuidToPgtype(uuid.New()),
+		Status:    ActionPendingStatus,
+		CreatedAt: pgtype.Timestamptz{Time: time.Now(), Valid: true},
+		UpdatedAt: pgtype.Timestamptz{Time: time.Now(), Valid: true},
+	}
+
+	if _, err := svc.ConfirmAction(ctx, actionID.String()); err == nil {
+		t.Fatal("ConfirmAction() error = nil, want durable write failure")
+	}
+	if got := store.pendingActions[actionID.String()].Status; got != ActionConfirmedStatus {
+		t.Fatalf("action status = %q, want confirmed", got)
 	}
 }
 

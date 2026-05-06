@@ -23,6 +23,10 @@ type FeedProvider interface {
 	GetFeed(ctx context.Context) (*discover.FeedResponse, error)
 }
 
+type discoverActionRecorder interface {
+	RecordAction(ctx context.Context, userID uuid.UUID, req discover.ActionRequest) (*discover.ActionResponse, error)
+}
+
 type SessionMemory interface {
 	GetSessionState(ctx context.Context, userID, conversationID uuid.UUID) (memory.SessionState, error)
 	UpsertSessionState(ctx context.Context, userID, conversationID uuid.UUID, input memory.SessionStateInput) (memory.SessionState, error)
@@ -41,10 +45,11 @@ type Store interface {
 }
 
 type Service struct {
-	store         Store
-	sessionMemory SessionMemory
-	runner        agent.Runner
-	logger        *logging.Logger
+	store                  Store
+	sessionMemory          SessionMemory
+	runner                 agent.Runner
+	discoverActionRecorder discoverActionRecorder
+	logger                 *logging.Logger
 
 	registryMu sync.Mutex
 	registry   *runRegistry
@@ -76,6 +81,10 @@ func (s *Service) SetAgentRunner(runner agent.Runner) {
 
 func (s *Service) SetLogger(logger *logging.Logger) {
 	s.logger = logger
+}
+
+func (s *Service) SetDiscoverActionRecorder(recorder discoverActionRecorder) {
+	s.discoverActionRecorder = recorder
 }
 
 func (s *Service) ensureRegistry() *runRegistry {
@@ -547,7 +556,71 @@ func (s *Service) resolvePendingAction(ctx context.Context, actionID, nextStatus
 		return ActionControlResponse{}, err
 	}
 
+	if nextStatus == ActionConfirmedStatus {
+		if recordErr := s.recordConfirmedAction(ctx, userID, updated); recordErr != nil {
+			return ActionControlResponse{ActionID: actionID, Status: updated.Status}, fmt.Errorf("confirm action durable write failed after confirmation: %w", recordErr)
+		}
+	}
+
 	return ActionControlResponse{ActionID: actionID, Status: updated.Status}, nil
+}
+
+func (s *Service) recordConfirmedAction(ctx context.Context, userID uuid.UUID, action postgres.ChatPendingAction) error {
+	recorder := s.discoverActionRecorder
+	if recorder == nil {
+		return nil
+	}
+
+	req, ok := chatActionToDiscoverRequest(action)
+	if !ok {
+		return nil
+	}
+	_, err := recorder.RecordAction(ctx, userID, req)
+	return err
+}
+
+func chatActionToDiscoverRequest(action postgres.ChatPendingAction) (discover.ActionRequest, bool) {
+	actionType, ok := chatActionKindToDiscoverActionType(action.Kind)
+	if !ok {
+		return discover.ActionRequest{}, false
+	}
+
+	req := discover.ActionRequest{
+		ActionType:     actionType,
+		UnifiedTitleID: pgUUIDString(action.TitleID),
+		FeedID:         "chat",
+		SectionID:      actionType,
+	}
+
+	if len(action.Payload) == 0 {
+		return req, true
+	}
+
+	var payload struct {
+		FeedID    string `json:"feed_id"`
+		SectionID string `json:"section_id"`
+	}
+	if err := json.Unmarshal(action.Payload, &payload); err != nil {
+		return req, true
+	}
+	if feedID := strings.TrimSpace(payload.FeedID); feedID != "" {
+		req.FeedID = feedID
+	}
+	if sectionID := strings.TrimSpace(payload.SectionID); sectionID != "" {
+		req.SectionID = sectionID
+	}
+	return req, true
+}
+
+func chatActionKindToDiscoverActionType(kind string) (string, bool) {
+	switch strings.TrimSpace(kind) {
+	case ActionWatchlistAddKind, discover.ActionAddToWatchlist:
+		return discover.ActionAddToWatchlist, true
+	case ActionWatchedMarkKind, discover.ActionMarkWatched:
+		return discover.ActionMarkWatched, true
+	default:
+		return "", false
+	}
 }
 
 func (s *Service) ensurePrimaryConversation(ctx context.Context, userID uuid.UUID) (postgres.Conversation, error) {

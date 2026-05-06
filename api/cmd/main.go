@@ -373,6 +373,7 @@ func main() {
 	chatService.SetLogger(logger)
 	chatService.SetSessionMemory(memoryService)
 	chatService.SetAgentRunner(chatRunner)
+	chatService.SetDiscoverActionRecorder(discoverService)
 	chatHandler := chat.NewHandler(chatService, logger)
 
 	// Start metadata refresher in background

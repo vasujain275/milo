@@ -33,6 +33,11 @@ const (
 	ActionFailedStatus    = "failed"
 )
 
+const (
+	ActionWatchlistAddKind = "watchlist_add"
+	ActionWatchedMarkKind  = "watched_mark"
+)
+
 type SendMessageRequest struct {
 	Message        string `json:"message"`
 	ConversationID string `json:"conversation_id,omitempty"`
