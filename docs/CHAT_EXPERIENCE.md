@@ -12,6 +12,12 @@ This document defines the target chat experience.
 
 It focuses on the real product behavior: one primary thread, grounded recommendations, short rationale, explicit write confirmations where needed, and streamed responses.
 
+Current repo reality:
+
+- the app still uses `ChatApiRepository` against `POST /api/v1/chat/stream`
+- the backend already exposes a legacy SSE chat stream on that route
+- persistence is still incomplete, so this document defines the target UX/contract rather than the current full implementation
+
 Related docs:
 
 - `MILO.md`
@@ -51,6 +57,7 @@ Chat should support:
 - continue from Discover, Title, or Library context
 - handle explicit approved writes
 - stream assistant text progressively
+- for MVP, title cards and confirm cards render only after assistant completion
 
 Chat should not pretend to be a general autonomous workspace.
 

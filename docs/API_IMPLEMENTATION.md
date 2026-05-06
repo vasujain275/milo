@@ -188,10 +188,17 @@ Older design docs described more than the current API implements.
 
 Not live yet in this repo:
 
-- chat endpoints
-- SSE chat streaming
+- typed MVP chat contract
+- chat persistence / replay
+- confirm-action endpoints
 - AI-service-backed recommendation endpoints
 - real Redis Streams workers
+
+Current reality:
+
+- `POST /api/v1/chat/stream` exists already
+- it emits legacy SSE events today
+- `ChatApiRepository` consumes that route on the app side
 
 The API today is strongest in:
 
