@@ -1,108 +1,118 @@
 import 'dart:convert';
-
 import 'package:dio/dio.dart';
 
 import '../../../core/api/api_client.dart';
 import '../models/chat_models.dart';
 
 abstract class ChatRepository {
-  Future<List<ChatMessage>> loadConversation();
-  Future<void> streamAssistantReply(
+  Future<ChatConversationHistory> loadConversation();
+  Future<ChatSendMessageResponse> sendMessage(
     String text, {
-    required void Function(String chunk) onDelta,
-    required void Function(ChatRecommendationContent card) onRecommendationCard,
-    required void Function(ChatMemoryProposalContent proposal) onMemoryProposal,
+    String? conversationId,
   });
+  Future<void> streamRunEvents(
+    String runId, {
+    required void Function(String status) onRunStatus,
+    required void Function(String chunk) onMessageDelta,
+    required void Function(String text) onMessageCompleted,
+    required void Function(String message) onRunError,
+  });
+  Future<void> stopRun(String runId);
   Future<void> confirmMemoryProposal(String proposalId);
   Future<void> dismissMemoryProposal(String proposalId);
 }
 
-// API-backed chat repository for the live stream path.
 class ChatApiRepository implements ChatRepository {
-  ChatApiRepository(this._client) : _conversationId = _newConversationId();
+  ChatApiRepository(this._client);
 
   final ApiClient _client;
-  final String _conversationId;
 
   @override
-  Future<List<ChatMessage>> loadConversation() async => const [];
+  Future<ChatConversationHistory> loadConversation() async {
+    final response = await _client.dio.get('/chat/messages');
+    final data = _apiData(response.data);
+    var conversationId = _stringValue(
+      data['conversation_id'] ?? data['conversationId'],
+    );
+    final messages = _parseMessages(data['messages']);
+    conversationId ??= _conversationIdFromMessages(data['messages']);
+    return ChatConversationHistory(
+      conversationId: conversationId,
+      messages: messages,
+    );
+  }
 
   @override
-  Future<void> streamAssistantReply(
+  Future<ChatSendMessageResponse> sendMessage(
     String text, {
-    required void Function(String chunk) onDelta,
-    required void Function(ChatRecommendationContent card) onRecommendationCard,
-    required void Function(ChatMemoryProposalContent proposal) onMemoryProposal,
+    String? conversationId,
   }) async {
-    final response = await _client.dio.post(
-      '/chat/stream',
-      data: {'message': text, 'conversation_id': _conversationId},
+    final body = <String, dynamic>{'message': text};
+    if (conversationId != null && conversationId.isNotEmpty) {
+      body['conversation_id'] = conversationId;
+    }
+
+    final response = await _client.dio.post('/chat/messages', data: body);
+    final data = _apiData(response.data);
+    return ChatSendMessageResponse(
+      runId: _stringValue(data['run_id'] ?? data['runId']) ?? '',
+      conversationId: _stringValue(
+        data['conversation_id'] ?? data['conversationId'],
+      ),
+      userMessage: _parseMessage(
+        data['user_message'] ?? data['userMessage'] ?? data['message'],
+        fallbackRole: ChatMessageRole.user,
+        fallbackText: text,
+      ),
+      status: _stringValue(data['status']),
+    );
+  }
+
+  @override
+  Future<void> streamRunEvents(
+    String runId, {
+    required void Function(String status) onRunStatus,
+    required void Function(String chunk) onMessageDelta,
+    required void Function(String text) onMessageCompleted,
+    required void Function(String message) onRunError,
+  }) async {
+    final response = await _client.dio.get<ResponseBody>(
+      '/chat/runs/$runId/events',
       options: Options(
         responseType: ResponseType.stream,
-        headers: {'Accept': 'text/event-stream'},
+        headers: const {'Accept': 'text/event-stream'},
         receiveTimeout: const Duration(minutes: 5),
       ),
     );
 
-    final stream = response.data.stream.cast<List<int>>();
-    final lines = utf8.decoder.bind(stream).transform(const LineSplitter());
+    final body = response.data;
+    if (body == null) return;
+
+    final lines = utf8.decoder
+        .bind(body.stream.cast<List<int>>())
+        .transform(const LineSplitter());
     var eventName = '';
     final dataLines = <String>[];
 
     Future<void> flush() async {
-      if (dataLines.isEmpty) return;
+      if (eventName.isEmpty && dataLines.isEmpty) return;
+
       final payload = dataLines.join('\n');
       dataLines.clear();
-      final decoded = jsonDecode(payload) as Map<String, dynamic>;
-      final eventType = (decoded['type'] as String?) ?? eventName;
-      switch (eventType) {
-        case 'error':
-          throw Exception(decoded['message'] ?? 'Chat stream failed');
-        case 'delta':
-          if (decoded['text'] is String) {
-            onDelta(decoded['text'] as String);
-          }
+      final decoded = _decodeEventPayload(payload);
+
+      switch (eventName) {
+        case chatRunStatusEventName:
+          onRunStatus(_stringValue(decoded['status']) ?? payload);
           break;
-        case 'recommendation_card':
-          final cardData = decoded['card'] as Map<String, dynamic>? ?? {};
-          onRecommendationCard(
-            ChatRecommendationContent(
-              card: ChatRecommendationCard(
-                unifiedTitleId: cardData['unified_title_id'] as String?,
-                titleType: cardData['title_type'] as String?,
-                canonicalName: (cardData['canonical_name'] as String?) ?? '',
-                posterUrl: cardData['poster_url'] as String?,
-                year: _parseInt(cardData['year']),
-                shortRationale: (cardData['short_rationale'] as String?) ?? '',
-                matchedSignals: _stringList(cardData['matched_signals']),
-                availableActions: _stringList(cardData['available_actions']),
-              ),
-              feedId: decoded['feed_id'] as String?,
-              sectionId: decoded['section_id'] as String?,
-              sectionNarration: decoded['section_narration'] as String?,
-            ),
-          );
+        case chatMessageDeltaEventName:
+          onMessageDelta(_stringValue(decoded['text']) ?? payload);
           break;
-        case 'memory_proposal_card':
-          final proposalData =
-              decoded['memory_proposal_card'] as Map<String, dynamic>? ?? {};
-          onMemoryProposal(
-            ChatMemoryProposalContent(
-              card: ChatMemoryProposalCard(
-                proposalId: (proposalData['proposal_id'] as String?) ?? '',
-                displayText:
-                    (proposalData['display_text'] as String?) ??
-                    'Memory proposal',
-                category: (proposalData['category'] as String?) ?? '',
-                sensitivity: (proposalData['sensitivity'] as String?) ?? '',
-                evidenceQuote: proposalData['evidence_quote'] as String?,
-                reasoning: proposalData['reasoning'] as String?,
-                sourceIds: _stringList(proposalData['source_ids']),
-              ),
-              status: (proposalData['status'] as String?) ?? 'pending',
-              acted: (proposalData['status'] as String?) != 'pending',
-            ),
-          );
+        case chatMessageCompletedEventName:
+          onMessageCompleted(_completedText(decoded, payload));
+          break;
+        case chatRunErrorEventName:
+          onRunError(_stringValue(decoded['message']) ?? payload);
           break;
       }
     }
@@ -118,11 +128,16 @@ class ChatApiRepository implements ChatRepository {
         continue;
       }
       if (line.startsWith('data:')) {
-        dataLines.add(line.substring(5).trim());
+        dataLines.add(_sseDataValue(line));
       }
     }
 
     await flush();
+  }
+
+  @override
+  Future<void> stopRun(String runId) {
+    return _client.dio.post('/chat/runs/$runId/stop');
   }
 
   @override
@@ -136,23 +151,135 @@ class ChatApiRepository implements ChatRepository {
   }
 }
 
-int? _parseInt(Object? value) {
-  if (value is num) return value.toInt();
-  if (value is String) return int.tryParse(value);
+Map<String, dynamic> _apiData(Object? responseData) {
+  if (responseData is Map<String, dynamic>) {
+    final data = responseData['data'];
+    if (data is Map<String, dynamic>) return data;
+    return responseData;
+  }
+  return const <String, dynamic>{};
+}
+
+Map<String, dynamic> _decodeEventPayload(String payload) {
+  if (payload.trim().isEmpty) return const <String, dynamic>{};
+  try {
+    final decoded = jsonDecode(payload);
+    if (decoded is Map<String, dynamic>) return decoded;
+  } catch (_) {
+    return <String, dynamic>{
+      'text': payload,
+      'message': payload,
+      'status': payload,
+    };
+  }
+  return const <String, dynamic>{};
+}
+
+List<ChatMessage> _parseMessages(Object? rawMessages) {
+  if (rawMessages is! List) return const [];
+  return rawMessages
+      .whereType<Object>()
+      .map(_parseMessage)
+      .whereType<ChatMessage>()
+      .toList();
+}
+
+ChatMessage? _parseMessage(
+  Object? rawMessage, {
+  ChatMessageRole fallbackRole = ChatMessageRole.assistant,
+  String? fallbackText,
+}) {
+  if (rawMessage is String) {
+    final text = rawMessage.trim().isEmpty ? fallbackText ?? '' : rawMessage;
+    return ChatMessage(
+      id: 'message-${DateTime.now().microsecondsSinceEpoch}',
+      role: fallbackRole,
+      createdAt: DateTime.now(),
+      contents: [ChatTextContent(text)],
+    );
+  }
+
+  if (rawMessage is! Map) return null;
+  final map = rawMessage.cast<String, dynamic>();
+  final roleString = _stringValue(map['role']);
+  final role = roleString == 'user'
+      ? ChatMessageRole.user
+      : roleString == 'assistant'
+      ? ChatMessageRole.assistant
+      : fallbackRole;
+  final createdAt = _parseDateTime(map['created_at'] ?? map['createdAt']);
+  final content = _messageText(map) ?? fallbackText ?? '';
+  return ChatMessage(
+    id:
+        _stringValue(map['id']) ??
+        'message-${DateTime.now().microsecondsSinceEpoch}',
+    role: role,
+    createdAt: createdAt ?? DateTime.now(),
+    contents: [ChatTextContent(content)],
+  );
+}
+
+String? _messageText(Map<String, dynamic> map) {
+  final content = map['content'] ?? map['text'];
+  if (content is String) return content;
+
+  final parts = map['parts'];
+  if (parts is! List) return null;
+
+  final textParts = parts.whereType<Map>().where((part) {
+    final type = _stringValue(part['type']);
+    return type == 'text';
+  });
+  final buffer = StringBuffer();
+  for (final part in textParts) {
+    final text = _stringValue(part['text']);
+    if (text != null) buffer.write(text);
+  }
+  return buffer.isEmpty ? null : buffer.toString();
+}
+
+String _completedText(Map<String, dynamic> decoded, String fallback) {
+  final data = decoded['data'];
+  if (data is Map<String, dynamic>) {
+    final parts = data['parts'];
+    if (parts is List) {
+      final buffer = StringBuffer();
+      for (final part in parts.whereType<Map>()) {
+        final type = _stringValue(part['type']);
+        if (type != 'text') continue;
+        final text = _stringValue(part['text']);
+        if (text != null) buffer.write(text);
+      }
+      if (buffer.isNotEmpty) return buffer.toString();
+    }
+  }
+
+  return _stringValue(decoded['text']) ?? fallback;
+}
+
+DateTime? _parseDateTime(Object? value) {
+  if (value is DateTime) return value;
+  if (value is String) return DateTime.tryParse(value);
   return null;
 }
 
-String _newConversationId() {
-  final micros = DateTime.now().microsecondsSinceEpoch;
-  final tail = (micros & 0xffffffffffff).toRadixString(16).padLeft(12, '0');
-  return '00000000-0000-4000-8000-$tail';
+String? _stringValue(Object? value) {
+  if (value == null) return null;
+  if (value is String) return value;
+  if (value is num || value is bool) return value.toString();
+  return null;
 }
 
-List<String> _stringList(Object? value) {
-  if (value is! List) return const [];
-  return value
-      .whereType<Object>()
-      .map((item) => item.toString())
-      .where((item) => item.isNotEmpty)
-      .toList();
+String? _conversationIdFromMessages(Object? rawMessages) {
+  if (rawMessages is! List || rawMessages.isEmpty) return null;
+  final first = rawMessages.first;
+  if (first is! Map) return null;
+  final map = first.cast<String, dynamic>();
+  return _stringValue(map['conversation_id'] ?? map['conversationId']);
+}
+
+String _sseDataValue(String line) {
+  final value = line.substring(5);
+  if (value.startsWith(' ')) return value.substring(1);
+  return value;
 }

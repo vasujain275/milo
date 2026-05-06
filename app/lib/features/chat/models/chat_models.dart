@@ -2,6 +2,18 @@ import 'package:flutter/foundation.dart';
 
 enum ChatMessageRole { user, assistant }
 
+const chatRunStatusEventName = 'run.status';
+const chatMessageDeltaEventName = 'message.delta';
+const chatMessageCompletedEventName = 'message.completed';
+const chatRunErrorEventName = 'run.error';
+
+const chatRunQueuedStatus = 'queued';
+const chatRunRunningStatus = 'running';
+const chatRunStreamingStatus = 'streaming';
+const chatRunCompletedStatus = 'completed';
+const chatRunStoppedStatus = 'stopped';
+const chatRunFailedStatus = 'failed';
+
 sealed class ChatMessageContent {
   const ChatMessageContent();
 }
@@ -9,6 +21,29 @@ sealed class ChatMessageContent {
 class ChatTextContent extends ChatMessageContent {
   const ChatTextContent(this.text);
   final String text;
+}
+
+@immutable
+class ChatConversationHistory {
+  const ChatConversationHistory({required this.messages, this.conversationId});
+
+  final String? conversationId;
+  final List<ChatMessage> messages;
+}
+
+@immutable
+class ChatSendMessageResponse {
+  const ChatSendMessageResponse({
+    required this.runId,
+    this.conversationId,
+    this.userMessage,
+    this.status,
+  });
+
+  final String runId;
+  final String? conversationId;
+  final ChatMessage? userMessage;
+  final String? status;
 }
 
 class ChatRecommendationCard {

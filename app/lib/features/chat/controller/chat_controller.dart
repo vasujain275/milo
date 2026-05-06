@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../../../app/providers.dart';
 import '../../discover/data/discover_models.dart';
 import '../data/chat_api_repository.dart';
@@ -56,91 +57,166 @@ class ChatController extends StateNotifier<ChatState> {
   ChatController(this._repository) : super(const ChatState()) {
     loadConversation();
   }
+
   final ChatRepository _repository;
   Timer? _flushTimer;
   String _pendingAssistantDelta = '';
   String _assistantText = '';
   final List<ChatRecommendationContent> _assistantRecommendationCards = [];
   final List<ChatMemoryProposalContent> _assistantMemoryProposals = [];
-  String? _activeAssistantId;
+  String? _activeRunId;
+  String? _assistantMessageId;
+  String? _conversationId;
 
   Future<void> loadConversation() async {
-    state = state.copyWith(isLoading: true);
-    final messages = await _repository.loadConversation();
-    state = state.copyWith(messages: messages, isLoading: false);
+    state = state.copyWith(isLoading: true, error: null);
+    try {
+      final conversation = await _repository.loadConversation();
+      _conversationId = conversation.conversationId ?? _conversationId;
+      state = state.copyWith(messages: conversation.messages, isLoading: false);
+    } catch (e) {
+      state = state.copyWith(isLoading: false, error: e.toString());
+    }
   }
 
   Future<void> sendMessage(String text) async {
-    if (text.trim().isEmpty) return;
+    final trimmed = text.trim();
+    if (trimmed.isEmpty || state.isSending) return;
 
-    final userMessage = ChatMessage(
-      id: 'user-${DateTime.now().microsecondsSinceEpoch}',
+    final now = DateTime.now();
+    final optimisticUserMessage = ChatMessage(
+      id: 'user-${now.microsecondsSinceEpoch}',
       role: ChatMessageRole.user,
-      createdAt: DateTime.now(),
-      contents: [ChatTextContent(text.trim())],
-    );
-    final assistantId = 'assistant-${DateTime.now().microsecondsSinceEpoch}';
-    final assistantMessage = ChatMessage(
-      id: assistantId,
-      role: ChatMessageRole.assistant,
-      createdAt: DateTime.now(),
-      contents: const [ChatTextContent('')],
+      createdAt: now,
+      contents: [ChatTextContent(trimmed)],
     );
 
     state = state.copyWith(
-      messages: [...state.messages, userMessage, assistantMessage],
+      messages: [...state.messages, optimisticUserMessage],
       isSending: true,
       error: null,
     );
 
-    _activeAssistantId = assistantId;
     _assistantText = '';
+    _pendingAssistantDelta = '';
     _assistantRecommendationCards.clear();
     _assistantMemoryProposals.clear();
-    _pendingAssistantDelta = '';
+    _flushTimer?.cancel();
+    _flushTimer = null;
+    _assistantMessageId = null;
+    _activeRunId = null;
+
     try {
-      await _repository.streamAssistantReply(
-        text.trim(),
-        onDelta: (chunk) {
+      final response = await _repository.sendMessage(
+        trimmed,
+        conversationId: _conversationId,
+      );
+      _conversationId = response.conversationId ?? _conversationId;
+
+      if (!mounted) return;
+
+      final userMessage = response.userMessage ?? optimisticUserMessage;
+      state = _replaceMessageById(optimisticUserMessage.id, userMessage);
+
+      final runId = response.runId;
+      if (runId.isEmpty) {
+        state = state.copyWith(
+          error: 'Chat run did not start.',
+          isSending: false,
+        );
+        return;
+      }
+
+      final assistantMessageId = 'assistant-$runId';
+      _assistantMessageId = assistantMessageId;
+      _activeRunId = runId;
+      state = state.copyWith(
+        messages: [
+          ...state.messages,
+          ChatMessage(
+            id: assistantMessageId,
+            role: ChatMessageRole.assistant,
+            createdAt: DateTime.now(),
+            contents: const [ChatTextContent('')],
+          ),
+        ],
+      );
+
+      await _repository.streamRunEvents(
+        runId,
+        onRunStatus: (status) {
+          if (!_isCurrentRun(runId)) return;
+          if (status == chatRunCompletedStatus ||
+              status == chatRunStoppedStatus) {
+            return;
+          }
+        },
+        onMessageDelta: (chunk) {
+          if (!_isCurrentRun(runId)) return;
           _pendingAssistantDelta += chunk;
           _flushTimer ??= Timer(
             const Duration(milliseconds: 40),
             _flushAssistantDelta,
           );
         },
-        onRecommendationCard: (card) {
-          _assistantRecommendationCards.add(card);
-          _syncAssistantMessage();
+        onMessageCompleted: (text) {
+          if (!_isCurrentRun(runId)) return;
+          _flushAssistantDelta();
+          _finalizeAssistantText(text);
         },
-        onMemoryProposal: (proposal) {
-          _assistantMemoryProposals.add(proposal);
-          _syncAssistantMessage();
+        onRunError: (message) {
+          if (!_isCurrentRun(runId)) return;
+          _flushAssistantDelta();
+          state = state.copyWith(error: message);
         },
       );
+
       _flushAssistantDelta();
     } catch (e) {
       _flushAssistantDelta();
-      state = state.copyWith(error: e.toString());
+      if (mounted) {
+        state = state.copyWith(error: e.toString());
+      }
     } finally {
       _flushTimer?.cancel();
       _flushTimer = null;
-      _activeAssistantId = null;
-      state = state.copyWith(isSending: false);
+      _assistantMessageId = null;
+      _activeRunId = null;
+      if (mounted) {
+        state = state.copyWith(isSending: false);
+      }
     }
   }
 
   void _flushAssistantDelta() {
     _flushTimer?.cancel();
     _flushTimer = null;
-    if (_pendingAssistantDelta.isEmpty || _activeAssistantId == null) return;
+    if (_pendingAssistantDelta.isEmpty) return;
+    if (_assistantMessageId == null || !mounted) return;
 
     _assistantText += _pendingAssistantDelta;
     _pendingAssistantDelta = '';
     _syncAssistantMessage();
   }
 
+  void _finalizeAssistantText(String completedText) {
+    if (_assistantMessageId == null || !mounted) return;
+    if (completedText.isEmpty) {
+      _syncAssistantMessage();
+      return;
+    }
+
+    if (_assistantText.isEmpty) {
+      _assistantText = completedText;
+    } else if (completedText.length > _assistantText.length &&
+        completedText.startsWith(_assistantText)) {
+      _assistantText = completedText;
+    }
+    _syncAssistantMessage();
+  }
+
   void _syncAssistantMessage() {
-    final assistantId = _activeAssistantId;
+    final assistantId = _assistantMessageId;
     if (assistantId == null || !mounted) return;
 
     final contents = <ChatMessageContent>[
@@ -148,16 +224,36 @@ class ChatController extends StateNotifier<ChatState> {
       ..._assistantRecommendationCards,
       ..._assistantMemoryProposals,
     ];
-    final updated = state.messages.map((message) {
-      if (message.id != assistantId) return message;
-      return ChatMessage(
-        id: assistantId,
-        role: ChatMessageRole.assistant,
-        createdAt: message.createdAt,
-        contents: contents,
-      );
+    state = state.copyWith(
+      messages: state.messages.map((message) {
+        if (message.id != assistantId) return message;
+        return ChatMessage(
+          id: assistantId,
+          role: ChatMessageRole.assistant,
+          createdAt: message.createdAt,
+          contents: contents,
+        );
+      }).toList(),
+    );
+  }
+
+  ChatState _replaceMessageById(String messageId, ChatMessage replacement) {
+    var replaced = false;
+    final messages = state.messages.map((message) {
+      if (message.id != messageId) return message;
+      replaced = true;
+      return replacement;
     }).toList();
-    state = state.copyWith(messages: updated);
+
+    if (!replaced) {
+      messages.add(replacement);
+    }
+
+    return state.copyWith(messages: messages);
+  }
+
+  bool _isCurrentRun(String runId) {
+    return mounted && _activeRunId == runId;
   }
 
   void recordRecommendationAction({
@@ -342,9 +438,23 @@ class ChatController extends StateNotifier<ChatState> {
   }
 
   void stopSending() {
+    final runId = _activeRunId;
+    _flushAssistantDelta();
     _flushTimer?.cancel();
     _flushTimer = null;
-    _activeAssistantId = null;
-    state = state.copyWith(isSending: false);
+    _pendingAssistantDelta = '';
+    _activeRunId = null;
+    _assistantMessageId = null;
+    if (mounted) {
+      state = state.copyWith(isSending: false);
+    }
+    if (runId == null) return;
+
+    unawaited(
+      _repository.stopRun(runId).catchError((Object error) {
+        if (!mounted) return;
+        state = state.copyWith(error: error.toString());
+      }),
+    );
   }
 }
