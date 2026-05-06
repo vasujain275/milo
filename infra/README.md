@@ -7,8 +7,8 @@ Docker bundle for homelab hosting the Milo Go API with PostgreSQL + pgvector and
 | Service | Image/build | Purpose | Host port |
 |---|---|---|---|
 | `api` | `ghcr.io/vasujain275/milo:<version>` | Milo Go API | `7007 -> 8080` |
-| `postgres` | `pgvector/pgvector:pg16` | Primary database + vector extension | `5432` |
-| `redis` | `redis:7-alpine` | Cache/readiness/supporting runtime | `6379` |
+| `postgres` | `pgvector/pgvector:pg16` | Primary database + vector extension | internal only |
+| `redis` | `redis:7-alpine` | Cache/readiness/supporting runtime | internal only |
 
 Persistent volumes:
 
@@ -168,5 +168,6 @@ Backup Redis append-only data by stopping the stack and copying the `redis_data`
 - Change `MILO_VERSION` in `infra/.env` to roll forward or pin a specific release.
 - `infra/pg/` is kept for the older Postgres-only local development flow.
 - The API listens on container port `8080`; compose publishes it on host port `7007` by default.
+- Postgres and Redis are not published on host ports; only containers on the Compose network can reach them.
 - Do not commit `infra/.env`; it contains secrets.
 - Do not commit `infra/GHCR_TOKEN`; it grants private image pull access.
