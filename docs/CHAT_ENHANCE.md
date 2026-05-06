@@ -132,13 +132,12 @@ Do not parse prose to find product actions or title cards.
 
 Current repo reality:
 
-- the app still uses `ChatApiRepository` against `POST /api/v1/chat/stream`
-- the backend already serves that route with legacy SSE event names
 - Slice 1 freezes the typed MVP contract below; later slices adapt code to it
 
 ### Transport
 
-- request: `POST /api/v1/chat/stream`
+- request: `POST /api/v1/chat/messages`
+- SSE: `GET /api/v1/chat/runs/{runId}/events`
 - auth: Milo auth required
 - request body: `message` is required; `conversation_id` is optional
 - response: `text/event-stream`
@@ -283,6 +282,7 @@ Each slice should be independently reviewable. Do not mix backend runtime, UI po
 - define confirm-action lifecycle and endpoints
 - define title-card resolution rules
 - call out legacy `/chat/stream` event names that must be adapted
+- clean backend route skeleton now uses `/api/v1/chat/messages` and `/api/v1/chat/runs/{runId}/events`
 
 **Acceptance:**
 

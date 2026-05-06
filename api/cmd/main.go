@@ -378,8 +378,7 @@ func main() {
 		Addr:        ":" + port,
 		Handler:     api.Router(),
 		ReadTimeout: 15 * time.Second,
-		// Keep write timeout unset so long-lived SSE chat streams at /api/v1/chat/stream
-		// are not cut off by the server while still preserving the rest of the API behavior.
+		// Keep write timeout unset so long-lived SSE responses are not cut off by the server.
 		WriteTimeout: 0,
 		IdleTimeout:  60 * time.Second,
 	}

@@ -2,10 +2,11 @@ package chat
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strings"
 
-	"github.com/google/uuid"
+	"github.com/go-chi/chi/v5"
 	"github.com/vasujain275/milo/internal/auth"
 	"github.com/vasujain275/milo/internal/logging"
 	"github.com/vasujain275/milo/internal/utils"
@@ -20,16 +21,31 @@ func NewHandler(service *Service, logger *logging.Logger) *Handler {
 	return &Handler{service: service, logger: logger}
 }
 
-// StreamChat is the authenticated SSE endpoint for one-turn chat.
-// SSE contract:
-// - event: delta => {"type":"delta","text":"..."}
-// - event: tool_call => {"type":"tool_call","tool_call":{...}}
-// - event: tool_result => {"type":"tool_result","tool_result":{...}}
-// - event: recommendation_card => {"type":"recommendation_card","card":{...}}
-// - event: memory_proposal_card => {"type":"memory_proposal_card","memory_proposal_card":{...}}
-// - event: done => {"type":"done"} on success only
-// - event: error => {"type":"error","message":"..."} on failure only
-func (h *Handler) StreamChat(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) SendMessage(w http.ResponseWriter, r *http.Request) {
+	if _, ok := auth.GetUserID(r.Context()); !ok {
+		utils.WriteError(w, http.StatusUnauthorized, "Unauthorized")
+		return
+	}
+
+	req, err := decodeSendMessageRequest(r)
+	if err != nil {
+		utils.WriteError(w, http.StatusBadRequest, "Invalid request body")
+		return
+	}
+	if strings.TrimSpace(req.Message) == "" {
+		utils.WriteError(w, http.StatusBadRequest, "message is required")
+		return
+	}
+
+	resp, err := h.service.SendMessage(r.Context(), req)
+	if err != nil {
+		utils.WriteError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	utils.WriteSuccess(w, http.StatusAccepted, resp)
+}
+
+func (h *Handler) StreamRunEvents(w http.ResponseWriter, r *http.Request) {
 	if _, ok := auth.GetUserID(r.Context()); !ok {
 		utils.WriteError(w, http.StatusUnauthorized, "Unauthorized")
 		return
@@ -41,25 +57,10 @@ func (h *Handler) StreamChat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var req StreamRequest
-	if err := utils.DecodeJSON(r, &req); err != nil {
-		utils.WriteError(w, http.StatusBadRequest, "Invalid request body")
+	runID := routeParam(r, "runId")
+	if runID == "" {
+		utils.WriteError(w, http.StatusBadRequest, "run id is required")
 		return
-	}
-	if strings.TrimSpace(req.Message) == "" {
-		utils.WriteError(w, http.StatusBadRequest, "message is required")
-		return
-	}
-
-	userID, hasUserID := auth.GetUserID(r.Context())
-	conversationID, hasConversationID := parseStreamConversationID(req.ConversationID)
-	messageLength := len(strings.TrimSpace(req.Message))
-	streamFields := []any{"message_length", messageLength}
-	if hasUserID {
-		streamFields = append(streamFields, "user_id", userID.String())
-	}
-	if hasConversationID {
-		streamFields = append(streamFields, "conversation_id", conversationID.String())
 	}
 
 	w.Header().Set("Content-Type", "text/event-stream")
@@ -68,42 +69,107 @@ func (h *Handler) StreamChat(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 	flusher.Flush()
 
-	emit := func(event StreamEvent) error {
-		if err := writeSSE(w, flusher, event.Type, event); err != nil {
+	emit := func(eventName string, payload any) error {
+		if err := writeSSE(w, flusher, eventName, payload); err != nil {
 			if h.logger != nil {
-				h.logger.Warn("chat SSE write failed", append(streamFields, "event_type", event.Type, "error", err)...)
+				h.logger.Warn("chat SSE write failed", "run_id", runID, "event_type", eventName, "error", err)
 			}
 			return err
 		}
 		return nil
 	}
 
-	if err := h.service.Stream(r.Context(), req, emit); err != nil {
+	if err := h.service.StreamRunEvents(r.Context(), runID, emit); err != nil {
 		if h.logger != nil {
-			h.logger.Warn("chat stream failed", append(streamFields, "error", err)...)
+			h.logger.Warn("chat run stream failed", "run_id", runID, "error", err)
 		}
-		_ = emit(StreamEvent{Type: "error", Message: err.Error()})
+		_ = emit(RunErrorEventName, NewRunErrorEvent(runID, err.Error()))
 	}
 }
 
-func parseStreamConversationID(raw string) (uuid.UUID, bool) {
-	trimmed := strings.TrimSpace(raw)
-	if trimmed == "" {
-		return uuid.Nil, false
+func (h *Handler) StopRun(w http.ResponseWriter, r *http.Request) {
+	if _, ok := auth.GetUserID(r.Context()); !ok {
+		utils.WriteError(w, http.StatusUnauthorized, "Unauthorized")
+		return
 	}
-	conversationID, err := uuid.Parse(trimmed)
+
+	runID := routeParam(r, "runId")
+	resp, err := h.service.StopRun(r.Context(), runID)
 	if err != nil {
-		return uuid.Nil, false
+		utils.WriteError(w, http.StatusBadRequest, err.Error())
+		return
 	}
-	return conversationID, true
+	utils.WriteSuccess(w, http.StatusOK, resp)
 }
 
-func writeSSE(w http.ResponseWriter, flusher http.Flusher, event string, payload any) error {
+func (h *Handler) ConfirmAction(w http.ResponseWriter, r *http.Request) {
+	if _, ok := auth.GetUserID(r.Context()); !ok {
+		utils.WriteError(w, http.StatusUnauthorized, "Unauthorized")
+		return
+	}
+
+	actionID := routeParam(r, "actionId")
+	resp, err := h.service.ConfirmAction(r.Context(), actionID)
+	if err != nil {
+		utils.WriteError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	utils.WriteSuccess(w, http.StatusOK, resp)
+}
+
+func (h *Handler) CancelAction(w http.ResponseWriter, r *http.Request) {
+	if _, ok := auth.GetUserID(r.Context()); !ok {
+		utils.WriteError(w, http.StatusUnauthorized, "Unauthorized")
+		return
+	}
+
+	actionID := routeParam(r, "actionId")
+	resp, err := h.service.CancelAction(r.Context(), actionID)
+	if err != nil {
+		utils.WriteError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	utils.WriteSuccess(w, http.StatusOK, resp)
+}
+
+func decodeSendMessageRequest(r *http.Request) (SendMessageRequest, error) {
+	var req SendMessageRequest
+	if err := utils.DecodeJSON(r, &req); err != nil {
+		return SendMessageRequest{}, err
+	}
+	req.Message = strings.TrimSpace(req.Message)
+	req.ConversationID = strings.TrimSpace(req.ConversationID)
+	return req, nil
+}
+
+func routeParam(r *http.Request, key string) string {
+	if value := strings.TrimSpace(chi.URLParam(r, key)); value != "" {
+		return value
+	}
+	parts := strings.Split(strings.Trim(strings.TrimSpace(r.URL.Path), "/"), "/")
+	switch key {
+	case "runId":
+		for i := 0; i+1 < len(parts); i++ {
+			if parts[i] == "runs" {
+				return strings.TrimSpace(parts[i+1])
+			}
+		}
+	case "actionId":
+		for i := 0; i+1 < len(parts); i++ {
+			if parts[i] == "actions" {
+				return strings.TrimSpace(parts[i+1])
+			}
+		}
+	}
+	return ""
+}
+
+func writeSSE(w http.ResponseWriter, flusher http.Flusher, eventName string, payload any) error {
 	data, err := json.Marshal(payload)
 	if err != nil {
-		return err
+		return fmt.Errorf("marshal sse payload: %w", err)
 	}
-	if _, err := w.Write([]byte("event: " + event + "\n")); err != nil {
+	if _, err := w.Write([]byte("event: " + eventName + "\n")); err != nil {
 		return err
 	}
 	if _, err := w.Write([]byte("data: " + string(data) + "\n\n")); err != nil {

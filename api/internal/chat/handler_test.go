@@ -2,6 +2,7 @@ package chat
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -9,7 +10,6 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
-	"github.com/vasujain275/milo/internal/agent"
 	"github.com/vasujain275/milo/internal/auth"
 )
 
@@ -33,25 +33,112 @@ func (w *failingStreamWriter) Write([]byte) (int, error) {
 
 func (w *failingStreamWriter) Flush() {}
 
-func TestStreamChatLogsSSEWriteFailures(t *testing.T) {
+func TestChatSkeletonEndpointsReturnTypedResponses(t *testing.T) {
+	handler := NewHandler(&Service{}, nil)
+	userCtx := auth.WithUserID(context.Background(), uuid.New())
+
+	t.Run("send message", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/chat/messages", strings.NewReader(`{"message":"Tell me about this title"}`))
+		req.Header.Set("Content-Type", "application/json")
+		req = req.WithContext(userCtx)
+		w := httptest.NewRecorder()
+
+		handler.SendMessage(w, req)
+
+		if w.Code != http.StatusAccepted {
+			t.Fatalf("status = %d, want %d", w.Code, http.StatusAccepted)
+		}
+		var resp struct {
+			Success bool `json:"success"`
+			Data    struct {
+				RunID  string `json:"run_id"`
+				Status string `json:"status"`
+			} `json:"data"`
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+			t.Fatalf("json.Unmarshal() error = %v", err)
+		}
+		if !resp.Success || resp.Data.RunID == "" || resp.Data.Status != "queued" {
+			t.Fatalf("response = %+v", resp)
+		}
+	})
+
+	t.Run("stream run events", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/chat/runs/run-123/events", nil)
+		req = req.WithContext(userCtx)
+		w := httptest.NewRecorder()
+
+		handler.StreamRunEvents(w, req)
+
+		if w.Code != http.StatusOK {
+			t.Fatalf("status = %d, want %d", w.Code, http.StatusOK)
+		}
+		if got := w.Header().Get("Content-Type"); got != "text/event-stream" {
+			t.Fatalf("Content-Type = %q, want text/event-stream", got)
+		}
+		body := w.Body.String()
+		for _, want := range []string{"event: run.status", "event: message.delta", "event: message.completed", `"status":"running"`, `"status":"completed"`} {
+			if !strings.Contains(body, want) {
+				t.Fatalf("response body missing %q: %q", want, body)
+			}
+		}
+	})
+
+	t.Run("stop run", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/chat/runs/run-123/stop", nil)
+		req = req.WithContext(userCtx)
+		w := httptest.NewRecorder()
+
+		handler.StopRun(w, req)
+
+		if w.Code != http.StatusOK {
+			t.Fatalf("status = %d, want %d", w.Code, http.StatusOK)
+		}
+		if body := w.Body.String(); !strings.Contains(body, `"run_id":"run-123"`) || !strings.Contains(body, `"status":"stopped"`) {
+			t.Fatalf("response body = %q", body)
+		}
+	})
+
+	t.Run("confirm action", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/chat/actions/action-123/confirm", nil)
+		req = req.WithContext(userCtx)
+		w := httptest.NewRecorder()
+
+		handler.ConfirmAction(w, req)
+
+		if w.Code != http.StatusOK {
+			t.Fatalf("status = %d, want %d", w.Code, http.StatusOK)
+		}
+		if body := w.Body.String(); !strings.Contains(body, `"action_id":"action-123"`) || !strings.Contains(body, `"status":"confirmed"`) {
+			t.Fatalf("response body = %q", body)
+		}
+	})
+
+	t.Run("cancel action", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/chat/actions/action-123/cancel", nil)
+		req = req.WithContext(userCtx)
+		w := httptest.NewRecorder()
+
+		handler.CancelAction(w, req)
+
+		if w.Code != http.StatusOK {
+			t.Fatalf("status = %d, want %d", w.Code, http.StatusOK)
+		}
+		if body := w.Body.String(); !strings.Contains(body, `"action_id":"action-123"`) || !strings.Contains(body, `"status":"canceled"`) {
+			t.Fatalf("response body = %q", body)
+		}
+	})
+}
+
+func TestStreamRunEventsLogsWriteFailures(t *testing.T) {
 	logger, observed := newObservedLogger()
-	runtime := &fakeRuntime{
-		stream: func(_ context.Context, _ agent.Request, emit func(agent.Event) error) error {
-			return emit(agent.Event{Type: "delta", Text: "Hello"})
-		},
-	}
-	handler := NewHandler(&Service{runtime: runtime}, logger)
-
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/chat/stream", strings.NewReader(`{"message":"Tell me about this title"}`))
-	req.Header.Set("Content-Type", "application/json")
+	handler := NewHandler(&Service{}, logger)
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/chat/runs/run-123/events", nil)
 	req = req.WithContext(auth.WithUserID(req.Context(), uuid.New()))
-
 	w := &failingStreamWriter{err: errors.New("write failed")}
-	handler.StreamChat(w, req)
 
-	if !runtime.called {
-		t.Fatal("runtime was not called")
-	}
+	handler.StreamRunEvents(w, req)
+
 	entries := observed.All()
 	found := false
 	for _, entry := range entries {
@@ -59,8 +146,8 @@ func TestStreamChatLogsSSEWriteFailures(t *testing.T) {
 			continue
 		}
 		fields := entry.ContextMap()
-		if fields["event_type"] != "delta" {
-			t.Fatalf("event_type = %v, want delta", fields["event_type"])
+		if fields["event_type"] != RunStatusEventName {
+			t.Fatalf("event_type = %v, want %v", fields["event_type"], RunStatusEventName)
 		}
 		if fields["error"] != "write failed" {
 			t.Fatalf("error = %v, want write failed", fields["error"])
@@ -73,39 +160,26 @@ func TestStreamChatLogsSSEWriteFailures(t *testing.T) {
 	}
 }
 
-func TestStreamChatEmitsErrorEventWithoutDoneOnRuntimeFailure(t *testing.T) {
-	runtimeErr := &agent.StreamFailureError{Stage: "stream_err", Err: errors.New("boom")}
-	runtime := &fakeRuntime{
-		stream: func(_ context.Context, _ agent.Request, emit func(agent.Event) error) error {
-			if err := emit(agent.Event{Type: "delta", Text: "partial"}); err != nil {
-				return err
+func TestHandlersRequireAuth(t *testing.T) {
+	handler := NewHandler(&Service{}, nil)
+	cases := []struct {
+		name string
+		fn   func(http.ResponseWriter, *http.Request)
+		req  *http.Request
+	}{
+		{name: "send message", fn: handler.SendMessage, req: httptest.NewRequest(http.MethodPost, "/api/v1/chat/messages", strings.NewReader(`{"message":"hi"}`))},
+		{name: "stream", fn: handler.StreamRunEvents, req: httptest.NewRequest(http.MethodGet, "/api/v1/chat/runs/run-123/events", nil)},
+		{name: "stop", fn: handler.StopRun, req: httptest.NewRequest(http.MethodPost, "/api/v1/chat/runs/run-123/stop", nil)},
+		{name: "confirm", fn: handler.ConfirmAction, req: httptest.NewRequest(http.MethodPost, "/api/v1/chat/actions/action-123/confirm", nil)},
+		{name: "cancel", fn: handler.CancelAction, req: httptest.NewRequest(http.MethodPost, "/api/v1/chat/actions/action-123/cancel", nil)},
+	}
+	for _, tt := range cases {
+		t.Run(tt.name, func(t *testing.T) {
+			w := httptest.NewRecorder()
+			tt.fn(w, tt.req)
+			if w.Code != http.StatusUnauthorized {
+				t.Fatalf("status = %d, want %d", w.Code, http.StatusUnauthorized)
 			}
-			return runtimeErr
-		},
-	}
-	handler := NewHandler(&Service{runtime: runtime}, nil)
-
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/chat/stream", strings.NewReader(`{"message":"Tell me about this title"}`))
-	req.Header.Set("Content-Type", "application/json")
-	req = req.WithContext(auth.WithUserID(req.Context(), uuid.New()))
-
-	w := httptest.NewRecorder()
-	handler.StreamChat(w, req)
-
-	if !runtime.called {
-		t.Fatal("runtime was not called")
-	}
-	body := w.Body.String()
-	if !strings.Contains(body, "event: delta") {
-		t.Fatalf("response body missing delta event: %q", body)
-	}
-	if !strings.Contains(body, "event: error") {
-		t.Fatalf("response body missing error event: %q", body)
-	}
-	if strings.Contains(body, "event: done") {
-		t.Fatalf("response body unexpectedly contained done event: %q", body)
-	}
-	if strings.Count(body, "event: error") != 1 {
-		t.Fatalf("response body contained duplicate error events: %q", body)
+		})
 	}
 }

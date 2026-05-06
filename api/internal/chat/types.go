@@ -1,51 +1,81 @@
 package chat
 
-import "github.com/vasujain275/milo/internal/agent"
+const (
+	RunStatusEventName    = "run.status"
+	MessageDeltaEventName = "message.delta"
+	MessageCompletedName  = "message.completed"
+	RunErrorEventName     = "run.error"
+)
 
-// StreamEvent is the SSE payload contract for Milo chat.
-// event: delta => assistant text chunk
-// event: tool_call => tool invocation request
-// event: tool_result => tool invocation result
-// event: recommendation_card => structured recommendation card
-// event: memory_proposal_card => structured memory proposal card
-// event: done => stream finished normally
-// event: error => stream failed explicitly
-type StreamEvent struct {
-	Type               string              `json:"type"`
-	Text               string              `json:"text,omitempty"`
-	Message            string              `json:"message,omitempty"`
-	Card               *RecommendationCard `json:"card,omitempty"`
-	MemoryProposalCard *MemoryProposalCard `json:"memory_proposal_card,omitempty"`
-	FeedID             string              `json:"feed_id,omitempty"`
-	SectionID          string              `json:"section_id,omitempty"`
-	SectionNarration   string              `json:"section_narration,omitempty"`
-	ToolCall           *agent.ToolCall     `json:"tool_call,omitempty"`
-	ToolResult         *agent.ToolResult   `json:"tool_result,omitempty"`
-}
-
-type RecommendationCard struct {
-	UnifiedTitleID   string   `json:"unified_title_id"`
-	TitleType        string   `json:"title_type"`
-	CanonicalName    string   `json:"canonical_name"`
-	PosterURL        string   `json:"poster_url,omitempty"`
-	Year             int      `json:"year,omitempty"`
-	ShortRationale   string   `json:"short_rationale,omitempty"`
-	MatchedSignals   []string `json:"matched_signals,omitempty"`
-	AvailableActions []string `json:"available_actions,omitempty"`
-}
-
-type MemoryProposalCard struct {
-	ProposalID    string   `json:"proposal_id"`
-	Status        string   `json:"status"`
-	DisplayText   string   `json:"display_text"`
-	Category      string   `json:"category"`
-	Sensitivity   string   `json:"sensitivity"`
-	EvidenceQuote string   `json:"evidence_quote,omitempty"`
-	Reasoning     string   `json:"reasoning,omitempty"`
-	SourceIDs     []string `json:"source_ids,omitempty"`
-}
-
-type StreamRequest struct {
+type SendMessageRequest struct {
 	Message        string `json:"message"`
 	ConversationID string `json:"conversation_id,omitempty"`
+}
+
+type SendMessageResponse struct {
+	RunID  string `json:"run_id"`
+	Status string `json:"status"`
+}
+
+type RunControlResponse struct {
+	RunID  string `json:"run_id"`
+	Status string `json:"status"`
+}
+
+type ActionControlResponse struct {
+	ActionID string `json:"action_id"`
+	Status   string `json:"status"`
+}
+
+type MessagePart struct {
+	Type string `json:"type"`
+	Text string `json:"text,omitempty"`
+}
+
+type MessageCompletedData struct {
+	Parts []MessagePart `json:"parts"`
+}
+
+type RunStatusEvent struct {
+	Type   string `json:"type"`
+	RunID  string `json:"run_id,omitempty"`
+	Status string `json:"status"`
+}
+
+type MessageDeltaEvent struct {
+	Type  string `json:"type"`
+	RunID string `json:"run_id,omitempty"`
+	Text  string `json:"text,omitempty"`
+}
+
+type MessageCompletedEvent struct {
+	Type  string               `json:"type"`
+	RunID string               `json:"run_id,omitempty"`
+	Data  MessageCompletedData `json:"data"`
+}
+
+type RunErrorEvent struct {
+	Type    string `json:"type"`
+	RunID   string `json:"run_id,omitempty"`
+	Message string `json:"message"`
+}
+
+func TextPart(text string) MessagePart {
+	return MessagePart{Type: "text", Text: text}
+}
+
+func NewRunStatusEvent(runID, status string) RunStatusEvent {
+	return RunStatusEvent{Type: RunStatusEventName, RunID: runID, Status: status}
+}
+
+func NewMessageDeltaEvent(runID, text string) MessageDeltaEvent {
+	return MessageDeltaEvent{Type: MessageDeltaEventName, RunID: runID, Text: text}
+}
+
+func NewMessageCompletedEvent(runID string, parts ...MessagePart) MessageCompletedEvent {
+	return MessageCompletedEvent{Type: MessageCompletedName, RunID: runID, Data: MessageCompletedData{Parts: parts}}
+}
+
+func NewRunErrorEvent(runID, message string) RunErrorEvent {
+	return RunErrorEvent{Type: RunErrorEventName, RunID: runID, Message: message}
 }

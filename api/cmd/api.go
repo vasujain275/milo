@@ -199,31 +199,19 @@ func (a *API) setupRouter() {
 			r.Post("/discover/refresh", a.discoverHandler.RefreshDiscover)
 		})
 
-		// Chat route (authenticated SSE)
+		// Chat routes (authenticated)
 		r.Group(func(r chi.Router) {
 			r.Use(a.authMiddleware.RequireAuth)
-			r.Post("/chat/stream", a.chatHandler.StreamChat)
+			r.Route("/chat", func(r chi.Router) {
+				r.Post("/messages", a.chatHandler.SendMessage)
+				r.Get("/runs/{runId}/events", a.chatHandler.StreamRunEvents)
+				r.Post("/runs/{runId}/stop", a.chatHandler.StopRun)
+				r.Post("/actions/{actionId}/confirm", a.chatHandler.ConfirmAction)
+				r.Post("/actions/{actionId}/cancel", a.chatHandler.CancelAction)
+			})
 		})
 
 		// Protected routes (to be implemented)
-		// r.Group(func(r chi.Router) {
-		// 	r.Use(a.authMiddleware.RequireAuth)
-		//
-		// 	// Chat routes
-		// 	r.Route("/chat", func(r chi.Router) {
-		// 		r.Post("/", a.handleChat)
-		// 		r.Get("/conversations", a.handleListConversations)
-		// 		r.Get("/conversations/{id}", a.handleGetConversation)
-		// 	})
-		//
-		// 	// User routes
-		// 	r.Route("/user", func(r chi.Router) {
-		// 		r.Get("/profile", a.handleGetProfile)
-		// 		r.Patch("/preferences", a.handleUpdatePreferences)
-		// 		r.Get("/watchlist", a.handleGetWatchlist)
-		// 		r.Post("/watchlist", a.handleAddToWatchlist)
-		// 	})
-		// })
 	})
 
 	a.router = r
