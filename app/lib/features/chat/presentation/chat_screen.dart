@@ -78,6 +78,11 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                       content: message.metadata!['content'],
                     );
                   }
+                  if (message.metadata?['type'] == 'confirm_action') {
+                    return ConfirmActionCard(
+                      content: message.metadata!['content'],
+                    );
+                  }
                   return const SizedBox.shrink();
                 },
                 customBottomWidget: AnimatedPadding(
@@ -174,6 +179,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
           if (content is ChatMemoryProposalContent) 'content': content,
           if (content is ChatGraphSnippetContent) 'snippet': content.snippet,
           if (content is ChatTitleCardsContent) 'content': content,
+          if (content is ChatConfirmActionContent) 'content': content,
         },
       );
     }).toList();
@@ -184,6 +190,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     if (content is ChatMemoryProposalContent) return 'memory';
     if (content is ChatGraphSnippetContent) return 'graph';
     if (content is ChatTitleCardsContent) return 'title_cards';
+    if (content is ChatConfirmActionContent) return 'confirm_action';
     return 'unknown';
   }
 }

@@ -782,6 +782,118 @@ class GraphSnippet extends StatelessWidget {
   );
 }
 
+class ConfirmActionCard extends ConsumerWidget {
+  const ConfirmActionCard({super.key, required this.content});
+
+  final ChatConfirmActionContent content;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final isPending = content.status == 'pending';
+    final hasFailed = content.status == 'failed';
+
+    String? statusText;
+    if (content.status == 'confirmed') {
+      statusText = 'Confirmed';
+    } else if (content.status == 'canceled') {
+      statusText = 'Canceled';
+    } else if (hasFailed) {
+      statusText = 'Failed to process';
+    }
+
+    return Container(
+      margin: const EdgeInsets.only(top: 16),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: MiloColors.surfaceContainerHigh.withValues(alpha: 0.55),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: (hasFailed ? MiloColors.error : MiloColors.primary).withValues(
+            alpha: 0.18,
+          ),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 4,
+                height: 12,
+                decoration: BoxDecoration(
+                  color: hasFailed ? MiloColors.error : MiloColors.primary,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+              const SizedBox(width: 8),
+              const Text(
+                'ACTION REQUIRED',
+                style: TextStyle(
+                  fontFamily: 'Inter',
+                  color: MiloColors.primary,
+                  fontSize: 10,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 1.5,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Text(
+            content.label,
+            style: const TextStyle(
+              fontFamily: 'Manrope',
+              color: MiloColors.onSurface,
+              fontSize: 16,
+              fontWeight: FontWeight.w600,
+              height: 1.4,
+            ),
+          ),
+          const SizedBox(height: 14),
+          if (isPending)
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                ActionChip(
+                  onPressed: () => ref
+                      .read(chatControllerProvider.notifier)
+                      .confirmAction(content),
+                  avatar: const Icon(Icons.check_rounded, size: 16),
+                  label: Text(
+                    content.confirmText.isNotEmpty
+                        ? content.confirmText
+                        : 'Confirm',
+                  ),
+                  backgroundColor: MiloColors.primary.withValues(alpha: 0.15),
+                  side: BorderSide.none,
+                ),
+                ActionChip(
+                  onPressed: () => ref
+                      .read(chatControllerProvider.notifier)
+                      .cancelAction(content),
+                  avatar: const Icon(Icons.close_rounded, size: 16),
+                  label: Text(
+                    content.cancelText.isNotEmpty
+                        ? content.cancelText
+                        : 'Cancel',
+                  ),
+                  backgroundColor: MiloColors.surfaceContainerHigh,
+                ),
+              ],
+            )
+          else if (statusText != null)
+            _RecommendationActionStatus(
+              text: statusText,
+              isDestructive: content.status == 'canceled' || hasFailed,
+            ),
+        ],
+      ),
+    );
+  }
+}
+
 class ChatComposer extends ConsumerStatefulWidget {
   const ChatComposer({
     super.key,

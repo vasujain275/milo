@@ -64,6 +64,7 @@ class ChatController extends StateNotifier<ChatState> {
   String _assistantText = '';
   final List<ChatRecommendationContent> _assistantRecommendationCards = [];
   final List<ChatMemoryProposalContent> _assistantMemoryProposals = [];
+  final List<ChatConfirmActionContent> _assistantConfirmActions = [];
   String? _activeRunId;
   String? _assistantMessageId;
   String? _conversationId;
@@ -101,6 +102,7 @@ class ChatController extends StateNotifier<ChatState> {
     _pendingAssistantDelta = '';
     _assistantRecommendationCards.clear();
     _assistantMemoryProposals.clear();
+    _assistantConfirmActions.clear();
     _flushTimer?.cancel();
     _flushTimer = null;
     _assistantMessageId = null;
@@ -224,6 +226,7 @@ class ChatController extends StateNotifier<ChatState> {
       ChatTextContent(_assistantText),
       ..._assistantRecommendationCards,
       ..._assistantMemoryProposals,
+      ..._assistantConfirmActions,
     ];
     state = state.copyWith(
       messages: state.messages.map((message) {
@@ -391,6 +394,76 @@ class ChatController extends StateNotifier<ChatState> {
         if (!replaced &&
             content is ChatMemoryProposalContent &&
             content.card.proposalId == target.card.proposalId) {
+          replaced = true;
+          return replacement;
+        }
+        return content;
+      }).toList();
+      if (!replaced) return message;
+      return ChatMessage(
+        id: message.id,
+        role: message.role,
+        createdAt: message.createdAt,
+        contents: updatedContents,
+      );
+    }).toList();
+    if (replaced) {
+      state = state.copyWith(messages: updatedMessages);
+    }
+  }
+
+  Future<void> confirmAction(ChatConfirmActionContent target) async {
+    await _actOnConfirmAction(target, true);
+  }
+
+  Future<void> cancelAction(ChatConfirmActionContent target) async {
+    await _actOnConfirmAction(target, false);
+  }
+
+  Future<void> _actOnConfirmAction(
+    ChatConfirmActionContent target,
+    bool isConfirm,
+  ) async {
+    if (!mounted || target.status != 'pending') return;
+    try {
+      final status = isConfirm
+          ? await _repository.confirmAction(target.actionId)
+          : await _repository.cancelAction(target.actionId);
+
+      final updatedTarget = target.copyWith(
+        status: status ?? (isConfirm ? 'confirmed' : 'canceled'),
+      );
+      _replaceConfirmActionContentInStreamingBuffer(target, updatedTarget);
+      _replaceConfirmActionInMessages(target, updatedTarget);
+    } catch (e) {
+      state = state.copyWith(error: e.toString());
+      final failedTarget = target.copyWith(status: 'failed');
+      _replaceConfirmActionContentInStreamingBuffer(target, failedTarget);
+      _replaceConfirmActionInMessages(target, failedTarget);
+    }
+  }
+
+  void _replaceConfirmActionContentInStreamingBuffer(
+    ChatConfirmActionContent target,
+    ChatConfirmActionContent replacement,
+  ) {
+    final index = _assistantConfirmActions.indexWhere(
+      (content) => content.actionId == target.actionId,
+    );
+    if (index == -1) return;
+    _assistantConfirmActions[index] = replacement;
+  }
+
+  void _replaceConfirmActionInMessages(
+    ChatConfirmActionContent target,
+    ChatConfirmActionContent replacement,
+  ) {
+    var replaced = false;
+    final updatedMessages = state.messages.map((message) {
+      final updatedContents = message.contents.map((content) {
+        if (!replaced &&
+            content is ChatConfirmActionContent &&
+            content.actionId == target.actionId) {
           replaced = true;
           return replacement;
         }

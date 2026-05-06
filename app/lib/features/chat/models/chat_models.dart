@@ -149,6 +149,46 @@ class ChatGraphSnippetContent extends ChatMessageContent {
   final String snippet;
 }
 
+class ChatConfirmActionContent extends ChatMessageContent {
+  const ChatConfirmActionContent({
+    required this.actionId,
+    required this.kind,
+    this.titleId,
+    required this.label,
+    required this.confirmText,
+    required this.cancelText,
+    this.status = 'pending',
+  });
+
+  final String actionId;
+  final String kind;
+  final String? titleId;
+  final String label;
+  final String confirmText;
+  final String cancelText;
+  final String status;
+
+  ChatConfirmActionContent copyWith({
+    String? actionId,
+    String? kind,
+    String? titleId,
+    String? label,
+    String? confirmText,
+    String? cancelText,
+    String? status,
+  }) {
+    return ChatConfirmActionContent(
+      actionId: actionId ?? this.actionId,
+      kind: kind ?? this.kind,
+      titleId: titleId ?? this.titleId,
+      label: label ?? this.label,
+      confirmText: confirmText ?? this.confirmText,
+      cancelText: cancelText ?? this.cancelText,
+      status: status ?? this.status,
+    );
+  }
+}
+
 class ChatTitleCardItem {
   const ChatTitleCardItem({
     required this.titleId,

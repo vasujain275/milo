@@ -21,6 +21,8 @@ abstract class ChatRepository {
   Future<void> stopRun(String runId);
   Future<void> confirmMemoryProposal(String proposalId);
   Future<void> dismissMemoryProposal(String proposalId);
+  Future<String?> confirmAction(String actionId);
+  Future<String?> cancelAction(String actionId);
 }
 
 class ChatApiRepository implements ChatRepository {
@@ -151,6 +153,20 @@ class ChatApiRepository implements ChatRepository {
   Future<void> dismissMemoryProposal(String proposalId) {
     return _client.dio.post('/profile/memory/proposals/$proposalId/dismiss');
   }
+
+  @override
+  Future<String?> confirmAction(String actionId) async {
+    final response = await _client.dio.post('/chat/actions/$actionId/confirm');
+    final data = _apiData(response.data);
+    return _stringValue(data['status']);
+  }
+
+  @override
+  Future<String?> cancelAction(String actionId) async {
+    final response = await _client.dio.post('/chat/actions/$actionId/cancel');
+    final data = _apiData(response.data);
+    return _stringValue(data['status']);
+  }
 }
 
 Map<String, dynamic> _apiData(Object? responseData) {
@@ -237,6 +253,29 @@ List<ChatMessageContent> _messageContents(
             );
           }
         }
+      }
+    } else if (type == 'confirm_action') {
+      final actionId = _stringValue(part['action_id']);
+      final kind = _stringValue(part['kind']);
+      final label = _stringValue(part['label']);
+      final confirmText = _stringValue(part['confirm_text']);
+      final cancelText = _stringValue(part['cancel_text']);
+      if (actionId != null &&
+          kind != null &&
+          label != null &&
+          confirmText != null &&
+          cancelText != null) {
+        contents.add(
+          ChatConfirmActionContent(
+            actionId: actionId,
+            kind: kind,
+            titleId: _stringValue(part['title_id']),
+            label: label,
+            confirmText: confirmText,
+            cancelText: cancelText,
+            status: _stringValue(part['status']) ?? 'pending',
+          ),
+        );
       }
     }
   }
