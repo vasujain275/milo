@@ -75,6 +75,29 @@ class ApiClient {
 
   static String get _androidEmulatorBaseUrl => 'http://10.0.2.2:$_apiPort';
 
+  static String _androidDeviceBaseUrl(String host) {
+    final trimmedHost = host.trim();
+    final parsedHost = Uri.tryParse(trimmedHost);
+    if (parsedHost != null && parsedHost.hasScheme) {
+      return trimmedHost.endsWith('/')
+          ? trimmedHost.substring(0, trimmedHost.length - 1)
+          : trimmedHost;
+    }
+
+    final parsedAuthority = Uri.tryParse('//$trimmedHost');
+    final hostOnly = parsedAuthority?.host ?? trimmedHost;
+    final hasPort = parsedAuthority?.hasPort ?? false;
+    final isLocalHost = hostOnly == 'localhost' || hostOnly == '127.0.0.1';
+    final isIpAddress = InternetAddress.tryParse(hostOnly) != null;
+
+    if (isLocalHost || isIpAddress) {
+      final hostWithPort = hasPort ? trimmedHost : '$trimmedHost:$_apiPort';
+      return 'http://$hostWithPort';
+    }
+
+    return 'https://$trimmedHost';
+  }
+
   ApiClient({required TokenStorage tokenStorage})
     : _tokenStorage = tokenStorage {
     final fallbackBaseUrl = kIsWeb
@@ -118,7 +141,7 @@ class ApiClient {
     if (!androidInfo.isPhysicalDevice) return _androidEmulatorBaseUrl;
 
     if (_androidDeviceHost.isNotEmpty) {
-      return 'http://$_androidDeviceHost:$_apiPort';
+      return _androidDeviceBaseUrl(_androidDeviceHost);
     }
 
     if (kDebugMode) {
