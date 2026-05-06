@@ -31,12 +31,21 @@ Fill at least:
 - `JWT_SECRET` — `openssl rand -base64 32`
 - `TOKEN_ENCRYPT_KEY` — `openssl rand -base64 32`
 - `TMDB_API_KEY` — needed for movie-backed Discover data
+- optional `GHCR_USERNAME` — defaults to `vasujain275` for `deploy.sh`
 
 Start stack:
 
 ```bash
 docker compose pull api
 docker compose up -d
+```
+
+Or use the homelab deploy helper:
+
+```bash
+chmod +x deploy.sh
+printf '%s' '<github-classic-token-with-read:packages>' > GHCR_TOKEN
+./deploy.sh
 ```
 
 Run database migrations with the API image:
@@ -102,6 +111,9 @@ docker compose pull api
 # Restart stack on the selected image tag
 docker compose up -d
 
+# Full redeploy helper for homelab
+./deploy.sh
+
 # Run migrations
 docker compose run --rm api migrate up
 
@@ -110,6 +122,26 @@ docker compose logs -f api
 docker compose logs -f postgres
 docker compose logs -f redis
 ```
+
+## deploy.sh behavior
+
+`deploy.sh` is meant to live on the homelab next to:
+
+- `docker-compose.yml`
+- `.env`
+- `GHCR_TOKEN`
+
+Flow:
+
+1. reads `.env`
+2. checks if GHCR access already works for `MILO_IMAGE:MILO_VERSION`
+3. if not, logs in to `ghcr.io` using `GHCR_TOKEN`
+4. runs `docker compose down`
+5. runs `docker compose pull`
+6. runs `docker compose up -d`
+7. prints `docker compose ps`
+
+`GHCR_TOKEN` should contain a GitHub token with package read access for the private repo image.
 
 ## Backup and restore
 
@@ -137,3 +169,4 @@ Backup Redis append-only data by stopping the stack and copying the `redis_data`
 - `infra/pg/` is kept for the older Postgres-only local development flow.
 - The API listens on container port `8080`; compose publishes it on host port `7007` by default.
 - Do not commit `infra/.env`; it contains secrets.
+- Do not commit `infra/GHCR_TOKEN`; it grants private image pull access.
