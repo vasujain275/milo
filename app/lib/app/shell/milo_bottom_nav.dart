@@ -39,7 +39,7 @@ const kNavTabs = [
   ),
 ];
 
-/// Glassmorphic bottom navigation bar for main app tabs.
+/// Docked bottom navigation bar for main app tabs.
 class MiloBottomNav extends StatelessWidget {
   const MiloBottomNav({
     super.key,
@@ -57,34 +57,37 @@ class MiloBottomNav extends StatelessWidget {
   Widget build(BuildContext context) {
     final bottomPadding = MediaQuery.paddingOf(context).bottom;
 
-    return Padding(
-      padding: EdgeInsets.only(
-        bottom: bottomPadding == 0 ? 24.0 : bottomPadding + 12.0,
-        left: 32.0,
-        right: 32.0,
-      ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(30.0),
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: blurSigma, sigmaY: blurSigma),
-          child: Container(
-            height: barHeight,
-            decoration: BoxDecoration(
-              color: MiloColors.surfaceContainerLow.withValues(alpha: 0.70),
-              border: Border.all(
-                color: MiloColors.outlineVariant.withValues(alpha: 0.12),
-                width: 1,
+    return ClipRect(
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: blurSigma, sigmaY: blurSigma),
+        child: Container(
+          decoration: BoxDecoration(
+            color: MiloColors.surfaceContainerLow.withValues(alpha: 0.90),
+            border: Border(
+              top: BorderSide(
+                color: MiloColors.outlineVariant.withValues(alpha: 0.15),
+                width: 1.0,
               ),
-              borderRadius: BorderRadius.circular(30.0),
             ),
+          ),
+          child: SizedBox(
+            height: barHeight + bottomPadding,
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 for (int i = 0; i < kNavTabs.length; i++)
-                  _NavItem(
-                    tab: kNavTabs[i],
-                    isSelected: i == currentIndex,
-                    onTap: () => onTap(i),
+                  Expanded(
+                    child: SizedBox(
+                      height: barHeight,
+                      child: Center(
+                        child: _NavItem(
+                          tab: kNavTabs[i],
+                          isSelected: i == currentIndex,
+                          onTap: () => onTap(i),
+                        ),
+                      ),
+                    ),
                   ),
               ],
             ),
