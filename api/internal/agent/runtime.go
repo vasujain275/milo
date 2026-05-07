@@ -22,6 +22,7 @@ Core behavior:
 - When the user asks about, compares, recommends, or mentions any concrete movie, series, or anime title, use available title/recommendation tools before the final answer.
 - If your final answer names concrete movie, series, or anime titles, those titles must come from tool results in this turn.
 - Do not invent title metadata. Prefer canonical Milo title records from tool results.
+- Use web_search whenever local/catalog/provider tools do not have enough information, or when facts may be recent, external, or uncertain.
 - Keep rationale concise; the app will render title cards from structured tool title references.`
 
 type toolEventDeduper struct {

@@ -18,6 +18,7 @@ import (
 	"github.com/vasujain275/milo/internal/tmdb"
 	"github.com/vasujain275/milo/internal/watchhistory"
 	"github.com/vasujain275/milo/internal/watchlist"
+	"github.com/vasujain275/milo/internal/websearch"
 	"gopkg.in/yaml.v3"
 )
 
@@ -49,6 +50,17 @@ type fakeTitleDetailer struct {
 	id     uuid.UUID
 	detail *entities.TitleDetail
 	err    error
+}
+
+type fakeWebSearchClient struct {
+	req     websearch.SearchRequest
+	results []websearch.Result
+	err     error
+}
+
+func (f *fakeWebSearchClient) Search(_ context.Context, req websearch.SearchRequest) ([]websearch.Result, error) {
+	f.req = req
+	return f.results, f.err
 }
 
 func (f *fakeTitleDetailer) GetTitleDetailByID(_ context.Context, id uuid.UUID) (*entities.TitleDetail, error) {
@@ -336,6 +348,47 @@ func (f *fakeRecommendationFeedBuilder) BuildFeed(_ context.Context, userID uuid
 	f.calls++
 	f.userID = userID
 	return f.sections, f.err
+}
+
+func TestWebSearchToolSuccess(t *testing.T) {
+	client := &fakeWebSearchClient{results: []websearch.Result{{Title: "Result", URL: "https://example.com", Snippet: "Snippet", Source: "brave"}}}
+	reg, err := NewReadOnlyRegistry(ReadOnlyToolDeps{WebSearchClient: client})
+	if err != nil {
+		t.Fatalf("NewReadOnlyRegistry() error = %v", err)
+	}
+	tool, ok := reg.Get("web_search")
+	if !ok {
+		t.Fatal("tool not registered")
+	}
+
+	got, err := tool.Execute(context.Background(), json.RawMessage(`{"query":"  current anime news  ","limit":99}`))
+	if err != nil {
+		t.Fatalf("Execute() error = %v", err)
+	}
+	if client.req.Query != "current anime news" || client.req.Limit != 10 {
+		t.Fatalf("client req = %+v", client.req)
+	}
+	var decoded webSearchOutput
+	if err := yaml.Unmarshal([]byte(got), &decoded); err != nil {
+		t.Fatalf("yaml.Unmarshal() error = %v", err)
+	}
+	if decoded.Query != "current anime news" || len(decoded.Results) != 1 || decoded.Results[0].URL != "https://example.com" {
+		t.Fatalf("decoded output = %+v", decoded)
+	}
+}
+
+func TestWebSearchToolRequiresClient(t *testing.T) {
+	reg, err := NewReadOnlyRegistry(ReadOnlyToolDeps{})
+	if err != nil {
+		t.Fatalf("NewReadOnlyRegistry() error = %v", err)
+	}
+	tool, ok := reg.Get("web_search")
+	if !ok {
+		t.Fatal("tool not registered")
+	}
+	if _, err := tool.Execute(context.Background(), json.RawMessage(`{"query":"news"}`)); err == nil {
+		t.Fatal("Execute() error = nil, want missing client error")
+	}
 }
 
 func TestGetDiscoverFeedToolSuccess(t *testing.T) {

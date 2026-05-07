@@ -40,6 +40,7 @@ import (
 	"github.com/vasujain275/milo/internal/tmdb"
 	"github.com/vasujain275/milo/internal/watchhistory"
 	"github.com/vasujain275/milo/internal/watchlist"
+	"github.com/vasujain275/milo/internal/websearch"
 )
 
 // entitiesAdapter adapts the entities.Service to watchhistory.EntitiesService
@@ -337,6 +338,12 @@ func main() {
 	discoverService := discover.NewService(queries, dbPool, entitiesService, metadataService, cachedTMDBClient, cachedAniListClient, logger)
 	discoverHandler := discover.NewHandler(discoverService)
 
+	braveSearchAPIKey := env.GetString("BRAVE_SEARCH_API_KEY", "")
+	if braveSearchAPIKey == "" {
+		logger.Warn("BRAVE_SEARCH_API_KEY is missing; agent web_search tool will return a clear not-configured error")
+	}
+	webSearchClient := websearch.NewBraveClient(braveSearchAPIKey)
+
 	// Chat service and handler (bounded SSE model loop)
 	chatAPIKey := env.GetString("OPENAI_API_KEY", "")
 	if chatAPIKey == "" {
@@ -353,6 +360,7 @@ func main() {
 		MemoryService:             memoryService,
 		TMDBClient:                cachedTMDBClient,
 		AniListClient:             cachedAniListClient,
+		WebSearchClient:           webSearchClient,
 	})
 	if err != nil {
 		logger.Fatal("Failed to build agent tool registry", "error", err)

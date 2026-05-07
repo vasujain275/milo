@@ -17,6 +17,7 @@ import (
 	"github.com/vasujain275/milo/internal/tmdb"
 	"github.com/vasujain275/milo/internal/watchhistory"
 	"github.com/vasujain275/milo/internal/watchlist"
+	"github.com/vasujain275/milo/internal/websearch"
 )
 
 type DiscoverFeedProvider interface {
@@ -58,6 +59,7 @@ type ReadOnlyToolDeps struct {
 	MemoryService             MemoryToolService
 	TMDBClient                tmdb.TMDBClient
 	AniListClient             anilist.AniListClient
+	WebSearchClient           websearch.Client
 }
 
 type searchTitlesInput struct {
@@ -68,6 +70,16 @@ type searchTitlesInput struct {
 
 type searchTitlesOutput struct {
 	Items []entities.UnifiedTitle `json:"items"`
+}
+
+type webSearchInput struct {
+	Query string `json:"query"`
+	Limit *int   `json:"limit,omitempty"`
+}
+
+type webSearchOutput struct {
+	Query   string             `json:"query" yaml:"query"`
+	Results []websearch.Result `json:"results" yaml:"results"`
 }
 
 type recommendationFeedInput struct {
@@ -223,6 +235,29 @@ const titleCardToolHint = " Use this before mentioning concrete movie, series, o
 
 func readOnlyTools(deps ReadOnlyToolDeps) []Tool {
 	tools := []Tool{
+		{
+			Name:        "web_search",
+			Description: "Search the public web for current or missing information. Use when Milo's local/catalog/provider tools do not have enough information, or when facts may be recent, external, or uncertain.",
+			InputSchema: json.RawMessage(`{"type":"object","properties":{"query":{"type":"string"},"limit":{"type":"integer","minimum":1,"maximum":10}},"required":["query"],"additionalProperties":false}`),
+			Execute: func(ctx context.Context, input json.RawMessage) (string, error) {
+				var req webSearchInput
+				if err := json.Unmarshal(input, &req); err != nil {
+					return "", fmt.Errorf("invalid input: %w", err)
+				}
+				query := strings.TrimSpace(req.Query)
+				if query == "" {
+					return "", fmt.Errorf("query is required")
+				}
+				if deps.WebSearchClient == nil {
+					return "", fmt.Errorf("web search client is not configured")
+				}
+				results, err := deps.WebSearchClient.Search(ctx, websearch.SearchRequest{Query: query, Limit: clampWebSearchLimit(req.Limit)})
+				if err != nil {
+					return "", err
+				}
+				return marshalToolResultYAML(webSearchOutput{Query: query, Results: results})
+			},
+		},
 		{
 			Name:        "get_discover_feed",
 			Description: "Get the current discover feed." + titleCardToolHint,
@@ -833,6 +868,16 @@ func trimRecommendationSections(sections []recommendation.Section, limit int) []
 		})
 	}
 	return trimmed
+}
+
+func clampWebSearchLimit(limit *int) int {
+	if limit == nil || *limit <= 0 {
+		return 5
+	}
+	if *limit > 10 {
+		return 10
+	}
+	return *limit
 }
 
 func clampSearchLimit(limit *int32) int32 {
