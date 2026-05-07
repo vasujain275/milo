@@ -97,6 +97,7 @@ The shell preserves tab state and is the real baseline for mobile docs.
 - Library screen with filters/history state
 - Profile screen with provider state and taste-memory UI
 - title popup / detail flow
+- cached fallback for Discover, Library, Profile, and title detail when network requests fail
 - Chat screen shell with inline cards/snippets, but fake data source
 
 ---
@@ -338,7 +339,7 @@ Current practical meaning:
 
 ### Current stance
 
-The app should tolerate transient network issues, but it is not currently an offline-first chat system.
+The app should tolerate transient network issues. Discover, Library, Profile, and title detail now fall back to durable JSON cache files when network requests fail, and the chat composer disables sending while offline. It is still not an offline-first chat system.
 
 ### Phase-1 stance
 
@@ -347,11 +348,14 @@ Support:
 - resilient auth/session restore
 - temporary reconnect/recovery for streaming
 - graceful error and retry flows
+- read-only cached fallback on Discover, Library, Profile, and title detail
+- one-time offline indication and screen-level stale/cached labeling for supported surfaces
 
 Defer:
 
 - full Drift-backed local product cache
 - queued offline chat sends
+- offline chat history or message replay
 - full optimistic sync engine for messages
 - complex merge/conflict handling for durable conversation state
 
@@ -374,7 +378,7 @@ Mobile docs should keep visual guidance consistent with `DESIGN.md`, but not ove
 
 This doc should not pretend the app already has:
 
-- live SSE chat runtime
+- offline-first chat, queued sends, or message replay
 - local database architecture in active use
 - mature conversation history product
 - settled voice stack

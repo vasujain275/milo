@@ -957,10 +957,12 @@ class ChatComposer extends ConsumerStatefulWidget {
     required this.controller,
     required this.onSend,
     this.isSending = false,
+    this.isOffline = false,
   });
   final TextEditingController controller;
   final ValueChanged<String> onSend;
   final bool isSending;
+  final bool isOffline;
 
   @override
   ConsumerState<ChatComposer> createState() => _ChatComposerState();
@@ -1024,24 +1026,31 @@ class _ChatComposerState extends ConsumerState<ChatComposer> {
                     minLines: 1,
                     maxLines: 5,
                     textInputAction: TextInputAction.send,
+                    enabled: !widget.isOffline,
                     onSubmitted: (text) {
-                      if (!widget.isSending && text.trim().isNotEmpty) {
+                      if (!widget.isSending &&
+                          !widget.isOffline &&
+                          text.trim().isNotEmpty) {
                         widget.onSend(text);
                       }
                     },
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontFamily: 'Inter',
-                      color: MiloColors.onSurface,
+                      color: widget.isOffline
+                          ? MiloColors.onSurfaceVariant
+                          : MiloColors.onSurface,
                       fontSize: 16,
                       height: 1.4,
                       letterSpacing: 0,
                     ),
-                    decoration: const InputDecoration(
+                    decoration: InputDecoration(
                       border: InputBorder.none,
                       isDense: true,
-                      contentPadding: EdgeInsets.symmetric(vertical: 10),
-                      hintText: 'Message Milo...',
-                      hintStyle: TextStyle(
+                      contentPadding: const EdgeInsets.symmetric(vertical: 10),
+                      hintText: widget.isOffline
+                          ? 'Offline'
+                          : 'Message Milo...',
+                      hintStyle: const TextStyle(
                         fontFamily: 'Inter',
                         color: MiloColors.onSurfaceVariant,
                         fontSize: 16,
@@ -1087,26 +1096,36 @@ class _ChatComposerState extends ConsumerState<ChatComposer> {
                         child: Tooltip(
                           message: 'Send message',
                           child: GestureDetector(
-                            onTap: () {
-                              if (widget.controller.text.trim().isNotEmpty) {
-                                widget.onSend(widget.controller.text);
-                              }
-                            },
+                            onTap: widget.isOffline
+                                ? null
+                                : () {
+                                    if (widget.controller.text
+                                        .trim()
+                                        .isNotEmpty) {
+                                      widget.onSend(widget.controller.text);
+                                    }
+                                  },
                             child: AnimatedContainer(
                               duration: const Duration(milliseconds: 200),
                               padding: const EdgeInsets.all(10),
                               decoration: BoxDecoration(
-                                color: _isFocused
-                                    ? MiloColors.primary
-                                    : MiloColors.surfaceContainerHighest,
+                                color: widget.isOffline
+                                    ? MiloColors.surfaceContainerHighest
+                                    : (_isFocused
+                                          ? MiloColors.primary
+                                          : MiloColors.surfaceContainerHighest),
                                 shape: BoxShape.circle,
                               ),
                               child: Icon(
                                 Icons.arrow_upward_rounded,
                                 size: 24,
-                                color: _isFocused
-                                    ? MiloColors.onPrimary
-                                    : MiloColors.onSurfaceVariant,
+                                color: widget.isOffline
+                                    ? MiloColors.onSurfaceVariant.withValues(
+                                        alpha: 0.3,
+                                      )
+                                    : (_isFocused
+                                          ? MiloColors.onPrimary
+                                          : MiloColors.onSurfaceVariant),
                               ),
                             ),
                           ),

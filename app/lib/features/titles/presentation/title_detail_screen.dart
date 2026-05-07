@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../app/theme/colors.dart';
+import '../../../app/shell/connection_indicator.dart';
 import '../../discover/controller/discover_controller.dart';
 import '../../discover/data/discover_models.dart';
 import '../data/title_detail_models.dart';
@@ -87,6 +88,11 @@ class _TitleDetailScreenState extends ConsumerState<TitleDetailScreen> {
     final recommendationContext =
         detail?.recommendationContext ?? widget.discoverContext;
 
+    final connectionState = ref.watch(connectionStatusProvider);
+    final isOffline =
+        connectionState == ConnectionStatus.disconnected ||
+        connectionState == ConnectionStatus.error;
+
     return Scaffold(
       backgroundColor: MiloColors.surface,
       body: NotificationListener<ScrollNotification>(
@@ -148,12 +154,51 @@ class _TitleDetailScreenState extends ConsumerState<TitleDetailScreen> {
                     ),
                     const SizedBox(width: 16),
                     Expanded(
-                      child: _ActionArea(
-                        titleId: widget.titleId,
-                        feedId: widget.feedId,
-                        sectionId: widget.sectionId,
-                        supportedActions: widget.supportedActions,
-                        onAskMilo: widget.onAskMilo,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          if (isOffline)
+                            Container(
+                              margin: const EdgeInsets.only(bottom: 12),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 6,
+                              ),
+                              decoration: BoxDecoration(
+                                color: MiloColors.surfaceContainerHigh,
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: const Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.cloud_off,
+                                    size: 14,
+                                    color: MiloColors.onSurfaceVariant,
+                                  ),
+                                  SizedBox(width: 6),
+                                  Expanded(
+                                    child: Text(
+                                      'Offline',
+                                      style: TextStyle(
+                                        fontFamily: 'Inter',
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w600,
+                                        color: MiloColors.onSurfaceVariant,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          _ActionArea(
+                            titleId: widget.titleId,
+                            feedId: widget.feedId,
+                            sectionId: widget.sectionId,
+                            supportedActions: widget.supportedActions,
+                            onAskMilo: widget.onAskMilo,
+                          ),
+                        ],
                       ),
                     ),
                   ],

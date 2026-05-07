@@ -15,11 +15,12 @@ Recommended order. Small wins first. Big blockers early.
 10. Google sign-in button widget test
 11. Discover screen widget tests
 12. Profile screen widget tests
+13. offline cache verification/docs
 
 ## Phase 1 — lock grading-critical product path
 1. verify onboarding → Discover → title actions end-to-end
 2. fix dead ends, invalid inputs, empty states
-3. finish durable cached/offline support (current fallbacks still use temp storage)
+3. continue submission polish and documentation work
 
 ## Phase 2 — satisfy hard DoD requirements
 1. add integration tests if time allows

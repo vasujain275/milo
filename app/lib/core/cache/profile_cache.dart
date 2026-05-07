@@ -2,33 +2,49 @@ import 'dart:convert';
 import 'dart:io';
 
 import '../../features/profile/data/profile_models.dart';
+import 'cache_store.dart';
 
 class ProfileCache {
-  ProfileCache({File? file}) : _file = file ?? _defaultFile();
+  ProfileCache({File? file, OfflineCacheStore? store})
+    : _file = file,
+      _store = store ?? OfflineCacheStore();
 
-  final File _file;
+  final File? _file;
+  final OfflineCacheStore _store;
 
-  static File _defaultFile() {
-    return File(
-      '${Directory.systemTemp.path}/milo_profile_snapshot_cache.json',
-    );
+  Future<File> _resolveFile() async {
+    final file = _file;
+    if (file != null) return file;
+    return _store.file('milo_profile_snapshot_cache.json');
   }
 
   Future<ProfileResponse?> readProfile() async {
-    if (!await _file.exists()) return null;
+    final file = await _resolveFile();
+    if (!await file.exists()) return null;
 
     try {
-      final json = jsonDecode(await _file.readAsString());
-      if (json is! Map<String, dynamic>) return null;
-      return ProfileResponse.fromJson(json);
+      final envelope = OfflineCacheEnvelope.fromJson(
+        jsonDecode(await file.readAsString()),
+      );
+      final payload = envelope.payload;
+      if (payload is! Map<String, dynamic>) return null;
+      return ProfileResponse.fromJson(payload);
     } catch (_) {
       return null;
     }
   }
 
   Future<void> writeProfile(ProfileResponse profile) async {
-    await _file.parent.create(recursive: true);
-    await _file.writeAsString(jsonEncode(_encodeProfile(profile)));
+    final file = await _resolveFile();
+    await file.parent.create(recursive: true);
+    await file.writeAsString(
+      jsonEncode(
+        OfflineCacheEnvelope(
+          payload: _encodeProfile(profile),
+          lastUpdated: DateTime.now().toUtc(),
+        ).toJson(),
+      ),
+    );
   }
 
   Map<String, dynamic> _encodeProfile(ProfileResponse profile) {

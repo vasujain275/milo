@@ -135,6 +135,8 @@ The shell preserves tab state and is the real baseline for docs and implementati
 - Library/watch history UI backed by API data
 - Profile UI with provider state and taste-memory surface (current baseline only)
 - title popup/detail flow with Ask Milo handoff
+- durable JSON offline cache fallback for Discover, Library, Profile, and title detail when network requests fail
+- sign-out clears cached offline content
 
 #### Not yet implemented end-to-end
 
@@ -252,6 +254,17 @@ Canonical durable truth for:
 - `provider_api_cache` raw TMDb/AniList request/response snapshots
 - `title_metadata_cache` normalized provider-native title projections
 - conversation/message schema groundwork, but no live chat run/event runtime yet
+
+### App-local offline cache
+
+The Flutter app also keeps a small durable JSON cache under application support storage via `path_provider` for:
+
+- Discover feed snapshots
+- Library watch history snapshots
+- Profile snapshots
+- title detail snapshots keyed by title id
+
+That cache is read on network failure and cleared on sign-out.
 
 Schema source of truth:
 

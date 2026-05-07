@@ -8,6 +8,7 @@ import '../core/api/provider_models.dart';
 import '../core/auth/auth_service.dart';
 import '../core/auth/auth_state.dart';
 import '../core/auth/token_storage.dart';
+import '../core/cache/cache_store.dart';
 import 'shell/connection_indicator.dart';
 import '../features/profile/data/profile_api.dart';
 import '../features/profile/data/profile_repository.dart';
@@ -60,6 +61,11 @@ final authApiProvider = Provider<AuthApi>((ref) {
 final authServiceProvider = Provider<AuthService>((ref) {
   final tokenStorage = ref.watch(tokenStorageProvider);
   return AuthService(tokenStorage: tokenStorage);
+});
+
+/// Offline cache cleanup used during sign-out.
+final clearAllOfflineCacheProvider = Provider<Future<void> Function()>((ref) {
+  return clearAllOfflineCache;
 });
 
 /// Auth state notifier
@@ -147,6 +153,7 @@ class AuthNotifier extends AsyncNotifier<AuthState> {
     try {
       final authApi = ref.read(authApiProvider);
       final authService = ref.read(authServiceProvider);
+      final clearAllOfflineCache = ref.read(clearAllOfflineCacheProvider);
 
       // Logout from backend (ignore errors - we're logging out anyway)
       try {
@@ -158,7 +165,13 @@ class AuthNotifier extends AsyncNotifier<AuthState> {
       } catch (_) {}
 
       // Clear local state
-      await authService.signOut();
+      try {
+        await authService.signOut();
+      } finally {
+        try {
+          await clearAllOfflineCache();
+        } catch (_) {}
+      }
     } finally {
       state = const AsyncValue.data(AuthState.unauthenticated());
     }

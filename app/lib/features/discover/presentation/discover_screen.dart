@@ -11,16 +11,23 @@ import '../../titles/presentation/title_motion.dart';
 import 'widgets/discover_section_rail.dart';
 import '../../titles/presentation/title_popup_dialog.dart';
 import '../../chat/models/chat_models.dart';
+import '../../../app/shell/connection_indicator.dart';
 
 class DiscoverScreen extends ConsumerWidget {
   const DiscoverScreen({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final connectionState = ref.watch(connectionStatusProvider);
     final discoverState = ref.watch(discoverControllerProvider);
     final feedAsync = discoverState.feed;
     final controller = ref.read(discoverControllerProvider.notifier);
     final feed = feedAsync.valueOrNull;
+    final isStale = feed != null && feed.isStale == true;
+    final isOffline =
+        connectionState == ConnectionStatus.disconnected ||
+        connectionState == ConnectionStatus.error;
+    final showOfflineBanner = feed != null && (isStale || isOffline);
     final isRefreshing = feedAsync.isLoading && feed != null;
     final featuredCard = _featuredCard(feed);
     final railSections = _railSections(feed);
@@ -43,6 +50,16 @@ class DiscoverScreen extends ConsumerWidget {
           child: CustomScrollView(
             physics: const AlwaysScrollableScrollPhysics(),
             slivers: [
+              if (showOfflineBanner)
+                const SliverToBoxAdapter(
+                  child: Padding(
+                    padding: EdgeInsets.only(bottom: 8.0),
+                    child: _StaleDataBanner(
+                      message:
+                          'Viewing cached feed. Connect to internet to update.',
+                    ),
+                  ),
+                ),
               const SliverToBoxAdapter(child: SizedBox(height: 24)),
               SliverToBoxAdapter(
                 child: Padding(
@@ -689,6 +706,42 @@ class _RefreshButton extends StatelessWidget {
               )
             : const Icon(Icons.refresh_rounded, size: 18),
         label: Text(isRefreshing ? 'Refreshing…' : 'Refresh suggestions'),
+      ),
+    );
+  }
+}
+
+class _StaleDataBanner extends StatelessWidget {
+  const _StaleDataBanner({required this.message});
+
+  final String message;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      color: MiloColors.surfaceContainerHighest,
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          const Icon(
+            Icons.offline_bolt_rounded,
+            size: 16,
+            color: MiloColors.onSurfaceVariant,
+          ),
+          const SizedBox(width: 8),
+          Flexible(
+            child: Text(
+              message,
+              style: const TextStyle(
+                fontFamily: 'Inter',
+                fontSize: 12,
+                color: MiloColors.onSurfaceVariant,
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
