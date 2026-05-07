@@ -79,7 +79,7 @@ func anilistTools(deps ReadOnlyToolDeps) []Tool {
 	return []Tool{
 		{
 			Name:        "anilist_search_media",
-			Description: "Search AniList media.",
+			Description: "Search AniList media." + titleCardToolHint,
 			InputSchema: json.RawMessage(`{"type":"object","properties":{"query":{"type":"string"},"type":{"type":"string","enum":["ANIME","MANGA"]},"page":{"type":"integer","minimum":1},"limit":{"type":"integer","minimum":1,"maximum":20},"sort":{"type":"array","items":{"type":"string","enum":["POPULARITY_DESC","SCORE_DESC","TRENDING_DESC","START_DATE_DESC","START_DATE","FAVOURITES_DESC","UPDATED_AT_DESC"]}},"format":{"type":"string"},"status":{"type":"string","enum":["FINISHED","RELEASING","NOT_YET_RELEASED","CANCELLED","HIATUS"]},"season":{"type":"string","enum":["WINTER","SPRING","SUMMER","FALL"]},"season_year":{"type":"integer","minimum":1},"genres":{"type":"array","items":{"type":"string"}},"excluded_genres":{"type":"array","items":{"type":"string"}},"tags":{"type":"array","items":{"type":"string"}}},"required":["query"],"additionalProperties":false}`),
 			Execute: func(ctx context.Context, input json.RawMessage) (string, error) {
 				var req anilistMediaSearchInput
@@ -139,7 +139,7 @@ func anilistTools(deps ReadOnlyToolDeps) []Tool {
 		},
 		{
 			Name:        "anilist_get_media",
-			Description: "Get AniList media by ID or MAL ID.",
+			Description: "Get AniList media by ID or MAL ID." + titleCardToolHint,
 			InputSchema: json.RawMessage(`{"type":"object","properties":{"id":{"type":"integer","minimum":1},"id_mal":{"type":"integer","minimum":1},"type":{"type":"string","enum":["ANIME","MANGA"]}},"additionalProperties":false}`),
 			Execute: func(ctx context.Context, input json.RawMessage) (string, error) {
 				var req anilistMediaInput
@@ -174,7 +174,7 @@ func anilistTools(deps ReadOnlyToolDeps) []Tool {
 		},
 		{
 			Name:        "anilist_browse_media",
-			Description: "Browse AniList media by kind, type, and filters.",
+			Description: "Browse AniList media by kind, type, and filters." + titleCardToolHint,
 			InputSchema: json.RawMessage(`{"type":"object","properties":{"kind":{"type":"string","enum":["trending","popular","seasonal","top_rated","upcoming"]},"type":{"type":"string","enum":["ANIME","MANGA"]},"page":{"type":"integer","minimum":1},"limit":{"type":"integer","minimum":1,"maximum":20},"sort":{"type":"array","items":{"type":"string","enum":["POPULARITY_DESC","SCORE_DESC","TRENDING_DESC","START_DATE_DESC","START_DATE","FAVOURITES_DESC","UPDATED_AT_DESC"]}},"format":{"type":"string"},"status":{"type":"string","enum":["FINISHED","RELEASING","NOT_YET_RELEASED","CANCELLED","HIATUS"]},"season":{"type":"string","enum":["WINTER","SPRING","SUMMER","FALL"]},"season_year":{"type":"integer","minimum":1},"genres":{"type":"array","items":{"type":"string"}},"excluded_genres":{"type":"array","items":{"type":"string"}},"tags":{"type":"array","items":{"type":"string"}}},"additionalProperties":false}`),
 			Execute: func(ctx context.Context, input json.RawMessage) (string, error) {
 				var req anilistBrowseMediaInput
@@ -377,7 +377,7 @@ func anilistTools(deps ReadOnlyToolDeps) []Tool {
 		},
 		{
 			Name:        "anilist_get_public_user_list",
-			Description: "Get a public AniList user's media list.",
+			Description: "Get a public AniList user's media list." + titleCardToolHint,
 			InputSchema: json.RawMessage(`{"type":"object","properties":{"username":{"type":"string"},"user_id":{"type":"integer","minimum":1},"type":{"type":"string","enum":["ANIME","MANGA"]},"status":{"type":"string","enum":["FINISHED","RELEASING","NOT_YET_RELEASED","CANCELLED","HIATUS"]},"limit":{"type":"integer","minimum":1,"maximum":20}},"additionalProperties":false}`),
 			Execute: func(ctx context.Context, input json.RawMessage) (string, error) {
 				var req anilistPublicUserListInput

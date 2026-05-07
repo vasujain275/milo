@@ -219,11 +219,13 @@ func NewReadOnlyRegistry(deps ReadOnlyToolDeps) (*Registry, error) {
 	return registry, nil
 }
 
+const titleCardToolHint = " Use this before mentioning concrete movie, series, or anime titles so Milo can emit structured title refs for app title cards."
+
 func readOnlyTools(deps ReadOnlyToolDeps) []Tool {
 	tools := []Tool{
 		{
 			Name:        "get_discover_feed",
-			Description: "Get the current discover feed.",
+			Description: "Get the current discover feed." + titleCardToolHint,
 			InputSchema: json.RawMessage(`{"type":"object","properties":{},"additionalProperties":false}`),
 			Execute: func(ctx context.Context, input json.RawMessage) (string, error) {
 				var req struct{}
@@ -244,7 +246,7 @@ func readOnlyTools(deps ReadOnlyToolDeps) []Tool {
 		},
 		{
 			Name:        "get_recommendation_feed",
-			Description: "Get the current recommendation feed.",
+			Description: "Get the current recommendation feed." + titleCardToolHint,
 			InputSchema: json.RawMessage(`{"type":"object","properties":{"limit_per_section":{"type":"integer","minimum":1,"maximum":5}},"additionalProperties":false}`),
 			Execute: func(ctx context.Context, input json.RawMessage) (string, error) {
 				var req recommendationFeedInput
@@ -269,7 +271,7 @@ func readOnlyTools(deps ReadOnlyToolDeps) []Tool {
 		},
 		{
 			Name:        "explain_recommendation",
-			Description: "Explain why a title is recommended.",
+			Description: "Explain why a title is recommended." + titleCardToolHint,
 			InputSchema: json.RawMessage(`{"type":"object","properties":{"unified_title_id":{"type":"string"}},"required":["unified_title_id"],"additionalProperties":false}`),
 			Execute: func(ctx context.Context, input json.RawMessage) (string, error) {
 				var req recommendationExplanationInput
@@ -324,7 +326,7 @@ func readOnlyTools(deps ReadOnlyToolDeps) []Tool {
 		},
 		{
 			Name:        "search_titles",
-			Description: "Search titles by query, type, and limit.",
+			Description: "Search titles by query, type, and limit." + titleCardToolHint,
 			InputSchema: json.RawMessage(`{"type":"object","properties":{"query":{"type":"string"},"title_type":{"type":"string","enum":["anime","movie","series"]},"limit":{"type":"integer","minimum":1,"maximum":20}},"required":["query"],"additionalProperties":false}`),
 			Execute: func(ctx context.Context, input json.RawMessage) (string, error) {
 				var req searchTitlesInput
@@ -464,7 +466,7 @@ func readOnlyTools(deps ReadOnlyToolDeps) []Tool {
 		},
 		{
 			Name:        "get_title_details",
-			Description: "Get a title's details by unified title ID.",
+			Description: "Get a title's details by unified title ID." + titleCardToolHint,
 			InputSchema: json.RawMessage(`{"type":"object","properties":{"unified_title_id":{"type":"string"}},"required":["unified_title_id"],"additionalProperties":false}`),
 			Execute: func(ctx context.Context, input json.RawMessage) (string, error) {
 				var req struct {
@@ -494,7 +496,7 @@ func readOnlyTools(deps ReadOnlyToolDeps) []Tool {
 		},
 		{
 			Name:        "tmdb_search",
-			Description: "Search TMDB titles and people.",
+			Description: "Search TMDB titles and people." + titleCardToolHint,
 			InputSchema: json.RawMessage(`{"type":"object","properties":{"query":{"type":"string"},"media_type":{"type":"string","enum":["movie","tv","multi","person"]},"language":{"type":"string"},"include_adult":{"type":"boolean"},"year":{"type":"integer","minimum":1874},"page":{"type":"integer","minimum":1},"limit":{"type":"integer","minimum":1,"maximum":20}},"required":["query","media_type"],"additionalProperties":false}`),
 			Execute: func(ctx context.Context, input json.RawMessage) (string, error) {
 				var req tmdbSearchInput
@@ -531,7 +533,7 @@ func readOnlyTools(deps ReadOnlyToolDeps) []Tool {
 		},
 		{
 			Name:        "tmdb_get_title",
-			Description: "Get TMDB title metadata.",
+			Description: "Get TMDB title metadata." + titleCardToolHint,
 			InputSchema: json.RawMessage(`{"type":"object","properties":{"media_type":{"type":"string","enum":["movie","tv"]},"id":{"type":"integer","minimum":1},"language":{"type":"string"},"region":{"type":"string"},"include":{"type":"array","items":{"type":"string","enum":["credits","videos","images","external_ids","recommendations","similar","watch/providers"]}}},"required":["media_type","id"],"additionalProperties":false}`),
 			Execute: func(ctx context.Context, input json.RawMessage) (string, error) {
 				var req tmdbTitleInput
@@ -681,7 +683,7 @@ func readOnlyTools(deps ReadOnlyToolDeps) []Tool {
 		},
 		{
 			Name:        "tmdb_get_related_titles",
-			Description: "Get TMDB related titles.",
+			Description: "Get TMDB related titles." + titleCardToolHint,
 			InputSchema: json.RawMessage(`{"type":"object","properties":{"media_type":{"type":"string","enum":["movie","tv"]},"id":{"type":"integer","minimum":1},"relation":{"type":"string","enum":["recommendations","similar"]},"language":{"type":"string"},"page":{"type":"integer","minimum":1},"limit":{"type":"integer","minimum":1,"maximum":20}},"required":["media_type","id","relation"],"additionalProperties":false}`),
 			Execute: func(ctx context.Context, input json.RawMessage) (string, error) {
 				var req tmdbRelatedTitlesInput
@@ -715,7 +717,7 @@ func readOnlyTools(deps ReadOnlyToolDeps) []Tool {
 		},
 		{
 			Name:        "tmdb_discover_titles",
-			Description: "Discover TMDB titles.",
+			Description: "Discover TMDB titles." + titleCardToolHint,
 			InputSchema: json.RawMessage(`{"type":"object","properties":{"media_type":{"type":"string","enum":["movie","tv"]},"language":{"type":"string"},"region":{"type":"string"},"sort_by":{"type":"string"},"year":{"type":"integer","minimum":1874},"with_genres":{"type":"array","maxItems":20,"items":{"type":"integer","minimum":1}},"with_people":{"type":"array","maxItems":20,"items":{"type":"integer","minimum":1}},"with_keywords":{"type":"array","maxItems":20,"items":{"type":"integer","minimum":1}},"page":{"type":"integer","minimum":1},"limit":{"type":"integer","minimum":1,"maximum":20},"include_adult":{"type":"boolean"}},"required":["media_type"],"additionalProperties":false}`),
 			Execute: func(ctx context.Context, input json.RawMessage) (string, error) {
 				var req tmdbDiscoverTitlesInput
