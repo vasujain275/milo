@@ -19,7 +19,6 @@ class MainShell extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: MiloColors.surface,
-      extendBody: true,
       extendBodyBehindAppBar: false,
       resizeToAvoidBottomInset: false,
       body: Column(
