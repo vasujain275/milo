@@ -134,6 +134,7 @@ Examples:
 - prepare explicit write confirmations
 - prepare inferred memory proposals
 - fetch bounded provider knowledge for TMDb and AniList
+- run bounded public web lookup via `web_search` when local/catalog/provider tools are insufficient for current, external, or uncertain facts
 
 ### Provider Knowledge Tools
 
@@ -178,6 +179,21 @@ Cache architecture:
 - `title_metadata_cache` remains the normalized title projection/cache layered on top of provider responses
 
 The runtime should avoid broad autonomous tool freedom.
+
+### Web Search Tool
+
+Milo includes a read-only `web_search` tool backed by Brave Search.
+
+Use policy:
+
+- use `web_search` when Milo-local/catalog/provider tools do not have enough information
+- prefer it for recent, external, or uncertain facts
+- keep calls bounded (`query`, optional `limit`)
+- keep outputs normalized (`title`, `url`, `snippet`, `source`)
+
+Configuration:
+
+- `BRAVE_SEARCH_API_KEY` enables Brave-backed search
 
 ---
 

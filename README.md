@@ -21,7 +21,7 @@ It is built to feel like a cinematic, taste-aware product rather than a generic 
 | **Integrations** | Google Sign-In, AniList, Trakt, TMDb |
 | **Graded flow** | **Onboarding → Discover → Title actions** |
 | **Live surfaces** | Onboarding/auth, Discover, Library, Profile, title detail/popup, provider linking, auth plumbing |
-| **Chat status** | Chat UI exists and is interactive, but the end-to-end backend chat runtime is still partial and should not be overclaimed |
+| **Chat status** | End-to-end chat runtime is live (typed runs/SSE, title cards, confirm cards) with a custom Milo chat shell |
 | **Offline behavior** | Limited snapshot fallback exists in Discover/Profile/Library and relies on temporary storage |
 | **Validation** | Flutter unit + widget tests exist under `app/test`; `flutter test` passes locally on the current tree |
 
@@ -73,7 +73,7 @@ This is the flow the repo is most ready to show in a grading/demo setting.
 - **Profile** for connected providers and taste-summary presentation
 - **Provider linking** for AniList and Trakt
 - **App shell / routing / auth** built around the real mobile flow
-- **Chat UI** present for the product direction, but intentionally not presented here as a finished backend chat system
+- **Chat** is live end-to-end with a custom Milo chat shell (not `flutter_chat_ui`), typed run events, inline title cards, and durable confirm actions
 
 ---
 
@@ -123,6 +123,7 @@ These are the strongest extensions because they build directly on the current pr
    Common feature-dependent values:
    - `ANILIST_CLIENT_ID`, `ANILIST_CLIENT_SECRET`
    - `TRAKT_CLIENT_ID`, `TRAKT_CLIENT_SECRET`
+   - `BRAVE_SEARCH_API_KEY` *(enables agent `web_search` for current/external facts)*
 
 3. **Start PostgreSQL, Redis, and the API with Docker**
 
@@ -249,7 +250,7 @@ Flutter App
 
 - the mobile app owns the visible onboarding, Discover, Library, Profile, and title-detail experiences
 - the Go API owns auth, sessions, provider integration, data persistence, and product-state reads
-- chat UI exists in the app, but the backend chat runtime is still partial and should not be described as fully shipped
+- chat runtime is live; behavior quality still depends on model/tool compliance, and stronger enforcement may still be added for edge cases
 - offline support is intentionally limited and snapshot-based rather than a full local-first architecture
 
 ---
@@ -289,7 +290,7 @@ That document explains the tools used, the scope of assistance, and the fact tha
 
 This section is intentionally honest so the README does not overstate maturity.
 
-- **Chat is not fully end-to-end live yet** — the UI exists and can be interacted with, but the backend runtime is still partial
+- **Chat quality guardrails are still evolving** — runtime is live, but strict tool-use enforcement and broader smoke coverage should keep improving
 - **Offline behavior is limited** — snapshot fallback exists in Discover/Profile/Library, but it is temporary-storage based, not durable local persistence
 - **APK link is still a placeholder** — add the signed Android artifact when it is produced
 - **Screenshots are still placeholders here** — the README is ready for final image insertion

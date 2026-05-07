@@ -349,7 +349,7 @@ This figure should communicate how the app moves from browsing to concrete title
 
 
 ### 5.4 Chat
-Chat is a real shell feature and a major subsystem, not a placeholder concept. It sits alongside Discover in the primary navigation because conversational guidance is part of the intended product experience. The implementation uses the same architectural pattern as the rest of the app: routed access, controller-managed message state, and backend-backed responses that keep the client focused on presentation rather than on conversational orchestration.
+Chat is a real shell feature and a major subsystem, not a placeholder concept. It sits alongside Discover in the primary navigation because conversational guidance is part of the intended product experience. The implementation uses a custom Milo chat shell (not `flutter_chat_ui`), with routed access, controller-managed message state, and backend-backed responses that keep the client focused on presentation rather than on conversational orchestration.
 
 Chat should be described carefully and honestly. It is a substantial implemented surface that helps users ask for guidance, interpret recommendations, and continue the discovery flow, but it is not presented as an autonomous assistant with unlimited reasoning or hidden capabilities. Its importance comes from how it supports the app’s broader recommendation journey rather than from exaggerated AI claims.
 
@@ -499,7 +499,7 @@ This figure should communicate the whole intelligence layer as one integrated pe
 
 Milo’s backend is best understood as a hybrid of integration backbone and product logic layer. It is the system that turns multiple upstream identities and catalogs into one coherent app state, and it is also the layer that decides how onboarding, discovery, memory, and chat should behave once those inputs are available. That makes the backend more than a transport tier: it is the canonical authority for identity, provider linkage, entity resolution, and the state transitions that connect the app’s major features.
 
-The implementation is centered on Go with chi for routing, PostgreSQL for durable storage, pgx and sqlc for typed data access, Redis for cache acceleration, goose for migrations, JWT-based session handling, Google identity verification, and encrypted provider tokens for third-party access. External integrations currently include Google, AniList, Trakt, and TMDb, with the chat runtime able to use an OpenAI-backed configuration when enabled. The overall shape is deliberately practical: the backend keeps the app honest about what is canonical, what is linked, what is cached, and what is only a transient runtime concern.
+The implementation is centered on Go with chi for routing, PostgreSQL for durable storage, pgx and sqlc for typed data access, Redis for cache acceleration, goose for migrations, JWT-based session handling, Google identity verification, and encrypted provider tokens for third-party access. External integrations currently include Google, AniList, Trakt, TMDb, OpenAI, and Brave Search (for the read-only `web_search` tool when local/provider data is insufficient). The overall shape is deliberately practical: the backend keeps the app honest about what is canonical, what is linked, what is cached, and what is only a transient runtime concern.
 
 ### Backend as the Integration Backbone
 The backend owns the parts of the product that need a single source of truth. That includes authentication and session lifecycle, provider link state, canonicalization of provider IDs into unified titles, watch history import and persistence, onboarding completion state, profile and memory retrieval, Discover feed generation and action recording, and chat orchestration. In other words, the backend is where the app decides who the user is, what services are connected, which titles refer to the same entity across providers, and how those facts should shape the user experience.
@@ -532,7 +532,7 @@ For chat, the external model runtime is optional and configuration-driven. When 
 
 
 **Figure 7.3 — External Integrations**
-White background, neutral academic palette, high-detail professional 2D vector integration diagram showing Google, AniList, Trakt, TMDb, and an optional OpenAI-backed chat runtime feeding into the Milo backend via labeled arrows; restrained accent-color logos/icons, clear labels, polished 2D style. Use explicit labels, clear hierarchy, tightly grouped elements, and restrained accent colors only where they clarify logos, icons, states, or arrows.
+White background, neutral academic palette, high-detail professional 2D vector integration diagram showing Google, AniList, Trakt, TMDb, Brave Search, and an optional OpenAI-backed chat runtime feeding into the Milo backend via labeled arrows; restrained accent-color logos/icons, clear labels, polished 2D style. Use explicit labels, clear hierarchy, tightly grouped elements, and restrained accent colors only where they clarify logos, icons, states, or arrows.
 This figure should communicate how external services feed the backend without being exposed directly to the client.
 
 

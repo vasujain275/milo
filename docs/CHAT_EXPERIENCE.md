@@ -14,9 +14,10 @@ It focuses on the real product behavior: one primary thread, grounded recommenda
 
 Current repo reality:
 
-- the app still uses `ChatApiRepository` against `POST /api/v1/chat/stream`
-- the backend already exposes a legacy SSE chat stream on that route
-- persistence is still incomplete, so this document defines the target UX/contract rather than the current full implementation
+- app chat uses a custom Milo chat shell (no `flutter_chat_ui` / `flutter_chat_types`)
+- backend chat routes are live for messages, runs, stop, and confirm/cancel actions
+- SSE is run-aware and typed (`run.status`, `message.delta`, `message.completed`, `run.error`)
+- persistence includes primary-thread messages plus durable pending confirm actions
 
 Related docs:
 
@@ -60,6 +61,8 @@ Chat should support:
 - for MVP, title cards and confirm cards render only after assistant completion
 
 Chat should not pretend to be a general autonomous workspace.
+
+When local/catalog/provider tools are insufficient, the runtime should use `web_search` (Brave-backed) for current, external, or uncertain facts before finalizing answers.
 
 ---
 

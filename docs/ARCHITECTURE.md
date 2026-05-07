@@ -37,8 +37,8 @@ Milo currently has two live runtimes:
 Current reality:
 
 - app shell, onboarding, provider linking, Discover, Library, and Profile are implemented
-- Chat UI exists but uses fake/local repository behavior
-- chat backend routes are not live yet
+- Chat is live end-to-end with a custom Milo chat shell (no `flutter_chat_ui` / `flutter_chat_types`)
+- chat backend routes are live with run-aware SSE and durable action handling
 - PostgreSQL is the canonical durable store
 - Redis exists for readiness/cache/supporting infra
 - pure-Go AI runtime, PocketFlow-Go orchestration, pgvector retrieval, typed-graph-in-Postgres logic, and app-side Drift persistence are target-state, not live repo code today
@@ -59,7 +59,7 @@ Important reality:
 
 - Flutter does not talk directly to an AI runtime today
 - Go is the only public backend edge
-- chat streaming does not exist end-to-end yet
+- chat streaming exists end-to-end through typed run/message SSE events
 
 ---
 
@@ -75,7 +75,7 @@ Important paths:
 - `app/lib/app/shell/main_shell.dart` — persistent shell wrapper
 - `app/lib/app/shell/milo_bottom_nav.dart` — 4-tab bottom nav
 - `app/lib/features/onboarding/` — onboarding flow
-- `app/lib/features/chat/` — chat UI and fake repository
+- `app/lib/features/chat/` — custom Milo chat shell, typed message parts, run-aware UI state
 - `app/lib/features/discover/` — Discover API-backed UI
 - `app/lib/features/library/` — Library UI
 - `app/lib/features/profile/` — Profile UI
@@ -96,6 +96,9 @@ Important paths:
 - `api/internal/metadata/`
 - `api/internal/profile/`
 - `api/internal/discover/`
+- `api/internal/chat/`
+- `api/internal/agent/`
+- `api/internal/websearch/`
 
 ---
 
@@ -142,12 +145,13 @@ The shell preserves tab state and is the real baseline for docs and implementati
 
 ### Chat reality
 
-Chat is still placeholder behavior in the app:
+Chat is live in the app and backend:
 
-- fake repository
-- single primary conversation thread feel
-- no real conversation list workflow
-- recommendation cards and graph-style content are UI-level artifacts only today
+- custom Milo chat shell (not package chat UI)
+- single primary conversation thread UX
+- run-aware SSE streaming (`run.status`, `message.delta`, `message.completed`, `run.error`)
+- typed message parts including `text`, `title_cards`, and `confirm_action`
+- durable pending actions with confirm/cancel endpoints
 
 ---
 
@@ -201,7 +205,7 @@ Docs should not describe a simpler legacy onboarding path that ignores content-i
 
 ### Chat API reality
 
-Chat routes are not live. The Go backend does not yet expose the real chat run/event APIs described in `CHAT_EXPERIENCE.md`.
+Chat routes are live. The Go backend exposes run/message APIs and SSE events used by the app chat surface.
 
 ---
 
