@@ -604,8 +604,232 @@ When confused, ask 3 questions for any file:
 
 ---
 
-If you want, next I can add **Mermaid diagrams** into this same doc for:
+## 19) Deep dive: poster grid on Google auth/start screen
+
+Main files:
+- `app/lib/features/onboarding/presentation/start_screen.dart`
+- `app/lib/features/onboarding/widgets/poster_background.dart`
+- `app/lib/features/onboarding/providers/quiz_provider.dart`
+- `app/lib/features/onboarding/data/quiz_repository.dart`
+- `app/lib/features/onboarding/data/models/onboarding_poster.dart`
+
+### What user sees
+On start screen, background looks like tilted wall of posters with dark scrim on top and CTA text/button in foreground.
+
+### How it is built
+In `StartScreen.build`:
+- `Stack(fit: StackFit.expand)` builds full-screen layers.
+- Back layer:
+  - `Transform.scale(scale: 1.15)`
+  - `Transform.rotate(angle: -0.05)`
+  - `PosterBackground()`
+- Front layer:
+  - full-screen `Container` with bottom-heavy `LinearGradient` scrim.
+- Foreground content:
+  - logo, title, subtitle, Google button.
+
+Why: poster wall gives content context instantly; scrim guarantees text readability.
+
+### How poster data comes
+`PosterBackground` is `ConsumerWidget` and watches `onboardingPostersProvider`.
+Provider chain:
+- `onboardingPostersProvider` -> `quizRepositoryProvider` -> `QuizRepository.getPosterFeed()`
+- API request: `GET /onboarding/posters` with defaults `intent=mixed`, `limit=24`.
+- response mapped into `OnboardingPoster` objects.
+
+### How grid itself works
+Inside `PosterBackground.build`:
+- opacity wash: `Opacity(opacity: 0.3)`
+- `GridView.builder` (non-scrollable)
+- grid config:
+  - `crossAxisCount: 3`
+  - `childAspectRatio: 2/3` (poster ratio)
+  - spacing `8 x 8`
+- item count logic:
+  - if no posters: 24 placeholders
+  - else: `posterUrls.length * 2` (repeats list for denser wall)
+- each tile:
+  - `ClipRRect(borderRadius: 4)`
+  - `CachedNetworkImage`
+  - placeholder/error solid containers using theme surface colors.
+
+### Is poster wall animated?
+No explicit controller animation in poster background.
+Motion feel comes from static transforms (scale + rotate), opacity, repetition, and gradient depth.
+
+### What to edit if you want changes
+- change poster density/ratio/spacing:
+  - `poster_background.dart` (`crossAxisCount`, `childAspectRatio`, spacing, `_gridItemCount`)
+- change scrim strength:
+  - `start_screen.dart` gradient colors/stops
+- change poster source intent/limit:
+  - `quiz_repository.dart:getPosterFeed` defaults or provider call site
+
+---
+
+## 20) Deep dive: splash screen internals
+
+Main file:
+- `app/lib/features/onboarding/presentation/splash_screen.dart`
+
+### Lifecycle sequence
+1. `initState` creates two animation controllers:
+   - `_animationController` (main fade+scale)
+   - `_dotController` (infinite pulse)
+2. starts pulse immediately (`repeat(reverse: true)`).
+3. starts main intro animation (`forward()`).
+4. calls async `_checkAuthAndOnboarding()`.
+
+### Route decision sequence (`_checkAuthAndOnboarding`)
+- waits fixed `2 seconds` first.
+- reads `authProvider.future`.
+- if authenticated:
+  - reads `onboardingStatusProvider.future`
+  - reads `providerConnectionsProvider.future`
+  - computes next route:
+    - completed -> `/home/discover`
+    - no intent -> `/intent`
+    - western_only -> `/quiz`
+    - anime/mixed + AniList connected -> `/quiz`
+    - else -> `/anilist-connect`
+- any exception fallback route = `/`
+- before navigation:
+  - checks `mounted`
+  - runs `_animationController.reverse()`
+  - `context.go(nextRoute)`
+
+### Visual animation details
+- fade tween: `0.0 -> 1.0` with interval.
+- scale tween: `0.9 -> 1.0`.
+- glowing dot tween: `0.3 -> 1.0` affects opacity/shadow blur.
+- widget structure uses `AnimatedBuilder + FadeTransition + ScaleTransition`.
+
+### Important note
+Splash does first-route UX decision. Router redirect still enforces rules globally later.
+So splash is “first branch”, router is “always-on guard.”
+
+### What to edit if you want changes
+- splash duration/wait: `_checkAuthAndOnboarding` delay
+- splash motion feel: tween values/curves/controllers
+- route branching: same method plus router redirect for consistency
+
+---
+
+## 21) Full transition matrix (route + modal + hero)
+
+## A) Router transitions (`app/lib/app/router.dart`)
+- `/splash`: fade (`CustomTransitionPage`, ~800ms)
+- `/`: fade (`CustomTransitionPage`, ~800ms)
+- `/intent`: slide-up + fade (`CustomTransitionPage`, ~800ms)
+- `/quiz`: slide-up + fade (`CustomTransitionPage`, ~800ms)
+- `/anilist-connect`: slide-up + fade (`CustomTransitionPage`, ~800ms)
+- `/trakt-connect`: slide-up + fade (`CustomTransitionPage`, ~800ms)
+- `/home/discover`: `NoTransitionPage`
+- `/home/library`: `NoTransitionPage`
+- `/home/profile`: `NoTransitionPage`
+- `/home/chat`: fade transition page
+
+Why mixed strategy:
+- onboarding gets directional motion (guided flow)
+- stable home tabs mostly avoid transition noise
+- chat gets subtle mode-switch emphasis
+
+## B) Shell/tab behavior
+Main files:
+- `app/lib/app/shell/main_shell.dart`
+- `app/lib/app/shell/milo_bottom_nav.dart`
+
+- uses `StatefulShellRoute.indexedStack` to preserve tab state.
+- `goBranch` switches tab branch.
+- re-tapping active tab resets branch to initial location.
+- bottom nav icon uses `AnimatedSwitcher` for selected icon swap.
+
+## C) Title popup/detail transitions
+Main files:
+- `app/lib/features/titles/presentation/title_popup_dialog.dart`
+- `app/lib/features/titles/presentation/title_motion.dart`
+- `app/lib/features/titles/presentation/title_detail_screen.dart`
+
+Flow:
+1. Open popup via `showGeneralDialog`.
+   - transition: fade + small scale.
+   - animated blur from route animation.
+2. Expand popup to full detail via `PageRouteBuilder`.
+   - transition: fade + subtle scale.
+3. Dismiss by drag-down or barrier tap.
+4. Detail screen can pop on overscroll gesture.
+
+## D) Hero transitions
+Shared motion helpers in `title_motion.dart`:
+- hero tags:
+  - `poster_<titleId>`
+  - `backdrop_<titleId>`
+- `MaterialRectArcTween` for flight path.
+- custom hero shuttle with slight opacity control.
+
+Used by:
+- discover hero card/tile
+- title popup
+- title detail screen
+
+Why: spatial continuity from feed card -> popup -> detail.
+
+---
+
+## 22) Animation inventory by feature (what really animates)
+
+## Onboarding
+- splash: explicit controllers + fade/scale + pulsing dot.
+- intent: `AnimatedContainer` for selected cards.
+- AniList/Trakt connect screens:
+  - staged entrance animation
+  - slide+fade wrappers
+  - press-scale button animation
+  - loading spinner states
+- taste quiz:
+  - `AnimatedSwitcher` question/page transitions
+  - animated progress bar
+  - animated choice cards and overlays
+  - tweened success icon pop
+
+## Discover + Titles
+- discover itself mostly static list/rail layout.
+- title transitions carry most motion:
+  - dialog fade/scale
+  - blur animation
+  - hero motion for poster/backdrop
+  - gesture-driven drag close/expand
+
+## Chat
+- message stream behavior is data-dynamic, but UI animation is light.
+- composer send button uses animated container based on focus.
+- recommendation hidden/blocked state uses `AnimatedOpacity`.
+- loading mostly via progress indicators.
+
+## Library
+- mostly static UI; state changes are content-level, not fancy motion.
+- pull-to-refresh and loading indicators are main feedback.
+
+## Profile
+- mostly static.
+- stale/refresh indicators and progress bars communicate state.
+
+## Shell
+- bottom nav icon swap uses `AnimatedSwitcher`.
+- connection indicator pulses only during `connecting`.
+
+### Design takeaway
+App uses motion selectively:
+- strong motion for onboarding and title transitions
+- restrained motion for data-heavy utility surfaces (discover/library/profile/chat)
+
+This keeps app readable and less distracting while still feeling polished.
+
+---
+
+If you want next, I can add Mermaid diagrams into this same doc for:
 - router gate flow
-- discover state machine
+- splash decision flow
+- discover action loop
+- title popup->detail transition path
 - chat send/stream lifecycle
-- profile stale snapshot fallback
