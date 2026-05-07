@@ -182,7 +182,7 @@ The runtime should avoid broad autonomous tool freedom.
 
 ### Web Search Tool
 
-Milo includes a read-only `web_search` tool backed by Brave Search.
+Milo includes a read-only `web_search` tool backed by Tavily.
 
 Use policy:
 
@@ -193,7 +193,7 @@ Use policy:
 
 Configuration:
 
-- `BRAVE_SEARCH_API_KEY` enables Brave-backed search
+- `TAVILY_API_KEY` enables Tavily-backed search
 
 ---
 

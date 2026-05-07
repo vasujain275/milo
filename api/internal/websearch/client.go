@@ -1,6 +1,7 @@
 package websearch
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -10,7 +11,7 @@ import (
 	"time"
 )
 
-const defaultBraveBaseURL = "https://api.search.brave.com/res/v1"
+const defaultTavilyBaseURL = "https://api.tavily.com"
 
 // Result is a normalized web search result for the agent.
 type Result struct {
@@ -31,26 +32,26 @@ type Client interface {
 	Search(ctx context.Context, req SearchRequest) ([]Result, error)
 }
 
-// BraveClient wraps Brave Search API.
-type BraveClient struct {
+// TavilyClient wraps Tavily Search API.
+type TavilyClient struct {
 	apiKey     string
 	baseURL    string
 	httpClient *http.Client
 }
 
-func NewBraveClient(apiKey string) *BraveClient {
-	return &BraveClient{
+func NewTavilyClient(apiKey string) *TavilyClient {
+	return &TavilyClient{
 		apiKey:  strings.TrimSpace(apiKey),
-		baseURL: defaultBraveBaseURL,
+		baseURL: defaultTavilyBaseURL,
 		httpClient: &http.Client{
 			Timeout: 12 * time.Second,
 		},
 	}
 }
 
-func (c *BraveClient) Search(ctx context.Context, req SearchRequest) ([]Result, error) {
+func (c *TavilyClient) Search(ctx context.Context, req SearchRequest) ([]Result, error) {
 	if strings.TrimSpace(c.apiKey) == "" {
-		return nil, fmt.Errorf("Brave Search API key is not configured")
+		return nil, fmt.Errorf("Tavily API key is not configured")
 	}
 	query := strings.TrimSpace(req.Query)
 	if query == "" {
@@ -66,54 +67,60 @@ func (c *BraveClient) Search(ctx context.Context, req SearchRequest) ([]Result, 
 
 	baseURL := strings.TrimRight(c.baseURL, "/")
 	if baseURL == "" {
-		baseURL = defaultBraveBaseURL
+		baseURL = defaultTavilyBaseURL
 	}
-	endpoint, err := url.Parse(baseURL + "/web/search")
+	endpoint, err := url.Parse(baseURL + "/search")
 	if err != nil {
-		return nil, fmt.Errorf("invalid Brave Search endpoint: %w", err)
+		return nil, fmt.Errorf("invalid Tavily endpoint: %w", err)
 	}
-	q := endpoint.Query()
-	q.Set("q", query)
-	q.Set("count", fmt.Sprintf("%d", limit))
-	q.Set("text_decorations", "false")
-	endpoint.RawQuery = q.Encode()
+
+	payload := tavilySearchRequest{
+		Query:       query,
+		MaxResults:  limit,
+		SearchDepth: "basic",
+	}
+	body, err := json.Marshal(payload)
+	if err != nil {
+		return nil, fmt.Errorf("encode Tavily request: %w", err)
+	}
 
 	httpClient := c.httpClient
 	if httpClient == nil {
 		httpClient = &http.Client{Timeout: 12 * time.Second}
 	}
-	httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint.String(), nil)
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint.String(), bytes.NewReader(body))
 	if err != nil {
 		return nil, err
 	}
 	httpReq.Header.Set("Accept", "application/json")
-	httpReq.Header.Set("X-Subscription-Token", c.apiKey)
+	httpReq.Header.Set("Content-Type", "application/json")
+	httpReq.Header.Set("Authorization", "Bearer "+c.apiKey)
 
 	resp, err := httpClient.Do(httpReq)
 	if err != nil {
-		return nil, fmt.Errorf("Brave Search request failed: %w", err)
+		return nil, fmt.Errorf("Tavily request failed: %w", err)
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, fmt.Errorf("Brave Search returned status %d", resp.StatusCode)
+		return nil, fmt.Errorf("Tavily returned status %d", resp.StatusCode)
 	}
 
-	var payload braveSearchResponse
-	if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil {
-		return nil, fmt.Errorf("decode Brave Search response: %w", err)
+	var payloadResp tavilySearchResponse
+	if err := json.NewDecoder(resp.Body).Decode(&payloadResp); err != nil {
+		return nil, fmt.Errorf("decode Tavily response: %w", err)
 	}
 
-	results := make([]Result, 0, len(payload.Web.Results))
-	for _, item := range payload.Web.Results {
+	results := make([]Result, 0, len(payloadResp.Results))
+	for _, item := range payloadResp.Results {
 		if strings.TrimSpace(item.URL) == "" || strings.TrimSpace(item.Title) == "" {
 			continue
 		}
 		results = append(results, Result{
 			Title:   strings.TrimSpace(item.Title),
 			URL:     strings.TrimSpace(item.URL),
-			Snippet: strings.TrimSpace(item.Description),
-			Source:  "brave",
+			Snippet: strings.TrimSpace(item.Content),
+			Source:  "tavily",
 		})
 		if len(results) >= limit {
 			break
@@ -122,12 +129,16 @@ func (c *BraveClient) Search(ctx context.Context, req SearchRequest) ([]Result, 
 	return results, nil
 }
 
-type braveSearchResponse struct {
-	Web struct {
-		Results []struct {
-			Title       string `json:"title"`
-			URL         string `json:"url"`
-			Description string `json:"description"`
-		} `json:"results"`
-	} `json:"web"`
+type tavilySearchRequest struct {
+	Query       string `json:"query"`
+	MaxResults  int    `json:"max_results"`
+	SearchDepth string `json:"search_depth"`
+}
+
+type tavilySearchResponse struct {
+	Results []struct {
+		Title   string `json:"title"`
+		URL     string `json:"url"`
+		Content string `json:"content"`
+	} `json:"results"`
 }

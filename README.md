@@ -123,7 +123,7 @@ These are the strongest extensions because they build directly on the current pr
    Common feature-dependent values:
    - `ANILIST_CLIENT_ID`, `ANILIST_CLIENT_SECRET`
    - `TRAKT_CLIENT_ID`, `TRAKT_CLIENT_SECRET`
-   - `BRAVE_SEARCH_API_KEY` *(enables agent `web_search` for current/external facts)*
+   - `TAVILY_API_KEY` *(enables agent `web_search` for current/external facts)*
 
 3. **Start PostgreSQL, Redis, and the API with Docker**
 

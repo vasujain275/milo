@@ -338,11 +338,11 @@ func main() {
 	discoverService := discover.NewService(queries, dbPool, entitiesService, metadataService, cachedTMDBClient, cachedAniListClient, logger)
 	discoverHandler := discover.NewHandler(discoverService)
 
-	braveSearchAPIKey := env.GetString("BRAVE_SEARCH_API_KEY", "")
-	if braveSearchAPIKey == "" {
-		logger.Warn("BRAVE_SEARCH_API_KEY is missing; agent web_search tool will return a clear not-configured error")
+	tavilyAPIKey := env.GetString("TAVILY_API_KEY", "")
+	if tavilyAPIKey == "" {
+		logger.Warn("TAVILY_API_KEY is missing; agent web_search tool will return a clear not-configured error")
 	}
-	webSearchClient := websearch.NewBraveClient(braveSearchAPIKey)
+	webSearchClient := websearch.NewTavilyClient(tavilyAPIKey)
 
 	// Chat service and handler (bounded SSE model loop)
 	chatAPIKey := env.GetString("OPENAI_API_KEY", "")

@@ -62,7 +62,7 @@ Chat should support:
 
 Chat should not pretend to be a general autonomous workspace.
 
-When local/catalog/provider tools are insufficient, the runtime should use `web_search` (Brave-backed) for current, external, or uncertain facts before finalizing answers.
+When local/catalog/provider tools are insufficient, the runtime should use `web_search` (Tavily-backed) for current, external, or uncertain facts before finalizing answers.
 
 ---
 

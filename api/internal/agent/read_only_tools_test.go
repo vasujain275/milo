@@ -351,7 +351,7 @@ func (f *fakeRecommendationFeedBuilder) BuildFeed(_ context.Context, userID uuid
 }
 
 func TestWebSearchToolSuccess(t *testing.T) {
-	client := &fakeWebSearchClient{results: []websearch.Result{{Title: "Result", URL: "https://example.com", Snippet: "Snippet", Source: "brave"}}}
+	client := &fakeWebSearchClient{results: []websearch.Result{{Title: "Result", URL: "https://example.com", Snippet: "Snippet", Source: "tavily"}}}
 	reg, err := NewReadOnlyRegistry(ReadOnlyToolDeps{WebSearchClient: client})
 	if err != nil {
 		t.Fatalf("NewReadOnlyRegistry() error = %v", err)

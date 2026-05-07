@@ -31,7 +31,7 @@ Fill at least:
 - `JWT_SECRET` — `openssl rand -base64 32`
 - `TOKEN_ENCRYPT_KEY` — `openssl rand -base64 32`
 - `TMDB_API_KEY` — needed for movie-backed Discover data
-- `BRAVE_SEARCH_API_KEY` — enables agent `web_search` (Brave Search) for current/external fact lookup
+- `TAVILY_API_KEY` — enables agent `web_search` (Tavily) for current/external fact lookup
 - optional `GHCR_USERNAME` — defaults to `vasujain275` for `deploy.sh`
 
 Start stack:
