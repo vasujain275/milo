@@ -20,6 +20,7 @@ import (
 	"github.com/vasujain275/milo/internal/providers"
 	"github.com/vasujain275/milo/internal/utils"
 	"github.com/vasujain275/milo/internal/watchhistory"
+	"github.com/vasujain275/milo/internal/watchlist"
 )
 
 // API holds all dependencies for the HTTP server
@@ -33,6 +34,7 @@ type API struct {
 	profileHandler      *profile.Handler
 	entitiesHandler     *entities.Handler
 	watchHistoryHandler *watchhistory.Handler
+	watchlistHandler    *watchlist.Handler
 	onboardingHandler   *onboarding.Handler
 	metadataHandler     *metadata.Handler
 	discoverHandler     *discover.Handler
@@ -51,6 +53,7 @@ func NewAPI(
 	profileHandler *profile.Handler,
 	entitiesHandler *entities.Handler,
 	watchHistoryHandler *watchhistory.Handler,
+	watchlistHandler *watchlist.Handler,
 	onboardingHandler *onboarding.Handler,
 	metadataHandler *metadata.Handler,
 	discoverHandler *discover.Handler,
@@ -66,6 +69,7 @@ func NewAPI(
 		profileHandler:      profileHandler,
 		entitiesHandler:     entitiesHandler,
 		watchHistoryHandler: watchHistoryHandler,
+		watchlistHandler:    watchlistHandler,
 		onboardingHandler:   onboardingHandler,
 		metadataHandler:     metadataHandler,
 		discoverHandler:     discoverHandler,
@@ -156,6 +160,13 @@ func (a *API) setupRouter() {
 			r.Post("/import/{provider}", a.watchHistoryHandler.ImportFromProvider)
 		})
 
+		// Watchlist routes
+		r.Group(func(r chi.Router) {
+			r.Use(a.authMiddleware.RequireAuth)
+			r.Get("/watchlist", a.watchlistHandler.GetWatchlist)
+			r.Delete("/watchlist/{titleId}", a.watchlistHandler.RemoveWatchlistItem)
+		})
+
 		// Onboarding routes
 		r.Route("/onboarding", func(r chi.Router) {
 			r.Get("/posters", a.onboardingHandler.GetPosterFeed)
@@ -212,7 +223,6 @@ func (a *API) setupRouter() {
 			})
 		})
 
-		// Protected routes (to be implemented)
 	})
 
 	a.router = r

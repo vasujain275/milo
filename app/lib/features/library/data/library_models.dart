@@ -66,11 +66,102 @@ class WatchHistoryItemDto {
   final DateTime updatedAt;
 }
 
+class WatchlistItemDto {
+  WatchlistItemDto({
+    required this.id,
+    required this.unifiedTitleId,
+    required this.titleName,
+    required this.titleType,
+    this.posterUrl,
+    required this.priority,
+    this.notes,
+    required this.source,
+    required this.addedAt,
+    required this.createdAt,
+    required this.updatedAt,
+  });
+
+  factory WatchlistItemDto.fromJson(Map<String, dynamic> json) =>
+      WatchlistItemDto(
+        id: json['id'] as String,
+        unifiedTitleId: json['unified_title_id'] as String,
+        titleName: json['title_name'] as String,
+        titleType: json['title_type'] as String,
+        posterUrl: json['poster_url'] as String?,
+        priority: json['priority'] as num,
+        notes: json['notes'] as String?,
+        source: json['source'] as String,
+        addedAt: DateTime.parse(json['added_at'] as String),
+        createdAt: DateTime.parse(json['created_at'] as String),
+        updatedAt: DateTime.parse(json['updated_at'] as String),
+      );
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'unified_title_id': unifiedTitleId,
+    'title_name': titleName,
+    'title_type': titleType,
+    if (posterUrl != null) 'poster_url': posterUrl,
+    'priority': priority,
+    if (notes != null) 'notes': notes,
+    'source': source,
+    'added_at': addedAt.toIso8601String(),
+    'created_at': createdAt.toIso8601String(),
+    'updated_at': updatedAt.toIso8601String(),
+  };
+
+  final String id;
+  final String unifiedTitleId;
+  final String titleName;
+  final String titleType;
+  final String? posterUrl;
+  final num priority;
+  final String? notes;
+  final String source;
+  final DateTime addedAt;
+  final DateTime createdAt;
+  final DateTime updatedAt;
+}
+
 class LibrarySnapshot {
-  const LibrarySnapshot({required this.items, required this.isStale});
+  const LibrarySnapshot({
+    required this.items,
+    this.watchlistItems = const [],
+    required this.isStale,
+  });
 
   final List<LibraryItem> items;
+  final List<LibraryWatchlistItem> watchlistItems;
+  List<LibraryItem> get historyItems => items;
   final bool isStale;
+}
+
+class LibraryWatchlistItem {
+  const LibraryWatchlistItem({
+    required this.id,
+    required this.unifiedTitleId,
+    required this.titleName,
+    required this.titleType,
+    this.posterUrl,
+    required this.priority,
+    this.notes,
+    required this.source,
+    required this.addedAt,
+    required this.createdAt,
+    required this.updatedAt,
+  });
+
+  final String id;
+  final String unifiedTitleId;
+  final String titleName;
+  final String titleType;
+  final String? posterUrl;
+  final num priority;
+  final String? notes;
+  final String source;
+  final DateTime addedAt;
+  final DateTime createdAt;
+  final DateTime updatedAt;
 }
 
 enum LibraryContentDomain { all, anime, western }

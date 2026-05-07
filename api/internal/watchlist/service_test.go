@@ -13,14 +13,24 @@ import (
 )
 
 type fakeStore struct {
-	userID  pgtype.UUID
-	entries []postgres.Watchlist
-	err     error
+	userID      pgtype.UUID
+	titleID     pgtype.UUID
+	entries     []postgres.Watchlist
+	listErr     error
+	deleteErr   error
+	deleteCalls int
 }
 
 func (f *fakeStore) ListWatchlist(_ context.Context, userID pgtype.UUID) ([]postgres.Watchlist, error) {
 	f.userID = userID
-	return append([]postgres.Watchlist(nil), f.entries...), f.err
+	return append([]postgres.Watchlist(nil), f.entries...), f.listErr
+}
+
+func (f *fakeStore) DeleteWatchlistEntry(_ context.Context, arg postgres.DeleteWatchlistEntryParams) error {
+	f.deleteCalls++
+	f.userID = arg.UserID
+	f.titleID = arg.UnifiedTitleID
+	return f.deleteErr
 }
 
 type fakeTitleLookup struct {
@@ -95,7 +105,7 @@ func TestGetWatchlistSkipsMissingTitles(t *testing.T) {
 
 func TestGetWatchlistPropagatesErrors(t *testing.T) {
 	wantErr := errors.New("boom")
-	svc := NewService(&fakeStore{err: wantErr}, &fakeTitleLookup{})
+	svc := NewService(&fakeStore{listErr: wantErr}, &fakeTitleLookup{})
 	if _, err := svc.GetWatchlist(context.Background(), uuid.New()); !errors.Is(err, wantErr) {
 		t.Fatalf("GetWatchlist() error = %v, want %v", err, wantErr)
 	}
@@ -119,6 +129,36 @@ func TestGetWatchlistSkipsNilTitles(t *testing.T) {
 	}
 	if len(items) != 0 {
 		t.Fatalf("len(items) = %d, want 0", len(items))
+	}
+}
+
+func TestRemoveFromWatchlist(t *testing.T) {
+	userID := uuid.New()
+	titleID := uuid.New()
+	store := &fakeStore{}
+	svc := NewService(store, &fakeTitleLookup{})
+	if err := svc.RemoveFromWatchlist(context.Background(), userID, titleID); err != nil {
+		t.Fatalf("RemoveFromWatchlist() error = %v", err)
+	}
+	if store.deleteCalls != 1 {
+		t.Fatalf("deleteCalls = %d, want 1", store.deleteCalls)
+	}
+	if uuid.UUID(store.userID.Bytes) != userID || uuid.UUID(store.titleID.Bytes) != titleID {
+		t.Fatalf("delete args = user %s title %s", uuid.UUID(store.userID.Bytes), uuid.UUID(store.titleID.Bytes))
+	}
+}
+
+func TestRemoveFromWatchlistPropagatesErrors(t *testing.T) {
+	wantErr := errors.New("boom")
+	svc := NewService(&fakeStore{deleteErr: wantErr}, &fakeTitleLookup{})
+	if err := svc.RemoveFromWatchlist(context.Background(), uuid.New(), uuid.New()); !errors.Is(err, wantErr) {
+		t.Fatalf("RemoveFromWatchlist() error = %v, want %v", err, wantErr)
+	}
+}
+
+func TestRemoveFromWatchlistRequiresStore(t *testing.T) {
+	if err := NewService(nil, &fakeTitleLookup{}).RemoveFromWatchlist(context.Background(), uuid.New(), uuid.New()); err == nil {
+		t.Fatal("RemoveFromWatchlist() error = nil, want missing store error")
 	}
 }
 

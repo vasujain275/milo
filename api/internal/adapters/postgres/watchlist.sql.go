@@ -76,6 +76,21 @@ func (q *Queries) ListWatchlist(ctx context.Context, userID pgtype.UUID) ([]Watc
 	return items, nil
 }
 
+const deleteWatchlistEntry = `-- name: DeleteWatchlistEntry :exec
+DELETE FROM watchlist
+WHERE user_id = $1 AND unified_title_id = $2
+`
+
+type DeleteWatchlistEntryParams struct {
+	UserID         pgtype.UUID `json:"user_id"`
+	UnifiedTitleID pgtype.UUID `json:"unified_title_id"`
+}
+
+func (q *Queries) DeleteWatchlistEntry(ctx context.Context, arg DeleteWatchlistEntryParams) error {
+	_, err := q.db.Exec(ctx, deleteWatchlistEntry, arg.UserID, arg.UnifiedTitleID)
+	return err
+}
+
 const upsertWatchlistEntry = `-- name: UpsertWatchlistEntry :one
 INSERT INTO watchlist (
     user_id,
