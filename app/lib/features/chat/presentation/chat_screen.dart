@@ -136,34 +136,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                     }
                     return const SizedBox.shrink();
                   },
-                  customBottomWidget: AnimatedPadding(
-                    duration: const Duration(milliseconds: 180),
-                    padding: EdgeInsets.only(
-                      bottom: MediaQuery.viewInsetsOf(context).bottom > 0
-                          ? MediaQuery.viewInsetsOf(context).bottom
-                          : (MediaQuery.paddingOf(context).bottom == 0
-                                ? 84.0
-                                : MediaQuery.paddingOf(context).bottom + 72.0),
-                    ),
-                    child: ChatComposer(
-                      controller: _composerController,
-                      isSending: state.isSending,
-                      onSend: (text) async {
-                        final currentText = text;
-                        _composerController.clear();
-                        await ref
-                            .read(chatControllerProvider.notifier)
-                            .sendMessage(currentText);
-
-                        if (ref.read(chatControllerProvider).error != null &&
-                            mounted) {
-                          if (_composerController.text.isEmpty) {
-                            _composerController.text = currentText;
-                          }
-                        }
-                      },
-                    ),
-                  ),
+                  customBottomWidget: const SizedBox.shrink(),
                 ),
               ),
             if (state.error != null)
@@ -215,6 +188,34 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                   ),
                 ),
               ),
+            AnimatedPadding(
+              duration: const Duration(milliseconds: 180),
+              padding: EdgeInsets.only(
+                bottom: MediaQuery.viewInsetsOf(context).bottom > 0
+                    ? MediaQuery.viewInsetsOf(context).bottom
+                    : (MediaQuery.paddingOf(context).bottom == 0
+                          ? 84.0
+                          : MediaQuery.paddingOf(context).bottom + 72.0),
+              ),
+              child: ChatComposer(
+                controller: _composerController,
+                isSending: state.isSending,
+                onSend: (text) async {
+                  final currentText = text;
+                  _composerController.clear();
+                  await ref
+                      .read(chatControllerProvider.notifier)
+                      .sendMessage(currentText);
+
+                  if (ref.read(chatControllerProvider).error != null &&
+                      mounted) {
+                    if (_composerController.text.isEmpty) {
+                      _composerController.text = currentText;
+                    }
+                  }
+                },
+              ),
+            ),
           ],
         ),
       ),
