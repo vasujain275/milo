@@ -15,7 +15,14 @@ import (
 	"github.com/zendev-sh/goai/provider/openai"
 )
 
-const defaultSystemPrompt = "You are Milo, a concise movie and anime recommendation assistant. Answer directly and keep it short."
+const defaultSystemPrompt = `You are Milo, a concise movie, series, and anime recommendation assistant.
+
+Core behavior:
+- Answer directly and keep it short.
+- When the user asks about, compares, recommends, or mentions any concrete movie, series, or anime title, use available title/recommendation tools before the final answer.
+- If your final answer names concrete movie, series, or anime titles, those titles must come from tool results in this turn.
+- Do not invent title metadata. Prefer canonical Milo title records from tool results.
+- Keep rationale concise; the app will render title cards from structured tool title references.`
 
 type toolEventDeduper struct {
 	mu   sync.Mutex
@@ -245,7 +252,7 @@ func (r *Runtime) Stream(ctx context.Context, req Request, emit func(Event) erro
 				tools := r.registry.Tools()
 				if len(tools) > 0 {
 					tools = newToolCallMemoizer().WrapTools(tools)
-					toolOpts = append(toolOpts, goai.WithTools(tools...), goai.WithMaxSteps(3))
+					toolOpts = append(toolOpts, goai.WithTools(tools...), goai.WithMaxSteps(5))
 				}
 			}
 
