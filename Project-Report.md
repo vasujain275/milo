@@ -674,7 +674,52 @@ Section 11 should feel like the visual proof of the report. The best output is a
 The result should be grounded, professional, and easy to follow: a reviewer should be able to look at the screenshots and immediately understand how Milo moves from first launch to a personalized, title-aware discovery experience.
 
 ## 12. AI Usage Disclosure
-_Planned content to be developed after exploration and user Q&A._
+
+### Disclosure Overview
+AI tools were used in a limited, task-specific support role during planning, exploration, wireframing, UI/UX ideation, code generation, debugging, and documentation assistance. They supported the work, but they did not replace authorship, judgment, or final decision-making. All final content, implementation choices, and report wording were reviewed and controlled by a human.
+
+### Tools and Models Used
+The work used the following tools and models explicitly:
+
+- **Pi** — the main orchestration harness used to coordinate the overall workflow.
+- **OpenAI GPT-5.5** — used for brainstorming and business use case planning.
+- **OpenAI GPT-5.4** — used for implementation planning, drafting, and refinement support.
+- **OpenAI GPT-5.4-mini** — used for smaller bounded assistance tasks and quick iterations.
+- **Google Stitch / Stitch MCP** — used for UI/UX ideation and wireframing support.
+- **Context7 MCP** — used for reference-oriented context support during technical work.
+- **Explorer agents** — used to gather read-only evidence and inspect repository material.
+- **Fixer agents** — used to handle small, scoped task execution and edits.
+
+### Workflow and Slice-Based Process
+The workflow followed a bounded, human-supervised pattern. OpenAI GPT-5.5 was used first to help brainstorm the business use case and frame the project direction. That was followed by creating markdown files for architecture and tech stack planning. After that, the main agent coordinated slice-by-slice planning, and bounded worker slices were assigned only for narrow, clearly defined tasks.
+
+Explorer agents were used only for read-only evidence gathering. Fixer agents handled scoped edits and implementation support inside tight boundaries. This kept the process traceable and prevented the AI tools from taking ownership of the project direction.
+
+### UI/UX Wireframing Support
+UI/UX ideation went through a Stitch and wireframing workflow before implementation. That process was used to explore layout ideas, screen structure, and visual organization, but the resulting direction was still manually reviewed and adjusted before any implementation decisions were finalized.
+
+### Human Review and Final Control
+Human review remained the controlling step in every stage. All AI outputs were manually reviewed, some were directly edited by hand, and final decisions remained under human control. AI assistance could suggest, summarize, or draft, but it could not approve its own work or merge its own output.
+
+### Scope and Limits of AI Assistance
+The AI usage in this project was intentionally narrow. It helped with planning, exploration, wireframing, UI/UX ideation, code generation, debugging, and documentation support, but it did not act as an autonomous product owner, architect, or reviewer. It also did not replace domain judgment, implementation verification, or report authorship.
+
+The disclosure should be understood as support for a human-led project workflow, not as a claim that the system itself relies on AI at runtime. This section describes the development process only.
+
+### Summary
+AI assisted the project in a bounded and reviewable way, while human authorship and control remained primary throughout. Pi coordinated the process, OpenAI GPT-5.5 supported early planning, OpenAI GPT-5.4 and OpenAI GPT-5.4-mini supported smaller drafting and implementation tasks, Google Stitch / Stitch MCP supported wireframing, Context7 MCP supported reference context, and Explorer/Fixer agents handled narrow evidence and edit work. Every meaningful output was reviewed before use.
+
+<!-- IMAGE PROMPT TODO: White background, professional 2D vector workflow diagram of the AI-assisted development pipeline showing Pi as the orchestration hub connected to GPT-5.5, GPT-5.4, GPT-5.4-mini, Google Stitch, Context7 MCP, Explorer, and Fixer; colorful meaningful logos/icons, clear labels, and a clean professional layout. -->
+This figure should communicate the full approved toolchain and the human-led orchestration model.
+
+<!-- IMAGE PROMPT TODO: White background, professional 2D vector human-in-the-loop review diagram showing AI drafts flowing into manual review, hand edits, approval checkpoints, and final human control; colorful meaningful logos/icons, clear labels, professional 2D style. -->
+This figure should communicate that AI output was always reviewed, corrected, and controlled by a person.
+
+<!-- IMAGE PROMPT TODO: White background, professional 2D vector slice-based subagent workflow board showing a main agent coordinating bounded slices, Explorer evidence gathering, and Fixer scoped edits; colorful meaningful logos/icons, clear labels, clear arrows, polished 2D layout. -->
+This figure should communicate the slice-by-slice workflow and the separation between read-only exploration and small scoped implementation tasks.
+
+<!-- IMAGE PROMPT TODO: White background, professional 2D vector toolchain disclosure board with labeled nodes for Pi, GPT-5.5, GPT-5.4, GPT-5.4-mini, Google Stitch, Context7 MCP, Explorer, and Fixer, connected to a central human reviewer node; colorful meaningful logos/icons, clear labels, academic presentation style. -->
+This figure should communicate the complete disclosure as a structured, review-centered toolchain map.
 
 ## 13. GitHub & Code Quality
 <!-- IMAGE PROMPT TODO: White-background 2D vector diagram/illustration with colorful meaningful logos/icons and clear labels. -->
