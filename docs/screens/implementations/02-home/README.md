@@ -19,7 +19,7 @@ The home/dashboard area comprises the 4-tab main app structure that users access
 
 **Shared Chrome:**
 - All tabs share the **MiloTopBar** (wordmark + connection status dot)
-- All tabs share the **Bottom Navigation Bar** (glassmorphic 4-tab nav)
+- All tabs share the **docked MiloBottomNav** within the global shell (full-width persistent bottom chrome)
 - Each tab maintains independent scroll position and state
 
 **Default Tab:**  
@@ -123,7 +123,7 @@ app/lib/features/layout/
 │   └── main_shell.dart             # StatefulShellRoute container
 ├── widgets/
 │   ├── milo_top_bar.dart           # Wordmark + connection dot
-│   └── bottom_nav_bar.dart         # 4-tab glassmorphic navigation
+│   └── bottom_nav_bar.dart         # Docked MiloBottomNav / global shell bottom chrome
 ```
 
 ---
@@ -166,7 +166,7 @@ All screens follow the **Cinematic Noir** design system. Key tokens from `DESIGN
 | Token | Hex | Usage in Home Screens |
 |-------|-----|------------------------|
 | `surface` | `#0E0E0E` | Screen background (The Void) |
-| `surfaceContainerLow` | `#131313` | Section backgrounds, bottom nav backdrop |
+| `surfaceContainerLow` | `#131313` | Section backgrounds, bottom chrome backing |
 | `surfaceContainerHigh` | `#262626` | Message bubbles (assistant), cards, input fields |
 | `surfaceContainerHighest` | `#2E2E2E` | Elevated modals, title detail sheet |
 | `primary` | `#84ADFF` | Active nav icon, progress bars, CTAs, user message bubbles |
@@ -201,10 +201,14 @@ All screens follow the **Cinematic Noir** design system. Key tokens from `DESIGN
 
 ### Special Effects
 
-**Glassmorphism (Bottom Nav):**
-- Background: `surfaceContainerLow` @ 70% opacity
-- Backdrop Blur: 18px
-- Border: `outlineVariant` @ 12% opacity (top edge only)
+**Persistent Bottom Chrome (MiloBottomNav):**
+- Full-width docked bar anchored to the bottom edge
+- Subtle blur over a solid backing
+- Top border only for separation
+- No floating gap, capsule, or island treatment
+
+**Modal / Cinematic Overlays:**
+- Soft glass and depth are allowed for overlays, sheets, and transient surfaces
 
 **Message Bubble Shadows:**
 - None (flat design per "No-Line" rule)
@@ -489,7 +493,7 @@ StatefulShellRoute.indexedStack(
 ### Phase 1: Foundation (Main Shell)
 - [ ] Implement `MainShell` with `StatefulShellRoute`
 - [ ] Create `MiloTopBar` widget
-- [ ] Create `BottomNavBar` widget with glassmorphism
+- [ ] Create docked `MiloBottomNav` widget for the global shell
 - [ ] Set up tab navigation with state persistence
 - [ ] Configure deep linking
 
@@ -582,7 +586,7 @@ StatefulShellRoute.indexedStack(
 **Shared components:**
 - `TitleCard` tap opens detail sheet
 - `SearchBar` focus state
-- `BottomNavBar` active indicator
+- `MiloBottomNav` active indicator
 
 ### Integration Tests
 

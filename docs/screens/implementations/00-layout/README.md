@@ -11,7 +11,7 @@
 This directory contains implementation specifications for the persistent UI chrome that appears across all main screens in Milo:
 
 1. **Top Bar** (`milo_top_bar.dart`) — Minimal wordmark header with connection status
-2. **Bottom Navigation Bar** (`milo_bottom_nav.dart`) — Glassmorphic 4-tab navigation
+2. **Bottom Navigation Bar** (`milo_bottom_nav.dart`) — Full-width docked 4-tab navigation
 3. **Main Shell** (`main_shell.dart`) — App scaffold integrating both with go_router
 
 These components follow the Cinematic Noir design system and work together to create the consistent app frame.
@@ -24,7 +24,7 @@ These components follow the Cinematic Noir design system and work together to cr
 |------|---------|
 | `README.md` | This overview document |
 | `TOP_BAR.md` | Milo top bar implementation details |
-| `BOTTOM_NAV.md` | Glassmorphic bottom navigation implementation |
+| `BOTTOM_NAV.md` | Full-width docked bottom navigation implementation |
 | `MAIN_SHELL.md` | Main shell scaffold and routing integration |
 
 ---
@@ -70,8 +70,8 @@ lib/
 | Token | Hex | Usage |
 |-------|-----|-------|
 | `surface` | `#0E0E0E` | Top bar background |
-| `surfaceContainerLow` | `#131313` | Bottom nav base (at 70% opacity) |
-| `primary` | `#84ADFF` | Active tab, indicators |
+| `surfaceContainerLow` | `#131313` | Bottom nav base |
+| `primary` | `#84ADFF` | Active tab, markers |
 | `onSurface` | `#FFFFFF` | Wordmark, active labels |
 | `onSurfaceVariant` | `#ADAAAA` | Inactive labels, status dot |
 | `outlineVariant` | `#2A2A2A` | Border accents (at 12% opacity) |

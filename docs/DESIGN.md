@@ -9,7 +9,7 @@ This document exists so older screen/implementation docs that point to `docs/DES
 - **Dark-first, cinematic tone** — the interface should feel moody, premium, and calm.
 - **Electric-blue accenting** — use blue as the primary signal color for focus, action, and AI emphasis.
 - **Conversational / chat-first identity** — the product should read as a dialogue, not a dashboard.
-- **Chrome recedes** — navigation and surrounding UI should stay quiet so content leads.
+- **Chrome recedes** — persistent bottom chrome should be full-width, docked, and understated; reserve soft glass/depth for modal and cinematic overlays.
 - **Mobile resilience** — layouts and interactions should hold up on small screens first, then scale up gracefully.
 
 ## Design principles

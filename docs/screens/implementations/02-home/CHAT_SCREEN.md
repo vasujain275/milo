@@ -88,11 +88,14 @@ The Chat Screen is the **primary interface** of Milo. This slice currently ships
 │                  (indicator when scrolled up)               │
 │                                                             │
 ├─────────────────────────────────────────────────────────────┤
-│  ┌────────────────────────────────────────────┐ ┌────┐    │
-│  │ Ask Milo anything...                       │ │Send│    │
-│  └────────────────────────────────────────────┘ └────┘    │
-│                   ChatInputBar                              │
+│  Full-width docked composer bar                              │
+│  ┌───────────────────────────────────────────────────────┐   │
+│  │ Ask Milo anything...                                 │ │ │
+│  └───────────────────────────────────────────────────────┘   │
+│                     Rounded-rectangle input                  │
 └─────────────────────────────────────────────────────────────┘
+
+The composer stays visible on the Chat tab and sits above the global bottom nav.
 ```
 
 ---
@@ -111,7 +114,7 @@ ChatScreen (ConsumerStatefulWidget)
     │   │       └── ChatBubblelessAssistantText
     │   │           ├── RecommendationCard
     │   │           └── GraphSnippet
-    │   └── ChatComposer (fixed at bottom)
+    │   └── ChatComposer (docked above global nav)
     │       ├── TextField
     │       └── Send button
 ```
@@ -296,7 +299,7 @@ enum EntityType {
 ## Current Implementation
 
 - `ChatScreen` is a `ConsumerStatefulWidget` with a text controller and a single `ListView.separated`.
-- `ChatComposer` sends via the controller, then clears the input.
+- `ChatComposer` sends via the controller, then clears the input; it stays visible above the global nav on Chat.
 - `ChatBubblelessAssistantText` renders Milo copy directly on the surface.
 - `ChatUserBubble` remains bubble-styled for user input only.
 - `RecommendationCard` and `GraphSnippet` render inline as seeded editorial artifacts.

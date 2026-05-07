@@ -10,7 +10,7 @@
 The Main Shell is the root scaffold that contains:
 - The Milo top bar (wordmark + status)
 - The tab content area (via `StatefulNavigationShell`)
-- The glassmorphic bottom navigation
+- The docked bottom navigation
 
 It integrates with `go_router`'s `StatefulShellRoute` to provide:
 - Persistent navigation chrome across all main tabs
@@ -46,8 +46,8 @@ It integrates with `go_router`'s `StatefulShellRoute` to provide:
 │                   Tab Content Area                          │
 │                 (StatefulNavigationShell)                   │
 │                                                             │
-│                   Content scrolls behind                    │
-│                   bottom nav when needed                    │
+│                Content can extend behind                    │
+│              the docked bottom nav when safe                │
 │                                                             │
 │                                                             │
 │                                                             │
@@ -324,9 +324,9 @@ class MainShell extends StatelessWidget {
 
 | Decision | Rationale |
 |----------|-----------|
-| `extendBody: true` | Allows content to scroll behind the glassmorphic bottom nav |
+| `extendBody: true` | Allows content to extend behind the docked bottom nav |
 | `Column` for layout | Gives explicit control over top bar + content arrangement |
-| `resizeToAvoidBottomInset: true` | Chat input bar needs to lift above keyboard |
+| `resizeToAvoidBottomInset: true` | Chat composer lifts above keyboard while nav stays docked |
 | `initialLocation` on re-tap | Standard iOS/Android behavior for scroll-to-top |
 
 ---
@@ -533,11 +533,11 @@ PopScope(
 ## Keyboard Insets
 
 The shell handles keyboard insets via `resizeToAvoidBottomInset: true`. This works well for:
-- Chat input bar (lifts above keyboard)
+- Chat composer (lifts above keyboard)
 - Search fields
 - Any text input
 
-The bottom nav stays in place while the body resizes. If you need the nav to lift:
+The bottom nav stays docked while the body resizes. If you need the nav to lift:
 
 ```dart
 bottomNavigationBar: Padding(

@@ -237,6 +237,13 @@ During active streaming, mobile UX should support:
 - visible stop button
 - inline reconnect/recover messaging when interrupted
 
+### Persistent chrome and keyboard behavior
+
+- Persistent bottom chrome stays docked to the screen edge with safe-area padding; it does not float above content.
+- On Chat, the composer remains visible above the global nav.
+- When the keyboard opens, the composer lifts with the keyboard while the global bottom nav stays docked.
+- Modal and cinematic overlays may keep their softer glass/depth treatment because they are not persistent bottom chrome.
+
 ---
 
 ## 9. SSE And Reconnect Expectations

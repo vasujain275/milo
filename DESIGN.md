@@ -28,8 +28,9 @@ Treat the UI as a series of physical layers—like stacked sheets of smoked glas
 * **Modals/Popovers:** `surface-container-highest` (Floating elements).
 
 ### The "Glass & Gradient" Rule
-To elevate the aesthetic above "standard dark mode," use **Glassmorphism** for all floating elements (Navigation bars, Action Sheets).
-* **Token:** `surface-container-low` at 60% opacity with a `20px` backdrop-blur.
+To elevate the aesthetic above "standard dark mode," use glass selectively. **Persistent bottom chrome must be docked and stable**, while modal/cinematic overlays may use softer glass and depth.
+* **Persistent chrome token:** `surface-container-low` with a strong solid backing, subtle backdrop blur, and a top ghost border.
+* **Overlay token:** `surface-container-low` at 60% opacity with a `20px` backdrop-blur for action sheets and transient cinematic layers.
 * **Signature Texture:** Use a subtle linear gradient from `primary` to `primary_container` on main CTAs to give them a "lit from within" glow.
 
 ---
@@ -88,8 +89,8 @@ If contrast is required for accessibility, use a **Ghost Border**:
 * **Focus State:** The bottom border transitions to `primary` (Electric Blue) with a `4px` soft glow underneath.
 
 ### Cinematic Navigation Bar
-* **Design:** A floating island at the bottom of the screen.
-* **Material:** Glassmorphic (`surface-container-low` @ 70% + blur).
+* **Design:** A full-width docked bar anchored to the bottom edge. It must not float above content as a capsule or island.
+* **Material:** Solid `surface-container-low` backing with subtle blur and a top ghost border for separation.
 * **Active State:** The active icon is `primary`, while inactive icons are `on-surface-variant` at 50% opacity. No text labels (use tooltips for accessibility).
 
 ---

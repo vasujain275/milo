@@ -18,11 +18,9 @@ See [SCREENS.md Section 1.2: Bottom Navigation Bar](../../SCREENS.md#12-bottom-n
 │ ╭─────────────────────────────────────────────────────────╮ │
 │ │                                                         │ │
 │ │   ◇          ●            ◇            ◇               │ │
-│ │ Discover   [Chat]       Library      Profile            │ │
-│ │              ↑                                          │ │
-│ │         pill indicator                                  │ │
+│ │ Discover    Chat        Library      Profile             │ │
 │ ╰─────────────────────────────────────────────────────────╯ │
-│            Glassmorphic (70% opacity + 18px blur)           │
+│        Docked bar (solid backing + subtle blur)            │
 │                         72px height                          │
 ├─────────────────────────────────────────────────────────────┤
 │                      ← Safe Area →                          │
@@ -36,14 +34,14 @@ See [SCREENS.md Section 1.2: Bottom Navigation Bar](../../SCREENS.md#12-bottom-n
 ```
 MiloBottomNav
 └── Padding (bottom safe area)
-    └── ClipRRect (for blur containment)
-        └── BackdropFilter (18px blur)
-            └── Container (72px, glassmorphic background)
+    └── ClipRect (for blur containment)
+        └── BackdropFilter (subtle blur)
+            └── Container (72px, solid backing)
                 └── Border (top edge only, 12% opacity)
                     └── Row
                         └── _NavItem × 4
                             └── Stack
-                                ├── AnimatedContainer (pill indicator)
+                                ├── AnimatedContainer (active tab marker)
                                 └── Column
                                     ├── AnimatedSwitcher (icon)
                                     └── Text (label)
@@ -121,11 +119,11 @@ const kDefaultTabIndex = 1;
 ```dart
 import 'dart:ui';
 
-/// Glassmorphic bottom navigation bar for main app tabs.
+/// Docked bottom navigation bar for main app tabs.
 /// 
 /// Features:
-/// - 70% opacity background with 18px backdrop blur
-/// - Animated pill indicator on active tab
+/// - Solid backing with subtle blur and top border
+/// - Animated active tab marker
 /// - Icon transitions between outlined/filled variants
 /// - Proper safe area handling
 class MiloBottomNav extends StatelessWidget {
@@ -145,7 +143,7 @@ class MiloBottomNav extends StatelessWidget {
   static const double barHeight = 72.0;
   
   /// Backdrop blur sigma
-  static const double blurSigma = 18.0;
+  static const double blurSigma = 12.0;
 
   @override
   Widget build(BuildContext context) {
@@ -159,7 +157,7 @@ class MiloBottomNav extends StatelessWidget {
           child: Container(
             height: barHeight,
             decoration: BoxDecoration(
-              color: MiloColors.surfaceContainerLow.withOpacity(0.70),
+              color: MiloColors.surfaceContainerLow,
               border: Border(
                 top: BorderSide(
                   color: MiloColors.outlineVariant.withOpacity(0.12),
@@ -372,15 +370,15 @@ class _Label extends StatelessWidget {
 
 ---
 
-## Glassmorphism Details
+## Docked Bar Details
 
-The bottom nav uses the "Glass & Gradient" rule from DESIGN.md:
+The persistent bottom nav uses a quiet docked-bar treatment with a solid backing, contained blur, and top border:
 
 | Property | Value |
 |----------|-------|
 | Background Color | `surfaceContainerLow` (#131313) |
-| Background Opacity | 70% |
-| Backdrop Blur | 18px (sigma) |
+| Background Opacity | solid or near-solid backing |
+| Backdrop Blur | subtle, contained blur |
 | Top Border | `outlineVariant` @ 12% opacity, 1px |
 | Corner Radius | None (full-width bar) |
 
@@ -389,10 +387,10 @@ The bottom nav uses the "Glass & Gradient" rule from DESIGN.md:
 ```dart
 ClipRect(
   child: BackdropFilter(
-    filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+    filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
     child: Container(
       decoration: BoxDecoration(
-        color: MiloColors.surfaceContainerLow.withOpacity(0.70),
+        color: MiloColors.surfaceContainerLow,
         border: Border(
           top: BorderSide(
             color: MiloColors.outlineVariant.withOpacity(0.12),
@@ -453,6 +451,7 @@ void _scrollToTop() {
 ## Safe Area Handling
 
 The bottom navigation must account for system navigation (Android) and home indicator (iOS).
+It stays docked to the bottom edge and uses safe-area padding instead of floating above content.
 
 ```dart
 final bottomPadding = MediaQuery.paddingOf(context).bottom;
@@ -533,7 +532,7 @@ See [MAIN_SHELL.md](./MAIN_SHELL.md) for complete router setup.
 
 ## Keyboard Handling
 
-When the keyboard opens, the bottom nav should remain visible but the body should resize.
+When the keyboard opens, the bottom nav should remain docked and visible while the body resizes.
 
 ```dart
 Scaffold(
@@ -630,7 +629,7 @@ testWidgets('calls onTap with correct index', (tester) async {
   expect(tappedIndex, 1);
 });
 
-testWidgets('shows pill indicator on selected tab', (tester) async {
+testWidgets('shows active tab marker on selected tab', (tester) async {
   await tester.pumpWidget(
     MaterialApp(
       home: Scaffold(

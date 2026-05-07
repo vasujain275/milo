@@ -83,7 +83,7 @@ The shell should stay minimal:
 
 - dark-first, cinematic presentation
 - lightweight top branding/status treatment
-- bottom navigation that does not overpower content
+- bottom navigation that is full-width, docked, and quiet
 
 ---
 
@@ -256,12 +256,16 @@ Treat this as optional and later stronger, not as something that must always app
 
 ### Composer
 
+The chat composer stays visible on the Chat tab and docks above the global bottom nav.
+
 Should support:
 
 - free text input
 - send action
 - visible disabled/enabled states
 - stop control during active run
+- rounded-rectangle input inside a full-width bar
+- safe-area padding so the bar clears the home indicator and keyboard
 
 ---
 
