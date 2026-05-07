@@ -188,13 +188,20 @@ func (s *Service) ListMessages(ctx context.Context, req ListMessagesRequest) (Li
 
 	messages := make([]ThreadMessage, 0, len(rows))
 	for _, row := range rows {
-		messages = append(messages, ThreadMessage{
+		message := ThreadMessage{
 			ID:             pgUUIDString(row.ID),
 			ConversationID: pgUUIDString(row.ConversationID),
 			Role:           row.Role,
 			Content:        row.Content,
 			CreatedAt:      row.CreatedAt.Time,
-		})
+		}
+		if row.Role == "assistant" {
+			if parts := messagePartsFromStoredContent(row.Content); len(parts) > 0 {
+				message.Parts = parts
+				message.Content = textFromMessageParts(parts)
+			}
+		}
+		messages = append(messages, message)
 	}
 
 	return ListMessagesResponse{ConversationID: conversationID, Messages: messages}, nil
@@ -307,6 +314,9 @@ func (s *Service) StreamRunEvents(ctx context.Context, runID string, emit func(s
 			return stopRun()
 		}
 		completedEvent := buildCompletedEvent(placeholderText, nil)
+		if err := s.persistCompletedAssistantMessage(ctx, run.conversationID, completedEvent); err != nil {
+			return err
+		}
 		if err := emit(MessageCompletedName, completedEvent); err != nil {
 			return err
 		}
@@ -382,6 +392,9 @@ func (s *Service) StreamRunEvents(ctx context.Context, runID string, emit func(s
 		return stopRun()
 	}
 	completedEvent := buildCompletedEvent(responseText.String(), collectedTitleRefs)
+	if err := s.persistCompletedAssistantMessage(ctx, run.conversationID, completedEvent); err != nil {
+		return err
+	}
 	if err := emit(MessageCompletedName, completedEvent); err != nil {
 		return err
 	}
@@ -391,6 +404,51 @@ func (s *Service) StreamRunEvents(ctx context.Context, runID string, emit func(s
 	s.recordCompletedSessionState(ctx, run, responseText.String(), completedEvent)
 
 	return emit(RunStatusEventName, NewRunStatusEvent(runID, RunCompletedStatus))
+}
+
+func (s *Service) persistCompletedAssistantMessage(ctx context.Context, conversationID string, completedEvent MessageCompletedEvent) error {
+	if s.store == nil {
+		return fmt.Errorf("chat store is not configured")
+	}
+	parsedConversationID, err := uuid.Parse(strings.TrimSpace(conversationID))
+	if err != nil {
+		return fmt.Errorf("conversation id is invalid")
+	}
+	payload, err := json.Marshal(completedEvent.Data)
+	if err != nil {
+		return fmt.Errorf("marshal assistant message parts: %w", err)
+	}
+	_, err = s.store.CreateMessage(ctx, postgres.CreateMessageParams{
+		ConversationID: uuidToPgtype(parsedConversationID),
+		Role:           "assistant",
+		Content:        string(payload),
+	})
+	if err != nil {
+		return fmt.Errorf("persist assistant message: %w", err)
+	}
+	return nil
+}
+
+func messagePartsFromStoredContent(content string) []MessagePart {
+	content = strings.TrimSpace(content)
+	if content == "" || !strings.HasPrefix(content, "{") {
+		return nil
+	}
+	var data MessageCompletedData
+	if err := json.Unmarshal([]byte(content), &data); err != nil || len(data.Parts) == 0 {
+		return nil
+	}
+	return data.Parts
+}
+
+func textFromMessageParts(parts []MessagePart) string {
+	var text strings.Builder
+	for _, part := range parts {
+		if part.Type == MessagePartTextType {
+			text.WriteString(part.Text)
+		}
+	}
+	return text.String()
 }
 
 func (s *Service) collectTitleCards(ctx context.Context, refs []agent.TitleReference) []TitleCardItem {

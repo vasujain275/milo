@@ -212,10 +212,11 @@ List<ChatMessageContent> _messageContents(
   String? fallbackText,
 ) {
   final content = map['content'] ?? map['text'];
-  if (content is String) return [ChatTextContent(content)];
-
   final parts = map['parts'];
   if (parts is! List) {
+    if (content is String && content.isNotEmpty) {
+      return [ChatTextContent(content)];
+    }
     if (fallbackText != null && fallbackText.isNotEmpty) {
       return [ChatTextContent(fallbackText)];
     }
@@ -251,9 +252,7 @@ List<ChatMessageContent> _messageContents(
                     : null,
                 posterUrl: _stringValue(item['poster_url']),
                 quickReason: _stringValue(item['quick_reason']),
-                providerIds: (providers is List)
-                    ? providers.whereType<String>().toList()
-                    : const [],
+                providerIds: _providerIds(providers),
               ),
             );
           }
@@ -349,6 +348,18 @@ DateTime? _parseDateTime(Object? value) {
   if (value is DateTime) return value;
   if (value is String) return DateTime.tryParse(value);
   return null;
+}
+
+List<String> _providerIds(Object? value) {
+  if (value is List) return value.whereType<String>().toList();
+  if (value is Map) {
+    return value.values
+        .map(_stringValue)
+        .whereType<String>()
+        .where((id) => id.isNotEmpty)
+        .toList();
+  }
+  return const [];
 }
 
 String? _stringValue(Object? value) {

@@ -71,11 +71,12 @@ type ListMessagesRequest struct {
 }
 
 type ThreadMessage struct {
-	ID             string    `json:"id"`
-	ConversationID string    `json:"conversation_id"`
-	Role           string    `json:"role"`
-	Content        string    `json:"content"`
-	CreatedAt      time.Time `json:"created_at"`
+	ID             string        `json:"id"`
+	ConversationID string        `json:"conversation_id"`
+	Role           string        `json:"role"`
+	Content        string        `json:"content,omitempty"`
+	Parts          []MessagePart `json:"parts,omitempty"`
+	CreatedAt      time.Time     `json:"created_at"`
 }
 
 type ListMessagesResponse struct {

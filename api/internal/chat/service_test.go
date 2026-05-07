@@ -31,6 +31,7 @@ type fakeChatStore struct {
 	getProviderIDArgs       []pgtype.UUID
 	createConversationArgs  []postgres.CreateConversationParams
 	createMessageArgs       []postgres.CreateMessageParams
+	listMessages            []postgres.Message
 	listMessagesArgs        []postgres.ListMessagesParams
 	createPendingActionArgs []postgres.CreateChatPendingActionParams
 	updatePendingActionArgs []postgres.UpdateChatPendingActionStatusParams
@@ -200,6 +201,9 @@ func (f *fakeChatStore) CreateMessage(_ context.Context, arg postgres.CreateMess
 
 func (f *fakeChatStore) ListMessages(_ context.Context, arg postgres.ListMessagesParams) ([]postgres.Message, error) {
 	f.listMessagesArgs = append(f.listMessagesArgs, arg)
+	if f.listMessages != nil {
+		return f.listMessages, nil
+	}
 	return []postgres.Message{
 		{
 			ID:             uuidToPgtype(uuid.New()),
@@ -391,6 +395,41 @@ func TestListMessagesReturnsThreadHistory(t *testing.T) {
 	}
 }
 
+func TestListMessagesReturnsPersistedAssistantParts(t *testing.T) {
+	conversationID := uuid.New()
+	titleID := uuid.NewString()
+	stored, err := json.Marshal(MessageCompletedData{Parts: []MessagePart{
+		TextPart("Try this."),
+		TitleCardsPart(TitleCardItem{TitleID: titleID, MediaType: "movie", Title: "Inception", Year: 2010}),
+	}})
+	if err != nil {
+		t.Fatalf("marshal stored parts: %v", err)
+	}
+	store := &fakeChatStore{
+		primaryConversation: postgres.Conversation{ID: uuidToPgtype(conversationID), UserID: uuidToPgtype(uuid.New())},
+		listMessages: []postgres.Message{
+			{ID: uuidToPgtype(uuid.New()), ConversationID: uuidToPgtype(conversationID), Role: "assistant", Content: string(stored), CreatedAt: pgtype.Timestamptz{Time: time.Unix(2, 0), Valid: true}},
+		},
+	}
+	svc := &Service{store: store}
+	ctx := auth.WithUserID(context.Background(), uuid.New())
+
+	resp, err := svc.ListMessages(ctx, ListMessagesRequest{ConversationID: conversationID.String()})
+	if err != nil {
+		t.Fatalf("ListMessages() error = %v", err)
+	}
+	if got := len(resp.Messages); got != 1 {
+		t.Fatalf("len(Messages) = %d, want 1", got)
+	}
+	message := resp.Messages[0]
+	if message.Role != "assistant" || message.Content != "Try this." {
+		t.Fatalf("assistant message = %+v, want text content", message)
+	}
+	if len(message.Parts) != 2 || message.Parts[1].Type != MessagePartTitleCardsType || len(message.Parts[1].Items) != 1 || message.Parts[1].Items[0].TitleID != titleID {
+		t.Fatalf("assistant parts = %+v, want text + title card", message.Parts)
+	}
+}
+
 func TestMessageCompletedEventSupportsTextAndTitleCardsParts(t *testing.T) {
 	event := NewMessageCompletedEvent(
 		"run-123",
@@ -529,7 +568,8 @@ func TestStreamRunEventsEmitsTypedEvents(t *testing.T) {
 		},
 	}
 	svc := &Service{store: store, runner: runner}
-	svc.ensureRegistry().QueueRun(userID, "conv-1", "run-123", "Tell me something", nil)
+	conversationID := uuid.NewString()
+	svc.ensureRegistry().QueueRun(userID, conversationID, "run-123", "Tell me something", nil)
 	ctx := auth.WithUserID(context.Background(), userID)
 	var events []struct {
 		name string
@@ -602,6 +642,20 @@ func TestStreamRunEventsEmitsTypedEvents(t *testing.T) {
 	if card.ProviderIDs["mal"] != "4524" {
 		t.Fatalf("completed card provider_ids = %+v, want merged agent provider ids for missing providers", card.ProviderIDs)
 	}
+	if got := len(store.createMessageArgs); got != 1 {
+		t.Fatalf("CreateMessage calls = %d, want persisted assistant message", got)
+	}
+	stored := store.createMessageArgs[0]
+	if stored.Role != "assistant" {
+		t.Fatalf("persisted role = %q, want assistant", stored.Role)
+	}
+	var storedData MessageCompletedData
+	if err := json.Unmarshal([]byte(stored.Content), &storedData); err != nil {
+		t.Fatalf("persisted assistant content is not message parts json: %v", err)
+	}
+	if len(storedData.Parts) != 2 || storedData.Parts[0].Text != "Hello world" || len(storedData.Parts[1].Items) != 1 {
+		t.Fatalf("persisted assistant parts = %+v, want completed parts", storedData.Parts)
+	}
 	if got := len(store.getTitleByIDArgs); got == 0 {
 		t.Fatal("GetUnifiedTitleByID calls = 0, want catalog lookup")
 	}
@@ -628,7 +682,8 @@ func TestStreamRunEventsFallsBackToAgentTitleCardWhenCatalogMissing(t *testing.T
 	}}
 	store := &fakeChatStore{}
 	svc := &Service{store: store, runner: runner}
-	svc.ensureRegistry().QueueRun(userID, "conv-1", "run-123", "Tell me something", nil)
+	conversationID := uuid.NewString()
+	svc.ensureRegistry().QueueRun(userID, conversationID, "run-123", "Tell me something", nil)
 	ctx := auth.WithUserID(context.Background(), userID)
 
 	var events []struct {
