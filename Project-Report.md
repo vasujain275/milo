@@ -722,8 +722,67 @@ This figure should communicate the slice-by-slice workflow and the separation be
 This figure should communicate the complete disclosure as a structured, review-centered toolchain map.
 
 ## 13. GitHub & Code Quality
-<!-- IMAGE PROMPT TODO: White-background 2D vector diagram/illustration with colorful meaningful logos/icons and clear labels. -->
-_Planned content to be developed after exploration and user Q&A._
+
+### Repository Organization
+The repository is organized into clear top-level areas for the mobile app, backend API, documentation, and project planning assets: `app/`, `api/`, `docs/`, and `project-dods/`. That separation keeps implementation, reference material, and submission planning from becoming tangled in one place. It also makes the codebase easier to navigate during development because the location of a change usually matches the problem domain it belongs to.
+
+This structure supports code quality in a practical way. Instead of treating the repository as one large surface, the project keeps product code, supporting documentation, and delivery checklists in separate lanes. That reduces accidental coupling between code and process material and makes it easier to reason about what changed and why.
+
+<!-- IMAGE PROMPT TODO: White background, professional 2D vector repository structure diagram showing separate lanes for app/, api/, docs/, and project-dods/ with colorful meaningful folder icons and clear labels. -->
+_This figure should communicate the high-level repository split and how each top-level area supports a different part of the project._
+
+### Feature Modularity
+Inside the mobile app, the structure is feature-based and modular. Major areas such as onboarding, discover, library, profile, chat, and titles are grouped by feature rather than flattened into a single presentation layer. That choice encourages separation of concerns: screens, controllers, repositories, and widgets stay close to the feature they serve, which makes the code easier to extend and easier to debug.
+
+The feature layout also helps each area evolve at its own pace. For example, onboarding, discover, and title details can change without forcing unrelated parts of the app to be rewritten. Clear naming and feature boundaries make the implementation easier to follow for anyone reading the code later.
+
+<!-- IMAGE PROMPT TODO: White background, professional 2D vector modular architecture diagram showing feature-based app modules for onboarding, discover, library, profile, chat, and titles with clear labels and colorful meaningful icons. -->
+_This figure should communicate that the app is organized by feature modules rather than by a single monolithic UI layer._
+
+### Shared Infrastructure
+Shared infrastructure is kept separate from feature code in `app/lib/app` and `app/lib/core`, which prevents common bootstrapping, configuration, and utility logic from leaking into feature implementations. That split is important because it gives the project a clean place for app-wide concerns while preserving feature autonomy.
+
+This is a strong code-quality signal because it limits duplication and keeps shared behavior in one obvious location. When common infrastructure is isolated, feature modules can stay focused on their own responsibilities instead of carrying repeated setup or helper logic.
+
+<!-- IMAGE PROMPT TODO: White background, professional 2D vector layered architecture diagram showing app/lib/app and app/lib/core as shared infrastructure beneath feature modules, with colorful meaningful icons and clear labels. -->
+_This figure should communicate how shared app-wide concerns are separated from feature-specific code._
+
+### Testing and Validation Support
+The test structure mirrors the feature layout, which is a good sign for maintainability. Unit and widget tests exist alongside the same domain areas they validate, including feature-oriented tests for discover, library, onboarding, profile, titles, and shared utilities. That mirroring makes it easier to locate tests, understand what behavior is covered, and add new checks when a feature changes.
+
+The testing approach is targeted rather than exaggerated. The codebase supports practical validation of models, widgets, and feature behavior, but the report should present this as focused test support rather than as exhaustive coverage of every possible scenario. That is a more honest and defensible claim, and it still shows that the project treats correctness as part of the implementation process.
+
+<!-- IMAGE PROMPT TODO: White background, professional 2D vector testing pyramid graphic showing unit tests, widget tests, and feature-level validation with colorful meaningful icons, coverage labels, and clear hierarchy. -->
+_This figure should communicate that the project uses targeted testing across models, widgets, and feature behavior._
+
+### Documentation and Workflow Discipline
+Documentation is a major part of the project’s quality story. The `docs/` directory includes architecture notes, manual testing guidance, AI disclosure material, and other implementation references. The `project-dods/` directory adds process artifacts such as the README, gap checklist, execution plan, and submission assets checklist. Together, these files create a paper trail for what was planned, what was implemented, and what still needed attention.
+
+The workflow itself was intentionally incremental and reviewable. Work was broken into small slices, progress was tracked in documentation, and changes were merged incrementally instead of being bundled into one opaque block. That approach helps quality because it reduces the chance of large, hard-to-audit changes and makes each step easier to verify before moving on.
+
+<!-- IMAGE PROMPT TODO: White background, professional 2D vector documentation workflow board showing docs/, project-dods/, manual testing notes, execution plan, gap checklist, and submission checklist with colorful meaningful icons and clear labels. -->
+_This figure should communicate the documentation-driven workflow that kept the project organized and auditable._
+
+<!-- IMAGE PROMPT TODO: White background, professional 2D vector incremental slice timeline showing small reviewable work slices moving through plan, implement, verify, and document stages with clear labels and colorful meaningful icons. -->
+_This figure should communicate the slice-based development process and the emphasis on small, reviewable steps._
+
+### Why This Improved Code Quality
+This structure improved code quality in four concrete ways. First, modular organization reduced cognitive load by keeping related code together. Second, shared infrastructure boundaries prevented repetition and made common behavior easier to maintain. Third, the mirrored test layout made validation easier to locate and extend. Fourth, documentation and workflow discipline ensured that implementation decisions were recorded instead of being lost in ad hoc changes.
+
+The result is not a claim of perfection; it is a claim of clarity. The project is easier to understand, safer to modify, and more traceable than it would be if all code, notes, and planning artifacts were mixed together.
+
+<!-- IMAGE PROMPT TODO: White background, professional 2D vector code modularity map showing how features, shared core, tests, and docs connect into one maintainable project with colorful meaningful icons and clear labels. -->
+_This figure should communicate how modularity, tests, and documentation combine to support maintainable code._
+
+### Current Limits
+The codebase should still be described with appropriate caution. The testing strategy is helpful but targeted, so it should not be presented as exhaustive. The architecture is modular, but it is still an active project and not a finished enterprise platform. Some subsystems, especially around more advanced runtime behavior, remain areas for continued refinement.
+
+The workflow also does not imply unproven process claims. This report should not suggest CI/CD, formal code review, or perfect release governance where those things are not explicitly established. The defensible point is simpler: the project used disciplined, incremental work with clear documentation and practical validation.
+
+### Summary
+Section 13 shows that the project’s quality comes from a combination of modular architecture, targeted testing, and documented workflow discipline. The repository is split by responsibility, the app is organized by feature, shared infrastructure is isolated, tests mirror the implementation layout, and planning material keeps the process understandable.
+
+That combination makes the codebase more maintainable and easier to review in practice. It also keeps the report honest: Milo demonstrates strong structure and workflow maturity, but it does so without claiming unproven automation, exhaustive test coverage, or a finished production governance model.
 
 ## 14. Conclusion & Future Scope
 <!-- IMAGE PROMPT TODO: White-background 2D vector diagram/illustration with colorful meaningful logos/icons and clear labels. -->
