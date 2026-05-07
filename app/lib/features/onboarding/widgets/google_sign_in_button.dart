@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_svg/flutter_svg.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../../app/providers.dart';
 import '../../../app/theme/colors.dart';
 import '../../../core/auth/auth_state.dart';
+import '../providers/quiz_provider.dart';
 
 /// Custom Google Sign-In button following Milo design system
 /// White background, rounded-full, with blue glow effect
@@ -13,6 +15,15 @@ class GoogleSignInButton extends ConsumerWidget {
 
   Future<void> _handleSignIn(BuildContext context, WidgetRef ref) async {
     await ref.read(authProvider.notifier).signInWithGoogle();
+
+    if (!context.mounted) return;
+
+    final authState = ref.read(authProvider).valueOrNull;
+    if (authState is! Authenticated) return;
+
+    ref.invalidate(onboardingStatusProvider);
+    ref.invalidate(providerConnectionsProvider);
+    context.go('/splash');
   }
 
   Widget _buildButton(

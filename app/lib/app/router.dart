@@ -55,11 +55,6 @@ final routerProvider = Provider<GoRouter>((ref) {
           isOnHome;
 
       final authFuture = ref.read(authProvider.future);
-      final onboardingStatusFuture = ref.read(onboardingStatusProvider.future);
-      final providerConnectionsFuture = ref.read(
-        providerConnectionsProvider.future,
-      );
-
       final isAuthenticated = await authFuture.then(
         (authState) => authState is Authenticated,
       );
@@ -68,6 +63,10 @@ final routerProvider = Provider<GoRouter>((ref) {
         return isProtected ? '/' : null;
       }
 
+      final onboardingStatusFuture = ref.read(onboardingStatusProvider.future);
+      final providerConnectionsFuture = ref.read(
+        providerConnectionsProvider.future,
+      );
       final onboardingStatus = await onboardingStatusFuture;
       final providerConnections = await providerConnectionsFuture;
       final isAniListConnected = providerConnections.isConnected('anilist');
