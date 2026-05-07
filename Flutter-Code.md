@@ -827,6 +827,163 @@ This keeps app readable and less distracting while still feeling polished.
 
 ---
 
+## 23) Deep dive: title card slide-up / slide-down gestures (noob friendly)
+
+Main file:
+- `app/lib/features/titles/presentation/title_popup_dialog.dart`
+
+Related file:
+- `app/lib/features/titles/presentation/title_detail_screen.dart`
+
+Think of popup like this:
+- it is a card floating above dark backdrop
+- you can drag card vertically
+- drag direction controls intent:
+  - **up** => expand to full detail page
+  - **down** => dismiss popup
+
+### A) Where gesture is captured
+Inside popup build tree, the interactive area is wrapped with:
+- `GestureDetector`
+- callbacks used:
+  - `onVerticalDragUpdate`
+  - `onVerticalDragEnd`
+
+Code refs:
+- `title_popup_dialog.dart` around `_TitlePopupDialogState.build`
+- drag handlers in block around lines where `_dragOffset` is updated and evaluated.
+
+### B) State variables that drive drag behavior
+In `_TitlePopupDialogState`, key local fields:
+- `_dragOffset` (double): how far user has dragged card
+- `_isExpanding` (bool): prevents duplicate expand actions while route push in progress
+
+Mental model:
+- `_dragOffset` is “current y movement memory.”
+- each drag update adds/subtracts from it.
+- UI uses this value to move and fade card in real time.
+
+### C) Drag update logic (while finger is moving)
+`onVerticalDragUpdate` does roughly:
+1. read `details.delta.dy` (vertical movement since last frame)
+2. add to `_dragOffset`
+3. clamp value to safe min/max range
+4. call `setState` so widget redraws with new transform/opacity
+
+Why clamp?
+- prevents absurd offsets
+- keeps interaction predictable
+
+### D) How card physically moves on screen
+Popup content container uses:
+- `Transform.translate(offset: Offset(0, _dragOffset))`
+
+So when `_dragOffset` changes:
+- positive offset => card moves down
+- negative offset => card moves up
+
+This is why drag feels “attached to finger.”
+
+### E) How opacity changes during drag
+Same drag value also drives fade amount (computed percent from absolute offset).
+Then wrapped with `Opacity(...)`.
+
+Effect:
+- small drag: barely fades
+- bigger drag: more fade
+- gives natural cue that sheet is leaving current state
+
+### F) Decision on finger release (`onVerticalDragEnd`)
+When user lifts finger, code checks thresholds:
+
+1. **If dragged down enough** (example: offset beyond dismiss threshold)
+   - call `Navigator.pop(...)`
+   - popup closes
+
+2. **If dragged up enough** (offset beyond expand threshold)
+   - call `_onExpand()`
+   - this pushes `TitleDetailScreen` via `PageRouteBuilder`
+
+3. **If drag not enough**
+   - reset `_dragOffset` to 0
+   - popup snaps back to original place
+
+Why threshold approach?
+- avoids accidental dismiss/expand on tiny scroll noise
+- gives clear gesture intent separation
+
+### G) What `_onExpand()` actually does
+`_onExpand()` in popup state:
+1. guard with `_isExpanding` so it runs once
+2. push new route to `TitleDetailScreen`
+3. use custom transition from `title_motion.dart` (`buildRouteTransition`)
+4. when route completes, reset local expand flag
+
+Result:
+- popup gesture hands off into full page transition smoothly
+
+### H) Slide-down from detail screen side
+In full detail screen (`title_detail_screen.dart`), there is additional gesture-like escape:
+- listens to scroll notifications
+- if overscroll upward crosses threshold (e.g., `pixels < -60`), it pops route
+
+This is not the same as popup drag, but gives consistent “pull to close/back” feeling.
+
+### I) Why this implementation is beginner-friendly architecture
+- gesture logic lives in popup widget state (local, easy to reason)
+- transition logic extracted in `title_motion.dart` (reusable)
+- route push/pop still normal Navigator behavior (no custom nav framework)
+- thresholds make UX robust
+
+### J) Where to tweak behavior safely
+If you want to tune interaction:
+
+1. Drag sensitivity / limits:
+- `title_popup_dialog.dart` in `onVerticalDragUpdate`
+- adjust clamp and multiplier logic
+
+2. Expand/dismiss thresholds:
+- `title_popup_dialog.dart` in `onVerticalDragEnd`
+
+3. Snap-back behavior:
+- same handler where `_dragOffset = 0` is set
+
+4. Expand route feel (duration/curve/scale/fade):
+- `app/lib/features/titles/presentation/title_motion.dart`
+  - `routeTransitionDuration`
+  - `routeCurve`
+  - `buildRouteTransition(...)`
+
+5. Hero continuity while expanding:
+- `title_motion.dart` hero tags + tween/shuttle
+- popup/detail hero widgets in:
+  - `title_popup_dialog.dart`
+  - `title_detail_screen.dart`
+
+### K) Quick pseudo-code (for understanding)
+
+```dart
+onVerticalDragUpdate(details) {
+  setState(() {
+    _dragOffset = (_dragOffset + details.delta.dy).clamp(min, max);
+  });
+}
+
+onVerticalDragEnd(details) {
+  if (_dragOffset > dismissThreshold) {
+    Navigator.pop(context);
+  } else if (_dragOffset < -expandThreshold) {
+    _onExpand();
+  } else {
+    setState(() => _dragOffset = 0);
+  }
+}
+```
+
+This pseudo-code is the whole idea behind the gesture UX.
+
+---
+
 If you want next, I can add Mermaid diagrams into this same doc for:
 - router gate flow
 - splash decision flow
