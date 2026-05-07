@@ -67,14 +67,14 @@ class AuthNotifier extends AsyncNotifier<AuthState> {
   @override
   Future<AuthState> build() async {
     final tokenStorage = ref.watch(tokenStorageProvider);
+    final authApi = ref.read(authApiProvider);
 
-    // Check for existing session
+    // Build must stay side-effect free. Connection status is updated by
+    // explicit user/API actions, not while Riverpod initializes providers.
     final hasTokens = await tokenStorage.hasTokens();
     if (hasTokens) {
-      // Try to refresh and get user info
-      _markConnectionConnecting(ref);
+      // Try to refresh and get user info.
       try {
-        final authApi = ref.read(authApiProvider);
         final refreshToken = await tokenStorage.getRefreshToken();
         if (refreshToken != null) {
           final response = await authApi.refresh(refreshToken);
@@ -82,20 +82,16 @@ class AuthNotifier extends AsyncNotifier<AuthState> {
             accessToken: response.accessToken,
             refreshToken: response.refreshToken,
           );
-          _markConnectionConnected(ref);
           return AuthState.authenticated(
             user: response.user,
             accessToken: response.accessToken,
           );
         }
-        _markConnectionConnected(ref);
       } on DioException catch (e) {
-        _updateConnectionStatusForError(ref, e);
         if (e.isAuthFailure) {
           await tokenStorage.clearTokens();
         }
       } catch (_) {
-        _markConnectionConnected(ref);
         await tokenStorage.clearTokens();
       }
     }
@@ -225,22 +221,15 @@ class ProfileScreenState {
 class ProfileScreenNotifier extends AsyncNotifier<ProfileScreenState> {
   @override
   Future<ProfileScreenState> build() async {
-    _markConnectionConnecting(ref);
-    try {
-      final repo = ref.read(profileRepositoryProvider);
-      final snapshot = await repo.getProfile();
-      _markConnectionConnected(ref);
-      return ProfileScreenState(
-        profile: snapshot.profile,
-        isStale: snapshot.isStale,
-      );
-    } on DioException catch (e) {
-      _updateConnectionStatusForError(ref, e);
-      rethrow;
-    } catch (e) {
-      _markConnectionConnected(ref);
-      rethrow;
-    }
+    final repo = ref.read(profileRepositoryProvider);
+
+    // Build must stay side-effect free. Refresh actions update connection
+    // status after initialization.
+    final snapshot = await repo.getProfile();
+    return ProfileScreenState(
+      profile: snapshot.profile,
+      isStale: snapshot.isStale,
+    );
   }
 
   Future<void> refresh() async {
@@ -342,18 +331,14 @@ class ProviderConnectionsNotifier
 
   @override
   Future<ProviderConnectionsState> build() async {
-    // Load existing connections from API
-    _markConnectionConnecting(ref);
+    // Keep build side-effect free; connection status updates happen in actions.
     try {
       final api = ref.read(providerApiProvider);
       final connections = await api.listConnections();
-      _markConnectionConnected(ref);
       return ProviderConnectionsState(connections: connections);
     } on DioException catch (e) {
-      _updateConnectionStatusForError(ref, e);
       return ProviderConnectionsState(error: e.userMessage);
     } catch (_) {
-      _markConnectionConnected(ref);
       return const ProviderConnectionsState(
         error: 'Could not load provider connections.',
       );
