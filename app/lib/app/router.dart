@@ -54,18 +54,22 @@ final routerProvider = Provider<GoRouter>((ref) {
           isOnTraktConnect ||
           isOnHome;
 
-      final isAuthenticated = await ref
-          .read(authProvider.future)
-          .then((authState) => authState is Authenticated);
+      final authFuture = ref.read(authProvider.future);
+      final onboardingStatusFuture = ref.read(onboardingStatusProvider.future);
+      final providerConnectionsFuture = ref.read(
+        providerConnectionsProvider.future,
+      );
+
+      final isAuthenticated = await authFuture.then(
+        (authState) => authState is Authenticated,
+      );
 
       if (!isAuthenticated) {
         return isProtected ? '/' : null;
       }
 
-      final onboardingStatus = await ref.read(onboardingStatusProvider.future);
-      final providerConnections = await ref.read(
-        providerConnectionsProvider.future,
-      );
+      final onboardingStatus = await onboardingStatusFuture;
+      final providerConnections = await providerConnectionsFuture;
       final isAniListConnected = providerConnections.isConnected('anilist');
       final contentIntent = onboardingStatus.contentIntent;
 
