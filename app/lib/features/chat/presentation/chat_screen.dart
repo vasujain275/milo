@@ -107,21 +107,43 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                     backgroundColor: MiloColors.surface,
                     primaryColor: MiloColors.primary,
                     secondaryColor: MiloColors.surfaceContainerLow,
+                    bubbleMargin: EdgeInsets.only(
+                      left: 20,
+                      right: 20,
+                      bottom: 6,
+                    ),
+                    messageBorderRadius: 22,
+                    messageInsetsHorizontal: 18,
+                    messageInsetsVertical: 12,
+                    sentMessageBodyTextStyle: TextStyle(
+                      fontFamily: 'Inter',
+                      color: MiloColors.onPrimary,
+                      fontSize: 16,
+                      fontWeight: FontWeight.w500,
+                      height: 1.45,
+                    ),
+                    receivedMessageBodyTextStyle: TextStyle(
+                      fontFamily: 'Inter',
+                      color: MiloColors.onSurface,
+                      fontSize: 16,
+                      fontWeight: FontWeight.w400,
+                      height: 1.55,
+                    ),
+                    receivedMessageBodyBoldTextStyle: TextStyle(
+                      fontFamily: 'Inter',
+                      color: MiloColors.onSurface,
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                      height: 1.55,
+                    ),
+                    receivedMessageBodyLinkTextStyle: TextStyle(
+                      fontFamily: 'Inter',
+                      color: MiloColors.primary,
+                      fontSize: 16,
+                      fontWeight: FontWeight.w500,
+                      height: 1.55,
+                    ),
                   ),
-                  textMessageBuilder:
-                      (
-                        message, {
-                        required int messageWidth,
-                        required bool showName,
-                      }) {
-                        if (message.author.id == _assistantUser.id) {
-                          return ChatBubblelessAssistantText(
-                            text: message.text,
-                          );
-                        } else {
-                          return ChatUserBubble(text: message.text);
-                        }
-                      },
                   customMessageBuilder: (message, {required int messageWidth}) {
                     if (message.metadata?['type'] == 'recommendation') {
                       return RecommendationCard(
