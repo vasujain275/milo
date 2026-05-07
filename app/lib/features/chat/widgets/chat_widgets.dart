@@ -930,51 +930,37 @@ class _ChatComposerState extends ConsumerState<ChatComposer> {
   }
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.fromLTRB(20, 10, 20, 24),
-    child: AnimatedContainer(
-      duration: const Duration(milliseconds: 300),
-      curve: Curves.easeOutCubic,
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(30),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.25),
-            blurRadius: 24,
-            offset: const Offset(0, 8),
-          ),
-        ],
+  Widget build(BuildContext context) => Container(
+    width: double.infinity,
+    decoration: BoxDecoration(
+      color: MiloColors.surfaceContainerLow.withValues(alpha: 0.8),
+      border: Border(
+        top: BorderSide(color: MiloColors.onSurface.withValues(alpha: 0.08)),
       ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(30),
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 300),
-            curve: Curves.easeOutCubic,
-            padding: const EdgeInsets.only(
-              left: 20,
-              right: 8,
-              top: 4,
-              bottom: 4,
-            ),
-            decoration: BoxDecoration(
-              color: _isFocused
-                  ? MiloColors.surfaceContainerHigh.withValues(alpha: 0.65)
-                  : MiloColors.surfaceContainerLow.withValues(alpha: 0.45),
-              borderRadius: BorderRadius.circular(30),
-              // Subtle unified glass rim instead of a harsh line
-              border: Border.all(
-                color: MiloColors.onSurface.withValues(
-                  alpha: _isFocused ? 0.08 : 0.04,
-                ),
-                width: 1,
-              ),
-            ),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                Expanded(
+    ),
+    child: ClipRect(
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Expanded(
+                child: Container(
+                  decoration: BoxDecoration(
+                    color: MiloColors.surfaceContainerHighest.withValues(
+                      alpha: 0.5,
+                    ),
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(
+                      color: MiloColors.onSurface.withValues(alpha: 0.05),
+                    ),
+                  ),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 2,
+                  ),
                   child: TextField(
                     controller: widget.controller,
                     focusNode: _focusNode,
@@ -996,7 +982,7 @@ class _ChatComposerState extends ConsumerState<ChatComposer> {
                     decoration: const InputDecoration(
                       border: InputBorder.none,
                       isDense: true,
-                      contentPadding: EdgeInsets.symmetric(vertical: 14),
+                      contentPadding: EdgeInsets.symmetric(vertical: 10),
                       hintText: 'Message Milo...',
                       hintStyle: TextStyle(
                         fontFamily: 'Inter',
@@ -1007,75 +993,70 @@ class _ChatComposerState extends ConsumerState<ChatComposer> {
                     ),
                   ),
                 ),
-                const SizedBox(width: 8),
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 2),
-                  child: widget.isSending
-                      ? Semantics(
-                          label: 'Stop generating',
-                          button: true,
-                          child: Tooltip(
-                            message: 'Stop generating',
-                            child: GestureDetector(
-                              onTap: () {
-                                ref
-                                    .read(chatControllerProvider.notifier)
-                                    .stopSending();
-                              },
-                              child: AnimatedContainer(
-                                duration: const Duration(milliseconds: 200),
-                                padding: const EdgeInsets.all(12),
-                                decoration: const BoxDecoration(
-                                  color: Colors.transparent,
-                                  shape: BoxShape.circle,
-                                ),
-                                child: const Icon(
-                                  Icons.stop_circle_outlined,
-                                  size: 24,
-                                  color: MiloColors.onSurface,
-                                ),
+              ),
+              const SizedBox(width: 8),
+              Padding(
+                padding: const EdgeInsets.only(bottom: 2),
+                child: widget.isSending
+                    ? Semantics(
+                        label: 'Stop generating',
+                        button: true,
+                        child: Tooltip(
+                          message: 'Stop generating',
+                          child: GestureDetector(
+                            onTap: () {
+                              ref
+                                  .read(chatControllerProvider.notifier)
+                                  .stopSending();
+                            },
+                            child: Container(
+                              padding: const EdgeInsets.all(10),
+                              decoration: const BoxDecoration(
+                                color: MiloColors.surfaceContainerHighest,
+                                shape: BoxShape.circle,
                               ),
-                            ),
-                          ),
-                        )
-                      : Semantics(
-                          label: 'Send message',
-                          button: true,
-                          child: Tooltip(
-                            message: 'Send message',
-                            child: GestureDetector(
-                              onTap: () {
-                                if (widget.controller.text.trim().isNotEmpty) {
-                                  widget.onSend(widget.controller.text);
-                                }
-                              },
-                              child: AnimatedContainer(
-                                duration: const Duration(milliseconds: 200),
-                                padding: const EdgeInsets.all(12),
-                                decoration: BoxDecoration(
-                                  color: _isFocused
-                                      ? MiloColors.onSurface.withValues(
-                                          alpha: 0.08,
-                                        )
-                                      : Colors.transparent,
-                                  shape: BoxShape.circle,
-                                ),
-                                child: Icon(
-                                  Icons.arrow_upward_rounded,
-                                  size: 20,
-                                  color: _isFocused
-                                      ? MiloColors.onSurface
-                                      : MiloColors.onSurfaceVariant.withValues(
-                                          alpha: 0.5,
-                                        ),
-                                ),
+                              child: const Icon(
+                                Icons.stop_circle_outlined,
+                                size: 24,
+                                color: MiloColors.onSurface,
                               ),
                             ),
                           ),
                         ),
-                ),
-              ],
-            ),
+                      )
+                    : Semantics(
+                        label: 'Send message',
+                        button: true,
+                        child: Tooltip(
+                          message: 'Send message',
+                          child: GestureDetector(
+                            onTap: () {
+                              if (widget.controller.text.trim().isNotEmpty) {
+                                widget.onSend(widget.controller.text);
+                              }
+                            },
+                            child: AnimatedContainer(
+                              duration: const Duration(milliseconds: 200),
+                              padding: const EdgeInsets.all(10),
+                              decoration: BoxDecoration(
+                                color: _isFocused
+                                    ? MiloColors.primary
+                                    : MiloColors.surfaceContainerHighest,
+                                shape: BoxShape.circle,
+                              ),
+                              child: Icon(
+                                Icons.arrow_upward_rounded,
+                                size: 24,
+                                color: _isFocused
+                                    ? MiloColors.onPrimary
+                                    : MiloColors.onSurfaceVariant,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+              ),
+            ],
           ),
         ),
       ),

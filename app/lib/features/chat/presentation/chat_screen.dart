@@ -191,11 +191,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
             AnimatedPadding(
               duration: const Duration(milliseconds: 180),
               padding: EdgeInsets.only(
-                bottom: MediaQuery.viewInsetsOf(context).bottom > 0
-                    ? MediaQuery.viewInsetsOf(context).bottom
-                    : (MediaQuery.paddingOf(context).bottom == 0
-                          ? 84.0
-                          : MediaQuery.paddingOf(context).bottom + 72.0),
+                bottom: MediaQuery.viewInsetsOf(context).bottom,
               ),
               child: ChatComposer(
                 controller: _composerController,
