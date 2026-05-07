@@ -157,18 +157,19 @@ class _CompactTitleCard extends StatelessWidget {
 class ChatBubblelessAssistantText extends StatelessWidget {
   const ChatBubblelessAssistantText({super.key, required this.text});
   final String text;
+
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(left: 16, right: 28, top: 4, bottom: 4),
-    child: Text(
-      text,
-      style: const TextStyle(
+    padding: const EdgeInsets.only(top: 4, bottom: 4, right: 36),
+    child: _MiloInlineText(
+      text: text,
+      baseStyle: const TextStyle(
         fontFamily: 'Inter',
         color: MiloColors.onSurface,
         fontSize: 16,
         fontWeight: FontWeight.w400,
         height: 1.6,
-        letterSpacing: 0.2,
+        letterSpacing: 0.1,
       ),
     ),
   );
@@ -177,28 +178,84 @@ class ChatBubblelessAssistantText extends StatelessWidget {
 class ChatUserBubble extends StatelessWidget {
   const ChatUserBubble({super.key, required this.text});
   final String text;
+
   @override
   Widget build(BuildContext context) => Align(
     alignment: Alignment.centerRight,
-    child: Container(
-      margin: const EdgeInsets.only(left: 40, right: 16, top: 4, bottom: 4),
-      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
-      decoration: BoxDecoration(
-        color: MiloColors.surfaceContainerHigh.withValues(alpha: 0.5),
-        borderRadius: BorderRadius.circular(20),
+    child: ConstrainedBox(
+      constraints: BoxConstraints(
+        maxWidth: MediaQuery.sizeOf(context).width * 0.78,
       ),
-      child: Text(
-        text,
-        style: const TextStyle(
-          fontFamily: 'Inter',
-          color: MiloColors.onSurface,
-          fontSize: 15,
-          fontWeight: FontWeight.w400,
-          height: 1.5,
+      child: Container(
+        margin: const EdgeInsets.only(left: 52, top: 4, bottom: 4),
+        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+        decoration: BoxDecoration(
+          color: MiloColors.primary,
+          borderRadius: const BorderRadius.only(
+            topLeft: Radius.circular(22),
+            topRight: Radius.circular(22),
+            bottomLeft: Radius.circular(22),
+            bottomRight: Radius.circular(6),
+          ),
+        ),
+        child: _MiloInlineText(
+          text: text,
+          baseStyle: const TextStyle(
+            fontFamily: 'Inter',
+            color: MiloColors.onPrimary,
+            fontSize: 16,
+            fontWeight: FontWeight.w500,
+            height: 1.45,
+          ),
         ),
       ),
     ),
   );
+}
+
+class _MiloInlineText extends StatelessWidget {
+  const _MiloInlineText({required this.text, required this.baseStyle});
+
+  final String text;
+  final TextStyle baseStyle;
+
+  @override
+  Widget build(BuildContext context) {
+    return Text.rich(
+      TextSpan(children: _spans()),
+      style: baseStyle,
+      softWrap: true,
+    );
+  }
+
+  List<TextSpan> _spans() {
+    final spans = <TextSpan>[];
+    var index = 0;
+    var bold = false;
+
+    while (index < text.length) {
+      final marker = text.indexOf('**', index);
+      if (marker == -1) {
+        spans.add(_span(text.substring(index), bold));
+        break;
+      }
+      if (marker > index) {
+        spans.add(_span(text.substring(index, marker), bold));
+      }
+      bold = !bold;
+      index = marker + 2;
+    }
+
+    if (spans.isEmpty) return [TextSpan(text: text)];
+    return spans;
+  }
+
+  TextSpan _span(String value, bool bold) {
+    return TextSpan(
+      text: value,
+      style: bold ? const TextStyle(fontWeight: FontWeight.w700) : null,
+    );
+  }
 }
 
 class RecommendationCard extends ConsumerWidget {
