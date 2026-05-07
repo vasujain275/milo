@@ -7,26 +7,6 @@ services:
     restart: unless-stopped
     env_file:
       - ./.env
-    environment:
-      ENV: ${ENV:-production}
-      PORT: "8080"
-      DATABASE_URL: postgres://${POSTGRES_USER:-milo}:${POSTGRES_PASSWORD:-milo}@postgres:5432/${POSTGRES_DB:-milo}?sslmode=disable
-      REDIS_URL: redis://redis:6379
-      AUTO_MIGRATE: ${AUTO_MIGRATE:-true}
-      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:?set GOOGLE_CLIENT_ID in infra/.env}
-      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in infra/.env}
-      TOKEN_ENCRYPT_KEY: ${TOKEN_ENCRYPT_KEY:?set TOKEN_ENCRYPT_KEY in infra/.env}
-      TMDB_API_KEY: ${TMDB_API_KEY:-}
-      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
-      BRAVE_SEARCH_API_KEY: ${BRAVE_SEARCH_API_KEY:-}
-      ANILIST_CLIENT_ID: ${ANILIST_CLIENT_ID:-}
-      ANILIST_CLIENT_SECRET: ${ANILIST_CLIENT_SECRET:-}
-      ANILIST_REDIRECT_URI: ${ANILIST_REDIRECT_URI:-milo://auth/callback}
-      TRAKT_CLIENT_ID: ${TRAKT_CLIENT_ID:-}
-      TRAKT_CLIENT_SECRET: ${TRAKT_CLIENT_SECRET:-}
-      TRAKT_REDIRECT_URI: ${TRAKT_REDIRECT_URI:-milo://auth/callback}
-      ACCESS_TOKEN_TTL: ${ACCESS_TOKEN_TTL:-15m}
-      REFRESH_TOKEN_TTL: ${REFRESH_TOKEN_TTL:-168h}
     ports:
       - "${API_HOST_PORT:-7007}:8080"
     depends_on:
