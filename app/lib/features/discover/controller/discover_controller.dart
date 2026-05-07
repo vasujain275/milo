@@ -1,7 +1,11 @@
+import 'dart:async';
+
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/providers.dart';
+import '../../titles/data/title_detail_providers.dart';
+import '../../titles/data/title_detail_repository.dart';
 import '../data/discover_api.dart';
 import '../data/discover_models.dart';
 import '../data/discover_repository.dart';
@@ -16,7 +20,10 @@ final discoverRepositoryProvider = Provider<DiscoverRepository>((ref) {
 
 final discoverControllerProvider =
     StateNotifierProvider<DiscoverController, DiscoverState>((ref) {
-      return DiscoverController(ref.watch(discoverRepositoryProvider));
+      return DiscoverController(
+        ref.watch(discoverRepositoryProvider),
+        ref.watch(titleDetailRepositoryProvider),
+      );
     });
 
 class DiscoverState {
@@ -78,24 +85,34 @@ class DiscoverActionResult {
 }
 
 class DiscoverController extends StateNotifier<DiscoverState> {
-  DiscoverController(this._repository) : super(const DiscoverState()) {
+  DiscoverController(this._repository, this._titleDetailRepository)
+    : super(const DiscoverState()) {
     retry();
   }
 
   final DiscoverRepository _repository;
+  final TitleDetailRepository _titleDetailRepository;
 
   Future<void> refresh() async {
     state = state.copyWith(
       feed: const AsyncLoading<DiscoverFeed>().copyWithPrevious(state.feed),
     );
-    state = state.copyWith(
-      feed: await AsyncValue.guard(_repository.refreshFeed),
-    );
+    final result = await AsyncValue.guard(_repository.refreshFeed);
+    state = state.copyWith(feed: result);
+    final feed = result.valueOrNull;
+    if (feed != null) {
+      unawaited(_prefetchVisibleTitleDetails(feed));
+    }
   }
 
   Future<void> retry() async {
     state = state.copyWith(feed: const AsyncLoading<DiscoverFeed>());
-    state = state.copyWith(feed: await AsyncValue.guard(_repository.getFeed));
+    final result = await AsyncValue.guard(_repository.getFeed);
+    state = state.copyWith(feed: result);
+    final feed = result.valueOrNull;
+    if (feed != null) {
+      unawaited(_prefetchVisibleTitleDetails(feed));
+    }
   }
 
   Future<DiscoverActionResult> submitAction({
@@ -166,6 +183,27 @@ class DiscoverController extends StateNotifier<DiscoverState> {
       default:
         return 'Action saved.';
     }
+  }
+
+  Future<void> _prefetchVisibleTitleDetails(DiscoverFeed feed) {
+    final titleIds = <String>[];
+    for (final section in feed.sections) {
+      for (final card in section.cards) {
+        if (card.unifiedTitleId.isEmpty ||
+            titleIds.contains(card.unifiedTitleId)) {
+          continue;
+        }
+        titleIds.add(card.unifiedTitleId);
+        if (titleIds.length >= 4) {
+          break;
+        }
+      }
+      if (titleIds.length >= 4) {
+        break;
+      }
+    }
+
+    return _titleDetailRepository.prefetchDetails(titleIds);
   }
 
   String _errorMessage(Object error) {

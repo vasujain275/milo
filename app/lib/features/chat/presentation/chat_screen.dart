@@ -4,6 +4,7 @@ import '../../../app/theme/colors.dart';
 import '../controller/chat_controller.dart';
 import '../models/chat_models.dart';
 import '../widgets/chat_widgets.dart';
+import '../../../app/shell/connection_indicator.dart';
 
 class ChatScreen extends ConsumerStatefulWidget {
   const ChatScreen({super.key});
@@ -29,6 +30,10 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   Widget build(BuildContext context) {
     final state = ref.watch(chatControllerProvider);
     final draft = ref.watch(chatComposerDraftProvider);
+    final connectionState = ref.watch(connectionStatusProvider);
+    final isOffline =
+        connectionState == ConnectionStatus.disconnected ||
+        connectionState == ConnectionStatus.error;
 
     if (draft != null && draft.nonce != _consumedDraftNonce) {
       _consumedDraftNonce = draft.nonce;
@@ -52,6 +57,36 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         bottom: false,
         child: Column(
           children: [
+            if (isOffline)
+              Container(
+                width: double.infinity,
+                color: MiloColors.surfaceContainerHighest,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 8,
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    const Icon(
+                      Icons.offline_bolt_rounded,
+                      size: 16,
+                      color: MiloColors.onSurfaceVariant,
+                    ),
+                    const SizedBox(width: 8),
+                    const Flexible(
+                      child: Text(
+                        'You are offline. Sending is disabled.',
+                        style: TextStyle(
+                          fontFamily: 'Inter',
+                          fontSize: 12,
+                          color: MiloColors.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             Expanded(child: _buildBody(state)),
             if (state.error != null) _ErrorBanner(state: state, ref: ref),
             AnimatedPadding(
@@ -63,7 +98,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
               child: ChatComposer(
                 controller: _composerController,
                 isSending: state.isSending,
+                isOffline: isOffline,
                 onSend: (text) async {
+                  if (isOffline) return;
                   final currentText = text;
                   _composerController.clear();
                   await ref

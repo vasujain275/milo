@@ -33,10 +33,10 @@ Completed slices on main:
 - Google sign-in button widget test
 - Discover screen widget tests
 - Profile screen widget tests
+- offline cache verification/docs
 
 Remaining DoD work:
 
-- durable cached/offline support (current fallbacks still use temp storage)
 - icon redesign + splash redesign
 - README/report/disclosure and screenshots
 - final APK

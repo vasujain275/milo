@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/theme/colors.dart';
+import '../../../app/shell/connection_indicator.dart';
 import '../../discover/controller/discover_controller.dart';
 import '../../discover/data/discover_models.dart';
 import '../data/title_detail_models.dart';
@@ -142,6 +143,10 @@ class _TitlePopupDialogState extends ConsumerState<TitlePopupDialog> {
             .cleanHtml();
 
     final screenHeight = MediaQuery.of(context).size.height;
+    final connectionState = ref.watch(connectionStatusProvider);
+    final isOffline =
+        connectionState == ConnectionStatus.disconnected ||
+        connectionState == ConnectionStatus.error;
 
     return Material(
       color: Colors.transparent,
@@ -258,6 +263,55 @@ class _TitlePopupDialogState extends ConsumerState<TitlePopupDialog> {
                                                         CrossAxisAlignment
                                                             .start,
                                                     children: [
+                                                      if (isOffline)
+                                                        Container(
+                                                          margin:
+                                                              const EdgeInsets.only(
+                                                                bottom: 8,
+                                                              ),
+                                                          padding:
+                                                              const EdgeInsets.symmetric(
+                                                                horizontal: 8,
+                                                                vertical: 4,
+                                                              ),
+                                                          decoration: BoxDecoration(
+                                                            color: MiloColors
+                                                                .surfaceContainerHigh,
+                                                            borderRadius:
+                                                                BorderRadius.circular(
+                                                                  6,
+                                                                ),
+                                                          ),
+                                                          child: const Row(
+                                                            mainAxisSize:
+                                                                MainAxisSize
+                                                                    .min,
+                                                            children: [
+                                                              Icon(
+                                                                Icons.cloud_off,
+                                                                size: 12,
+                                                                color: MiloColors
+                                                                    .onSurfaceVariant,
+                                                              ),
+                                                              SizedBox(
+                                                                width: 4,
+                                                              ),
+                                                              Text(
+                                                                'Offline',
+                                                                style: TextStyle(
+                                                                  fontFamily:
+                                                                      'Inter',
+                                                                  fontSize: 10,
+                                                                  fontWeight:
+                                                                      FontWeight
+                                                                          .w600,
+                                                                  color: MiloColors
+                                                                      .onSurfaceVariant,
+                                                                ),
+                                                              ),
+                                                            ],
+                                                          ),
+                                                        ),
                                                       Text(
                                                         title,
                                                         maxLines: 3,

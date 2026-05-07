@@ -7,7 +7,7 @@ Status key:
 - ❓ verify
 
 ## 1. Functional completeness
-- 🟡 Main shell, onboarding, Discover, Library, Profile exist; limited offline snapshot fallbacks now exist in Discover/Profile/Library; Profile now has a meaningful taste mix visualization
+- ✅ Main shell, onboarding, Discover, Library, Profile exist; durable offline snapshot fallbacks now exist in Discover/Profile/Library/title detail with stale UI labeling; Profile now has a meaningful taste mix visualization
 - ✅ Main graded flow chosen: onboarding → Discover → title actions
 - ✅ Discover title actions are considered real/submission-ready
 - 🟡 Need final pass on any remaining dead ends, invalid input, empty states outside the completed slices
@@ -33,7 +33,7 @@ Status key:
 ## 5. Backend & data handling
 - ✅ Custom backend acceptable and approved
 - ✅ Structured backend/data architecture exists
-- 🟡 Limited cached/offline support now exists in Discover/Profile/Library, but it still depends on temp storage; durable persistence/served-from-cache behavior is still missing
+- ✅ Durable cached/offline support now exists in Discover/Profile/Library/title detail via app-support JSON storage and network-failure fallback; chat remains excluded from offline scope
 - ❓ Need clear report explanation of data flow
 
 ## 6. Custom logic
@@ -75,9 +75,8 @@ Status key:
 
 ## Biggest current blockers
 
-1. durable offline/cached support
-2. icon + splash
-3. README/report/disclosure
-4. APK generation
-5. manual validation docs
-6. optional integration tests
+1. icon + splash
+2. README/report/disclosure
+3. APK generation
+4. manual validation docs
+5. optional integration tests

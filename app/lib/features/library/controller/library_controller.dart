@@ -1,9 +1,13 @@
+import 'dart:async';
+
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/providers.dart';
 import '../../../core/api/api_client.dart';
 import '../../../core/cache/library_cache.dart';
+import '../../titles/data/title_detail_providers.dart';
+import '../../titles/data/title_detail_repository.dart';
 import '../data/library_models.dart';
 import '../data/watch_history_api.dart';
 
@@ -17,7 +21,10 @@ final libraryRepositoryProvider = Provider<LibraryRepository>((ref) {
 
 final libraryControllerProvider =
     StateNotifierProvider<LibraryController, LibraryState>((ref) {
-      return LibraryController(ref.watch(libraryRepositoryProvider));
+      return LibraryController(
+        ref.watch(libraryRepositoryProvider),
+        ref.watch(titleDetailRepositoryProvider),
+      );
     });
 
 class LibraryState {
@@ -56,11 +63,13 @@ class LibraryState {
 }
 
 class LibraryController extends StateNotifier<LibraryState> {
-  LibraryController(this._repository) : super(const LibraryState()) {
+  LibraryController(this._repository, this._titleDetailRepository)
+    : super(const LibraryState()) {
     loadLibrary();
   }
 
   final LibraryRepository _repository;
+  final TitleDetailRepository _titleDetailRepository;
 
   Future<void> loadLibrary() async {
     final isInitialLoad = state.items.isEmpty;
@@ -82,6 +91,7 @@ class LibraryController extends StateNotifier<LibraryState> {
         clearError: true,
         error: null,
       );
+      unawaited(_prefetchVisibleTitleDetails(snapshot.items));
     } on DioException catch (error) {
       if (!error.isNetworkFailure || state.items.isEmpty) {
         state = state.copyWith(
@@ -118,6 +128,21 @@ class LibraryController extends StateNotifier<LibraryState> {
           item.domain == state.domainFilter;
       return statusMatch && domainMatch;
     }).toList();
+  }
+
+  Future<void> _prefetchVisibleTitleDetails(List<LibraryItem> items) {
+    final titleIds = <String>[];
+    for (final item in items) {
+      if (item.id.isEmpty || titleIds.contains(item.id)) {
+        continue;
+      }
+      titleIds.add(item.id);
+      if (titleIds.length >= 4) {
+        break;
+      }
+    }
+
+    return _titleDetailRepository.prefetchDetails(titleIds);
   }
 }
 
@@ -162,7 +187,7 @@ class LibraryRepository {
   LibraryItem _toLibraryItem(WatchHistoryItemDto dto) {
     final status = _mapStatus(dto.status);
     return LibraryItem(
-      id: dto.id,
+      id: dto.titleId,
       titleName: dto.titleName,
       posterUrl: dto.posterUrl,
       statusLabel: _statusLabel(dto.status),
