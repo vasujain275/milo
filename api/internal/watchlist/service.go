@@ -16,6 +16,7 @@ import (
 // Store is the subset of postgres needed by the watchlist service.
 type Store interface {
 	ListWatchlist(ctx context.Context, userID pgtype.UUID) ([]postgres.Watchlist, error)
+	DeleteWatchlistEntry(ctx context.Context, arg postgres.DeleteWatchlistEntryParams) error
 }
 
 // TitleLookup resolves title metadata for watchlist entries.
@@ -23,9 +24,10 @@ type TitleLookup interface {
 	GetTitleByID(ctx context.Context, id uuid.UUID) (*entities.UnifiedTitle, error)
 }
 
-// Service exposes read-only watchlist access.
+// Service exposes watchlist access.
 type Service interface {
 	GetWatchlist(ctx context.Context, userID uuid.UUID) ([]Entry, error)
+	RemoveFromWatchlist(ctx context.Context, userID uuid.UUID, titleID uuid.UUID) error
 }
 
 type service struct {
@@ -33,7 +35,7 @@ type service struct {
 	titles TitleLookup
 }
 
-// NewService creates a read-only watchlist service.
+// NewService creates a watchlist service.
 func NewService(repo Store, titles TitleLookup) Service {
 	return &service{repo: repo, titles: titles}
 }
@@ -69,6 +71,18 @@ func (s *service) GetWatchlist(ctx context.Context, userID uuid.UUID) ([]Entry, 
 	}
 
 	return result, nil
+}
+
+func (s *service) RemoveFromWatchlist(ctx context.Context, userID uuid.UUID, titleID uuid.UUID) error {
+	if s.repo == nil {
+		return fmt.Errorf("watchlist store is not configured")
+	}
+
+	if err := s.repo.DeleteWatchlistEntry(ctx, postgres.DeleteWatchlistEntryParams{UserID: pgUUID(userID), UnifiedTitleID: pgUUID(titleID)}); err != nil {
+		return fmt.Errorf("delete watchlist entry: %w", err)
+	}
+
+	return nil
 }
 
 func mapEntry(entry postgres.Watchlist, title *entities.UnifiedTitle) Entry {

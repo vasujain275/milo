@@ -327,6 +327,7 @@ func main() {
 	watchHistoryHandler := watchhistory.NewHandler(watchHistoryService)
 
 	watchlistService := watchlist.NewService(queries, entitiesService)
+	watchlistHandler := watchlist.NewHandler(watchlistService)
 
 	// Onboarding service and handler
 	onboardingService := onboarding.NewService(queries, cachedTMDBClient, cachedAniListClient, logger, memoryService)
@@ -386,7 +387,7 @@ func main() {
 	go metadataRefresher.Start(ctx)
 
 	// Create API
-	api := NewAPI(logger, queries, redisClient, authHandler, authMiddleware, providerHandler, profileHandler, entitiesHandler, watchHistoryHandler, onboardingHandler, metadataHandler, discoverHandler, chatHandler)
+	api := NewAPI(logger, queries, redisClient, authHandler, authMiddleware, providerHandler, profileHandler, entitiesHandler, watchHistoryHandler, watchlistHandler, onboardingHandler, metadataHandler, discoverHandler, chatHandler)
 
 	// Create HTTP server
 	port := env.GetString("PORT", "8080")

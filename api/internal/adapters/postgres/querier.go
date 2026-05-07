@@ -42,6 +42,7 @@ type Querier interface {
 	DeleteTitleProviderID(ctx context.Context, arg DeleteTitleProviderIDParams) error
 	DeleteUnifiedTitle(ctx context.Context, id pgtype.UUID) error
 	DeleteWatchEntry(ctx context.Context, arg DeleteWatchEntryParams) error
+	DeleteWatchlistEntry(ctx context.Context, arg DeleteWatchlistEntryParams) error
 	EnsureConversation(ctx context.Context, arg EnsureConversationParams) error
 	GetActiveRefreshTokensBySession(ctx context.Context, sessionID pgtype.UUID) ([]RefreshToken, error)
 	GetActiveSession(ctx context.Context, id pgtype.UUID) (Session, error)

@@ -30,6 +30,7 @@ final libraryControllerProvider =
 class LibraryState {
   const LibraryState({
     this.items = const [],
+    this.watchlistItems = const [],
     this.isLoading = true,
     this.isStale = false,
     this.error,
@@ -38,6 +39,8 @@ class LibraryState {
   });
 
   final List<LibraryItem> items;
+  final List<LibraryWatchlistItem> watchlistItems;
+  List<LibraryItem> get historyItems => items;
   final bool isLoading;
   final bool isStale;
   final String? error;
@@ -46,6 +49,7 @@ class LibraryState {
 
   LibraryState copyWith({
     List<LibraryItem>? items,
+    List<LibraryWatchlistItem>? watchlistItems,
     bool? isLoading,
     bool? isStale,
     String? error,
@@ -54,6 +58,7 @@ class LibraryState {
     LibraryContentDomain? domainFilter,
   }) => LibraryState(
     items: items ?? this.items,
+    watchlistItems: watchlistItems ?? this.watchlistItems,
     isLoading: isLoading ?? this.isLoading,
     isStale: isStale ?? this.isStale,
     error: clearError ? error : this.error,
@@ -72,7 +77,7 @@ class LibraryController extends StateNotifier<LibraryState> {
   final TitleDetailRepository _titleDetailRepository;
 
   Future<void> loadLibrary() async {
-    final isInitialLoad = state.items.isEmpty;
+    final isInitialLoad = state.items.isEmpty && state.watchlistItems.isEmpty;
     if (isInitialLoad) {
       state = state.copyWith(
         isLoading: true,
@@ -86,6 +91,7 @@ class LibraryController extends StateNotifier<LibraryState> {
       final snapshot = await _repository.loadLibrary();
       state = state.copyWith(
         items: snapshot.items,
+        watchlistItems: snapshot.watchlistItems,
         isLoading: false,
         isStale: snapshot.isStale,
         clearError: true,
@@ -108,6 +114,27 @@ class LibraryController extends StateNotifier<LibraryState> {
         isStale: true,
         clearError: true,
         error: null,
+      );
+    }
+  }
+
+  Future<void> removeWatchlistItem(String titleId) async {
+    try {
+      final deleted = await _repository.removeWatchlistItem(titleId);
+      if (!deleted) return;
+
+      state = state.copyWith(
+        watchlistItems: state.watchlistItems
+            .where((item) => item.unifiedTitleId != titleId)
+            .toList(),
+        clearError: true,
+        error: null,
+      );
+    } on DioException catch (error) {
+      state = state.copyWith(
+        isLoading: false,
+        clearError: true,
+        error: error.toString(),
       );
     }
   }
@@ -154,18 +181,26 @@ class LibraryRepository {
   final LibraryCache _cache;
 
   Future<LibrarySnapshot> loadLibrary() async {
-    return _loadLibrary(fetch: _api.fetchHistory);
+    final history = await _loadHistory();
+    final watchlistItems = await _loadWatchlist();
+    return LibrarySnapshot(
+      items: history.items,
+      watchlistItems: watchlistItems,
+      isStale: history.isStale,
+    );
   }
 
-  Future<LibrarySnapshot> _loadLibrary({
-    required Future<List<WatchHistoryItemDto>> Function() fetch,
-  }) async {
+  Future<bool> removeWatchlistItem(String titleId) async {
+    return _api.deleteWatchlistItem(titleId);
+  }
+
+  Future<_LibraryHistoryLoadResult> _loadHistory() async {
     try {
-      final dtos = await fetch();
+      final dtos = await _api.fetchHistory();
       try {
         await _cache.writeHistory(dtos);
       } catch (_) {}
-      return LibrarySnapshot(
+      return _LibraryHistoryLoadResult(
         items: dtos.map(_toLibraryItem).toList(),
         isStale: false,
       );
@@ -174,13 +209,23 @@ class LibraryRepository {
 
       final cachedHistory = await _cache.readHistory();
       if (cachedHistory != null) {
-        return LibrarySnapshot(
+        return _LibraryHistoryLoadResult(
           items: cachedHistory.map(_toLibraryItem).toList(),
           isStale: true,
         );
       }
 
       rethrow;
+    }
+  }
+
+  Future<List<LibraryWatchlistItem>> _loadWatchlist() async {
+    try {
+      final dtos = await _api.fetchWatchlist();
+      return dtos.map(_toWatchlistItem).toList();
+    } on DioException catch (error) {
+      if (!error.isNetworkFailure) return const [];
+      return const [];
     }
   }
 
@@ -200,6 +245,22 @@ class LibraryRepository {
       ratingOutOfFive: _normalizeRating(dto.rating),
       domain: _mapDomain(dto.source, dto.titleType),
       lastWatchedAt: dto.lastWatchedAt,
+    );
+  }
+
+  LibraryWatchlistItem _toWatchlistItem(WatchlistItemDto dto) {
+    return LibraryWatchlistItem(
+      id: dto.id,
+      unifiedTitleId: dto.unifiedTitleId,
+      titleName: dto.titleName,
+      titleType: dto.titleType,
+      posterUrl: dto.posterUrl,
+      priority: dto.priority,
+      notes: dto.notes,
+      source: dto.source,
+      addedAt: dto.addedAt,
+      createdAt: dto.createdAt,
+      updatedAt: dto.updatedAt,
     );
   }
 
@@ -259,4 +320,11 @@ class LibraryRepository {
     if (value <= 100) return value / 20;
     return (value / 20).clamp(0, 5).toDouble();
   }
+}
+
+class _LibraryHistoryLoadResult {
+  const _LibraryHistoryLoadResult({required this.items, required this.isStale});
+
+  final List<LibraryItem> items;
+  final bool isStale;
 }

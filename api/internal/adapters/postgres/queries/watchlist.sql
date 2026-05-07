@@ -7,6 +7,10 @@ SELECT * FROM watchlist
 WHERE user_id = $1
 ORDER BY priority DESC, added_at ASC;
 
+-- name: DeleteWatchlistEntry :exec
+DELETE FROM watchlist
+WHERE user_id = $1 AND unified_title_id = $2;
+
 -- name: UpsertWatchlistEntry :one
 INSERT INTO watchlist (
     user_id,

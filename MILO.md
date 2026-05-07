@@ -222,10 +222,13 @@ Library is the user's tracked watch inventory and history surface.
 
 Its role is to:
 
-- show watched and tracked titles
-- reflect imports and manual watch logging
+- show watched titles in History and saved titles in Watchlist
+- use two tabs: History + Watchlist
+- reflect imports and manual watch logging in History
 - provide stable product truth for recommendation grounding
 - emit structured handoff context into Chat when users start from a title or library item
+- keep Watchlist as the place for items saved from Discover
+- let users remove Watchlist items in Library, while add continues to happen from Discover/chat flows
 
 ### 8.4 Profile
 
@@ -325,6 +328,60 @@ Note: Phase 1 memory writes come only from explicit preferences and direct corre
 - desktop/web clients
 - collaborative/social features
 - push notifications as a core dependency
+
+### 9.4 Library medium redesign: History + Watchlist
+
+Library is in scope for a medium redesign, not a full product replatform.
+
+#### Implementation slices
+
+1. **Define the data contract.**
+   - Add/confirm backend support for listing and removing watchlist items.
+   - Keep watchlist add out of Library API scope; items are added from Discover or chat-driven flows.
+   - Preserve History as the existing tracked-library source of truth.
+
+2. **Reshape the Library shell.**
+   - Replace the single Library view with tabs for History and Watchlist.
+   - Keep navigation and app-shell behavior unchanged outside Library.
+
+3. **Render Watchlist as minimal title cards.**
+   - Show only the essentials needed to recognize the title.
+   - Keep the card design intentionally lighter than History rows/detail treatments.
+   - Empty, loading, and error states should be clear and low-noise.
+
+4. **Wire title interaction.**
+   - Tapping a Watchlist item opens the existing title popup.
+   - Reuse current title detail behavior; do not invent a separate watchlist detail flow.
+
+5. **Polish the medium redesign.**
+   - Improve spacing, hierarchy, and tab treatment.
+   - Align Library styling with the broader dark-first cinematic system.
+   - Make the redesign feel intentional without expanding scope into a full UI overhaul.
+
+#### Acceptance criteria
+
+- Library has exactly two tabs: History and Watchlist.
+- Watchlist only shows items saved from Discover.
+- Watchlist cards are minimal title cards, not full history rows.
+- Tapping a Watchlist card opens the existing title popup.
+- Watchlist supports list + remove only.
+- Add to Watchlist remains available from Discover/chat flows, not from Library.
+- Library polish is visibly improved, but the rest of the app shell remains stable.
+
+#### Risks / unknowns
+
+- Backend shape may need one small API surface addition if watchlist list/remove is not already available.
+- The existing title popup may need minor adjustments to work cleanly from Watchlist without duplicating detail logic.
+- Minimal cards may create an information-density tradeoff if titles share similar artwork or names.
+- The medium redesign may expose style inconsistencies between Library and the rest of the shell.
+
+#### Non-goals
+
+- No watchlist add flow inside Library.
+- No separate watchlist detail screen.
+- No provider sync/write-back for watchlist state.
+- No full visual redesign of the entire app.
+- No new recommendation logic changes as part of this UI work.
 
 ---
 

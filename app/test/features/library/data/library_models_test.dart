@@ -70,40 +70,102 @@ void main() {
       expect(roundTripped.updatedAt, dto.updatedAt);
     });
 
-    test('omits null optional fields when serializing sparse cache entries', () {
+    test(
+      'omits null optional fields when serializing sparse cache entries',
+      () {
+        final createdAt = DateTime.utc(2026, 5, 4, 8, 0);
+        final updatedAt = DateTime.utc(2026, 5, 4, 9, 15);
+
+        final dto = WatchHistoryItemDto(
+          id: 'history-2',
+          titleId: 'title-2',
+          titleName: 'Plain Entry',
+          titleType: 'film',
+          posterUrl: null,
+          status: 'completed',
+          progress: 1,
+          totalEpisodes: null,
+          rating: null,
+          source: 'tmdb',
+          lastWatchedAt: null,
+          createdAt: createdAt,
+          updatedAt: updatedAt,
+        );
+
+        final json = dto.toJson();
+        expect(json['id'], 'history-2');
+        expect(json['title_id'], 'title-2');
+        expect(json['poster_url'], isNull);
+        expect(json['total_episodes'], isNull);
+        expect(json['rating'], isNull);
+        expect(json['last_watched_at'], isNull);
+        expect(json.containsKey('poster_url'), isFalse);
+        expect(json.containsKey('total_episodes'), isFalse);
+        expect(json.containsKey('rating'), isFalse);
+        expect(json.containsKey('last_watched_at'), isFalse);
+      },
+    );
+
+    test('parses watchlist DTOs and round-trips through cache JSON', () {
+      final addedAt = DateTime.utc(2026, 5, 3, 21, 45);
       final createdAt = DateTime.utc(2026, 5, 4, 8, 0);
       final updatedAt = DateTime.utc(2026, 5, 4, 9, 15);
 
-      final dto = WatchHistoryItemDto(
-        id: 'history-2',
-        titleId: 'title-2',
-        titleName: 'Plain Entry',
-        titleType: 'film',
-        posterUrl: null,
-        status: 'completed',
-        progress: 1,
-        totalEpisodes: null,
-        rating: null,
-        source: 'tmdb',
-        lastWatchedAt: null,
-        createdAt: createdAt,
-        updatedAt: updatedAt,
-      );
+      final dto = WatchlistItemDto.fromJson({
+        'id': 'watchlist-1',
+        'unified_title_id': 'title-1',
+        'title_name': 'Skybound Echo',
+        'title_type': 'anime',
+        'poster_url': 'https://example.com/poster.png',
+        'priority': 2,
+        'notes': 'Watch after finishing current season',
+        'source': 'AniList',
+        'added_at': addedAt.toIso8601String(),
+        'created_at': createdAt.toIso8601String(),
+        'updated_at': updatedAt.toIso8601String(),
+      });
 
-      final json = dto.toJson();
-      expect(json['id'], 'history-2');
-      expect(json['title_id'], 'title-2');
-      expect(json['poster_url'], isNull);
-      expect(json['total_episodes'], isNull);
-      expect(json['rating'], isNull);
-      expect(json['last_watched_at'], isNull);
-      expect(json.containsKey('poster_url'), isFalse);
-      expect(json.containsKey('total_episodes'), isFalse);
-      expect(json.containsKey('rating'), isFalse);
-      expect(json.containsKey('last_watched_at'), isFalse);
+      expect(dto.id, 'watchlist-1');
+      expect(dto.unifiedTitleId, 'title-1');
+      expect(dto.titleName, 'Skybound Echo');
+      expect(dto.titleType, 'anime');
+      expect(dto.posterUrl, 'https://example.com/poster.png');
+      expect(dto.priority, 2);
+      expect(dto.notes, 'Watch after finishing current season');
+      expect(dto.source, 'AniList');
+      expect(dto.addedAt, addedAt);
+      expect(dto.createdAt, createdAt);
+      expect(dto.updatedAt, updatedAt);
+
+      expect(dto.toJson(), {
+        'id': 'watchlist-1',
+        'unified_title_id': 'title-1',
+        'title_name': 'Skybound Echo',
+        'title_type': 'anime',
+        'poster_url': 'https://example.com/poster.png',
+        'priority': 2,
+        'notes': 'Watch after finishing current season',
+        'source': 'AniList',
+        'added_at': addedAt.toIso8601String(),
+        'created_at': createdAt.toIso8601String(),
+        'updated_at': updatedAt.toIso8601String(),
+      });
+
+      final roundTripped = WatchlistItemDto.fromJson(dto.toJson());
+      expect(roundTripped.id, dto.id);
+      expect(roundTripped.unifiedTitleId, dto.unifiedTitleId);
+      expect(roundTripped.titleName, dto.titleName);
+      expect(roundTripped.titleType, dto.titleType);
+      expect(roundTripped.posterUrl, dto.posterUrl);
+      expect(roundTripped.priority, dto.priority);
+      expect(roundTripped.notes, dto.notes);
+      expect(roundTripped.source, dto.source);
+      expect(roundTripped.addedAt, dto.addedAt);
+      expect(roundTripped.createdAt, dto.createdAt);
+      expect(roundTripped.updatedAt, dto.updatedAt);
     });
 
-    test('stores snapshot items and stale state', () {
+    test('stores separate history and watchlist snapshot items', () {
       final snapshot = LibrarySnapshot(
         items: const [
           LibraryItem(
@@ -120,12 +182,29 @@ void main() {
             lastWatchedAt: null,
           ),
         ],
+        watchlistItems: [
+          LibraryWatchlistItem(
+            id: 'watchlist-1',
+            unifiedTitleId: 'title-1',
+            titleName: 'Skybound Echo',
+            titleType: 'anime',
+            posterUrl: null,
+            priority: 1,
+            notes: null,
+            source: 'AniList',
+            addedAt: DateTime.utc(2026, 5, 3, 21, 45),
+            createdAt: DateTime.utc(2026, 5, 4, 8, 0),
+            updatedAt: DateTime.utc(2026, 5, 4, 9, 15),
+          ),
+        ],
         isStale: true,
       );
 
       expect(snapshot.items, hasLength(1));
       expect(snapshot.items.single.titleName, 'Skybound Echo');
-      expect(snapshot.items.single.domain, LibraryContentDomain.anime);
+      expect(snapshot.watchlistItems, hasLength(1));
+      expect(snapshot.watchlistItems.single.unifiedTitleId, 'title-1');
+      expect(snapshot.watchlistItems.single.priority, 1);
       expect(snapshot.isStale, isTrue);
     });
   });

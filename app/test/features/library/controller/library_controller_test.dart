@@ -40,6 +40,7 @@ void main() {
 
       expect(snapshot.items, hasLength(2));
       expect(snapshot.items.map((item) => item.id), ['title-1', 'title-2']);
+      expect(snapshot.watchlistItems, isEmpty);
     },
   );
 
@@ -79,6 +80,30 @@ void main() {
       expect(prefetchedTitleIds, ['title-1', 'title-2', 'title-3', 'title-4']);
     },
   );
+
+  test('removes a watchlist item locally after successful delete', () async {
+    final controller = LibraryController(
+      _SnapshotLibraryRepository(
+        LibrarySnapshot(
+          items: const [],
+          watchlistItems: [
+            _watchlistItem(id: 'watchlist-1', unifiedTitleId: 'title-1'),
+            _watchlistItem(id: 'watchlist-2', unifiedTitleId: 'title-2'),
+          ],
+          isStale: false,
+        ),
+      ),
+      _RecordingTitleDetailRepository(<String>[], Completer<void>()),
+    );
+
+    await controller.loadLibrary();
+    expect(controller.state.watchlistItems, hasLength(2));
+
+    await controller.removeWatchlistItem('title-1');
+
+    expect(controller.state.watchlistItems, hasLength(1));
+    expect(controller.state.watchlistItems.single.unifiedTitleId, 'title-2');
+  });
 }
 
 class _FakeWatchHistoryApi extends WatchHistoryApi {
@@ -89,6 +114,12 @@ class _FakeWatchHistoryApi extends WatchHistoryApi {
 
   @override
   Future<List<WatchHistoryItemDto>> fetchHistory() async => _items;
+
+  @override
+  Future<List<WatchlistItemDto>> fetchWatchlist() async => const [];
+
+  @override
+  Future<bool> deleteWatchlistItem(String titleId) async => true;
 }
 
 class _CompletingLibraryRepository extends LibraryRepository {
@@ -118,9 +149,23 @@ class _CompletingLibraryRepository extends LibraryRepository {
             ),
           )
           .toList(),
+      watchlistItems: const [],
       isStale: false,
     );
   }
+}
+
+class _SnapshotLibraryRepository extends LibraryRepository {
+  _SnapshotLibraryRepository(this._snapshot)
+    : super(_FakeWatchHistoryApi(const []));
+
+  final LibrarySnapshot _snapshot;
+
+  @override
+  Future<LibrarySnapshot> loadLibrary() async => _snapshot;
+
+  @override
+  Future<bool> removeWatchlistItem(String titleId) async => true;
 }
 
 class _RecordingTitleDetailRepository extends TitleDetailRepository {
@@ -168,6 +213,26 @@ WatchHistoryItemDto _watchHistoryItem({
     rating: null,
     source: 'anilist',
     lastWatchedAt: now,
+    createdAt: now,
+    updatedAt: now,
+  );
+}
+
+LibraryWatchlistItem _watchlistItem({
+  required String id,
+  required String unifiedTitleId,
+}) {
+  final now = DateTime.parse('2024-01-01T00:00:00.000Z');
+  return LibraryWatchlistItem(
+    id: id,
+    unifiedTitleId: unifiedTitleId,
+    titleName: 'Title $unifiedTitleId',
+    titleType: 'anime',
+    posterUrl: null,
+    priority: 1,
+    notes: null,
+    source: 'anilist',
+    addedAt: now,
     createdAt: now,
     updatedAt: now,
   );
