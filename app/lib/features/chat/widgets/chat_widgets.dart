@@ -159,7 +159,7 @@ class ChatBubblelessAssistantText extends StatelessWidget {
   final String text;
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(right: 28),
+    padding: const EdgeInsets.only(left: 16, right: 28, top: 4, bottom: 4),
     child: Text(
       text,
       style: const TextStyle(
@@ -181,7 +181,7 @@ class ChatUserBubble extends StatelessWidget {
   Widget build(BuildContext context) => Align(
     alignment: Alignment.centerRight,
     child: Container(
-      margin: const EdgeInsets.only(left: 40),
+      margin: const EdgeInsets.only(left: 40, right: 16, top: 4, bottom: 4),
       padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
       decoration: BoxDecoration(
         color: MiloColors.surfaceContainerHigh.withValues(alpha: 0.5),

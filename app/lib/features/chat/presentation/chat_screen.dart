@@ -106,8 +106,22 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                   theme: const DefaultChatTheme(
                     backgroundColor: MiloColors.surface,
                     primaryColor: MiloColors.primary,
-                    secondaryColor: MiloColors.surface,
+                    secondaryColor: MiloColors.surfaceContainerLow,
                   ),
+                  textMessageBuilder:
+                      (
+                        message, {
+                        required int messageWidth,
+                        required bool showName,
+                      }) {
+                        if (message.author.id == _assistantUser.id) {
+                          return ChatBubblelessAssistantText(
+                            text: message.text,
+                          );
+                        } else {
+                          return ChatUserBubble(text: message.text);
+                        }
+                      },
                   customMessageBuilder: (message, {required int messageWidth}) {
                     if (message.metadata?['type'] == 'recommendation') {
                       return RecommendationCard(
