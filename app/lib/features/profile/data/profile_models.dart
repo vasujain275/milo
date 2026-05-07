@@ -107,17 +107,26 @@ class ProfileMemoryData {
   const ProfileMemoryData({required this.summaries, required this.facts});
 
   factory ProfileMemoryData.fromJson(Map<String, dynamic> json) {
-    final summaries =
-        (json['summaries'] as List?)?.map((e) => e.toString()).toList() ??
-        const [];
+    final summaries = <String>[];
+    summaries.addAll(_parseMemorySummaries(json['summaries']));
 
-    final factsRaw = json['facts'];
+    final summaryGroups = json['summary_groups'];
+    if (summaryGroups is List) {
+      for (final group in summaryGroups) {
+        if (group is Map) {
+          summaries.addAll(_parseMemorySummaries(group['summaries']));
+        }
+      }
+    }
+
     final facts = <ProfileMemoryFact>[];
+    facts.addAll(_parseMemoryFacts(json['facts']));
 
-    if (factsRaw is List) {
-      for (final item in factsRaw) {
-        if (item is Map) {
-          facts.add(ProfileMemoryFact.fromJson(item.cast<String, dynamic>()));
+    final factGroups = json['fact_groups'];
+    if (factGroups is List) {
+      for (final group in factGroups) {
+        if (group is Map) {
+          facts.addAll(_parseMemoryFacts(group['facts']));
         }
       }
     }
@@ -142,11 +151,101 @@ class ProfileMemoryFact {
   factory ProfileMemoryFact.fromJson(Map<String, dynamic> json) {
     return ProfileMemoryFact(
       id: json['id']?.toString() ?? '',
-      content: json['content']?.toString() ?? '',
+      content: _parseMemoryFactContent(json),
       sensitivity: json['sensitivity']?.toString() ?? 'normal',
       category: json['category']?.toString(),
     );
   }
+}
+
+List<String> _parseMemorySummaries(dynamic rawSummaries) {
+  if (rawSummaries is! List) {
+    return const [];
+  }
+
+  return rawSummaries
+      .map((item) {
+        if (item is Map) {
+          final map = item.cast<String, dynamic>();
+          final summaryText = _firstText([
+            map['summary_text'],
+            map['summary'],
+            map['text'],
+          ]);
+          if (summaryText.isNotEmpty) {
+            return summaryText;
+          }
+        }
+
+        return item?.toString() ?? '';
+      })
+      .where((summary) => summary.isNotEmpty)
+      .toList();
+}
+
+List<ProfileMemoryFact> _parseMemoryFacts(dynamic rawFacts) {
+  if (rawFacts is! List) {
+    return const [];
+  }
+
+  final facts = <ProfileMemoryFact>[];
+  for (final item in rawFacts) {
+    if (item is Map) {
+      facts.add(ProfileMemoryFact.fromJson(item.cast<String, dynamic>()));
+    }
+  }
+  return facts;
+}
+
+String _parseMemoryFactContent(Map<String, dynamic> json) {
+  final content = _textValue(json['content']);
+  if (content.isNotEmpty) {
+    return content;
+  }
+
+  final subject = _textValue(json['subject']);
+  final predicate = _textValue(json['predicate']);
+  final object = _textValue(json['object']);
+  final readable = [
+    subject,
+    predicate,
+    object,
+  ].where((part) => part.isNotEmpty).join(' ').trim();
+  if (readable.isNotEmpty) {
+    return readable;
+  }
+
+  final typedKey = _textValue(json['typed_key']);
+  final normalizedValue = _textValue(json['normalized_value']);
+  if (typedKey.isNotEmpty || normalizedValue.isNotEmpty) {
+    if (typedKey.isEmpty) {
+      return normalizedValue;
+    }
+    if (normalizedValue.isEmpty) {
+      return typedKey;
+    }
+    return '$typedKey: $normalizedValue';
+  }
+
+  final evidenceQuote = _textValue(json['evidence_quote']);
+  if (evidenceQuote.isNotEmpty) {
+    return evidenceQuote;
+  }
+
+  return _textValue(json['category']);
+}
+
+String _textValue(dynamic value) =>
+    value == null ? '' : value.toString().trim();
+
+String _firstText(Iterable<dynamic> values) {
+  for (final value in values) {
+    final text = _textValue(value);
+    if (text.isNotEmpty) {
+      return text;
+    }
+  }
+  return '';
 }
 
 class ProfileTasteCategory {
