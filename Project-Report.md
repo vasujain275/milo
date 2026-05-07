@@ -785,5 +785,37 @@ Section 13 shows that the project’s quality comes from a combination of modula
 That combination makes the codebase more maintainable and easier to review in practice. It also keeps the report honest: Milo demonstrates strong structure and workflow maturity, but it does so without claiming unproven automation, exhaustive test coverage, or a finished production governance model.
 
 ## 14. Conclusion & Future Scope
-<!-- IMAGE PROMPT TODO: White-background 2D vector diagram/illustration with colorful meaningful logos/icons and clear labels. -->
-_Planned content to be developed after exploration and user Q&A._
+
+### 14.1 Conclusion Summary
+Milo has been developed as a coherent recommendation companion rather than a collection of disconnected app screens. The final build brings together onboarding, provider-linked discovery, title actions, chat, Library, and Profile into a guided experience that helps users move from broad taste setup to concrete viewing decisions with clarity and continuity.
+
+What makes the project successful is not only the presence of individual features, but the way they reinforce one another. The onboarding flow captures intent, the Discover surface turns that intent into actionable recommendations, title-level actions help users respond immediately, and Profile and Library preserve identity and history so the experience stays grounded over time. In that sense, Milo already reads as a complete product vision: practical, personalized, and intentionally designed around real media usage.
+
+<!-- IMAGE PROMPT TODO: White background, professional 2D vector illustration of Milo as a complete recommendation companion, showing onboarding, Discover, title actions, chat, Library, and Profile connected in one coherent flow; colorful meaningful logos/icons, clear labels, and a polished academic layout. -->
+_This figure should communicate the project as one unified end-to-end product experience._
+
+### 14.2 Key Achievements
+The strongest achievements of the project are architectural and experiential at the same time. The onboarding to Discover to title actions flow has been hardened so the first-use journey feels deliberate and complete. Provider-linked recommendations connect the app to real media ecosystems, while personalization and taste memory make the experience feel aware of user preference instead of generic.
+
+The app also demonstrates practical resilience through offline snapshot support for Discover, Profile, and Library, allowing the interface to remain useful when connectivity is limited. Profile’s taste mix visualization makes personalization visible and understandable, and the modular structure of the client, backend, and slice workflow shows that the project is organized for maintainability rather than assembled as a one-off prototype. Tests, documentation, report writing, disclosure, and manual validation further strengthen the credibility of the work.
+
+<!-- IMAGE PROMPT TODO: White background, professional 2D vector comparison diagram showing current achievements on one side and future scope on the other; colorful meaningful logos/icons, clear labels, and a clean academic layout. -->
+_This figure should communicate the gap between the solid implemented foundation and the planned next-stage enhancements._
+
+### 14.3 Future Scope
+The future scope for Milo is best understood as a natural expansion of an already strong foundation. A primary next step is durable offline persistence so the app can move beyond snapshot continuity and retain selected state more robustly across sessions. That would deepen resilience without changing the product’s current honest offline model.
+
+A second area is release readiness and visual polish. Final icon, splash, and screenshot work, together with APK packaging and final validation, would help convert the current implementation into a release-ready artifact. These steps are not about fixing missing basics; they are about finishing the product presentation to match the quality of the underlying system.
+
+A third area is smarter personalization and chat maturity. Milo already demonstrates a meaningful recommendation story, but future iterations can refine memory, broaden UX refinement, strengthen test coverage, and make chat interactions richer, more context-aware, and more adaptive. Taken together, these steps point toward a more durable, polished, and intelligent companion experience.
+
+<!-- IMAGE PROMPT TODO: White background, professional 2D vector roadmap diagram showing durable offline persistence, final visual polish, APK/release validation, richer chat personalization, broader testing, and UX refinement as connected next steps; colorful meaningful logos/icons, clear labels, and a polished 2D style. -->
+_This figure should communicate the future roadmap as a confident extension of the existing product foundation._
+
+### 14.4 Closing Reflection
+Overall, Milo stands as a well-structured media recommendation companion with a clear product identity and a convincing implementation story. It already delivers a strong balance of personalization, guidance, and practicality, and its future direction is equally clear: deepen resilience, refine the release experience, and make the intelligent surfaces even more helpful and expressive.
+
+That combination gives the project a strong ending and an ambitious next chapter. Milo is not just an app that works; it is a platform with a clear trajectory toward becoming a more polished, durable, and personalized recommendation companion.
+
+<!-- IMAGE PROMPT TODO: White background, professional 2D vector thesis closure visual of Milo with a completed shield/checkmark, upward arrow, and linked app modules forming a polished circle; colorful meaningful logos/icons, clear labels, and a refined academic presentation. -->
+_This figure should communicate closure, confidence, and a forward-looking trajectory for the project._
