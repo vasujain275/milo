@@ -1,8 +1,10 @@
 import 'dart:async';
 
+import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/providers.dart';
+import '../../../core/api/api_client.dart';
 import '../../discover/data/discover_models.dart';
 import '../data/chat_api_repository.dart';
 import '../models/chat_models.dart';
@@ -84,7 +86,7 @@ class ChatController extends StateNotifier<ChatState> {
       _conversationId = conversation.conversationId ?? _conversationId;
       state = state.copyWith(messages: conversation.messages, isLoading: false);
     } catch (e) {
-      state = state.copyWith(isLoading: false, error: e.toString());
+      state = state.copyWith(isLoading: false, error: _friendlyError(e));
     }
   }
 
@@ -192,7 +194,7 @@ class ChatController extends StateNotifier<ChatState> {
         _pendingHandoff = handoffToSend;
       }
       if (mounted) {
-        state = state.copyWith(error: e.toString());
+        state = state.copyWith(error: _friendlyError(e));
       }
     } finally {
       _flushTimer?.cancel();
@@ -384,7 +386,7 @@ class ChatController extends StateNotifier<ChatState> {
         ],
       );
     } catch (e) {
-      state = state.copyWith(error: e.toString());
+      state = state.copyWith(error: _friendlyError(e));
     }
   }
 
@@ -451,7 +453,7 @@ class ChatController extends StateNotifier<ChatState> {
       _replaceConfirmActionContentInStreamingBuffer(target, updatedTarget);
       _replaceConfirmActionInMessages(target, updatedTarget);
     } catch (e) {
-      state = state.copyWith(error: e.toString());
+      state = state.copyWith(error: _friendlyError(e));
       final failedTarget = target.copyWith(status: 'failed');
       _replaceConfirmActionContentInStreamingBuffer(target, failedTarget);
       _replaceConfirmActionInMessages(target, failedTarget);
@@ -520,6 +522,11 @@ class ChatController extends StateNotifier<ChatState> {
     }
   }
 
+  String _friendlyError(Object error) {
+    if (error is DioException) return error.userMessage;
+    return 'Something went wrong. Please try again.';
+  }
+
   @override
   void dispose() {
     _flushTimer?.cancel();
@@ -542,7 +549,7 @@ class ChatController extends StateNotifier<ChatState> {
     unawaited(
       _repository.stopRun(runId).catchError((Object error) {
         if (!mounted) return;
-        state = state.copyWith(error: error.toString());
+        state = state.copyWith(error: _friendlyError(error));
       }),
     );
   }
