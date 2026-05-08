@@ -237,8 +237,6 @@ class _StaticHeader extends StatelessWidget {
     return const Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _SearchStub(),
-        SizedBox(height: 16),
         Text(
           'For Tonight',
           style: TextStyle(
@@ -272,8 +270,6 @@ class _Header extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const _SearchStub(),
-        const SizedBox(height: 16),
         if (featuredCard != null) ...[
           _DiscoverHeroCard(
             card: featuredCard!,
@@ -315,61 +311,6 @@ String _formatLabel(String raw) {
       .where((part) => part.isNotEmpty)
       .map((part) => '${part[0].toUpperCase()}${part.substring(1)}')
       .join(' ');
-}
-
-class _SearchStub extends StatelessWidget {
-  const _SearchStub();
-
-  @override
-  Widget build(BuildContext context) {
-    return IgnorePointer(
-      child: Semantics(
-        readOnly: true,
-        label: 'Search titles, genres, moods, or directors',
-        child: Container(
-          height: 52,
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          decoration: BoxDecoration(
-            color: MiloColors.surfaceContainerLowest,
-            borderRadius: BorderRadius.circular(999),
-            border: Border.all(
-              color: MiloColors.outlineVariant.withValues(alpha: 0.15),
-            ),
-          ),
-          child: Row(
-            children: [
-              Icon(
-                Icons.search_rounded,
-                size: 20,
-                color: MiloColors.onSurfaceVariant.withValues(alpha: 0.5),
-              ),
-              const SizedBox(width: 12),
-              const Expanded(
-                child: Text(
-                  'Find a feeling...',
-                  style: TextStyle(
-                    fontFamily: 'Inter',
-                    fontSize: 14,
-                    color: MiloColors.onSurfaceVariant,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Text(
-                String.fromCharCode(Icons.auto_awesome.codePoint),
-                style: TextStyle(
-                  fontFamily: Icons.auto_awesome.fontFamily,
-                  package: Icons.auto_awesome.fontPackage,
-                  fontSize: 16,
-                  color: MiloColors.primary.withValues(alpha: 0.6),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
 }
 
 class _DiscoverHeroCard extends StatelessWidget {
