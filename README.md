@@ -97,17 +97,7 @@ Onboarding → Discover → Title detail / popup → Title action
 
 ## Architecture
 
-```text
-Flutter app (app/)
-  └── Go API (api/)
-        ├── PostgreSQL
-        ├── Redis
-        ├── Google OAuth
-        ├── AniList / Trakt
-        └── TMDb
-```
-
-The app owns the visible mobile experience. The API owns auth, sessions, provider integration, persistence, and product-state reads.
+<img width="1460" height="922" alt="image_2026-05-08_11-19-18" src="https://github.com/user-attachments/assets/7da946e7-4cc2-4840-997e-496af268fe98" />
 
 ---
 
