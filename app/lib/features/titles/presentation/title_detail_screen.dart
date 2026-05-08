@@ -654,7 +654,7 @@ class _RelatedTitlesRail extends ConsumerWidget {
                           prompt: prompt,
                         ),
                       );
-                      Navigator.of(context).pop();
+                      Navigator.of(context, rootNavigator: true).pop();
                       context.go('/home/chat');
                     },
                   );

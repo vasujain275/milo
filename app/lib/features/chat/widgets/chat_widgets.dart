@@ -522,7 +522,7 @@ class RecommendationCard extends ConsumerWidget {
         sectionNarration: content.sectionNarration ?? '',
       ),
       onAskMilo: () {
-        Navigator.of(context).pop();
+        Navigator.of(context, rootNavigator: true).pop();
         ref.read(chatComposerDraftProvider.notifier).state = AskMiloDraft(
           text: 'Tell me more about ${content.card.canonicalName}',
           nonce: DateTime.now().millisecondsSinceEpoch,

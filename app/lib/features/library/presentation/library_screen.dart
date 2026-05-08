@@ -163,7 +163,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
             prompt: prompt,
           ),
         );
-        Navigator.of(context).pop();
+        Navigator.of(context, rootNavigator: true).pop();
         context.go('/home/chat');
       },
     );
@@ -197,7 +197,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
             prompt: prompt,
           ),
         );
-        Navigator.of(context).pop();
+        Navigator.of(context, rootNavigator: true).pop();
         context.go('/home/chat');
       },
     );
