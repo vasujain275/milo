@@ -250,13 +250,19 @@ class _FakeDiscoverApi extends DiscoverApi {
 class _FakeWatchHistoryApi extends WatchHistoryApi {
   _FakeWatchHistoryApi({
     required Future<List<WatchHistoryItemDto>> Function() fetchHistory,
+    Future<List<WatchlistItemDto>> Function()? fetchWatchlist,
   }) : _fetchHistory = fetchHistory,
+       _fetchWatchlist = fetchWatchlist ?? (() async => const []),
        super(ApiClient(tokenStorage: TokenStorage()));
 
   final Future<List<WatchHistoryItemDto>> Function() _fetchHistory;
+  final Future<List<WatchlistItemDto>> Function() _fetchWatchlist;
 
   @override
   Future<List<WatchHistoryItemDto>> fetchHistory() => _fetchHistory();
+
+  @override
+  Future<List<WatchlistItemDto>> fetchWatchlist() => _fetchWatchlist();
 }
 
 class _FakeProfileApi extends ProfileApi {
