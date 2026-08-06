@@ -154,6 +154,7 @@ Provider connection routes:
 - `GET /api/v1/providers/{provider}/auth`
 - `POST /api/v1/providers/{provider}/callback`
 - `DELETE /api/v1/providers/{provider}`
+- `GET /api/v1/providers/{provider}/token`
 - `POST /api/v1/providers/{provider}/refresh`
 
 ---

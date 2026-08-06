@@ -13,10 +13,10 @@ This document describes the schema that is actually implemented today.
 Authoritative sources:
 
 - Migration baseline: `api/internal/adapters/postgres/migrations/00001_initial_schema.sql`
-- Follow-on migration: `api/internal/adapters/postgres/migrations/00002_discover_actions.sql`
+- Follow-on migrations: `00002_discover_actions.sql`, `00003_provider_api_cache.sql`, `00004_memory_foundation.sql`, `00005_drop_user_preferences.sql`, `00006_chat_pending_actions.sql`
 - SQLC queries: `api/internal/adapters/postgres/queries/*.sql`
 
-Milo started from a fresh-install baseline migration and now includes a follow-on migration for Discover actions. This document should stay aligned with the migrations that actually exist in repo, not older design-only variants.
+Milo started from a fresh-install baseline migration and now includes follow-on migrations for Discover actions, provider API caching, the memory foundation, the `user_preferences` drop, and the chat pending-actions queue. This document should stay aligned with the migrations that actually exist in repo, not older design-only variants.
 
 Target runtime docs that may outpace the current schema:
 
@@ -42,7 +42,7 @@ Design choices that matter in code:
 
 - UUID primary keys everywhere
 - `TIMESTAMPTZ` for all persisted timestamps
-- `TEXT` + `CHECK` constraints instead of PostgreSQL enums
+- `TEXT` + `CHECK` constraints for most type vocabularies; the memory foundation migration (`00004_memory_foundation.sql`) defines five PostgreSQL ENUM types (`memory_sensitivity`, `memory_source_type`, `memory_summary_type`, `memory_event_type`, `memory_proposal_status`)
 - JSONB only where flexibility is actually needed (`messages.cards`, metadata cache payloads)
 - soft delete only where it is meaningful (`users`, `conversations`, `messages`)
 
@@ -56,7 +56,7 @@ Design choices that matter in code:
 | Core | `conversations`, `messages`, `unified_titles`, `title_provider_ids`, `watch_history`, `memory_facts`, `memory_summaries`, `memory_embeddings`, `memory_events`, `chat_session_states`, `memory_proposals`, `taste_quiz_responses`, `provider_api_cache`, `title_metadata_cache` |
 | User Features | `feedback`, `discover_actions`, `blocked_titles`, `watchlist`, `notification_preferences` |
 
-Total tables: `26` (including the memory foundation tables added in `00004_memory_foundation.sql`)
+Total tables: `25` (including the memory foundation tables added in `00004_memory_foundation.sql`; `user_preferences` was dropped by `00005_drop_user_preferences.sql` and `chat_pending_actions` was added by `00006_chat_pending_actions.sql`)
 
 Target memory tables centered on `memory_facts` are now implemented via `api/internal/adapters/postgres/migrations/00004_memory_foundation.sql` and the matching `api/internal/adapters/postgres/queries/memory.sql` set.
 
@@ -180,9 +180,8 @@ User-owned chat threads.
 
 Important reality note:
 
-- this table is schema groundwork today, not evidence of a live chat runtime
-- there are no implemented `chat_runs`, `chat_turns`, or event/replay tables yet
-- the target runtime shape is documented in `CHAT_EXPERIENCE.md` and `GO_AI_RUNTIME.md`
+- this table backs the live chat runtime's conversation persistence
+- durable run/action state lives in `chat_pending_actions` (`00006_chat_pending_actions.sql`); there are no separate `chat_runs` or `chat_turns` tables
 
 Important fields:
 
@@ -209,8 +208,7 @@ Important constraints:
 
 Important reality note:
 
-- this table supports basic conversation/message persistence shape only
-- the phase-1 run/event model described in `CHAT_EXPERIENCE.md` is not yet implemented in schema
+- this table stores the live conversation/message persistence served by `GET/POST /api/v1/chat/messages`
 
 ### `unified_titles`
 
@@ -494,7 +492,7 @@ anime | movie | tv
 The current schema is honest about current reality:
 
 - canonical product truth lives in Postgres
-- the chat runtime is not fully wired yet
+- the chat runtime is live and backed by `conversations`, `messages`, and the `chat_pending_actions` queue
 - target AI runtime tables and concerns are described here, but not all implemented yet
 - Phase 1 memory and retrieval should stay scoped to explicit prefs, direct corrections, title facts, and memory summaries
 

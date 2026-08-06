@@ -80,6 +80,7 @@ Currently focused on AniList and Trakt.
 
 - protected `GET /api/v1/titles/search`
 - `GET /{id}`
+- `GET /{id}/detail`
 - `POST /`
 - `GET /provider/{provider}/{provider_id}`
 
@@ -96,14 +97,23 @@ This module owns canonical Milo title identity and provider-ID resolution.
 
 This is the local-first watch tracking API used by the library flow.
 
+### Watchlist
+
+- protected `GET /api/v1/watchlist`
+- `DELETE /api/v1/watchlist/{titleId}`
+
+Per-user planned/future watch queue managed from the app.
+
 ### Onboarding
 
-- protected `GET /api/v1/onboarding/status`
-- `PUT /nickname`
-- `PUT /intent`
-- `GET /quiz/questions`
-- `GET /quiz/content/{genre}`
-- `POST /quiz/submit`
+- `GET /api/v1/onboarding/posters` (public — the only onboarding route without auth)
+- protected:
+  - `GET /status`
+  - `PUT /nickname`
+  - `PUT /intent`
+  - `GET /quiz/questions`
+  - `GET /quiz/content/{genre}`
+  - `POST /quiz/submit`
 
 This module persists onboarding state and converts quiz answers into stored preference signals.
 
@@ -124,8 +134,21 @@ Important note:
 ### Profile
 
 - protected `GET /api/v1/profile`
+- `GET /profile/memory`
+- `PATCH /profile/memory/facts/{id}`
+- `DELETE /profile/memory/facts/{id}`
+- `POST /profile/memory/proposals/{id}/confirm`
+- `POST /profile/memory/proposals/{id}/dismiss`
 
-Aggregates account, provider, onboarding, and taste data for the profile screen.
+`GET /profile` aggregates account, provider, onboarding, and taste data for the profile screen. The memory routes expose taste-memory read, edit, delete, and proposal confirm/dismiss.
+
+### Discover
+
+- protected `GET /api/v1/discover`
+- `POST /api/v1/discover/actions`
+- `POST /api/v1/discover/refresh`
+
+Serves the Discover feed and records per-user card interactions (watchlist, watched, hide, block, more/less like this).
 
 ---
 
@@ -177,6 +200,8 @@ At startup, `api/cmd/main.go` wires together:
 - onboarding service
 - metadata service
 - profile service
+- discover service (with the shared recommendation facade)
+- chat service and agent runtime
 
 The API is manually wired with explicit dependency injection.
 
@@ -188,17 +213,14 @@ Older design docs described more than the current API implements.
 
 Not live yet in this repo:
 
-- typed MVP chat contract
-- chat persistence / replay
-- confirm-action endpoints
-- AI-service-backed recommendation endpoints
 - real Redis Streams workers
 
 Current reality:
 
-- `POST /api/v1/chat/stream` exists already
-- it emits legacy SSE events today
-- `ChatApiRepository` consumes that route on the app side
+- chat endpoints are live: `GET/POST /api/v1/chat/messages`, `GET /chat/runs/{runId}/events` (run-aware SSE), `POST /chat/runs/{runId}/stop`, `POST /chat/actions/{actionId}/confirm` and `/cancel`
+- conversations and messages persist to Postgres via the chat service; durable pending actions are confirmed/cancelled through the API
+
+Note: `POST /api/v1/chat/stream` is not a real route — legacy design docs referenced it, but the live surface is the run/event routes above.
 
 The API today is strongest in:
 

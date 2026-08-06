@@ -1,16 +1,16 @@
 # Milo — Go AI Runtime
 
 **Version:** 1.0  
-**Status:** Target state, aligned to final AI plan  
+**Status:** Live runtime baseline; later-phase items remain target state  
 **Last Updated:** April 2026
 
 ---
 
 ## 1. Purpose
 
-This document defines the target Go AI runtime for Milo.
+This document defines the Go AI runtime for Milo.
 
-It is the runtime plan for Phase 1 and beyond, but it is not a claim that the code already exists.
+It is the runtime plan for Phase 1 and beyond, and the core runtime is live code today in `api/internal/agent/` (see `ARCHITECTURE.md` for current reality). Later-phase refinements in this doc remain target state.
 
 Related docs:
 
@@ -51,8 +51,7 @@ It should:
 - call `goai` for model/provider access
 - use PocketFlow-Go for bounded tool flow execution
 - read canonical product state from Postgres
-- write back only through explicit product rules
-- prepare inferred memory proposals, but not own persistence
+- write back only through explicit product rules; memory tools persist explicit facts directly through the memory service with no separate confirm step (`record_explicit_memory`, `update_memory_fact`, `delete_memory_fact`, `refresh_memory_summaries`, `reindex_memory`)
 - emit structured outputs for Chat and Discover
 
 It should not become product truth.

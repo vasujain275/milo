@@ -41,7 +41,8 @@ Current reality:
 - chat backend routes are live with run-aware SSE and durable action handling
 - PostgreSQL is the canonical durable store
 - Redis exists for readiness/cache/supporting infra
-- pure-Go AI runtime, PocketFlow-Go orchestration, pgvector retrieval, typed-graph-in-Postgres logic, and app-side Drift persistence are target-state, not live repo code today
+- pure-Go AI runtime with PocketFlow-Go orchestration and a bounded read-only tool registry is live behind the chat endpoints
+- production semantic retrieval (pgvector embeddings), typed-graph-in-Postgres logic, and app-side Drift persistence are target-state, not live repo code today
 
 ---
 
@@ -140,9 +141,6 @@ The shell preserves tab state and is the real baseline for docs and implementati
 
 #### Not yet implemented end-to-end
 
-- real chat backend integration
-- SSE client/runtime
-- durable chat run/event model in app state
 - Drift-backed local persistence
 
 ### Chat reality
@@ -253,7 +251,7 @@ Canonical durable truth for:
 - watch history and related product state
 - `provider_api_cache` raw TMDb/AniList request/response snapshots
 - `title_metadata_cache` normalized provider-native title projections
-- conversation/message schema groundwork, but no live chat run/event runtime yet
+- conversation/message schema and a durable chat pending-actions queue (`chat_pending_actions`, `00006_chat_pending_actions.sql`) backing the live chat runtime
 
 ### App-local offline cache
 
@@ -271,6 +269,9 @@ Schema source of truth:
 - `api/internal/adapters/postgres/migrations/00001_initial_schema.sql`
 - `api/internal/adapters/postgres/migrations/00002_discover_actions.sql`
 - `api/internal/adapters/postgres/migrations/00003_provider_api_cache.sql`
+- `api/internal/adapters/postgres/migrations/00004_memory_foundation.sql`
+- `api/internal/adapters/postgres/migrations/00005_drop_user_preferences.sql`
+- `api/internal/adapters/postgres/migrations/00006_chat_pending_actions.sql`
 
 ### Redis
 
@@ -317,17 +318,17 @@ Current reality:
 - backend Discover routes exist
 - current feed behavior is deterministic baseline behavior
 - AI rerank/narration is not live yet
-- Chat and Discover are intended to share the same recommendation brain in target state
+- Chat and Discover already share the same live recommendation brain: both are wired to the same `recommendation.NewFacade` over the same discover service — `cmd/main.go` for the chat agent tools, and an instance built inside discover's own feed path (`internal/discover/service.go:230`) — and the chat agent's read-only tools (`get_recommendation_feed`, `explain_recommendation`) call it
 
 ### Chat
 
-Chat is the opposite situation:
+Chat is live end-to-end:
 
 - UI exists
 - product importance is high
-- real backend runtime is still missing
+- backend runtime is live with run-aware SSE and durable pending actions
 
-This asymmetry matters: product priority is chat-first, but implementation maturity is currently stronger in non-chat surfaces.
+Both surfaces now sit on the same live recommendation brain; the maturity asymmetry has narrowed.
 
 ---
 
@@ -375,11 +376,7 @@ These are target decisions, not code-complete implementation claims.
 
 Not yet present as working end-to-end repo behavior:
 
-- Go AI runtime
-- PocketFlow-Go chat orchestration
-- Go-owned chat run/event APIs
-- SSE client/server chat streaming
-- vector retrieval runtime beyond Postgres/pgvector planning
+- production semantic retrieval: embeddings are stored and a cosine-distance query exists, but no embedder is wired in production, so live retrieval ranks lexically
 - typed-graph-in-Postgres runtime as a separate service/database is not part of MVP
 - app-side Drift persistence and deep offline queueing
 

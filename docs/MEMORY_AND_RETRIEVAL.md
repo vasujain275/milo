@@ -75,7 +75,7 @@ Provider-backed lookups may refresh factual context, but they are not the primar
 ## 5. Storage And Retrieval Layer
 
 - Postgres stores the canonical data
-- pgvector in Postgres handles Phase 1 semantic retrieval
+- pgvector in Postgres is the planned Phase 1 semantic retrieval layer; a cosine-distance search query exists (`queries/memory.sql`), but no embedder is wired in production (`memory.NewService(queries, dbPool, nil)`), so no embeddings are written and live retrieval ranks lexically only
 - typed-graph-in-Postgres layers should stay in Postgres, not a separate graph DB for now
 - `provider_api_cache` stores raw TMDb/AniList request/response snapshots for bounded, read-only provider knowledge tools
 - `title_metadata_cache` stores normalized provider-native title projections cached from provider responses
