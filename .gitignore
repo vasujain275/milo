@@ -5,3 +5,5 @@ infra/.env
 
 # Local release/signing secrets
 .secrets/
+
+.pi/
