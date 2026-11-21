@@ -3,236 +3,58 @@
 
   # Milo
 
-  **Cinematic watch companion for movies, shows, and anime.**
+  **A voice-first, self-hostable, open-source companion for SIMKL.**
 
-  <p>
-    <a href="https://github.com/vasujain275/milo/releases/latest">
-      <img alt="Download latest Android APK" src="https://img.shields.io/badge/Download-Android%20APK-00C853?style=for-the-badge&logo=android&logoColor=white" />
-    </a>
-    <a href="https://github.com/vasujain275/milo/releases/latest">
-      <img alt="GitHub release" src="https://img.shields.io/github/v/release/vasujain275/milo?style=for-the-badge&logo=github&label=Latest%20Release" />
-    </a>
-  </p>
-
-  <p>
-    <img alt="Tech stack" src="https://skillicons.dev/icons?i=flutter,dart,go,postgres,redis,docker,githubactions" />
-  </p>
+  Discover what to watch, manage your library naturally, track your progress, and get recommendations shaped by your taste.
 </div>
 
 ---
 
-## Download
+## Project status
 
-Get the signed Android APK from the latest GitHub Release:
+Milo is pivoting to a SIMKL-focused product. The implementation on `main` is still the pre-pivot application; the product described here is a direction, not a list of features that are ready to use. No SIMKL companion release is available yet.
 
-<div align="center">
-  <a href="https://github.com/vasujain275/milo/releases/latest">
-    <img alt="Download Milo Android APK" src="https://img.shields.io/badge/Download%20Milo-Latest%20APK-111827?style=for-the-badge&logo=android&logoColor=3DDC84" />
-  </a>
-</div>
+The first release is planned to use **SIMKL-only sign-in**. It will start with a fresh Milo database: legacy Milo accounts and data will not be migrated, and the new product will not provide compatibility with the old database.
 
-Release automation attaches the APK as:
+The planned deployment model is **invite-only and multi-account**. One **Instance Admin** completes onboarding during deployment and can generate invite codes from the app. A standalone web admin console is deferred.
 
-```text
-milo-android-<VERSION>.apk
-```
+The pre-pivot source and its documentation are archived at [commit `a89d34b6dddeff5f11d468e054730e6ac9ecc113`](https://github.com/vasujain275/milo/tree/a89d34b6dddeff5f11d468e054730e6ac9ecc113) and preserved in the local `main-old` branch. This archive preserves the code and repository history; it does not mean the old database has been backed up.
 
-Current version source: [`VERSION`](VERSION). Example for this tree: `milo-android-v0.2.1.apk`.
+The detailed implementation roadmap is in [`PIVOT_PLAN.md`](PIVOT_PLAN.md).
 
----
+## Product direction
 
-## What Milo does
+Milo is intended to be an independent client for a person's SIMKL account, with voice and touch as ways to explore and manage their library.
 
-**Milo** is an Android-first, cross-media watch companion. It helps people move from onboarding into curated discovery, title context, provider linking, and watch actions without losing taste context.
+### First release
 
-It is built to feel cinematic and personal, not like a generic tracker with chat bolted on.
+The first release is planned to focus on two episode-tracking tasks:
 
-### Main demo flow
+- Review **Next Up** and choose an episode with voice or touch.
+- Mark an episode watched with voice or touch.
+- Use typed input as a fallback to voice.
 
-```text
-Onboarding → Discover → Title detail / popup → Title action
-```
+Speech recognition is planned to support these configurable backends:
 
-- **Onboarding** — Google Sign-In, intent selection, provider-aware route gating
-- **Discover** — live API-backed feed and title cards
-- **Title actions** — open title detail, inspect context, continue into supported action
-- **Library/Profile** — synced history, linked providers, taste summary
-- **Chat shell** — custom Milo chat UI with typed run events, title cards, and confirm cards
+- OpenAI `gpt-transcribe`.
+- Groq Whisper Large v3 Turbo.
+- An operator-configured OpenAI-compatible endpoint hosting Whisper Large v3 Turbo.
 
-> Reality check: this README describes the current repo, not every future AI-product target.
+### Longer-term direction
 
----
+Beyond the first release, Milo's product direction includes:
 
-## Tech stack
+- Discover movies, shows, and anime through SIMKL-backed catalog and library context.
+- Add and organize titles in SIMKL using natural language and direct controls.
+- Review and update watched progress.
+- Get recommendations informed by the user's taste and SIMKL activity.
+- Run a self-hosted Milo instance as open-source software.
 
-| Layer | Tools |
-|---|---|
-| **Mobile app** | Flutter, Dart, Riverpod, `go_router`, Dio |
-| **Backend** | Go API |
-| **Data** | PostgreSQL, Redis |
-| **Auth / providers** | Google Sign-In, AniList, Trakt |
-| **Media data** | TMDb |
-| **Infra** | Docker Compose, GHCR images |
-| **Release** | GitHub Actions, signed Android APK on GitHub Releases |
-| **Tests** | Flutter unit + widget tests |
+These are product goals, not claims about the current code. The pivot plan will define the implementation slices and acceptance criteria.
 
----
+## Repository
 
-## Current product surface
+- [Source code](https://github.com/vasujain275/milo)
+- [Pre-pivot source and docs (archived commit)](https://github.com/vasujain275/milo/tree/a89d34b6dddeff5f11d468e054730e6ac9ecc113)
 
-| Surface / capability | Current state |
-|---|---|
-| **Onboarding** | Real flow with auth gating and intent-based branching |
-| **Discover** | Live feed surface backed by the API |
-| **Title detail / popup** | Real app surface used from Discover and Library |
-| **Title actions** | Submission-ready journey from Discover into title context |
-| **Library** | Live synced history surface |
-| **Profile** | Backend-backed slice via `GET /api/v1/profile` |
-| **Provider linking** | AniList / Trakt flows wired into app experience |
-| **Auth plumbing** | Session / token plumbing and route gating are in place |
-| **Chat** | Custom shell with typed events, inline title cards, and durable confirm actions |
-| **Offline fallback** | Limited snapshot fallback in Discover/Profile/Library |
-
----
-
-## Architecture
-
-<img width="1460" height="922" alt="image_2026-05-08_11-19-18" src="https://github.com/user-attachments/assets/7da946e7-4cc2-4840-997e-496af268fe98" />
-
----
-
-## Setup
-
-### Prerequisites
-
-| Tool | Notes |
-|---|---|
-| **Flutter SDK** | 3.11+ |
-| **Go** | 1.22+ |
-| **Docker + Docker Compose** | PostgreSQL and Redis |
-| **Task** | Recommended for API commands |
-| **Android Studio / Android SDK** | Emulator or device runs |
-| **Google Cloud OAuth credentials** | Required for Google Sign-In |
-
-### Start backend / infra
-
-```bash
-cp infra/.env.example infra/.env
-```
-
-Fill required values in `infra/.env`:
-
-- `POSTGRES_PASSWORD`
-- `GOOGLE_CLIENT_ID` — use the **Web Application** client ID
-- `JWT_SECRET`
-- `TOKEN_ENCRYPT_KEY`
-- `TMDB_API_KEY`
-
-Optional provider/tool values:
-
-- `ANILIST_CLIENT_ID`, `ANILIST_CLIENT_SECRET`
-- `TRAKT_CLIENT_ID`, `TRAKT_CLIENT_SECRET`
-- `TAVILY_API_KEY`
-
-Run services:
-
-```bash
-cd infra
-docker compose pull api
-docker compose up -d
-docker compose run --rm api migrate up
-```
-
-Check health:
-
-```bash
-curl http://localhost:7007/health
-curl http://localhost:7007/ready
-```
-
-### Run app
-
-```bash
-cd app
-flutter pub get
-flutter run --dart-define=GOOGLE_WEB_CLIENT_ID=your-web-client-id.apps.googleusercontent.com
-```
-
-Useful build-time defines:
-
-| Define | Purpose |
-|---|---|
-| `GOOGLE_WEB_CLIENT_ID` | Required for Google Sign-In |
-| `API_BASE_URL` | Full backend URL override |
-| `API_PORT` | Defaults to `8080` |
-| `ANDROID_DEVICE_HOST` | Laptop LAN IP for physical Android devices |
-
-Examples:
-
-```bash
-# Android emulator
-flutter run --dart-define=GOOGLE_WEB_CLIENT_ID=your-web-client-id.apps.googleusercontent.com
-
-# Physical Android device
-flutter run \
-  --dart-define=GOOGLE_WEB_CLIENT_ID=your-web-client-id.apps.googleusercontent.com \
-  --dart-define=ANDROID_DEVICE_HOST=192.168.1.42
-
-# Full backend override
-flutter run \
-  --dart-define=GOOGLE_WEB_CLIENT_ID=your-web-client-id.apps.googleusercontent.com \
-  --dart-define=API_BASE_URL=http://192.168.1.42:7007
-```
-
----
-
-## Release automation
-
-- `VERSION` is the release source of truth.
-- Push a `VERSION` change on `main`.
-- GitHub Actions builds and publishes API images to `ghcr.io/vasujain275/milo`.
-- GitHub Actions builds a signed Android release APK.
-- Workflow creates/updates the matching git tag and GitHub Release.
-- Release asset name is `milo-android-<VERSION>.apk`.
-
-Required repo secrets:
-
-- `GOOGLE_WEB_CLIENT_ID`
-- `API_BASE_URL`
-- `ANDROID_KEYSTORE_BASE64`
-- `ANDROID_KEYSTORE_PASSWORD`
-- `ANDROID_KEY_ALIAS`
-- `ANDROID_KEY_PASSWORD`
-
-See [`docs/ANDROID_RELEASE.md`](docs/ANDROID_RELEASE.md) for keystore and Google Cloud setup.
-
----
-
-## Testing
-
-```bash
-cd app
-flutter test
-```
-
-Current test coverage includes core parsing, Discover models, Library models, Google sign-in button states, Discover screen states, and Profile screen states.
-
----
-
-## Known limitations
-
-- Chat runtime exists, but quality guardrails still need more hardening.
-- Offline behavior is snapshot-based, not full local-first persistence.
-- Screenshots and final architecture diagram are not embedded yet.
-
----
-
-## Deeper docs
-
-- [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — system boundaries
-- [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md) — local setup
-- [`docs/CHAT_EXPERIENCE.md`](docs/CHAT_EXPERIENCE.md) — chat UX/run model
-- [`docs/DISCOVER_SURFACE.md`](docs/DISCOVER_SURFACE.md) — Discover behavior
-- [`docs/MOBILE.md`](docs/MOBILE.md) — mobile architecture
-- [`docs/screens/SCREENS.md`](docs/screens/SCREENS.md) — screen inventory
-- [`docs/ai-usage-disclosure.md`](docs/ai-usage-disclosure.md) — AI usage disclosure
+The app icon above is retained from the existing project. Setup instructions and architecture documentation on `main` still describe the pre-pivot implementation and should not be used as instructions for a SIMKL-based Milo deployment.
