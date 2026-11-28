@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
@@ -470,7 +471,234 @@ void main() {
       token: null,
     ));
   });
+
+  testWidgets(
+    'library loads the cache, refreshes explicitly and shows stale data',
+    (tester) async {
+      await TokenStorage().save((
+        instance: Uri.parse('https://milo.example'),
+        token: 'library-session',
+      ));
+      final requests = <RequestOptions>[];
+      final initial = Completer<(int, Object?)>();
+      var reads = 0;
+      var refreshes = 0;
+      final items = [
+        ('1', 'movie', 'Library movie', 'completed'),
+        ('1', 'show', 'Library show', 'plantowatch'),
+        ('1', 'anime', 'Library anime', 'future_status'),
+      ];
+      const synced = '2026-11-01T10:00:00Z';
+      await _open(tester, requests, [], (request) {
+        expect(request.headers['Authorization'], 'Bearer library-session');
+        switch ((request.method, request.path)) {
+          case ('GET', '/api/v1/session'):
+            return (200, {'role': 'member'});
+          case ('GET', '/api/v1/library'):
+            return reads++ == 0 ? initial.future : (200, _libraryData());
+          case ('POST', '/api/v1/library/refresh'):
+            return switch (refreshes++) {
+              0 => (
+                200,
+                _libraryData(items: items, synced: synced, tried: synced),
+              ),
+              1 => (
+                429,
+                _libraryData(
+                  items: items,
+                  synced: synced,
+                  tried: '2026-11-01T10:01:00Z',
+                  retry: DateTime.now()
+                      .add(const Duration(seconds: 2))
+                      .toUtc()
+                      .toIso8601String(),
+                ),
+              ),
+              2 => (
+                503,
+                {
+                  'error': 'library_unavailable',
+                  'snapshot': _libraryData(
+                    items: items,
+                    synced: synced,
+                    tried: '2026-11-02T10:01:00Z',
+                  ),
+                },
+              ),
+              _ => (503, {'error': 'library_unavailable'}),
+            };
+          default:
+            throw StateError('Unexpected request');
+        }
+      });
+
+      await tester.tap(find.text('Library'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.byType(LinearProgressIndicator), findsOneWidget);
+      expect(refreshes, 0);
+      initial.complete((503, null));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Could not load the library. Try again.'),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Try again'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Refresh to import your SIMKL library.'),
+        findsOneWidget,
+      );
+      expect(refreshes, 0);
+
+      final refresh = find.widgetWithText(FilledButton, 'Refresh library');
+      await tester.tap(refresh);
+      await tester.pumpAndSettle();
+      expect(find.text('Movie · Completed'), findsOneWidget);
+      expect(find.text('TV show · Plan to watch'), findsOneWidget);
+      expect(find.text('Anime · future_status'), findsOneWidget);
+      expect(find.textContaining('Last synced '), findsOneWidget);
+      expect(find.textContaining('Last attempted '), findsOneWidget);
+
+      await tester.tap(refresh);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('SIMKL limited refreshes.'), findsOneWidget);
+      expect(find.text('Showing the last synced library.'), findsOneWidget);
+      expect(find.text('Library movie'), findsOneWidget);
+      expect(tester.widget<FilledButton>(refresh).onPressed, isNull);
+      await tester.pump(const Duration(seconds: 3));
+      expect(tester.widget<FilledButton>(refresh).onPressed, isNotNull);
+      expect(refreshes, 2);
+
+      final attempt = find.textContaining('Last attempted ');
+      final rateLimitedAttempt = tester.widget<Text>(attempt).data;
+      await tester.tap(refresh);
+      await tester.pumpAndSettle();
+      final failedAttempt = tester.widget<Text>(attempt).data;
+      expect(failedAttempt, isNot(rateLimitedAttempt));
+      expect(find.text('Library movie'), findsOneWidget);
+
+      await tester.tap(refresh);
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Could not refresh the library. Try again.'),
+        findsOneWidget,
+      );
+      expect(find.text('Library movie'), findsOneWidget);
+      expect(find.text('Showing the last synced library.'), findsOneWidget);
+      expect(tester.widget<Text>(attempt).data, failedAttempt);
+    },
+  );
+
+  testWidgets(
+    'library ignores a prior session response and reloads on instance change',
+    (tester) async {
+      const origin = 'https://milo.example';
+      const other = 'https://second.example';
+      await TokenStorage().save((instance: Uri.parse(origin), token: 'first'));
+      final delayed = Completer<(int, Object?)>();
+      var activeToken = 'first';
+      final requests = <RequestOptions>[];
+      await _open(tester, requests, [], (request) {
+        final token = request.headers['Authorization'];
+        switch ((request.method, request.path)) {
+          case ('GET', '/api/v1/instance'):
+            return (200, {'setup_required': false});
+          case ('GET', '/api/v1/session'):
+            return (200, {'role': 'member'});
+          case ('POST', '/api/v1/session/logout'):
+            return (204, null);
+          case ('POST', '/api/v1/auth/attempts'):
+            return (201, _attempt);
+          case ('POST', '/api/v1/auth/attempts/attempt-one/complete'):
+            return (200, {'session_token': activeToken});
+          case ('GET', '/api/v1/library'):
+            return (
+              200,
+              _libraryData(
+                items: [
+                  ('1', 'show', '${request.uri.host} $token', 'watching'),
+                ],
+                synced: '2026-11-01T10:00:00Z',
+              ),
+            );
+          case ('POST', '/api/v1/library/refresh'):
+            return token == 'Bearer first' ? delayed.future : (401, null);
+          default:
+            throw StateError('Unexpected request');
+        }
+      });
+
+      Future<void> openLibrary() async {
+        await tester.tap(find.text('Library'));
+        await tester.pumpAndSettle();
+      }
+
+      await openLibrary();
+      expect(find.text('milo.example Bearer first'), findsOneWidget);
+      await tester.tap(find.text('Refresh library'));
+      await tester.pump();
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Sign out'));
+      await tester.pumpAndSettle();
+      activeToken = 'second';
+      await tester.tap(find.text('Continue with SIMKL'));
+      await tester.pumpAndSettle();
+      await openLibrary();
+      expect(find.text('milo.example Bearer second'), findsOneWidget);
+      delayed.complete((
+        200,
+        _libraryData(
+          items: [('2', 'show', 'First account late result', 'hold')],
+        ),
+      ));
+      await tester.pumpAndSettle();
+      expect(find.text('milo.example Bearer first'), findsNothing);
+      expect(find.text('First account late result'), findsNothing);
+
+      await tester.tap(find.text('Refresh library'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Your session ended. Sign in with SIMKL again.'),
+        findsOneWidget,
+      );
+      expect(find.text('milo.example Bearer second'), findsNothing);
+      expect((await TokenStorage().read())?.token, isNull);
+      final router = ProviderScope.containerOf(
+        tester.element(find.byType(MiloApp)),
+      ).read(routerProvider);
+      router.go('/library');
+      await tester.pumpAndSettle();
+      expect(find.text('Sign in to Milo'), findsOneWidget);
+
+      await tester.tap(find.text('Change instance'));
+      await tester.pumpAndSettle();
+      await _connect(tester, other);
+      activeToken = 'third';
+      await tester.tap(find.text('Continue with SIMKL'));
+      await tester.pumpAndSettle();
+      await openLibrary();
+      expect(find.text('second.example Bearer third'), findsOneWidget);
+      expect(find.text('milo.example Bearer second'), findsNothing);
+    },
+  );
 }
+
+Map<String, Object?> _libraryData({
+  List<(String, String, String, String)> items = const [],
+  String? synced,
+  String? tried,
+  String? retry,
+}) => {
+  'items': [
+    for (final (id, type, title, status) in items)
+      {'id': id, 'type': type, 'title': title, 'status': status},
+  ],
+  'last_success_at': synced,
+  'last_attempt_at': tried,
+  'retry_at': retry,
+};
 
 const _attempt = {
   'attempt_id': 'attempt-one',
@@ -487,7 +715,7 @@ Future<void> _open(
   WidgetTester tester,
   List<RequestOptions> requests,
   List<Uri> opened,
-  (int, Object?) Function(RequestOptions) response,
+  FutureOr<(int, Object?)> Function(RequestOptions) response,
 ) async {
   await tester.pumpWidget(
     ProviderScope(
@@ -496,9 +724,9 @@ Future<void> _open(
           final dio = Dio(BaseOptions(baseUrl: instance.origin));
           dio.interceptors.add(
             InterceptorsWrapper(
-              onRequest: (options, handler) {
+              onRequest: (options, handler) async {
                 requests.add(options);
-                final (status, data) = response(options);
+                final (status, data) = await response(options);
                 handler.resolve(
                   Response(
                     requestOptions: options,

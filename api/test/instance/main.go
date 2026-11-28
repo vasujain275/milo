@@ -70,6 +70,8 @@ func main() {
 			r.Get("/members", h.ListMembers)
 			r.Delete("/members/{id}", h.RevokeMember)
 		})
+		r.Get("/library", h.Library)
+		r.Post("/library/refresh", h.RefreshLibrary)
 	})
 	addr := os.Getenv("MILO_TEST_LISTEN")
 	if addr == "" {

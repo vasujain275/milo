@@ -1,0 +1,576 @@
+package auth
+
+import (
+	"context"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+)
+
+type libraryItem struct {
+	ID     string `json:"id"`
+	Type   string `json:"type"`
+	Title  string `json:"title"`
+	Status string `json:"status"`
+}
+
+type librarySnapshot struct {
+	Items         []libraryItem `json:"items"`
+	LastSuccessAt *time.Time    `json:"last_success_at"`
+	LastAttemptAt *time.Time    `json:"last_attempt_at"`
+	RetryAt       *time.Time    `json:"retry_at"`
+}
+
+type libraryActivities map[string]json.RawMessage
+
+const (
+	maxLibraryItemsPerRequest = 20000
+	maxLibraryIDsPerRequest   = 60000
+	maxLibraryItemsPerSync    = 100000
+	maxLibraryIDsPerSync      = 300000
+)
+
+func (h *Handler) Library(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	tx, userID, _, _, err := h.beginLibrarySession(r)
+	if err != nil {
+		h.writeLibraryAuthError(w, err)
+		return
+	}
+	defer func() { _ = tx.Rollback() }()
+	snapshot, err := readLibrarySnapshot(ctx, tx, userID)
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, "library_unavailable")
+		return
+	}
+	if err := tx.Commit(); err != nil {
+		writeError(w, http.StatusServiceUnavailable, "library_unavailable")
+		return
+	}
+	writeJSON(w, http.StatusOK, snapshot)
+}
+
+func (h *Handler) RefreshLibrary(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	tx, userID, _, accessToken, err := h.beginLibrarySession(r)
+	if err != nil {
+		h.writeLibraryAuthError(w, err)
+		return
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.ExecContext(ctx, `INSERT INTO public.simkl_library_sync(simkl_user_id) VALUES($1) ON CONFLICT DO NOTHING`, userID); err != nil {
+		writeError(w, http.StatusServiceUnavailable, "library_unavailable")
+		return
+	}
+	var cursor sql.NullTime
+	var retry sql.NullTime
+	err = tx.QueryRowContext(ctx, `SELECT activity_cursor,retry_at FROM public.simkl_library_sync WHERE simkl_user_id=$1 FOR UPDATE`, userID).Scan(&cursor, &retry)
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, "library_unavailable")
+		return
+	}
+	now := h.now().UTC()
+	if retry.Valid && retry.Time.After(now) {
+		if _, err := tx.ExecContext(ctx, `UPDATE public.simkl_library_sync SET last_attempt_at=$2,updated_at=$2 WHERE simkl_user_id=$1`, userID, now); err != nil {
+			writeError(w, http.StatusServiceUnavailable, "library_unavailable")
+			return
+		}
+		snapshot, readErr := readLibrarySnapshot(ctx, tx, userID)
+		if readErr != nil {
+			writeError(w, http.StatusServiceUnavailable, "library_unavailable")
+			return
+		}
+		if err := tx.Commit(); err != nil {
+			writeError(w, http.StatusServiceUnavailable, "library_unavailable")
+			return
+		}
+		w.Header().Set("Retry-After", strconv.Itoa(max(1, int(retry.Time.Sub(now).Seconds()))))
+		writeJSON(w, http.StatusTooManyRequests, snapshot)
+		return
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE public.simkl_library_sync SET last_attempt_at=$2,retry_at=NULL,updated_at=$2 WHERE simkl_user_id=$1`, userID, now); err != nil {
+		writeError(w, http.StatusServiceUnavailable, "library_unavailable")
+		return
+	}
+	activities, headers, fetchErr := h.provider.getActivities(ctx, accessToken)
+	if fetchErr == nil {
+		var newCursor time.Time
+		newCursor, fetchErr = activityCursor(activities)
+		if fetchErr == nil {
+			var updates []libraryItem
+			var removals map[string][]int64
+			if !cursor.Valid || newCursor.After(cursor.Time) {
+				updates, removals, headers, fetchErr = h.fetchLibraryDelta(ctx, accessToken, cursor, newCursor, activities)
+			}
+			if fetchErr == nil {
+				if _, fetchErr = tx.ExecContext(ctx, `SAVEPOINT library_projection`); fetchErr == nil {
+					fetchErr = applyLibraryDelta(ctx, tx, userID, updates, removals)
+					if fetchErr == nil {
+						_, fetchErr = tx.ExecContext(ctx, `UPDATE public.simkl_library_sync SET activity_cursor=$2,last_success_at=$3,last_attempt_at=$3,retry_at=NULL,updated_at=$3 WHERE simkl_user_id=$1`, userID, newCursor, now)
+					}
+					if fetchErr != nil {
+						_, _ = tx.ExecContext(ctx, `ROLLBACK TO SAVEPOINT library_projection`)
+					}
+					_, _ = tx.ExecContext(ctx, `RELEASE SAVEPOINT library_projection`)
+				}
+			}
+		}
+	}
+	if fetchErr != nil {
+		snapshot, readErr := readLibrarySnapshot(ctx, tx, userID)
+		if readErr != nil {
+			writeError(w, http.StatusServiceUnavailable, "library_unavailable")
+			return
+		}
+		status, retryAt := classifyLibraryError(fetchErr, headers, now)
+		if retryAt != nil {
+			if _, err := tx.ExecContext(ctx, `UPDATE public.simkl_library_sync SET retry_at=$2 WHERE simkl_user_id=$1`, userID, *retryAt); err != nil {
+				writeError(w, http.StatusServiceUnavailable, "library_unavailable")
+				return
+			}
+			snapshot.RetryAt = retryAt
+		}
+		if err := tx.Commit(); err != nil {
+			writeError(w, http.StatusServiceUnavailable, "library_unavailable")
+			return
+		}
+		if status == http.StatusTooManyRequests {
+			retryHeader := headers.Get("Retry-After")
+			if retryHeader == "" && retryAt != nil {
+				retryHeader = strconv.Itoa(max(1, int(retryAt.Sub(now).Seconds())))
+			}
+			w.Header().Set("Retry-After", retryHeader)
+			writeJSON(w, status, snapshot)
+		} else {
+			if retryAt != nil {
+				retryHeader := headers.Get("Retry-After")
+				if retryHeader == "" {
+					retryHeader = strconv.Itoa(max(1, int(retryAt.Sub(now).Seconds())))
+				}
+				w.Header().Set("Retry-After", retryHeader)
+			}
+			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "library_unavailable", "snapshot": snapshot})
+		}
+		return
+	}
+	snapshot, err := readLibrarySnapshot(ctx, tx, userID)
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, "library_unavailable")
+		return
+	}
+	if err := tx.Commit(); err != nil {
+		writeError(w, http.StatusServiceUnavailable, "library_unavailable")
+		return
+	}
+	writeJSON(w, http.StatusOK, snapshot)
+}
+
+// beginLibrarySession validates the provider grant, then locks the owning account
+// before its Milo session. Those locks remain held through the projection write,
+// so a member revoke cannot commit while an import is in flight.
+func (h *Handler) beginLibrarySession(r *http.Request) (*sql.Tx, int64, string, string, error) {
+	ctx := r.Context()
+	tokenHash, err := librarySessionHash(r)
+	if err != nil {
+		return nil, 0, "", "", err
+	}
+	var userID int64
+	var role string
+	err = h.db.QueryRowContext(ctx, `SELECT s.simkl_user_id,CASE WHEN EXISTS(SELECT 1 FROM public.simkl_admin a WHERE a.simkl_user_id=s.simkl_user_id) THEN 'admin' ELSE 'member' END FROM public.milo_sessions s WHERE s.token_hash=$1 AND s.revoked_at IS NULL AND s.expires_at>now() AND (EXISTS(SELECT 1 FROM public.simkl_admin a WHERE a.simkl_user_id=s.simkl_user_id) OR EXISTS(SELECT 1 FROM public.simkl_members m WHERE m.simkl_user_id=s.simkl_user_id AND m.status='active'))`, tokenHash).Scan(&userID, &role)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, 0, "", "", errSessionInvalid
+	}
+	if err != nil {
+		return nil, 0, "", "", err
+	}
+	if role == "admin" {
+		err = h.validateProviderSession(ctx, tokenHash)
+	} else {
+		err = h.validateMemberProviderSession(ctx, tokenHash)
+	}
+	if err != nil {
+		return nil, 0, "", "", err
+	}
+	tx, err := h.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
+	if err != nil {
+		return nil, 0, "", "", err
+	}
+	rollback := func(e error) (*sql.Tx, int64, string, string, error) { _ = tx.Rollback(); return nil, 0, "", "", e }
+	var lockedUser int64
+	var accessCipher string
+	if role == "admin" {
+		err = tx.QueryRowContext(ctx, `SELECT simkl_user_id,access_token_ciphertext FROM public.simkl_admin WHERE singleton FOR UPDATE`).Scan(&lockedUser, &accessCipher)
+	} else {
+		var status string
+		err = tx.QueryRowContext(ctx, `SELECT simkl_user_id,status,COALESCE(access_token_ciphertext,'') FROM public.simkl_members WHERE simkl_user_id=$1 FOR UPDATE`, userID).Scan(&lockedUser, &status, &accessCipher)
+		if err == nil && status != "active" {
+			err = errSessionInvalid
+		}
+	}
+	if errors.Is(err, sql.ErrNoRows) || errors.Is(err, errSessionInvalid) {
+		return rollback(errSessionInvalid)
+	}
+	if err != nil {
+		return rollback(err)
+	}
+	var sessionUser int64
+	var expiry time.Time
+	err = tx.QueryRowContext(ctx, `SELECT simkl_user_id,expires_at FROM public.milo_sessions WHERE token_hash=$1 AND revoked_at IS NULL FOR UPDATE`, tokenHash).Scan(&sessionUser, &expiry)
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && (!h.now().Before(expiry) || sessionUser != userID || lockedUser != userID)) {
+		return rollback(errSessionInvalid)
+	}
+	if err != nil {
+		return rollback(err)
+	}
+	access, err := h.crypt.Decrypt(accessCipher)
+	if err != nil {
+		return rollback(err)
+	}
+	return tx, userID, role, access, nil
+}
+
+func (h *Handler) writeLibraryAuthError(w http.ResponseWriter, err error) {
+	if errors.Is(err, errSessionInvalid) {
+		writeError(w, http.StatusUnauthorized, "session_invalid")
+		return
+	}
+	writeError(w, http.StatusServiceUnavailable, "library_unavailable")
+}
+
+func readLibrarySnapshot(ctx context.Context, q interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+}, userID int64) (librarySnapshot, error) {
+	snapshot := librarySnapshot{Items: make([]libraryItem, 0)}
+	var success, attempt, retry sql.NullTime
+	if err := q.QueryRowContext(ctx, `SELECT last_success_at,last_attempt_at,retry_at FROM public.simkl_library_sync WHERE simkl_user_id=$1`, userID).Scan(&success, &attempt, &retry); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return snapshot, err
+	}
+	if success.Valid {
+		t := success.Time.UTC()
+		snapshot.LastSuccessAt = &t
+	}
+	if attempt.Valid {
+		t := attempt.Time.UTC()
+		snapshot.LastAttemptAt = &t
+	}
+	if retry.Valid {
+		t := retry.Time.UTC()
+		snapshot.RetryAt = &t
+	}
+	rows, err := q.QueryContext(ctx, `SELECT simkl_item_id,media_type,title,status FROM public.simkl_library_items WHERE simkl_user_id=$1 ORDER BY media_type,simkl_item_id`, userID)
+	if err != nil {
+		return snapshot, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id int64
+		var item libraryItem
+		if err := rows.Scan(&id, &item.Type, &item.Title, &item.Status); err != nil {
+			return snapshot, err
+		}
+		item.ID = strconv.FormatInt(id, 10)
+		snapshot.Items = append(snapshot.Items, item)
+	}
+	return snapshot, rows.Err()
+}
+
+func (h *Handler) fetchLibraryDelta(ctx context.Context, access string, oldCursor sql.NullTime, newCursor time.Time, activities libraryActivities) ([]libraryItem, map[string][]int64, http.Header, error) {
+	updates := make([]libraryItem, 0)
+	removals := make(map[string][]int64)
+	var last http.Header
+	dateFrom := ""
+	if oldCursor.Valid {
+		dateFrom = oldCursor.Time.UTC().Format(time.RFC3339Nano)
+	}
+	for _, media := range []string{"shows", "movies", "anime"} {
+		query := url.Values{}
+		if dateFrom != "" {
+			query.Set("date_from", dateFrom)
+		}
+		rows, headers, err := h.provider.getLibraryItems(ctx, access, media, query)
+		last = headers
+		if err != nil {
+			return nil, nil, last, err
+		}
+		updates = append(updates, rows...)
+		if len(updates) > maxLibraryItemsPerSync {
+			return nil, nil, last, errors.New("SIMKL sync exceeds supported item limit")
+		}
+		changed, err := removalChanged(activities, media, oldCursor, newCursor)
+		if err != nil {
+			return nil, nil, last, err
+		}
+		if changed {
+			ids, headers, err := h.provider.getLibraryIDs(ctx, access, media)
+			last = headers
+			if err != nil {
+				return nil, nil, last, err
+			}
+			removals[mediaSingular(media)] = ids
+			totalIDs := 0
+			for _, existing := range removals {
+				totalIDs += len(existing)
+			}
+			if totalIDs > maxLibraryIDsPerSync {
+				return nil, nil, last, errors.New("SIMKL sync exceeds supported ID limit")
+			}
+		}
+	}
+	return updates, removals, last, nil
+}
+
+func activityCursor(activities libraryActivities) (time.Time, error) {
+	var raw string
+	if err := json.Unmarshal(activities["all"], &raw); err != nil {
+		return time.Time{}, errors.New("SIMKL activities lacks all timestamp")
+	}
+	t, err := time.Parse(time.RFC3339Nano, raw)
+	if err != nil {
+		return time.Time{}, errors.New("SIMKL activities has invalid all timestamp")
+	}
+	return t.UTC(), nil
+}
+
+func removalChanged(activities libraryActivities, media string, oldCursor sql.NullTime, newCursor time.Time) (bool, error) {
+	key := media
+	if media == "shows" {
+		key = "tv_shows"
+	}
+	var fields map[string]string
+	if raw := activities[key]; len(raw) > 0 {
+		if err := json.Unmarshal(raw, &fields); err != nil {
+			return false, err
+		}
+	}
+	stamp := fields["removed_from_list"]
+	if stamp == "" {
+		return false, nil
+	}
+	t, err := time.Parse(time.RFC3339Nano, stamp)
+	if err != nil {
+		return false, errors.New("SIMKL activities has invalid removal timestamp")
+	}
+	return !oldCursor.Valid || (t.After(oldCursor.Time) && !t.After(newCursor)), nil
+}
+
+func applyLibraryDelta(ctx context.Context, tx *sql.Tx, userID int64, updates []libraryItem, removals map[string][]int64) error {
+	for _, item := range updates {
+		id, err := strconv.ParseInt(item.ID, 10, 64)
+		if err != nil || id <= 0 {
+			return errors.New("SIMKL library item has invalid id")
+		}
+		if item.Type == "" || item.Title == "" || item.Status == "" {
+			return errors.New("SIMKL library item is incomplete")
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO public.simkl_library_items(simkl_user_id,media_type,simkl_item_id,title,status) VALUES($1,$2,$3,$4,$5) ON CONFLICT(simkl_user_id,media_type,simkl_item_id) DO UPDATE SET title=EXCLUDED.title,status=EXCLUDED.status,updated_at=now()`, userID, item.Type, id, item.Title, item.Status); err != nil {
+			return err
+		}
+	}
+	for media, ids := range removals {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM public.simkl_library_items WHERE simkl_user_id=$1 AND media_type=$2 AND NOT(simkl_item_id=ANY($3::bigint[]))`, userID, media, ids); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func classifyLibraryError(err error, headers http.Header, now time.Time) (int, *time.Time) {
+	var providerErr providerHTTPError
+	if errors.As(err, &providerErr) && isRetryableProviderStatus(providerErr.status) {
+		delay := parseRetryAfter(headers.Get("Retry-After"), now)
+		t := now.Add(delay).UTC()
+		if providerErr.status == http.StatusTooManyRequests {
+			return http.StatusTooManyRequests, &t
+		}
+		return http.StatusServiceUnavailable, &t
+	}
+	return http.StatusServiceUnavailable, nil
+}
+
+func isRetryableProviderStatus(status int) bool {
+	return status == http.StatusTooManyRequests || status == http.StatusInternalServerError || status == http.StatusBadGateway || status == http.StatusServiceUnavailable
+}
+
+func parseRetryAfter(value string, now time.Time) time.Duration {
+	if seconds, err := strconv.Atoi(strings.TrimSpace(value)); err == nil && seconds > 0 {
+		if seconds >= int(time.Hour/time.Second) {
+			return time.Hour
+		}
+		return time.Duration(seconds) * time.Second
+	}
+	if t, err := http.ParseTime(value); err == nil && t.After(now) {
+		return min(t.Sub(now), time.Hour)
+	}
+	return 30 * time.Second
+}
+
+func mediaSingular(media string) string {
+	if media == "shows" {
+		return "show"
+	}
+	if media == "movies" {
+		return "movie"
+	}
+	return "anime"
+}
+
+func (p *provider) getActivities(ctx context.Context, bearer string) (libraryActivities, http.Header, error) {
+	result := make(libraryActivities)
+	query := url.Values{}
+	header, err := p.getAPIJSON(ctx, "/sync/activities", query, bearer, &result)
+	return result, header, err
+}
+
+func (p *provider) getLibraryItems(ctx context.Context, bearer, media string, query url.Values) ([]libraryItem, http.Header, error) {
+	items, header, err := p.getLibraryItemsRequest(ctx, bearer, media, query)
+	if !isMaxItemsError(err) {
+		return items, header, err
+	}
+	items = make([]libraryItem, 0)
+	for _, status := range libraryStatuses(media) {
+		rows, statusHeader, statusErr := p.getLibraryItemsRequest(ctx, bearer, media+"/"+status, query)
+		header = statusHeader
+		if statusErr != nil {
+			return nil, header, statusErr
+		}
+		if len(items)+len(rows) > maxLibraryItemsPerSync {
+			return nil, header, errors.New("SIMKL library exceeds supported item limit")
+		}
+		items = append(items, rows...)
+	}
+	return items, header, nil
+}
+
+func (p *provider) getLibraryItemsRequest(ctx context.Context, bearer, endpoint string, query url.Values) ([]libraryItem, http.Header, error) {
+	var result map[string][]json.RawMessage
+	header, err := p.getAPIJSON(ctx, "/sync/all-items/"+endpoint, query, bearer, &result)
+	if err != nil {
+		return nil, header, err
+	}
+	media := strings.Split(endpoint, "/")[0]
+	field := media
+	if len(result[field]) > maxLibraryItemsPerRequest {
+		return nil, header, errors.New("SIMKL library response exceeds item limit")
+	}
+	items := make([]libraryItem, 0)
+	for _, raw := range result[field] {
+		item, err := decodeLibraryItem(raw, media)
+		if err != nil {
+			return nil, header, err
+		}
+		items = append(items, item)
+	}
+	return items, header, nil
+}
+
+func (p *provider) getLibraryIDs(ctx context.Context, bearer, media string) ([]int64, http.Header, error) {
+	query := url.Values{}
+	query.Set("extended", "simkl_ids_only")
+	ids, header, err := p.getLibraryIDsRequest(ctx, bearer, media, query)
+	if !isMaxItemsError(err) {
+		return ids, header, err
+	}
+	ids = make([]int64, 0)
+	for _, status := range libraryStatuses(media) {
+		rows, statusHeader, statusErr := p.getLibraryIDsRequest(ctx, bearer, media+"/"+status, query)
+		header = statusHeader
+		if statusErr != nil {
+			return nil, header, statusErr
+		}
+		if len(ids)+len(rows) > maxLibraryIDsPerSync {
+			return nil, header, errors.New("SIMKL library exceeds supported ID limit")
+		}
+		ids = append(ids, rows...)
+	}
+	return ids, header, nil
+}
+
+func (p *provider) getLibraryIDsRequest(ctx context.Context, bearer, endpoint string, query url.Values) ([]int64, http.Header, error) {
+	var result map[string][]json.RawMessage
+	header, err := p.getAPIJSON(ctx, "/sync/all-items/"+endpoint, query, bearer, &result)
+	if err != nil {
+		return nil, header, err
+	}
+	if len(result[strings.Split(endpoint, "/")[0]]) > maxLibraryIDsPerRequest {
+		return nil, header, errors.New("SIMKL library ID response exceeds item limit")
+	}
+	media := strings.Split(endpoint, "/")[0]
+	ids := make([]int64, 0, len(result[media]))
+	for _, raw := range result[media] {
+		item, err := decodeLibraryItem(raw, media)
+		if err != nil {
+			return nil, header, err
+		}
+		id, _ := strconv.ParseInt(item.ID, 10, 64)
+		ids = append(ids, id)
+	}
+	return ids, header, nil
+}
+
+func libraryStatuses(media string) []string {
+	if media == "movies" {
+		return []string{"plantowatch", "completed", "dropped"}
+	}
+	return []string{"watching", "plantowatch", "hold", "completed", "dropped"}
+}
+
+func isMaxItemsError(err error) bool {
+	var providerErr providerHTTPError
+	return errors.As(err, &providerErr) && providerErr.status == http.StatusBadRequest && providerErr.code == "max_items"
+}
+
+func decodeLibraryItem(raw json.RawMessage, media string) (libraryItem, error) {
+	var row map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &row); err != nil {
+		return libraryItem{}, err
+	}
+	entityKey := "show"
+	if media == "movies" {
+		entityKey = "movie"
+	}
+	var entity struct {
+		Title string `json:"title"`
+		IDs   struct {
+			Simkl json.RawMessage `json:"simkl"`
+		} `json:"ids"`
+	}
+	if err := json.Unmarshal(row[entityKey], &entity); err != nil {
+		return libraryItem{}, err
+	}
+	var id int64
+	if err := json.Unmarshal(entity.IDs.Simkl, &id); err != nil || id <= 0 {
+		var textID string
+		if err2 := json.Unmarshal(entity.IDs.Simkl, &textID); err2 != nil {
+			return libraryItem{}, errors.New("SIMKL item has no numeric id")
+		}
+		parsed, err2 := strconv.ParseInt(textID, 10, 64)
+		if err2 != nil || parsed <= 0 {
+			return libraryItem{}, errors.New("SIMKL item has invalid id")
+		}
+		id = parsed
+	}
+	var status string
+	_ = json.Unmarshal(row["status"], &status)
+	kind := mediaSingular(media)
+	if entity.Title == "" {
+		// ID-only rows intentionally omit title; callers only use their identity.
+		entity.Title = ""
+	}
+	return libraryItem{ID: strconv.FormatInt(id, 10), Type: kind, Title: entity.Title, Status: status}, nil
+}
+
+func librarySessionHash(r *http.Request) ([]byte, error) {
+	token := bearerToken(r)
+	if token == "" {
+		return nil, errSessionInvalid
+	}
+	sum := sha256.Sum256([]byte(token))
+	return sum[:], nil
+}

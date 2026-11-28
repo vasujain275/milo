@@ -4,6 +4,8 @@ The Flutter app opens to a Cinematic Noir instance-entry screen at `/`. It conne
 
 SIMKL OAuth and token exchange run through the configured server. The app polls that instance using a verifier retained locally and stores its Milo session token and instance in platform secure storage.
 
+Open Library after signing in to view your cached SIMKL movies, TV shows, and anime. Refresh library asks the instance to sync with SIMKL. The app shows the last successful sync and refresh attempt when available, keeps the last synced results visible after a failed refresh, and shows when a rate-limited refresh can be retried.
+
 Android builds require Flutter 3.50.1 with Dart 3.14.0, JetBrains Runtime 25.0.4, Android Gradle Plugin 9.5.0, Kotlin Gradle Plugin 2.4.20, Gradle 9.6.0, and an installed Android SDK. From this directory, run:
 
 ```sh
@@ -24,7 +26,7 @@ flutter test --no-pub integration_test/simkl_sign_in_test.dart \
 
 Use a fresh PostgreSQL 16 fixture database for each run and set `MILO_TEST_OAUTH_ORIGIN` in the private Dart-defines file to the forwarded simulator address, `https://127.0.0.1:18444`. The file also supplies the instance URL, CA certificate, and setup credential. Keep it outside the repository. Reapply `adb reverse` after rebooting or reconnecting the emulator.
 
-The fixture journey covers initial admin setup, issuing and revoking invites, enrolling a second SIMKL account, reconnecting both accounts, and verifying that the revoked member's saved session is rejected.
+The fixture journey covers initial admin setup, issuing and revoking invites, enrolling a second SIMKL account, reconnecting both accounts, and verifying that the revoked member's saved session is rejected. It also imports a distinct library for each account and verifies that library reads after reconnect return the correct cached results without calling SIMKL sync.
 
 For local app work, install the listed Flutter and Android toolchain, then run `flutter pub get`, `flutter analyze`, and `flutter test`. To connect to a deployed instance, use its public HTTPS origin and configure the operator-owned SIMKL server app with the exact callback `<origin>/api/v1/auth/simkl/callback`. Deployment settings and first-admin setup are in [`infra/README.md`](../infra/README.md).
 

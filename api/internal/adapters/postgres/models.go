@@ -56,6 +56,24 @@ type SimklInvite struct {
 	RevokedAt pgtype.Timestamptz `json:"revoked_at"`
 }
 
+type SimklLibraryItem struct {
+	SimklUserID int64              `json:"simkl_user_id"`
+	MediaType   string             `json:"media_type"`
+	SimklItemID int64              `json:"simkl_item_id"`
+	Title       string             `json:"title"`
+	Status      string             `json:"status"`
+	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
+}
+
+type SimklLibrarySync struct {
+	SimklUserID    int64              `json:"simkl_user_id"`
+	ActivityCursor pgtype.Timestamptz `json:"activity_cursor"`
+	LastSuccessAt  pgtype.Timestamptz `json:"last_success_at"`
+	LastAttemptAt  pgtype.Timestamptz `json:"last_attempt_at"`
+	RetryAt        pgtype.Timestamptz `json:"retry_at"`
+	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
+}
+
 type SimklMember struct {
 	SimklUserID            int64              `json:"simkl_user_id"`
 	Name                   string             `json:"name"`

@@ -12,6 +12,7 @@ import ssl
 import subprocess
 import tempfile
 import threading
+import time
 from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -29,6 +30,50 @@ MODES = {
     "callback-error",
 }
 REQUIRED_SCOPE = "media:read media:write"
+MEDIA_TYPES = {"shows", "movies", "anime"}
+
+
+def _default_activities() -> dict:
+    stamp = "2026-01-01T00:00:00Z"
+    return {
+        "all": stamp,
+        "tv_shows": {"all": stamp, "watching": stamp, "completed": stamp, "plantowatch": stamp, "removed_from_list": stamp},
+        "movies": {"all": stamp, "completed": stamp, "plantowatch": stamp, "removed_from_list": stamp},
+        "anime": {"all": stamp, "watching": stamp, "completed": stamp, "plantowatch": stamp, "removed_from_list": stamp},
+    }
+
+
+def _ids(media_type: str, row: dict) -> dict:
+    item = row.get("movie" if media_type == "movies" else "show", {})
+    return item.get("ids", {})
+
+
+def _simkl_ids_only(media_type: str, row: dict) -> dict:
+    return {"movie" if media_type == "movies" else "show": {"ids": _ids(media_type, row)}}
+
+
+def _public_row(row: dict) -> dict:
+    return {key: value for key, value in row.items() if not key.startswith("_")}
+
+
+def _apply_race_change(state: "FixtureState", account_id: int, change: dict) -> None:
+    media_type = change.get("media_type")
+    item = change.get("item")
+    if media_type not in MEDIA_TYPES or not isinstance(item, dict):
+        return
+    with state.lock:
+        rows = state.media_libraries.setdefault(account_id, {}).setdefault(media_type, [])
+        item_id = _ids(media_type, item).get("simkl")
+        rows[:] = [row for row in rows if _ids(media_type, row).get("simkl") != item_id]
+        rows.append(item)
+        if "activities" in change and isinstance(change["activities"], dict):
+            state.activities[account_id] = change["activities"]
+        elif item.get("_updated_at"):
+            stamp = item["_updated_at"]
+            category = "tv_shows" if media_type == "shows" else media_type
+            activities = state.activities.setdefault(account_id, _default_activities())
+            activities["all"] = stamp
+            activities.setdefault(category, {})[item.get("status", "all")] = stamp
 
 
 @dataclass(frozen=True)
@@ -65,6 +110,13 @@ class FixtureState:
         self.access_tokens: dict[str, Token] = {}
         self.refresh_tokens: dict[str, tuple[Identity, str]] = {}
         self.libraries: dict[int, list[dict]] = {}
+        self.media_libraries: dict[int, dict[str, list[dict]]] = {}
+        self.activities: dict[int, dict] = {}
+        self.request_counts: dict[int, dict[str, int]] = {}
+        self.rate_limit_next: dict[int, int] = {}
+        self.fail_next: dict[tuple[int, str], int] = {}
+        self.delay_next_ms: dict[tuple[int, str], int] = {}
+        self.race_after: dict[tuple[int, str], dict] = {}
 
     def snapshot(self) -> tuple:
         with self.lock:
@@ -130,6 +182,15 @@ def make_handler(state: FixtureState):
                 return
             if parsed.path.startswith("/__library/"):
                 self._library(parsed.path.removeprefix("/__library/"))
+                return
+            if parsed.path == "/__control/stats":
+                self._stats(parse_qs(parsed.query))
+                return
+            if parsed.path == "/sync/activities":
+                self._sync("activities", "", parse_qs(parsed.query))
+                return
+            if parsed.path.startswith("/sync/all-items/"):
+                self._sync("all-items", parsed.path.removeprefix("/sync/all-items/"), parse_qs(parsed.query))
                 return
             self._json(404, {"error": "not_found"})
 
@@ -275,6 +336,82 @@ def make_handler(state: FixtureState):
             except ValueError:
                 self._json(400, {"error": "invalid_account_id"})
 
+        def _stats(self, query: dict[str, list[str]]) -> None:
+            if not self.client_address[0].startswith("127."):
+                self._json(403, {"error": "loopback_only"})
+                return
+            try:
+                account_id = int(query.get("account_id", [""])[0])
+            except ValueError:
+                self._json(400, {"error": "invalid_account_id"})
+                return
+            with state.lock:
+                counts = dict(state.request_counts.get(account_id, {}))
+            self._json(200, {"account_id": account_id, "requests": counts})
+
+        def _sync(self, endpoint: str, media_type: str, query: dict[str, list[str]]) -> None:
+            authorization = self.headers.get("Authorization", "")
+            token = authorization.removeprefix("Bearer ") if authorization.startswith("Bearer ") else ""
+            with state.lock:
+                access = state.access_tokens.get(token)
+                if access is None or access.revoked or access.mode == "revoked":
+                    self._json(401, {"error": "invalid_token"})
+                    return
+                account_id = access.identity.account_id
+                status = query.get("status", [""])[0]
+                key = endpoint if not media_type else f"{endpoint}/{media_type}"
+                if status:
+                    key += f"?status={status}"
+                counts = state.request_counts.setdefault(account_id, {})
+                counts[key] = counts.get(key, 0) + 1
+                limited = state.rate_limit_next.get(account_id, 0)
+                failed_key = (account_id, key)
+                failed = state.fail_next.get(failed_key, 0)
+                delay_ms = state.delay_next_ms.pop(failed_key, 0)
+                race_change = state.race_after.get(failed_key)
+                if limited:
+                    state.rate_limit_next[account_id] = limited - 1
+                elif failed:
+                    state.fail_next[failed_key] = failed - 1
+                activities = state.activities.get(account_id)
+                libraries = state.media_libraries.get(account_id, {})
+            if limited:
+                self.send_response(429)
+                self.send_header("Retry-After", "2")
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                self.wfile.write(b'{"error":"rate_limited"}')
+                return
+            if delay_ms:
+                time.sleep(delay_ms / 1000)
+            if failed:
+                self._json(503, {"error": "temporarily_unavailable"})
+                return
+            if race_change:
+                with state.lock:
+                    race_change = state.race_after.pop(failed_key, None)
+            if endpoint == "activities":
+                self._json(200, activities or _default_activities())
+                if race_change:
+                    _apply_race_change(state, account_id, race_change)
+                return
+            if media_type not in MEDIA_TYPES:
+                self._json(404, {"error": "not_found"})
+                return
+            params = {key: values[0] for key, values in query.items() if len(values) == 1}
+            rows = libraries.get(media_type, [])
+            if params.get("extended") == "simkl_ids_only":
+                rows = [_simkl_ids_only(media_type, row) for row in rows]
+            elif params.get("date_from"):
+                rows = [row for row in rows if row.get("_updated_at", "") >= params["date_from"]]
+            if params.get("status"):
+                rows = [row for row in rows if row.get("status") == params["status"]]
+            field = "shows" if media_type == "shows" else media_type
+            self._json(200, {field: [_public_row(row) for row in rows]})
+            if race_change:
+                _apply_race_change(state, account_id, race_change)
+
         def _revoke(self, form: dict[str, str]) -> None:
             if not self._valid_client(form):
                 self._json(401, {"error": "invalid_client"})
@@ -306,6 +443,17 @@ def make_handler(state: FixtureState):
                 account_type = query.get("account_type", [body.get("account_type", "")])[0]
                 library = body.get("library")
                 library_account_id = body.get("library_account_id", account_id)
+                media = body.get("media")
+                activities = body.get("activities")
+                target_account_id = int(body.get("account_id", account_id or state.account_id))
+                rate_limit_next = body.get("rate_limit_next")
+                fail_key = body.get("fail_key")
+                fail_count = body.get("fail_count", 1)
+                delay_key = body.get("delay_key")
+                delay_ms = body.get("delay_ms", 0)
+                race_after = body.get("race_after")
+                race_change = body.get("race_change")
+                remove = body.get("remove")
                 if mode and mode not in MODES:
                     self._json(400, {"error": "invalid_mode"})
                     return
@@ -323,6 +471,51 @@ def make_handler(state: FixtureState):
                         if key <= 0:
                             raise ValueError("invalid library account")
                         state.libraries[key] = library
+                    if media is not None:
+                        if not isinstance(media, dict) or any(
+                            kind not in MEDIA_TYPES or not isinstance(rows, list)
+                            or not all(isinstance(row, dict) for row in rows)
+                            for kind, rows in media.items()
+                        ):
+                            raise ValueError("invalid media library")
+                        state.media_libraries[target_account_id] = media
+                    if activities is not None:
+                        if not isinstance(activities, dict):
+                            raise ValueError("invalid activities")
+                        state.activities[target_account_id] = activities
+                    if rate_limit_next is not None:
+                        count = int(rate_limit_next)
+                        if not 0 <= count <= 10:
+                            raise ValueError("rate limit count out of bounds")
+                        state.rate_limit_next[target_account_id] = count
+                    if fail_key is not None:
+                        count = int(fail_count)
+                        if not isinstance(fail_key, str) or not 0 <= count <= 10:
+                            raise ValueError("failure control out of bounds")
+                        state.fail_next[(target_account_id, fail_key)] = count
+                    if delay_key is not None:
+                        milliseconds = int(delay_ms)
+                        if not isinstance(delay_key, str) or not 0 <= milliseconds <= 2000:
+                            raise ValueError("delay control out of bounds")
+                        state.delay_next_ms[(target_account_id, delay_key)] = milliseconds
+                    if race_after is not None:
+                        if not isinstance(race_after, str) or not isinstance(race_change, dict):
+                            raise ValueError("invalid race control")
+                        state.race_after[(target_account_id, race_after)] = race_change
+                    if remove is not None:
+                        if not isinstance(remove, dict):
+                            raise ValueError("invalid remove control")
+                        kind = remove.get("media_type")
+                        simkl_id = remove.get("simkl_id")
+                        if kind not in MEDIA_TYPES or not isinstance(simkl_id, int):
+                            raise ValueError("invalid remove target")
+                        rows = state.media_libraries.setdefault(target_account_id, {}).setdefault(kind, [])
+                        rows[:] = [row for row in rows if _ids(kind, row).get("simkl") != simkl_id]
+                        category = "tv_shows" if kind == "shows" else kind
+                        activity = state.activities.setdefault(target_account_id, _default_activities())
+                        activity.setdefault(category, {})["removed_from_list"] = remove.get(
+                            "at", "2026-01-02T00:00:00Z",
+                        )
                 self._json(200, {"mode": state.mode, "account_id": state.account_id})
             except (ValueError, TypeError):
                 self._json(400, {"error": "invalid_control"})

@@ -54,6 +54,13 @@ class SimulatorSelfCheck(unittest.TestCase):
             self.state.access_tokens.clear()
             self.state.refresh_tokens.clear()
             self.state.libraries.clear()
+            self.state.media_libraries.clear()
+            self.state.activities.clear()
+            self.state.request_counts.clear()
+            self.state.rate_limit_next.clear()
+            self.state.fail_next.clear()
+            self.state.delay_next_ms.clear()
+            self.state.race_after.clear()
 
     @classmethod
     def call(cls, path, data=None, headers=None):
@@ -157,6 +164,61 @@ class SimulatorSelfCheck(unittest.TestCase):
             self.assertEqual(status, 200)
             self.assertEqual(json.loads(body)["items"][0]["title"], expected)
 
+    def test_sync_activity_delta_removal_quota_failure_and_race_controls(self):
+        admin = self._authorize_as(123456, "free")
+        member = self._authorize_as(654321, "pro")
+        shows = [
+            {"show": {"title": "Watching", "ids": {"simkl": 1001}}, "status": "watching", "_updated_at": "2026-01-03T00:00:00Z"},
+            {"show": {"title": "Completed", "ids": {"simkl": 1002}}, "status": "completed", "_updated_at": "2026-01-01T00:00:00Z"},
+        ]
+        activities = _activities("2026-01-03T00:00:00Z")
+        self._json_call("/__control", {
+            "account_id": 123456, "media": {"shows": shows}, "activities": activities,
+        })
+        self._json_call("/__control", {
+            "account_id": 654321,
+            "media": {"shows": [{"show": {"title": "Member", "ids": {"simkl": 2001}}, "status": "watching"}]},
+        })
+
+        status, _, body = self._sync_call("/sync/activities", admin)
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body)["tv_shows"]["watching"], "2026-01-03T00:00:00Z")
+        status, _, body = self._sync_call("/sync/all-items/shows?date_from=2026-01-02T00:00:00Z&status=watching", admin)
+        self.assertEqual([row["show"]["ids"]["simkl"] for row in json.loads(body)["shows"]], [1001])
+        status, _, body = self._sync_call("/sync/all-items/shows", member)
+        self.assertEqual(json.loads(body)["shows"][0]["show"]["ids"]["simkl"], 2001)
+
+        self._json_call("/__control", {"account_id": 123456, "remove": {"media_type": "shows", "simkl_id": 1001}})
+        status, _, body = self._sync_call("/sync/all-items/shows?extended=simkl_ids_only", admin)
+        self.assertEqual(json.loads(body)["shows"], [{"show": {"ids": {"simkl": 1002}}}])
+
+        self._json_call("/__control", {"account_id": 123456, "rate_limit_next": 1})
+        status, headers, _ = self._sync_call("/sync/activities", admin)
+        self.assertEqual(status, 429)
+        self.assertEqual(headers["Retry-After"], "2")
+        self.assertEqual(self._sync_call("/sync/activities", admin)[0], 200)
+
+        key = "all-items/shows?status=watching"
+        self._json_call("/__control", {"account_id": 123456, "fail_key": key, "fail_count": 1})
+        self.assertEqual(self._sync_call("/sync/all-items/shows?status=watching", admin)[0], 503)
+        self.assertEqual(self._sync_call("/sync/all-items/shows?status=watching", admin)[0], 200)
+
+        race_item = {"show": {"title": "Concurrent Edit", "ids": {"simkl": 1003}}, "status": "watching", "_updated_at": "2026-01-04T00:00:00Z"}
+        self._json_call("/__control", {
+            "account_id": 123456, "race_after": "activities",
+            "race_change": {"media_type": "shows", "item": race_item},
+        })
+        self._sync_call("/sync/activities", admin)
+        status, _, body = self._sync_call("/sync/all-items/shows?date_from=2026-01-03T00:00:00Z", admin)
+        self.assertEqual(status, 200)
+        self.assertIn(1003, [row["show"]["ids"]["simkl"] for row in json.loads(body)["shows"]])
+
+        status, _, body = self.call("/__control/stats?account_id=123456")
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body)["requests"]["activities"], 4)
+        status, _, body = self.call("/__control/stats?account_id=654321")
+        self.assertEqual(json.loads(body)["requests"]["all-items/shows"], 1)
+
     def _authorize_as(self, account_id, account_type):
         verifier = "persona-verifier-that-is-long-enough-for-pkce"
         challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
@@ -184,6 +246,19 @@ class SimulatorSelfCheck(unittest.TestCase):
         })
         with cls.opener.open(request) as response:
             return response.status, response.headers, response.read()
+
+    @classmethod
+    def _sync_call(cls, path, tokens):
+        return cls.call(path, headers={"Authorization": "Bearer " + tokens["access_token"]})
+
+
+def _activities(stamp):
+    return {
+        "all": stamp,
+        "tv_shows": {"all": stamp, "watching": stamp, "completed": stamp, "removed_from_list": stamp},
+        "movies": {"all": stamp, "completed": stamp, "plantowatch": stamp, "removed_from_list": stamp},
+        "anime": {"all": stamp, "watching": stamp, "completed": stamp, "plantowatch": stamp, "removed_from_list": stamp},
+    }
 
 
 if __name__ == "__main__":

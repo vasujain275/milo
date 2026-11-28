@@ -45,6 +45,8 @@ void main() {
     final expectedCallback = instance.resolve('/api/v1/auth/simkl/callback');
     const adminId = '123456';
     const memberId = '654321';
+    const adminTitle = 'Admin fixture movie';
+    const memberTitle = 'Member fixture anime';
     TokenStorage fixtureStorage(String prefix) => TokenStorage(
       storage: FlutterSecureStorage(
         aOptions: AndroidOptions(
@@ -61,6 +63,46 @@ void main() {
     addTearDown(memberStorage.clear);
     final browser = Dio(BaseOptions(followRedirects: false))
       ..httpClientAdapter = IOHttpClientAdapter(createHttpClient: () => http);
+    Future<void> seedLibrary(
+      String accountId,
+      String media,
+      String title,
+      String status,
+    ) async {
+      final itemKey = media == 'movies' ? 'movie' : 'show';
+      await browser.postUri<Object?>(
+        oauth.resolve('/__control'),
+        data: {
+          'account_id': int.parse(accountId),
+          'media': {
+            media: [
+              {
+                itemKey: {
+                  'title': title,
+                  'ids': {'simkl': 9105},
+                },
+                'status': status,
+                '_updated_at': '2026-01-03T00:00:00Z',
+              },
+            ],
+          },
+        },
+        options: Options(contentType: Headers.jsonContentType),
+      );
+    }
+
+    Future<Object?> syncRequests(String accountId) async {
+      final response = await browser.getUri<Map<String, Object?>>(
+        oauth
+            .resolve('/__control/stats')
+            .replace(queryParameters: {'account_id': accountId}),
+      );
+      return response.data!['requests'];
+    }
+
+    await seedLibrary(adminId, 'movies', adminTitle, 'completed');
+    await seedLibrary(memberId, 'anime', memberTitle, 'watching');
+
     var completedCallbacks = 0;
     Future<void> openAccount(String accountId, TokenStorage storage) =>
         tester.pumpWidget(
@@ -153,6 +195,19 @@ void main() {
       isTrue,
     );
 
+    final adminBefore = await syncRequests(adminId);
+    await _tap(tester, 'Library');
+    await _visible(tester, 'Refresh to import your SIMKL library.');
+    expect(await syncRequests(adminId), adminBefore);
+    await _tap(tester, 'Refresh library');
+    await _visible(tester, adminTitle);
+    expect(find.text('Movie · Completed'), findsOneWidget);
+    expect(find.text(memberTitle), findsNothing);
+    final adminSync = await syncRequests(adminId);
+    expect(adminSync, isNot(equals(adminBefore)));
+    await tester.pageBack();
+    await _visible(tester, 'Instance Admin');
+
     await _tap(tester, 'Settings');
     await _tap(tester, 'Generate invite');
     await _visible(tester, 'Invite code');
@@ -198,6 +253,20 @@ void main() {
     );
     expect(forbidden.statusCode, 403);
 
+    final memberBefore = await syncRequests(memberId);
+    await _tap(tester, 'Library');
+    await _visible(tester, 'Refresh to import your SIMKL library.');
+    expect(find.text(adminTitle), findsNothing);
+    expect(await syncRequests(memberId), memberBefore);
+    await _tap(tester, 'Refresh library');
+    await _visible(tester, memberTitle);
+    expect(find.text('Anime · Watching'), findsOneWidget);
+    expect(find.text(adminTitle), findsNothing);
+    final memberSync = await syncRequests(memberId);
+    expect(memberSync, isNot(equals(memberBefore)));
+    await tester.pageBack();
+    await _visible(tester, 'Instance Member');
+
     await _tap(tester, 'Sign out');
     await _visible(tester, 'Signed out of Milo.');
     expect((await memberStorage.read())?.token, isNull);
@@ -211,8 +280,32 @@ void main() {
           (await adminStorage.read())?.token == second?.token,
       isTrue,
     );
+    await _tap(tester, 'Library');
+    await _visible(tester, memberTitle);
+    expect(find.text(adminTitle), findsNothing);
+    expect(await syncRequests(memberId), memberSync);
+    await tester.pageBack();
+    await _visible(tester, 'Instance Member');
 
     await openAccount(adminId, adminStorage);
+    await _visible(tester, 'Instance Admin');
+    await _tap(tester, 'Library');
+    await _visible(tester, adminTitle);
+    expect(find.text(memberTitle), findsNothing);
+    expect(await syncRequests(adminId), adminSync);
+    await browser.postUri<Object?>(
+      oauth.resolve('/__control'),
+      data: {'account_id': int.parse(adminId), 'rate_limit_next': 1},
+      options: Options(contentType: Headers.jsonContentType),
+    );
+    await _tap(tester, 'Refresh library');
+    final limited = find.textContaining('SIMKL limited');
+    await _waitUntil(tester, () => limited.evaluate().isNotEmpty);
+    expect(limited, findsOneWidget);
+    expect(find.text('Showing the last synced library.'), findsOneWidget);
+    expect(find.text(adminTitle), findsOneWidget);
+    expect(find.text(memberTitle), findsNothing);
+    await tester.pageBack();
     await _visible(tester, 'Instance Admin');
     await _tap(tester, 'Settings');
     await _visible(tester, 'Used');

@@ -245,6 +245,11 @@ class _InstanceEntryScreenState extends ConsumerState<InstanceEntryScreen>
         return [
           Text(state.role == 'admin' ? 'Instance Admin' : 'Instance Member'),
           const SizedBox(height: 12),
+          FilledButton.tonal(
+            onPressed: busy ? null : () => context.go('/library'),
+            child: const Text('Library'),
+          ),
+          const SizedBox(height: 8),
           if (state.role == 'admin') ...[
             FilledButton.tonal(
               onPressed: busy ? null : () => context.push('/settings'),

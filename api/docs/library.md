@@ -1,0 +1,131 @@
+# SIMKL library sync — account-scoped library snapshots
+
+> The auth package reads each signed-in SIMKL account's cached library and imports provider changes on explicit refresh. This keeps provider credentials and sync state on the server while the app gets a scoped snapshot and freshness metadata. Both routes are registered by the active API.
+
+## 1. Overview
+
+`GET /api/v1/library` reads the caller's cached projection. `POST /api/v1/library/refresh` checks SIMKL activities, fetches the changed movie, show, and anime records, reconciles removals when the corresponding removal activity advances, and commits projection and cursor changes together ([`api.go:58-59`](../cmd/api.go:58), [`library.go:32-159`](../internal/auth/library.go:32)). Refresh is foreground-only and is initiated by an explicit app action.
+
+Every query and mutation uses the SIMKL account ID validated from the Milo session. The session and owning account rows remain locked through each request's database work. Refresh also locks its per-account sync row, so concurrent refreshes for one account serialize and membership revocation cannot commit during a refresh ([`library.go:161-223`](../internal/auth/library.go:161), [`library.go:60-67`](../internal/auth/library.go:60)).
+
+## 2. Files
+
+| File | Lines | Purpose |
+|---|---:|---|
+| `api/cmd/api.go` | 58-59 | Registers cached-read and refresh routes. |
+| `api/internal/auth/library.go` | 16-563 | Session-scoped handlers, cursor processing, bounded provider reads, persistence, and snapshot response. |
+| `api/internal/auth/provider.go` | 121-160, 224-232 | Authenticated SIMKL JSON GET, timeout, 32 MiB response-body limit, and preserved response headers. |
+| `api/internal/adapters/postgres/migrations/00004_simkl_library.sql` | 1-34 | Adds schema version 4, per-account cursor metadata, and the library projection. |
+| `api/internal/adapters/postgres/schema_prepare.go` | 151, 287-317, 596-736 | Allows and validates the version 4 library schema. |
+| `api/internal/auth/library_integration_test.go` | 21-332 | PostgreSQL-backed account isolation, refresh, failure, rate-limit, and max-items fallback tests using a local HTTPS provider. |
+
+## 3. Key flows
+
+### Read a cached snapshot
+
+1. The handler hashes the bearer token and validates its unexpired Milo session and active account.
+2. It validates the provider session and account identity (which can call SIMKL to refresh an expiring access token and verify identity), then locks the owning admin/member row followed by the Milo session row.
+3. It reads freshness metadata and items filtered by the verified SIMKL account ID, commits, and returns HTTP 200.
+
+```text
+app -> GET /api/v1/library -> session/provider validation -> account-scoped DB read -> snapshot JSON
+```
+
+Invalid or revoked sessions return HTTP 401 `session_invalid`. Database or transient provider-session failures return HTTP 503 `library_unavailable`; provider unauthorized responses invalidate the Milo session and return 401. GET serves the local projection but still depends on SIMKL session validation ([`library.go:32-50`](../internal/auth/library.go:32), [`library.go:164-230`](../internal/auth/library.go:164), [`handler.go:755-790`](../internal/auth/handler.go:755), [`handler.go:856-921`](../internal/auth/handler.go:856)).
+
+### Refresh the projection
+
+1. Validate and lock the account and session, create the account's sync row if needed, then lock it.
+2. Persist `last_attempt_at`. If `retry_at` is still in the future, return HTTP 429 with the cached snapshot and `Retry-After`.
+3. Fetch SIMKL `/sync/activities` before fetching library records. The initial import has no `date_from` and fetches all three media types. Later imports use the saved top-level `all` timestamp as `date_from` and fetch library records only if the new `all` timestamp is newer.
+4. When a type's nested `removed_from_list` timestamp is within the new activity window, fetch its `simkl_ids_only` list and delete local IDs absent upstream.
+5. Apply upserts and any bounded ID reconciliation under a savepoint. Update the activity cursor and `last_success_at` only after provider fetches and projection writes succeed. Commit and return the current snapshot.
+
+```text
+app -> POST refresh -> account + sync row locks -> activities -> changed media + optional ID lists
+   -> projection and cursor transaction -> snapshot JSON
+```
+
+Any provider or projection failure rolls back projection and cursor changes. HTTP 429 stores a bounded retry time, returns the unchanged cached snapshot, and exposes `Retry-After`. Other upstream failures return HTTP 503 with `{"error":"library_unavailable","snapshot":...}`. `last_attempt_at` remains updated so the client can label cached data stale ([`library.go:52-159`](../internal/auth/library.go:52), [`library.go:271-379`](../internal/auth/library.go:271)).
+
+### Response shape
+
+Both successful routes return an object containing `items`, `last_success_at`, `last_attempt_at`, and `retry_at`. `items` is always an array, including for an empty library. Each row has a decimal string SIMKL `id`, `type` (`movie`, `show`, or `anime`), `title`, and lowercase SIMKL list `status` (`watching`, `completed`, `plantowatch`, `hold`, or `dropped`). Timestamps are nullable UTC RFC3339 values ([`library.go:16-28`](../internal/auth/library.go:16), [`library.go:233-269`](../internal/auth/library.go:233)).
+
+## 4. Key types
+
+| Type | Fields | Meaning |
+|---|---|---|
+| `libraryItem` | `ID`, `Type`, `Title`, `Status` | Public projected media row. SIMKL IDs are strings to preserve numeric identity across JSON clients. |
+| `librarySnapshot` | `Items`, `LastSuccessAt`, `LastAttemptAt`, `RetryAt` | Cached library and independent success, attempt, and retry timestamps. |
+| `libraryActivities` | `map[string]json.RawMessage` | Provider activity document, kept raw so nested per-type timestamps can be decoded independently. |
+
+## 5. Function reference
+
+### `api/internal/auth/library.go`
+
+| Function | Signature | What it does | Errors | Called by |
+|---|---|---|---|---|
+| `(*Handler).Library` | `(w http.ResponseWriter, r *http.Request)` | Validates session, reads the caller's cached snapshot, and returns JSON. | 401 `session_invalid`; 503 `library_unavailable`. | `api.go:58` |
+| `(*Handler).RefreshLibrary` | `(w http.ResponseWriter, r *http.Request)` | Serializes a per-account refresh and commits the new projection/cursor only after successful fetch and apply. | 401 invalid session; 429 cached response and retry hint; 503 with cached snapshot on upstream error. | `api.go:59` |
+| `(*Handler).beginLibrarySession` | `(r *http.Request) (*sql.Tx, int64, string, string, error)` | Validates Milo/provider session and begins a transaction holding account and session locks. | Invalid bearer/session returns `errSessionInvalid`; database, provider, or decrypt errors propagate to the handler. | Both library handlers |
+| `readLibrarySnapshot` | `(ctx context.Context, q interface{...}, userID int64) (librarySnapshot, error)` | Reads timestamp metadata and items scoped by SIMKL account ID. | Query and row scan errors. | Both handlers and refresh error paths |
+| `(*Handler).fetchLibraryDelta` | `(ctx context.Context, access string, oldCursor sql.NullTime, newCursor time.Time, activities libraryActivities) ([]libraryItem, map[string][]int64, http.Header, error)` | Fetches all three media types with the previous cursor and optional type-specific ID lists for removals. | Provider, payload, and timestamp errors. | `RefreshLibrary` |
+| `activityCursor` | `(activities libraryActivities) (time.Time, error)` | Parses the top-level `all` activity cursor as RFC3339. | Missing or invalid cursor. | `RefreshLibrary` |
+| `removalChanged` | `(activities libraryActivities, media string, oldCursor sql.NullTime, newCursor time.Time) (bool, error)` | Checks whether `removed_from_list` advanced within this import's activity interval. | Invalid nested activity JSON or timestamp. | `fetchLibraryDelta` |
+| `applyLibraryDelta` | `(ctx context.Context, tx *sql.Tx, userID int64, updates []libraryItem, removals map[string][]int64) error` | Upserts changed items and reconciles an affected media type against its full ID list. | Rejects incomplete IDs/items and propagates SQL errors. | `RefreshLibrary` |
+| `classifyLibraryError` | `(err error, headers http.Header, now time.Time) (int, *time.Time)` | Maps provider 429 to HTTP 429 and retryable provider 500/502/503 to HTTP 503; both return retry metadata. | Returns status and optional retry timestamp rather than an error. | `RefreshLibrary` |
+| `isRetryableProviderStatus` | `(status int) bool` | Recognizes provider statuses 429, 500, 502, and 503 for retry metadata. | No error. | `classifyLibraryError` |
+| `parseRetryAfter` | `(value string, now time.Time) time.Duration` | Parses seconds or HTTP date, caps retry delay at one hour, and defaults to 30 seconds. | Invalid or nonpositive values use the default. | `classifyLibraryError` |
+| `mediaSingular` | `(media string) string` | Maps SIMKL endpoint names to local media type names. | No error. | `fetchLibraryDelta`, `decodeLibraryItem` |
+| `(*provider).getActivities` | `(ctx context.Context, bearer string) (libraryActivities, http.Header, error)` | Gets account activity JSON. | Request, HTTP, or JSON errors. | `RefreshLibrary` |
+| `(*provider).getLibraryItems` | `(ctx context.Context, bearer, media string, query url.Values) ([]libraryItem, http.Header, error)` | Reads a media type; on SIMKL `max_items` it retries by list status, bounded by per-request and per-sync caps. | Request, HTTP, malformed payload, size-limit, or invalid identity errors. | `fetchLibraryDelta` |
+| `(*provider).getLibraryItemsRequest` | `(ctx context.Context, bearer, endpoint string, query url.Values) ([]libraryItem, http.Header, error)` | Reads one all-items endpoint, checks the response item cap, and decodes normalized items. | Request, HTTP, oversized response, malformed payload, or invalid identity errors. | `getLibraryItems` |
+| `(*provider).getLibraryIDs` | `(ctx context.Context, bearer, media string) ([]int64, http.Header, error)` | Gets the compact SIMKL ID list for removal reconciliation; on `max_items` it retries by list status within the ID caps. | Request, HTTP, malformed payload, size-limit, or invalid identity errors. | `fetchLibraryDelta` |
+| `(*provider).getLibraryIDsRequest` | `(ctx context.Context, bearer, endpoint string, query url.Values) ([]int64, http.Header, error)` | Reads one compact ID endpoint and checks its response cap. | Request, HTTP, oversized response, malformed payload, or invalid identity errors. | `getLibraryIDs` |
+| `libraryStatuses` | `(media string) []string` | Returns the valid status filters used for the split fallback. | No error. | `getLibraryItems`, `getLibraryIDs` |
+| `isMaxItemsError` | `(err error) bool` | Recognizes SIMKL HTTP 400 with error code `max_items`, which triggers the status-filter fallback. | No error. | `getLibraryItems`, `getLibraryIDs` |
+| `decodeLibraryItem` | `(raw json.RawMessage, media string) (libraryItem, error)` | Decodes title, SIMKL ID, media type, and status from the provider's media-specific object. | Malformed JSON or missing/invalid ID. | Provider item/ID helpers |
+| `librarySessionHash` | `(r *http.Request) ([]byte, error)` | SHA-256 hashes the bearer token for session lookup. | Empty token returns `errSessionInvalid`. | `beginLibrarySession` |
+
+The provider's shared `getAPIJSON` sends the SIMKL key and bearer token, uses a 10-second default HTTP timeout, limits successful JSON bodies to 32 MiB, preserves response headers for rate-limit handling, and returns typed HTTP errors ([`provider.go:121-160`](../internal/auth/provider.go:121), [`provider.go:224-232`](../internal/auth/provider.go:224)).
+
+## 6. Dependencies
+
+- Internal auth session validation and the encrypted SIMKL access tokens maintained by [`auth.md`](./auth.md).
+- PostgreSQL `simkl_library_sync` and `simkl_library_items` from migration 00004. SQL statements are inline in `library.go`; there are no SQLC library queries.
+- SIMKL `/sync/activities` and `/sync/all-items/{shows,movies,anime}` endpoints, authenticated with the account's access token.
+- No Redis cache or background worker. The projection is persisted in PostgreSQL and refresh starts from the explicit HTTP request.
+
+## 7. Gotchas & design decisions
+
+- The cursor is SIMKL's top-level `all` activity timestamp, not Milo's wall clock. Equal or older timestamps skip item fetches, while the successful attempt metadata still updates.
+- SIMKL activity deltas do not represent removals directly. If a nested removal timestamp advances, the code compares the provider's compact full-ID response with local IDs for that one media type.
+- A provider 429 is stored as `retry_at`; subsequent refresh requests during that interval return the database snapshot without calling SIMKL library sync endpoints. Session validation may still call SIMKL.
+- Provider 500, 502, and 503 responses also set bounded `retry_at` and `Retry-After`, but return HTTP 503 with the cached snapshot. Retry delay parses seconds or an HTTP date, is capped at one hour, and defaults to 30 seconds; 429 returns HTTP 429 with the same snapshot and retry metadata ([`library.go:374-399`](../internal/auth/library.go:374)).
+- The API has no separate daily quota counter or background refresh scheduler. It serializes refreshes per account and enforces the upstream retry window; SIMKL remains the source of quota decisions ([`library.go:59-100`](../internal/auth/library.go:59), [`library.go:374-399`](../internal/auth/library.go:374)).
+- The database transaction holds the member/admin and session locks across provider calls. This fences revocation against in-flight import but means a slow provider request holds DB locks until the request completes or times out.
+- Normal provider reads make one all-items request per media type and one compact-ID request for a type with removals. If SIMKL replies with HTTP 400 `max_items`, the code retries sequentially by status: shows/anime use `watching`, `plantowatch`, `hold`, `completed`, `dropped`; movies use `plantowatch`, `completed`, `dropped`. Each response is limited to 20,000 library rows or 60,000 IDs; an entire sync is limited to 100,000 projected rows and 300,000 reconciliation IDs. The JSON body limit is 32 MiB. These fixed bounds still reject larger results ([`library.go:32-36`](../internal/auth/library.go:32), [`library.go:284-317`](../internal/auth/library.go:284), [`library.go:418-509`](../internal/auth/library.go:418), [`provider.go:224-232`](../internal/auth/provider.go:224)).
+- Library rows have no foreign key to membership and revocation does not delete them. They are retained indefinitely; no expiry or cleanup job is implemented ([`00004_simkl_library.sql:6-26`](../internal/adapters/postgres/migrations/00004_simkl_library.sql:6), [`members.go:234-241`](../internal/auth/members.go:234)). The app cache is in-memory Riverpod state scoped by verified session; no library data is persisted on the device ([`library_controller.dart:17-56`](../../app/lib/features/library/controller/library_controller.dart:17), [`library_screen.dart:18-20`](../../app/lib/features/library/presentation/library_screen.dart:18)).
+- The UI calls GET when opening Library and POST only after the user presses Refresh. It labels data stale when `last_attempt_at` is newer than `last_success_at`, keeps the prior in-memory snapshot when a refresh fails, and observes both `Retry-After` and `retry_at` before enabling another attempt. A provider validation failure during GET returns an error; an already-open app can retain its current snapshot, while a new route entry cannot fetch it until validation works ([`library_controller.dart:31-78`](../../app/lib/features/library/controller/library_controller.dart:31), [`library_screen.dart:44-132`](../../app/lib/features/library/presentation/library_screen.dart:44), [`instance_api.dart:104-138`](../../app/lib/features/instance/data/instance_api.dart:104)).
+- The local integration fixture models SIMKL responses. Live-provider response and quota behavior have not been verified.
+
+### Operator troubleshooting
+
+| Symptom | Meaning and action |
+|---|---|
+| `GET /api/v1/library` returns 401 | The Milo session is expired/revoked or the linked account is no longer active. Sign in again; do not clear the server projection as part of routine reauthentication ([`library.go:225-231`](../internal/auth/library.go:225)). |
+| `GET` or refresh returns 503 | Check PostgreSQL availability and SIMKL session/API reachability. Refresh 503 includes the last valid snapshot when readable; `last_attempt_at` advances, while successful cursor/data remain unchanged. Retryable upstream 500/502/503 responses also include `retry_at` and `Retry-After` ([`library.go:70-121`](../internal/auth/library.go:70), [`library.go:124-158`](../internal/auth/library.go:124)). |
+| Refresh returns 429 | Honor `Retry-After` and returned `retry_at`; the server serializes refresh per account and skips library sync endpoints during the stored cooldown. Session validation may still contact SIMKL ([`library.go:60-79`](../internal/auth/library.go:60), [`library.go:95-119`](../internal/auth/library.go:95)). |
+| Library is stale | Compare `last_attempt_at` with `last_success_at`; inspect API/provider connectivity and retry after recovery or the indicated cooldown. Refresh is user-triggered, so no background job will repair it automatically ([`library.go:60-121`](../internal/auth/library.go:60), [`library_screen.dart:44-132`](../../app/lib/features/library/presentation/library_screen.dart:44)). |
+| Large account fails to import | The API retries `max_items` responses by status, but rejects responses over its per-response or aggregate per-sync caps, or the 32 MiB JSON cap. Check SIMKL response and account size; these caps require a code change to raise ([`library.go:32-36`](../internal/auth/library.go:32), [`library.go:284-317`](../internal/auth/library.go:284), [`library.go:418-498`](../internal/auth/library.go:418), [`provider.go:224-232`](../internal/auth/provider.go:224)). |
+
+## 8. Tests
+
+`TestLibrarySyncPostgres` and `TestLibraryMaxItemsFallbackPostgres` are build-tagged `integration` and skip without `MILO_TEST_DATABASE_URL`. They verify initial import, unchanged activities avoiding item pulls, per-account isolation, removal reconciliation, failed partial fetch preserving the previous projection, 429 retry behavior, max-items fallback by status, and failure during a split pull preserving cursor/projection ([`library_integration_test.go:21-143`](../internal/auth/library_integration_test.go:21)). The fixture checks request counts per provider account. Run via `task test` or the focused command below from `api/`:
+
+```sh
+MILO_TEST_DATABASE_URL="$DISPOSABLE_PG_URL" go test -tags integration ./internal/auth -run 'TestLibrary(Sync|MaxItemsFallback)Postgres' -count=1
+```
+
+The broader documented API gates are `task sqlc:generate`, `task test`, and `task lint` from `api/` ([README.md](./README.md)).

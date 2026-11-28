@@ -42,6 +42,7 @@ func NewHandlerForTest(db *sql.DB, config Config, origin, browserOrigin, caFile 
 		settings:  origin + "/users/settings",
 		revoke:    origin + "/oauth/revoke",
 	}
+	h.provider.apiBase = origin
 	h.provider.client = &http.Client{
 		Timeout:   10 * time.Second,
 		Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12}},

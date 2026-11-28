@@ -100,6 +100,21 @@ through loopback `POST /__control` with JSON fields `library_account_id` and
 `library`, then inspect them through `GET /__library/{account_id}`. Revoking a
 token does not alter the stored list.
 
+Slice 05 sync routes require the access token returned for that account:
+`GET /sync/activities` and `GET /sync/all-items/{shows,movies,anime}`. They
+return account-specific data. Full pulls omit `date_from`; delta pulls filter
+the fixture-only `_updated_at` marker, which is stripped from responses.
+`extended=simkl_ids_only` returns current IDs, while `status` filters a pull.
+
+The loopback control endpoint also accepts `media` (an object containing
+`shows`, `movies`, and/or `anime` row arrays), `activities`, `remove`,
+`rate_limit_next` (0–10), `fail_key` plus `fail_count` (0–10), `delay_key` plus
+`delay_ms` (0–2000), and `race_after` plus `race_change`. Request keys use
+`activities` or `all-items/shows`, optionally followed by `?status=watching`.
+`GET /__control/stats?account_id=...` reports per-account counts. A rate-limited
+request returns `429` with `Retry-After: 2`; failures return `503`. Race changes
+apply immediately after the selected successful response.
+
 Run the focused local HTTPS self-check with:
 
 ```sh

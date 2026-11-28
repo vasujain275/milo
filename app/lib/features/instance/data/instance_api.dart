@@ -165,6 +165,48 @@ class InstanceApi {
     }
   }
 
+  Future<
+    ({
+      Object? data,
+      bool rateLimited,
+      String? retryAfter,
+      InstanceFailure? failure,
+    })
+  >
+  requestLibrary(String token, {required bool refresh}) async {
+    final response = await _request(
+      refresh ? 'POST' : 'GET',
+      refresh ? '/api/v1/library/refresh' : '/api/v1/library',
+      token: token,
+      allowUnavailable: refresh,
+    );
+    if (response.statusCode == 401) throw InstanceFailure.reauthenticate;
+    if (response.statusCode == 503) {
+      if (response.data case {
+        'error': 'library_unavailable',
+        'snapshot': final Map<String, Object?> snapshot,
+      }) {
+        return (
+          data: snapshot,
+          rateLimited: false,
+          retryAfter: null,
+          failure: InstanceFailure.unavailable,
+        );
+      }
+      throw InstanceFailure.unavailable;
+    }
+    final rateLimited = response.statusCode == 429;
+    if (response.statusCode != 200 && !rateLimited) {
+      throw InstanceFailure.unexpectedResponse;
+    }
+    return (
+      data: response.data,
+      rateLimited: rateLimited,
+      retryAfter: response.headers.value('retry-after'),
+      failure: null,
+    );
+  }
+
   Future<AdminSettings> adminSettings(String token) async {
     final [invites, members] = await Future.wait([
       _adminRequest('GET', '/api/v1/admin/invites', token, 200),
@@ -281,6 +323,7 @@ class InstanceApi {
     String path, {
     Map<String, Object?>? data,
     String? token,
+    bool allowUnavailable = false,
   }) async {
     try {
       final response = await _dio.request<dynamic>(
@@ -293,7 +336,8 @@ class InstanceApi {
           headers: {if (token != null) 'Authorization': 'Bearer $token'},
         ),
       );
-      if (response.statusCode case final int status when status >= 500) {
+      if (response.statusCode case final int status
+          when status >= 500 && !(allowUnavailable && status == 503)) {
         throw InstanceFailure.unavailable;
       }
       return response;

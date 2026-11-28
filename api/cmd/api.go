@@ -55,6 +55,8 @@ func NewAPI(db databaseReadiness, authHandler *auth.Handler, authReady bool) *AP
 				r.Get("/members", authHandler.ListMembers)
 				r.Delete("/members/{id}", authHandler.RevokeMember)
 			})
+			r.Get("/library", authHandler.Library)
+			r.Post("/library/refresh", authHandler.RefreshLibrary)
 		})
 	}
 	a.router = r

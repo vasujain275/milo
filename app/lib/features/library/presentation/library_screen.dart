@@ -1,0 +1,165 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../instance/controller/instance_controller.dart';
+import '../controller/library_controller.dart';
+import '../data/library_repository.dart';
+
+class LibraryScreen extends ConsumerWidget {
+  const LibraryScreen({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final (session, phase) = ref.watch(
+      instanceControllerProvider.select(
+        (state) => (state.verifiedSession, state.phase),
+      ),
+    );
+    final provider = session == null ? null : libraryProvider(session);
+    final state = provider == null ? null : ref.watch(provider);
+    final controller = provider == null ? null : ref.read(provider.notifier);
+    return Scaffold(
+      appBar: AppBar(title: const Text('Library')),
+      body: SafeArea(
+        child:
+            state == null ||
+                phase != InstancePhase.signedIn ||
+                controller == null
+            ? const Center(
+                child: CircularProgressIndicator(
+                  semanticsLabel: 'Loading library',
+                ),
+              )
+            : _library(context, state, controller),
+      ),
+    );
+  }
+
+  Widget _library(
+    BuildContext context,
+    LibraryState state,
+    LibraryController controller,
+  ) {
+    final snapshot = state.snapshot;
+    final items = snapshot?.items ?? const <LibraryItem>[];
+    final lastSuccess = snapshot?.lastSuccessAt;
+    final lastAttempt = snapshot?.lastAttemptAt;
+    final stale =
+        lastAttempt != null &&
+        (lastSuccess == null || lastAttempt.isAfter(lastSuccess));
+    return Align(
+      alignment: Alignment.topCenter,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 720),
+        child: ListView.builder(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+          itemCount: items.length + 1,
+          itemBuilder: (context, index) {
+            if (index > 0) {
+              final item = items[index - 1];
+              return Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        item.title,
+                        style: Theme.of(context).textTheme.titleMedium,
+                      ),
+                      const SizedBox(height: 4),
+                      Text('${_type(item.type)} · ${_status(item.status)}'),
+                    ],
+                  ),
+                ),
+              );
+            }
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (state.loading)
+                  LinearProgressIndicator(
+                    semanticsLabel: snapshot == null
+                        ? 'Loading library'
+                        : 'Refreshing library',
+                  ),
+                if (snapshot != null)
+                  Text(
+                    lastSuccess == null
+                        ? 'No successful sync yet'
+                        : 'Last synced ${_date(context, lastSuccess)}',
+                  ),
+                if (lastAttempt != null)
+                  Text('Last attempted ${_date(context, lastAttempt)}'),
+                if (state.rateLimited)
+                  Semantics(
+                    liveRegion: true,
+                    child: Text(
+                      state.retryBlocked && snapshot?.retryAt != null
+                          ? 'SIMKL limited refreshes. Try again after ${_date(context, snapshot!.retryAt!)}.'
+                          : 'SIMKL limited the last refresh. You can try again.',
+                    ),
+                  ),
+                if (state.failure != null)
+                  Semantics(
+                    liveRegion: true,
+                    child: Text(
+                      snapshot == null
+                          ? 'Could not load the library. Try again.'
+                          : 'Could not refresh the library. Try again.',
+                    ),
+                  ),
+                if (lastSuccess != null &&
+                    (stale || state.failure != null || state.rateLimited))
+                  const Text('Showing the last synced library.'),
+                if (snapshot != null && items.isEmpty)
+                  Text(
+                    lastSuccess == null
+                        ? 'Refresh to import your SIMKL library.'
+                        : 'Your SIMKL library is empty.',
+                  ),
+                const SizedBox(height: 8),
+                if (snapshot != null)
+                  FilledButton.tonal(
+                    onPressed: state.loading || state.retryBlocked
+                        ? null
+                        : () => controller.load(refresh: true),
+                    child: const Text('Refresh library'),
+                  )
+                else if (state.failure != null)
+                  FilledButton.tonal(
+                    onPressed: controller.load,
+                    child: const Text('Try again'),
+                  ),
+                const SizedBox(height: 12),
+              ],
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  static String _date(BuildContext context, DateTime date) {
+    final local = date.toLocal();
+    final strings = MaterialLocalizations.of(context);
+    return '${strings.formatMediumDate(local)} ${strings.formatTimeOfDay(TimeOfDay.fromDateTime(local))}';
+  }
+
+  static String _type(String type) => switch (type) {
+    'movie' => 'Movie',
+    'show' => 'TV show',
+    'anime' => 'Anime',
+    _ => type,
+  };
+
+  static String _status(String status) => switch (status) {
+    'watching' => 'Watching',
+    'completed' => 'Completed',
+    'plantowatch' => 'Plan to watch',
+    'hold' => 'On hold',
+    'dropped' => 'Dropped',
+    '' => 'Unknown status',
+    _ => status,
+  };
+}

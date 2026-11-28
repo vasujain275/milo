@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 
 import '../features/instance/controller/instance_controller.dart';
 import '../features/instance/presentation/instance_entry_screen.dart';
+import '../features/library/presentation/library_screen.dart';
 import '../features/settings/presentation/admin_settings_screen.dart';
 
 final routerProvider = Provider<GoRouter>((ref) {
@@ -12,6 +13,14 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: '/',
         builder: (context, state) => const InstanceEntryScreen(),
         routes: [
+          GoRoute(
+            path: 'library',
+            redirect: (context, state) =>
+                ref.read(instanceControllerProvider).verifiedSession == null
+                ? '/'
+                : null,
+            builder: (context, state) => const LibraryScreen(),
+          ),
           GoRoute(
             path: 'settings',
             redirect: (context, state) =>
@@ -25,7 +34,9 @@ final routerProvider = Provider<GoRouter>((ref) {
     ],
   );
   ref.listen(
-    instanceControllerProvider.select((state) => state.role),
+    instanceControllerProvider.select(
+      (state) => (state.role, state.verifiedSession),
+    ),
     (_, _) => router.refresh(),
   );
   ref.onDispose(router.dispose);

@@ -6,7 +6,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
+	"time"
 )
 
 func TestAuthorizationURLUsesPKCEAndExactRedirect(t *testing.T) {
@@ -59,5 +61,37 @@ func TestProviderUnauthorizedRecognizesInvalidGrant(t *testing.T) {
 	}
 	if !isProviderUnauthorized(providerHTTPError{status: http.StatusUnauthorized}) {
 		t.Fatal("HTTP 401 must invalidate provider authorization")
+	}
+}
+
+func TestDecodeProviderJSONRejectsOversizedPayload(t *testing.T) {
+	body := strings.NewReader(strings.Repeat(" ", maxProviderJSONBytes+1))
+	var result map[string]any
+	if err := decodeProviderJSON(body, &result); err == nil || !strings.Contains(err.Error(), "size limit") {
+		t.Fatalf("decodeProviderJSON oversized body error = %v", err)
+	}
+}
+
+func TestLibraryProviderRejectsExcessItemsInSingleResponse(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprint(w, `{"shows":[`)
+		for i := 0; i <= maxLibraryItemsPerRequest; i++ {
+			if i > 0 {
+				fmt.Fprint(w, ",")
+			}
+			fmt.Fprint(w, "null")
+		}
+		fmt.Fprint(w, `]}`)
+	}))
+	defer server.Close()
+	p := &provider{client: server.Client(), apiBase: server.URL}
+	if _, _, err := p.getLibraryItemsRequest(context.Background(), "token", "shows", nil); err == nil || !strings.Contains(err.Error(), "item limit") {
+		t.Fatalf("getLibraryItemsRequest excessive item error = %v", err)
+	}
+}
+
+func TestParseRetryAfterClampsBeforeDurationConversion(t *testing.T) {
+	if got := parseRetryAfter("9223372036854775807", time.Now()); got != time.Hour {
+		t.Fatalf("parseRetryAfter extreme integer = %s, want %s", got, time.Hour)
 	}
 }

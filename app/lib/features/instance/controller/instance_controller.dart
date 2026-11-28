@@ -51,6 +51,7 @@ typedef InstanceState = ({
   Uri? instance,
   bool setupRequired,
   String? role,
+  Object? verifiedSession,
   String? message,
 });
 
@@ -79,6 +80,7 @@ class InstanceController extends Notifier<InstanceState> {
       instance: null,
       setupRequired: false,
       role: null,
+      verifiedSession: null,
       message: null,
     );
   }
@@ -128,6 +130,7 @@ class InstanceController extends Notifier<InstanceState> {
       instance: null,
       setupRequired: false,
       role: null,
+      verifiedSession: null,
       message: null,
     );
   }
@@ -267,9 +270,10 @@ class InstanceController extends Notifier<InstanceState> {
     _show(InstancePhase.checkingSession, role: state.role);
     try {
       final role = await _api.role(token);
+      if (_disposed || _token != token) return;
       _show(InstancePhase.signedIn, role: role);
     } on InstanceFailure catch (failure) {
-      if (_disposed) return;
+      if (_disposed || _token != token) return;
       if (failure == InstanceFailure.reauthenticate) {
         await _forgetSession(instanceFailureMessage(failure));
       } else {
@@ -278,6 +282,34 @@ class InstanceController extends Notifier<InstanceState> {
           message: instanceFailureMessage(failure),
         );
       }
+    }
+  }
+
+  Future<T> withVerifiedSession<T>(
+    Object session,
+    Future<T> Function(InstanceApi api, String token) operation,
+  ) async {
+    final token = _token;
+    if (_disposed ||
+        token == null ||
+        state.verifiedSession != session ||
+        state.phase != InstancePhase.signedIn) {
+      throw InstanceFailure.reauthenticate;
+    }
+    try {
+      final result = await operation(_api, token);
+      if (_disposed || _token != token || state.verifiedSession != session) {
+        throw InstanceFailure.reauthenticate;
+      }
+      return result;
+    } on InstanceFailure catch (failure) {
+      if (failure == InstanceFailure.reauthenticate &&
+          !_disposed &&
+          _token == token &&
+          state.verifiedSession == session) {
+        await _forgetSession(instanceFailureMessage(failure));
+      }
+      rethrow;
     }
   }
 
@@ -315,6 +347,7 @@ class InstanceController extends Notifier<InstanceState> {
     try {
       await _api.logout(token);
     } on InstanceFailure catch (failure) {
+      if (_disposed || _token != token) return;
       _show(
         InstancePhase.signedIn,
         role: role,
@@ -322,6 +355,7 @@ class InstanceController extends Notifier<InstanceState> {
       );
       return;
     }
+    if (_disposed || _token != token) return;
     await _forgetSession('Signed out of Milo.');
   }
 
@@ -355,9 +389,10 @@ class InstanceController extends Notifier<InstanceState> {
   }
 
   Future<void> _forgetSession(String message) async {
-    if (_disposed) return;
+    if (_disposed || _token == null) return;
     final instance = state.instance!;
     _token = null;
+    _show(InstancePhase.checkingSession, setupRequired: false);
     try {
       await _storage.save((instance: instance, token: null));
     } catch (_) {
@@ -373,6 +408,7 @@ class InstanceController extends Notifier<InstanceState> {
       instance: instance,
       setupRequired: false,
       role: null,
+      verifiedSession: null,
       message: null,
     );
   }
@@ -384,11 +420,13 @@ class InstanceController extends Notifier<InstanceState> {
     String? message,
   }) {
     if (_disposed) return;
+    final previousSession = state.role == role ? state.verifiedSession : null;
     state = (
       phase: phase,
       instance: state.instance,
       setupRequired: setupRequired ?? state.setupRequired,
       role: role,
+      verifiedSession: role == null ? null : previousSession ?? Object(),
       message: message,
     );
   }

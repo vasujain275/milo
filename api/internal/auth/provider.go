@@ -13,12 +13,15 @@ import (
 )
 
 const (
+	maxProviderJSONBytes = 32 << 20
+
 	simklIssuer       = "https://simkl.com"
 	authorizeEndpoint = "https://simkl.com/oauth2/authorize"
 	tokenEndpoint     = "https://api.simkl.com/oauth2/token"
 	settingsEndpoint  = "https://api.simkl.com/users/settings"
 	revokeEndpoint    = "https://api.simkl.com/oauth2/revoke"
 	simklScopes       = "media:read media:write"
+	simklAPIBase      = "https://api.simkl.com"
 )
 
 type providerEndpoints struct {
@@ -36,6 +39,7 @@ type provider struct {
 	clientID  string
 	secret    string
 	redirect  string
+	apiBase   string
 }
 
 type providerToken struct {
@@ -116,6 +120,46 @@ func (p *provider) identity(ctx context.Context, accessToken string) (int64, err
 	return result.Account.ID, nil
 }
 
+func (p *provider) getAPIJSON(ctx context.Context, path string, query url.Values, bearer string, dst any) (http.Header, error) {
+	base := p.apiBase
+	if base == "" {
+		base = simklAPIBase
+	}
+	u, err := url.Parse(base + path)
+	if err != nil {
+		return nil, err
+	}
+	u.RawQuery = query.Encode()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Accept", "application/json")
+	req.Header.Set("User-Agent", "Milo/1.0")
+	req.Header.Set("simkl-api-key", p.clientID)
+	req.Header.Set("Authorization", "Bearer "+bearer)
+	client := p.client
+	if client == nil {
+		client = &http.Client{Timeout: 10 * time.Second}
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("SIMKL request failed: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		var body struct {
+			Error string `json:"error"`
+		}
+		_ = json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&body)
+		return resp.Header.Clone(), providerHTTPError{status: resp.StatusCode, code: body.Error}
+	}
+	if err := decodeProviderJSON(resp.Body, dst); err != nil {
+		return resp.Header.Clone(), errors.New("SIMKL returned invalid JSON")
+	}
+	return resp.Header.Clone(), nil
+}
+
 func (p *provider) revoke(ctx context.Context, token string) error {
 	return p.postForm(ctx, p.endpoints.revoke, map[string]string{"token": token}, nil)
 }
@@ -171,10 +215,21 @@ func (p *provider) do(req *http.Request, dst any) error {
 	if dst == nil {
 		return nil
 	}
-	if err := json.NewDecoder(resp.Body).Decode(dst); err != nil {
+	if err := decodeProviderJSON(resp.Body, dst); err != nil {
 		return errors.New("SIMKL returned invalid JSON")
 	}
 	return nil
+}
+
+func decodeProviderJSON(body io.Reader, dst any) error {
+	data, err := io.ReadAll(io.LimitReader(body, maxProviderJSONBytes+1))
+	if err != nil {
+		return err
+	}
+	if len(data) > maxProviderJSONBytes {
+		return errors.New("SIMKL response exceeds size limit")
+	}
+	return json.Unmarshal(data, dst)
 }
 
 func hasRequiredScopes(scope string) bool {
