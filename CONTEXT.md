@@ -41,13 +41,25 @@ _Avoid_: Registration token
 ## Interaction
 
 **Voice input**:
-Spoken input for supported Milo actions.
+Spoken input to the Milo Assistant. Its replies can be read on screen and spoken aloud.
 _Avoid_: Voice chat
+
+**Milo Assistant**:
+The conversational guide for discovering titles, understanding a member's taste, and managing their SIMKL library.
+_Avoid_: Chatbot
+
+**Conversation**:
+A member's private, saved exchange with the Milo Assistant in their Milo instance. The member can delete a conversation.
+_Avoid_: Chat history (when referring to an individual saved exchange)
+
+**Proposed SIMKL Change**:
+A change the Milo Assistant suggests for a member's Watchlist or Watched Progress. The member must confirm it before Milo applies it to SIMKL.
+_Avoid_: Automatic update
 
 **Next Up**:
 The first-release Milo view for choosing what episode to watch next.
 _Avoid_: Queue (unless referring to a separate technical queue)
 
 **Typed fallback**:
-Text input for completing a supported Milo action when the user does not use voice.
+Text input for talking with the Milo Assistant or completing a supported action.
 _Avoid_: Chat mode

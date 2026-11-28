@@ -1,6 +1,6 @@
 # Milo’s hard pivot to SIMKL
 
-Milo will be a voice-first, self-hostable, open-source SIMKL companion. The first release lets a person sign in with SIMKL, open their library, see what episode is next, and mark an episode watched. Next Up and marking an episode watched work through voice and touch. Typed commands provide a fallback. Discovery and taste-aware recommendations follow once the tracking loop works reliably.
+Milo will be a voice-first, self-hostable, open-source SIMKL companion. The first release lets a person sign in with SIMKL, open their library, see what episode is next, and mark an episode watched. Next Up and marking an episode watched work through voice and touch. Typed commands provide a fallback. Search, Watchlist management, discovery, and taste-aware recommendations follow once the tracking loop works reliably. The next milestone adds a voice and text agent for discovery, personalized recommendations, and discussion about shows and movies.
 
 This document is the implementation handoff for the orchestrate skill. Implementation starts from the planning commit on `main`. The pre-pivot code is preserved on `main-old` at `a89d34b6dddeff5f11d468e054730e6ac9ecc113`. Check the remote separately before assuming that ref is available to other contributors.
 
@@ -19,9 +19,12 @@ This document is the implementation handoff for the orchestrate skill. Implement
 | Next Up resumes recent progress | Without a selected show, resume the most recently watched active series with an eligible unwatched episode. A selected show keeps the command in that series. |
 | Voice and touch ship together | Use push-to-talk, a shared typed/voice intent path and explicit confirmation of a named episode by voice or tap. Touch gets the same tracking behavior. If a write times out, verify SIMKL before offering a retry. |
 | One configured speech backend per deployment | Support OpenAI `gpt-transcribe`, Groq `whisper-large-v3-turbo`, or an operator-configured OpenAI-compatible endpoint serving Whisper Large v3 Turbo. Allow an operator to run touch and typing with speech disabled. Keep application and provider credentials separate. |
+| Conversational discovery | The later agent discusses media, suggests titles grounded in SIMKL, follows up on constraints, and replies aloud and on screen in voice mode. Keep private saved threads with a delete control. Personalize from the member’s permitted SIMKL signals and active conversation. |
+| Operator-configured conversation model | Configure one hosted or local OpenAI-compatible language-model endpoint. Keep language-model and transcription settings independent. Disable conversation cleanly if the model is unavailable while library, discovery, recommendations, and tracking remain usable. |
+| Confirm agent-proposed changes | The agent can propose Watchlist and episode progress actions. The member confirms a fully resolved title or episode by tap or voice. Use the existing mutation and verification boundaries. |
 | No catalog ingestion | Use SIMKL reads and permitted bounded caches. Remove Trakt, TMDB and AniList runtime dependencies, generic identity merging, catalog warmers, embeddings, and the old discovery and chat orchestration. |
 | MIT for project code | Add the MIT grant for project code whose rights the owner can grant. Review retained assets and third-party licenses individually, preserve notices and replace or omit material without clear redistribution rights. |
-| Delivery order | Review the documented SIMKL contract, remove legacy product dependencies, establish sign-in, implement library and Next Up, implement tracking, add voice, and test fresh deployment. Expand discovery in separate releases. |
+| Delivery order | Review the documented SIMKL contract, remove legacy product dependencies, establish sign-in, implement library and Next Up, implement tracking, add voice, and test fresh deployment. Expand the deterministic discovery and ranking features before adding the conversational agent. |
 
 SIMKL is a viable fit for this scope. Its public developer docs cover authentication, user library and progress sync, episode updates, and search. Start from the documented contract and fixtures. A live Free-account test is optional and does not gate cleanup. Verify the workflows on every tier advertised at release. If Free is impractical, release for SIMKL PRO and VIP after verifying both. Custom lists, rewatches, and SIMKL-supplied recommendations have separate eligibility or availability constraints. Keep them outside the first release. [SIMKL developer docs](https://api.simkl.org/) · [Authentication](https://api.simkl.org/api-reference/auth) · [Library sync](https://api.simkl.org/guides/sync) · [Mark as watched](https://api.simkl.org/guides/mark-as-watched)
 
@@ -262,6 +265,43 @@ Start after first-release acceptance. Review SIMKL rules and the account tier on
 - **Docs:** Document ranking signals, why a title appears, supported account behavior, privacy, and validation results. Ideas such as persistent taste memory, external LLM recommendations or custom lists require their own product decision and verified permission before implementation.
 - **Commit:** `feat: add explainable SIMKL recommendations`.
 
+## Phase 5 · Talk to Milo about what to watch
+
+Start after Slice 13. Deliver a conversational feature for discovery, personalized recommendations and media discussion, including follow-up requests and spoiler control. A configured model can use the current thread and a bounded, consented subset of the current member’s SIMKL context. Independent recommendation screens continue to function when conversation is disabled.
+
+### Slice 14 · Build the grounded conversational agent
+
+**Depends on** Slice 13. **Exit** is an authenticated Go conversation turn that can answer a grounded discussion or recommendation prompt and refine it in context using fixture and tested model endpoints.
+
+- **Scouts:** Backend scout traces reusable stream and cancellation patterns from the archived `api/internal/chat/service.go` and `api/internal/agent/` and audits the current Slice 13 service. SIMKL scout confirms which title details and taste signals may be used and sent to a configured provider. Model scout documents the current OpenAI-compatible chat request/response, safe failure behavior and evidence for one hosted and one local-compatible endpoint.
+- **Workers:** Model worker owns a dedicated conversation provider adapter directory agreed during scouting, its configuration schema and transport tests. Send allowlisted bounded requests to the single operator-configured endpoint. Keep auth server-side. Validate startup config, use explicit timeout and cancellation, and handle disabled, unavailable and malformed providers. Core worker owns the new `api/internal/conversation/` orchestration (excluding the adapter directory if nested), its domain tests, and `api/cmd/` wiring. Use a small bounded read capability set for SIMKL title search, returned title metadata and existing recommendation results. Give each candidate a verified media kind and SIMKL ID. Resolve cards server-side against the authorized turn’s results. Send concise taste cues and only the minimum selected conversation context. Preserve what the user asked to exclude, distinguish factual claims from opinions, and default to spoiler-safe discussion. Cap steps, candidates, model context and per-account requests. Define one run contract with explicit completion, cancellation, unavailable and failure states.
+- **Reviewer:** Run fixtures for “give me three short sci-fi shows like this,” “something lighter,” and “what makes that show work, without spoilers?” Check cold start, already-watched exclusions when the user requests something new, conflicting criteria, unknown titles, stale metadata, upstream and model timeouts, cancellation, and fabricated or unverified IDs. Test adversarial user and upstream text as untrusted input and prove the model cannot reach raw credentials, another account, arbitrary URLs or mutation services. Confirm provider-disabled behavior avoids fabricated replies and deterministic discovery and ranking still work. Smoke test both documented endpoint configurations.
+- **Fixers:** Transport/config findings go to Model. Context, grounding, routing, authorization and evaluation findings go to Core. Re-run the full dialogue fixtures and affected provider contract checks on the reviewed integration.
+- **Docs:** Update the API docs index and module docs. Publish the turn contract, allowed SIMKL data and model inputs, supported provider configuration, resource bounds and failure states. Record tested endpoints and sample dialogues with synthetic data.
+- **Commit:** `feat: add grounded SIMKL discovery conversations`.
+
+### Slice 15 · Add private conversations on Android
+
+**Depends on** Slice 14. **Exit** is a usable chat surface for typing or talking to Milo, with visible replies and actionable SIMKL title cards. Voice replies play aloud and are also readable. A member can reopen and delete their own saved threads after restart.
+
+- **Scouts:** Android scout inspects the preserved Flutter shell, transferable chat UI from the archive, speech/recording state from Slice 09, and accessible text and playback controls. Data scout maps fresh SQLC ownership, per-account sessions and membership revocation. Transport scout verifies the Slice 14 run contract, interruption behavior and any minimal benefit of existing event streaming.
+- **Workers:** API worker owns `api/` conversation routes, ownership checks, per-thread storage, migrations and generated SQLC output. Keep threads and messages scoped to the current verified member. Persist bounded completed turns, define expiry/deletion behavior and handle cancel, disconnect, retry and duplicate submissions explicitly. Deduplicate submissions with a stable turn ID. Invalidate deleted threads and pending runs so delayed responses cannot recreate them. App worker owns `app/` conversation navigation, composer, history, resume/delete controls, replies and title cards. Use the existing speech setup for push-to-talk and platform speech output in voice mode. Display the reply alongside playback. Provide stop controls, avoid recording playback as input, and keep typing/touch available. Ask for microphone permission through the shared voice flow. Show pending, failed and model-disabled states. Expose what data the configured speech and model providers receive.
+- **Reviewer:** On a physical Android phone, type a request, refine by voice, hear and read a grounded reply, open a title card, reopen the saved thread after restart, and delete it. Test voice denial, speech-disabled operation, model-disabled operation, cancel/stop, two devices on one account, two accounts on one instance, switching instances, a dropped connection, replay and late completion after deletion. Check accessibility and playback interruption. Verify prompts and replies stay out of telemetry, and document backup and external processing retention separately from local thread deletion.
+- **Fixers:** API owns persistence, scoping and run-state fixes. App owns composition, speech, playback, accessibility and lifecycle fixes. Re-run delete/concurrency and real-device voice gates after integrated fixes.
+- **Docs:** Update architecture, schema, API modules, Android help and operator configuration. Document scope of local deletion, retention, hosted processing, and how to use and stop voice replies. Explicitly document that persistent chat threads are separate from future long-term taste memory.
+- **Commit:** `feat: add private Android voice and text conversations`.
+
+### Slice 16 · Confirm agent-proposed actions and accept the conversation milestone
+
+**Depends on** Slice 15. **Exit** is a reviewed Android release candidate where members can discuss and refine recommendations, then authorize a proposed Watchlist or watched-episode change using the same verified contracts as the core app.
+
+- **Scouts:** Action scout maps Slice 07 and 08 episode idempotency/confirmation and Slice 11 Watchlist validation. UX scout traces exact target presentation, tap and voice confirmation, and conversation context. Release scout identifies the Android candidate, both provider modes and available live account fixtures.
+- **Workers:** API worker owns `api/` agent proposal routing and confirmed mutation adapters. Treat action proposals as untrusted suggestions. Resolve only service-verified targets and bind pending proposals to member, thread, operation, exact title or episode, and expiry. Present the precise change and target before accepting a separate confirmation. Require the existing authorization and watch-verification behavior, and handle duplicates, cancellation, stale targets and deleted threads. App worker owns `app/` proposal presentation and clearly labeled confirm/cancel controls, including spoken read-back and a distinct spoken yes. Show outcomes from the mutation service and preserve the full target through confirmation and any retry. Ordinary title discussion and affirmative feedback without an active proposal stay conversational.
+- **Reviewer:** Check that a model-emitted instruction, message saying “yes” without a live proposal, replay, concurrent confirm, thread switch and cross-account attempt cannot change library state. Verify a successful Watchlist update and an episode mark in SIMKL. Exercise ambiguous requests, wrong referents, interruption, uncertain write and restart. Run an Android voice and typed journey from “help me find something to watch” through a personalized suggestion, a grounded follow-up, and a confirmed action. Check the same core library still works with conversation disabled. Inspect privacy, attribution and license evidence and run cross-stack gates from the release candidate.
+- **Fixers:** Proposal, authorization and idempotency issues go to API. Interaction, target disclosure and recovery display issues go to App. Rerun live SIMKL verification where affected and repeat isolated two-member and disabled-agent gates.
+- **Docs:** Publish tested conversation scope, examples, data disclosures, model and speech setup, saved-thread management, and safe action confirmation. Update README status after the evidence supports availability. Record supported Android build and tested model endpoints. Public distribution is a separate shipping action.
+- **Commit:** `feat: confirm actions proposed in SIMKL conversations`.
+
 ## First-release acceptance checklist
 
 - [ ] Verify the exact SIMKL app registration and mobile callback paths on the deployment topology. Run the core workflows on every advertised tier. Use PRO and VIP if Free is impractical.
@@ -274,9 +314,16 @@ Start after first-release acceptance. Review SIMKL rules and the account tier on
 - [ ] Confirm the documented checks are green from the release commit. Record the signed Android artifact, signing/config provenance, and real-device build and workflow evidence.
 - [ ] Review public docs and UI for supported features, credentials/setup, attribution, MIT grant and retained asset rights, limits and operator recovery.
 
+## Conversation milestone acceptance checklist
+
+- [ ] Read or hear a personalized recommendation, ask a follow-up, and open a grounded SIMKL title card on Android. Verify one hosted and one local-compatible language-model endpoint.
+- [ ] Reopen and delete a saved thread, verify isolation between members, and check both configured provider disclosures.
+- [ ] Confirm a proposed Watchlist change and episode mark and verify both in SIMKL. Require a separate confirmation naming the exact change and target.
+- [ ] Verify deterministic discovery, tracking and Watchlist workflows with conversation disabled. Verify typed conversation with speech disabled.
+
 ## Decisions deferred until evidence calls for them
 
 - SIMKL custom lists, rewatches, ratings writes and any paid integration are separate product decisions.
 - An admin web console is optional after in-app administration is in use.
-- Broader voice commands, arbitrary conversational agents and personalized voice recommendations can be considered after the two core intents work reliably.
+- Conversation in Phase 5 covers media discussion, discovery, personalized recommendations, and explicitly confirmed Watchlist or progress changes. Broader tasks, additional mutation types and a separate long-term taste memory require dedicated product decisions.
 - Do not treat any platform as release-supported without documented device and callback acceptance. Record which mobile targets the maintainers actually verify.

@@ -14,7 +14,7 @@
 
 Milo is pivoting to a SIMKL-focused product. The implementation on `main` is still the pre-pivot application; the product described here is a direction, not a list of features that are ready to use. No SIMKL companion release is available yet.
 
-The first release is planned to use **SIMKL-only sign-in**. It will start with a fresh Milo database: legacy Milo accounts and data will not be migrated, and the new product will not provide compatibility with the old database.
+The first release is planned as an **Android-first, SIMKL-only** experience. It will start with a fresh Milo database: legacy Milo accounts and data will not be migrated, and the new product will not provide compatibility with the old database.
 
 The planned deployment model is **invite-only and multi-account**. One **Instance Admin** completes onboarding during deployment and can generate invite codes from the app. A standalone web admin console is deferred.
 
@@ -28,7 +28,7 @@ Milo is intended to be an independent client for a person's SIMKL account, with 
 
 ### First release
 
-The first release is planned to focus on two episode-tracking tasks:
+The first release is planned to focus on two Android episode-tracking tasks:
 
 - Review **Next Up** and choose an episode with voice or touch.
 - Mark an episode watched with voice or touch.
@@ -42,12 +42,16 @@ Speech recognition is planned to support these configurable backends:
 
 ### Longer-term direction
 
-Beyond the first release, Milo's product direction includes:
+After the Android tracking milestone, Milo is planned to grow into a voice-first discovery and library companion with a conversational assistant for discussion and personalized recommendations. The assistant will show its replies and speak them aloud. Each member will have private conversation threads saved in their Milo instance and be able to delete them.
+
+The assistant will use an operator-configured OpenAI-compatible language model, separate from the speech-recognition provider. It may suggest changes to a member's SIMKL Watchlist or watched progress, but Milo will require the member's explicit confirmation before applying a change.
+
+The broader product direction includes:
 
 - Discover movies, shows, and anime through SIMKL-backed catalog and library context.
 - Add and organize titles in SIMKL using natural language and direct controls.
 - Review and update watched progress.
-- Get recommendations informed by the user's taste and SIMKL activity.
+- Get personalized recommendations informed by the user's taste and SIMKL activity.
 - Run a self-hosted Milo instance as open-source software.
 
 These are product goals, not claims about the current code. The pivot plan will define the implementation slices and acceptance criteria.
