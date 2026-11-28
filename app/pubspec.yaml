@@ -1,72 +1,42 @@
 name: milo
-description: Your cinematic companion - AI-powered movie and anime recommendations
+description: A self-hosted SIMKL companion for movies, TV and anime
 publish_to: 'none'
 
 version: 1.0.0+1
 
 environment:
-  sdk: ^3.11.3
+  sdk: ^3.14.0
+  flutter: ">=3.50.1"
 
 dependencies:
   flutter:
     sdk: flutter
+  material_ui: ^1.11.1
 
-  # State Management
   flutter_riverpod: ^2.5.0
-  riverpod_annotation: ^2.3.0
-
-  # Networking
-  dio: ^5.4.0
-  device_info_plus: ^11.2.0
-  path_provider: ^2.1.4
-
-  # JSON & Code Generation
-  json_annotation: ^4.8.0
-  freezed_annotation: ^2.4.0
-
-  # Navigation
   go_router: ^13.0.0
-
-  # Auth & Security
-  google_sign_in: ^6.2.0
+  dio: ^5.4.0
   flutter_secure_storage: ^9.0.0
-  flutter_web_auth_2: ^5.0.1  # AniList/Trakt OAuth WebView
-
-  # UI
-  google_fonts: ^6.1.0
-  cached_network_image: ^3.3.0
-  shimmer: ^3.0.0
-  flutter_svg: ^2.0.0
-
-  # Icons
-  cupertino_icons: ^1.0.8
-  phosphor_flutter: ^2.1.0
 
 dev_dependencies:
   flutter_test:
     sdk: flutter
-
-  # Lints
   flutter_lints: ^6.0.0
-
-  # Code Generation
-  build_runner: ^2.4.0
-  freezed: ^2.4.0
-  json_serializable: ^6.7.0
-  riverpod_generator: ^2.3.0
   flutter_launcher_icons: ^0.14.4
-
-  # Testing
 
 flutter:
   uses-material-design: true
-
   assets:
-    - assets/images/
-    - assets/icons/
-
-  # Note: Using google_fonts package for Manrope and Inter fonts
-  # No local font files needed - fonts are fetched at runtime
+    - assets/images/milo_appicon.png
+    - assets/fonts/Manrope-OFL.txt
+    - assets/fonts/Inter-OFL.txt
+  fonts:
+    - family: Manrope
+      fonts:
+        - asset: assets/fonts/Manrope.ttf
+    - family: Inter
+      fonts:
+        - asset: assets/fonts/Inter.ttf
 
 flutter_launcher_icons:
   android: true

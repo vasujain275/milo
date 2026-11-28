@@ -1,25 +1,28 @@
-import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
+import 'package:material_ui/material_ui.dart';
+
 import 'colors.dart';
 
 /// Milo Design System: Editorial Typography
 /// Manrope for headlines, Inter for body
 abstract final class MiloTypography {
-  static TextTheme get textTheme => TextTheme(
+  static TextTheme get textTheme => const TextTheme(
     // Display - Manrope with generous tracking
-    displayLarge: GoogleFonts.manrope(
+    displayLarge: TextStyle(
+      fontFamily: 'Manrope',
       fontSize: 56,
       fontWeight: FontWeight.w700,
       letterSpacing: 5.6, // +10%
       color: MiloColors.onSurface,
     ),
-    displayMedium: GoogleFonts.manrope(
+    displayMedium: TextStyle(
+      fontFamily: 'Manrope',
       fontSize: 45,
       fontWeight: FontWeight.w600,
       letterSpacing: 4.5,
       color: MiloColors.onSurface,
     ),
-    displaySmall: GoogleFonts.manrope(
+    displaySmall: TextStyle(
+      fontFamily: 'Manrope',
       fontSize: 36,
       fontWeight: FontWeight.w600,
       letterSpacing: 3.6,
@@ -27,19 +30,22 @@ abstract final class MiloTypography {
     ),
 
     // Headlines - Manrope
-    headlineLarge: GoogleFonts.manrope(
+    headlineLarge: TextStyle(
+      fontFamily: 'Manrope',
       fontSize: 32,
       fontWeight: FontWeight.w600,
       letterSpacing: 1.6, // +5%
       color: MiloColors.onSurface,
     ),
-    headlineMedium: GoogleFonts.manrope(
+    headlineMedium: TextStyle(
+      fontFamily: 'Manrope',
       fontSize: 28,
       fontWeight: FontWeight.w600,
       letterSpacing: 1.4,
       color: MiloColors.onSurface,
     ),
-    headlineSmall: GoogleFonts.manrope(
+    headlineSmall: TextStyle(
+      fontFamily: 'Manrope',
       fontSize: 24,
       fontWeight: FontWeight.w500,
       letterSpacing: 1.2,
@@ -47,18 +53,21 @@ abstract final class MiloTypography {
     ),
 
     // Titles - Inter
-    titleLarge: GoogleFonts.inter(
+    titleLarge: TextStyle(
+      fontFamily: 'Inter',
       fontSize: 22,
       fontWeight: FontWeight.w600,
       color: MiloColors.onSurface,
     ),
-    titleMedium: GoogleFonts.inter(
+    titleMedium: TextStyle(
+      fontFamily: 'Inter',
       fontSize: 16,
       fontWeight: FontWeight.w500,
       letterSpacing: 0.15,
       color: MiloColors.onSurface,
     ),
-    titleSmall: GoogleFonts.inter(
+    titleSmall: TextStyle(
+      fontFamily: 'Inter',
       fontSize: 14,
       fontWeight: FontWeight.w500,
       letterSpacing: 0.1,
@@ -66,19 +75,22 @@ abstract final class MiloTypography {
     ),
 
     // Body - Inter
-    bodyLarge: GoogleFonts.inter(
+    bodyLarge: TextStyle(
+      fontFamily: 'Inter',
       fontSize: 16,
       fontWeight: FontWeight.w400,
       letterSpacing: 0.5,
       color: MiloColors.onSurface,
     ),
-    bodyMedium: GoogleFonts.inter(
+    bodyMedium: TextStyle(
+      fontFamily: 'Inter',
       fontSize: 14,
       fontWeight: FontWeight.w400,
       letterSpacing: 0.25,
       color: MiloColors.onSurface,
     ),
-    bodySmall: GoogleFonts.inter(
+    bodySmall: TextStyle(
+      fontFamily: 'Inter',
       fontSize: 12,
       fontWeight: FontWeight.w400,
       letterSpacing: 0.4,
@@ -86,19 +98,22 @@ abstract final class MiloTypography {
     ),
 
     // Labels - Inter
-    labelLarge: GoogleFonts.inter(
+    labelLarge: TextStyle(
+      fontFamily: 'Inter',
       fontSize: 14,
       fontWeight: FontWeight.w500,
       letterSpacing: 0.1,
       color: MiloColors.onSurface,
     ),
-    labelMedium: GoogleFonts.inter(
+    labelMedium: TextStyle(
+      fontFamily: 'Inter',
       fontSize: 12,
       fontWeight: FontWeight.w500,
       letterSpacing: 0.5,
       color: MiloColors.onSurface,
     ),
-    labelSmall: GoogleFonts.inter(
+    labelSmall: TextStyle(
+      fontFamily: 'Inter',
       fontSize: 11,
       fontWeight: FontWeight.w500,
       letterSpacing: 0.5,

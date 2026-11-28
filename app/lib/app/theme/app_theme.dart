@@ -1,5 +1,6 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
+
 import 'colors.dart';
 import 'typography.dart';
 
@@ -20,6 +21,7 @@ class MiloTheme {
       error: MiloColors.error,
       onError: MiloColors.onSurface,
       onSurface: MiloColors.onSurface,
+      onSurfaceVariant: MiloColors.onSurfaceVariant,
       surfaceContainerLowest: MiloColors.surfaceContainerLowest,
       surfaceContainerLow: MiloColors.surfaceContainerLow,
       surfaceContainer: MiloColors.surfaceContainer,

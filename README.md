@@ -12,13 +12,13 @@
 
 ## Project status
 
-Milo is pivoting to a SIMKL-focused product. The implementation on `main` is still the pre-pivot application; the product described here is a direction, not a list of features that are ready to use. No SIMKL companion release is available yet.
+The API on `main` is the fresh SIMKL foundation, and the Flutter app now opens to an instance-entry shell. SIMKL sign-in and the tracking and discovery features are still planned work, so this is not yet a usable SIMKL companion release.
 
-The first release is planned as an **Android-first, SIMKL-only** experience. It will start with a fresh Milo database: legacy Milo accounts and data will not be migrated, and the new product will not provide compatibility with the old database.
+The first release is planned as an **Android-first, SIMKL-only** experience. Android is the first target. Other Flutter platform runners have not been verified for this pivot. The API starts with a fresh Milo database: legacy Milo accounts and data are not migrated, and the new product does not support the old database.
 
 The planned deployment model is **invite-only and multi-account**. One **Instance Admin** completes onboarding during deployment and can generate invite codes from the app. A standalone web admin console is deferred.
 
-The pre-pivot source and its documentation are archived at [commit `a89d34b6dddeff5f11d468e054730e6ac9ecc113`](https://github.com/vasujain275/milo/tree/a89d34b6dddeff5f11d468e054730e6ac9ecc113) and preserved in the local `main-old` branch. This archive preserves the code and repository history; it does not mean the old database has been backed up.
+The app entry route is `/` and currently collects an instance address. Connecting to an instance and SIMKL authentication are planned for the next implementation slice. The pre-pivot source and its documentation are archived at [commit `a89d34b6dddeff5f11d468e054730e6ac9ecc113`](https://github.com/vasujain275/milo/tree/a89d34b6dddeff5f11d468e054730e6ac9ecc113) and preserved in the local `main-old` branch. This archive preserves the code and repository history; it does not mean the old database has been backed up.
 
 The detailed implementation roadmap is in [`PIVOT_PLAN.md`](PIVOT_PLAN.md).
 
@@ -61,4 +61,4 @@ These are product goals, not claims about the current code. The pivot plan will 
 - [Source code](https://github.com/vasujain275/milo)
 - [Pre-pivot source and docs (archived commit)](https://github.com/vasujain275/milo/tree/a89d34b6dddeff5f11d468e054730e6ac9ecc113)
 
-The app icon above is retained from the existing project. The Flutter app remains transitional; current API architecture and deployment instructions describe the SIMKL pivot foundation, not a complete SIMKL companion release.
+The app icon above is retained from the existing project. Current API architecture and deployment instructions describe the SIMKL pivot foundation, not a complete SIMKL companion release.

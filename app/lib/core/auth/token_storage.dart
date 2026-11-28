@@ -2,8 +2,8 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 /// Secure storage wrapper for auth tokens
 class TokenStorage {
-  static const _accessTokenKey = 'access_token';
-  static const _refreshTokenKey = 'refresh_token';
+  static const _accessTokenKey = 'simkl_access_token';
+  static const _refreshTokenKey = 'simkl_refresh_token';
 
   final FlutterSecureStorage _storage;
 
