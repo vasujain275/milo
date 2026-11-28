@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../controller/instance_controller.dart';
@@ -15,6 +16,7 @@ class _InstanceEntryScreenState extends ConsumerState<InstanceEntryScreen>
     with WidgetsBindingObserver {
   final _instance = TextEditingController();
   final _setup = TextEditingController();
+  final _invite = TextEditingController();
 
   @override
   void initState() {
@@ -27,6 +29,7 @@ class _InstanceEntryScreenState extends ConsumerState<InstanceEntryScreen>
     WidgetsBinding.instance.removeObserver(this);
     _instance.dispose();
     _setup.dispose();
+    _invite.dispose();
     super.dispose();
   }
 
@@ -137,8 +140,13 @@ class _InstanceEntryScreenState extends ConsumerState<InstanceEntryScreen>
     void signIn() {
       FocusScope.of(context).unfocus();
       final credential = state.setupRequired ? _setup.text : null;
+      final inviteCode = _invite.text.trim();
       _setup.clear();
-      controller.signIn(credential);
+      _invite.clear();
+      controller.signIn(
+        setupCredential: credential,
+        inviteCode: inviteCode.isEmpty ? null : inviteCode,
+      );
     }
 
     const progress = LinearProgressIndicator(semanticsLabel: 'Working');
@@ -183,18 +191,24 @@ class _InstanceEntryScreenState extends ConsumerState<InstanceEntryScreen>
         ];
       case InstancePhase.signIn:
         return [
-          if (state.setupRequired) ...[
-            TextField(
-              controller: _setup,
-              decoration: const InputDecoration(labelText: 'Setup credential'),
-              obscureText: true,
-              autocorrect: false,
-              enableSuggestions: false,
-              textInputAction: TextInputAction.go,
-              onSubmitted: (_) => signIn(),
+          TextField(
+            controller: state.setupRequired ? _setup : _invite,
+            decoration: InputDecoration(
+              labelText: state.setupRequired
+                  ? 'Setup credential'
+                  : 'Invite code (optional)',
+              helperText: state.setupRequired
+                  ? null
+                  : 'Enter a code to join as a new member.',
+              helperMaxLines: 2,
             ),
-            const SizedBox(height: 12),
-          ],
+            obscureText: true,
+            autocorrect: false,
+            enableSuggestions: false,
+            textInputAction: TextInputAction.go,
+            onSubmitted: (_) => signIn(),
+          ),
+          const SizedBox(height: 12),
           FilledButton(
             onPressed: signIn,
             child: const Text('Continue with SIMKL'),
@@ -202,6 +216,7 @@ class _InstanceEntryScreenState extends ConsumerState<InstanceEntryScreen>
           TextButton(
             onPressed: () {
               _setup.clear();
+              _invite.clear();
               _instance.text = state.instance!.origin;
               controller.changeInstance();
             },
@@ -228,9 +243,14 @@ class _InstanceEntryScreenState extends ConsumerState<InstanceEntryScreen>
       case InstancePhase.signingOut:
         final busy = state.phase == InstancePhase.signingOut;
         return [
+          Text(state.role == 'admin' ? 'Instance Admin' : 'Instance Member'),
+          const SizedBox(height: 12),
           if (state.role == 'admin') ...[
-            const Text('Instance Admin'),
-            const SizedBox(height: 12),
+            FilledButton.tonal(
+              onPressed: busy ? null : () => context.push('/settings'),
+              child: const Text('Settings'),
+            ),
+            const SizedBox(height: 8),
           ],
           OutlinedButton(
             onPressed: busy ? null : controller.signOut,

@@ -85,6 +85,22 @@ func TestPrepareSchemaPostgres(t *testing.T) {
 		}
 	})
 
+	t.Run("same-count weakened invite constraint rejected", func(t *testing.T) {
+		db, _ := testDatabase(t, adminURL)
+		if err := PrepareSchema(context.Background(), db, true); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Exec(`ALTER TABLE public.simkl_invites DROP CONSTRAINT simkl_invites_code_hash_key`); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Exec(`ALTER TABLE public.simkl_invites ADD CONSTRAINT simkl_invites_expires_at_key UNIQUE (expires_at)`); err != nil {
+			t.Fatal(err)
+		}
+		if err := PrepareSchema(context.Background(), db, false); SchemaErrorKind(err) != schemaErrorUnknown {
+			t.Fatalf("expected weakened invite-code uniqueness to be refused, got %q (%v)", SchemaErrorKind(err), err)
+		}
+	})
+
 	t.Run("objects in another user schema rejected", func(t *testing.T) {
 		db, _ := testDatabase(t, adminURL)
 		if _, err := db.Exec(`CREATE SCHEMA private_data`); err != nil {

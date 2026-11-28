@@ -63,6 +63,13 @@ func main() {
 		r.Delete("/auth/attempts/{id}", h.DeleteAttempt)
 		r.Get("/session", h.Session)
 		r.Post("/session/logout", h.Logout)
+		r.Route("/admin", func(r chi.Router) {
+			r.Get("/invites", h.ListInvites)
+			r.Post("/invites", h.CreateInvite)
+			r.Delete("/invites/{id}", h.RevokeInvite)
+			r.Get("/members", h.ListMembers)
+			r.Delete("/members/{id}", h.RevokeMember)
+		})
 	})
 	addr := os.Getenv("MILO_TEST_LISTEN")
 	if addr == "" {

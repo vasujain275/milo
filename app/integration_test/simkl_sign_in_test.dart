@@ -3,11 +3,13 @@ import 'dart:io';
 
 import 'package:dio/dio.dart';
 import 'package:dio/io.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:milo/app/app.dart';
+import 'package:milo/app/router.dart';
 import 'package:milo/core/api/api_client.dart';
 import 'package:milo/core/auth/token_storage.dart';
 import 'package:milo/features/instance/controller/instance_controller.dart';
@@ -16,7 +18,7 @@ import 'package:milo/features/instance/data/instance_api.dart';
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
-  testWidgets('fresh operator claims admin and reconnects after signing out', (
+  testWidgets('admin and invited member maintain separate Milo sessions', (
     tester,
   ) async {
     tester.testTextInput.register();
@@ -41,57 +43,81 @@ void main() {
     final http = HttpClient(context: securityContext);
     addTearDown(() => http.close(force: true));
     final expectedCallback = instance.resolve('/api/v1/auth/simkl/callback');
-    final storage = TokenStorage();
+    const adminId = '123456';
+    const memberId = '654321';
+    TokenStorage fixtureStorage(String prefix) => TokenStorage(
+      storage: FlutterSecureStorage(
+        aOptions: AndroidOptions(
+          encryptedSharedPreferences: true,
+          preferencesKeyPrefix: prefix,
+        ),
+      ),
+    );
+    final adminStorage = fixtureStorage('milo_slice04_admin');
+    final memberStorage = fixtureStorage('milo_slice04_member');
+    await adminStorage.clear();
+    await memberStorage.clear();
+    addTearDown(adminStorage.clear);
+    addTearDown(memberStorage.clear);
     final browser = Dio(BaseOptions(followRedirects: false))
       ..httpClientAdapter = IOHttpClientAdapter(createHttpClient: () => http);
     var completedCallbacks = 0;
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          instanceApiProvider.overrideWithValue((selected) {
-            expectSync(selected, instance);
-            final dio = ApiClient(baseUrl: selected.origin).dio;
-            dio.httpClientAdapter = IOHttpClientAdapter(
-              createHttpClient: () => http,
-            );
-            return InstanceApi(dio);
-          }),
-          signInBrowserProvider.overrideWithValue((uri) async {
-            expectSync(
-              uri.origin == oauth.origin,
-              isTrue,
-              reason: 'Unexpected fixture authorization origin.',
-            );
-            final authorization = await browser.getUri<String>(
-              uri,
-              options: Options(
-                responseType: ResponseType.plain,
-                validateStatus: (status) => status == 302 || status == 303,
-              ),
-            );
-            final redirect = Uri.parse(
-              authorization.headers.value('location')!,
-            );
-            expectSync(
-              redirect.origin == expectedCallback.origin &&
-                  redirect.path == expectedCallback.path &&
-                  !redirect.authority.contains('@') &&
-                  !redirect.hasFragment,
-              isTrue,
-              reason: 'Unexpected HTTPS instance callback.',
-            );
-            await browser.getUri<String>(
-              redirect,
-              options: Options(responseType: ResponseType.plain),
-            );
-            completedCallbacks++;
-            return true;
-          }),
-        ],
-        child: const MiloApp(),
-      ),
-    );
+    Future<void> openAccount(String accountId, TokenStorage storage) =>
+        tester.pumpWidget(
+          ProviderScope(
+            key: ValueKey(accountId),
+            overrides: [
+              tokenStorageProvider.overrideWithValue(storage),
+              instanceApiProvider.overrideWithValue((selected) {
+                expectSync(selected, instance);
+                final dio = ApiClient(baseUrl: selected.origin).dio;
+                dio.httpClientAdapter = IOHttpClientAdapter(
+                  createHttpClient: () => http,
+                );
+                return InstanceApi(dio);
+              }),
+              signInBrowserProvider.overrideWithValue((uri) async {
+                expectSync(
+                  uri.origin == oauth.origin,
+                  isTrue,
+                  reason: 'Unexpected fixture authorization origin.',
+                );
+                final authorization = await browser.getUri<String>(
+                  uri.replace(
+                    queryParameters: {
+                      ...uri.queryParameters,
+                      'fixture_account_id': accountId,
+                    },
+                  ),
+                  options: Options(
+                    responseType: ResponseType.plain,
+                    validateStatus: (status) => status == 302 || status == 303,
+                  ),
+                );
+                final redirect = Uri.parse(
+                  authorization.headers.value('location')!,
+                );
+                expectSync(
+                  redirect.origin == expectedCallback.origin &&
+                      redirect.path == expectedCallback.path &&
+                      !redirect.authority.contains('@') &&
+                      !redirect.hasFragment,
+                  isTrue,
+                  reason: 'Unexpected HTTPS instance callback.',
+                );
+                await browser.getUri<String>(
+                  redirect,
+                  options: Options(responseType: ResponseType.plain),
+                );
+                completedCallbacks++;
+                return true;
+              }),
+            ],
+            child: const MiloApp(),
+          ),
+        );
 
+    await openAccount(adminId, adminStorage);
     await _visible(tester, 'Instance URL');
     await tester.enterText(find.byType(TextField), instanceUrl);
     await _visible(tester, 'Connect');
@@ -108,34 +134,123 @@ void main() {
     await tester.tap(find.text('Continue with SIMKL'));
     await _visible(tester, 'Instance Admin');
     expect(completedCallbacks, 1);
-    final first = await storage.read();
+    final first = await adminStorage.read();
     expect(first?.instance, instance);
     expect(first?.token?.isNotEmpty, isTrue);
 
     await tester.tap(find.text('Sign out'));
     await _visible(tester, 'Signed out of Milo.');
     expect(find.text('Setup credential'), findsNothing);
-    expect((await storage.read())?.token, isNull);
+    expect((await adminStorage.read())?.token, isNull);
 
     await tester.tap(find.text('Continue with SIMKL'));
     await _visible(tester, 'Instance Admin');
     expect(completedCallbacks, 2);
-    final second = await storage.read();
+    final second = await adminStorage.read();
     expect(second?.instance, instance);
     expect(
       second?.token?.isNotEmpty == true && second?.token != first?.token,
       isTrue,
     );
+
+    await _tap(tester, 'Settings');
+    await _tap(tester, 'Generate invite');
+    await _visible(tester, 'Invite code');
+    await _tap(tester, 'Done');
+    await _tap(tester, 'Revoke invite');
+    await _visible(tester, 'Revoked');
+    expect(find.text('Revoke invite'), findsNothing);
+
+    await _tap(tester, 'Generate invite');
+    await _visible(tester, 'Invite code');
+    final inviteCode = tester
+        .widget<SelectableText>(find.byType(SelectableText))
+        .data!;
+    await _tap(tester, 'Copy invite code');
+    await _visible(tester, 'Invite code copied');
+    final codeDisplay = find.byType(SelectableText);
+    await _waitUntil(tester, () => codeDisplay.evaluate().isEmpty);
+    expect(codeDisplay, findsNothing);
+
+    await openAccount(memberId, memberStorage);
+    await _visible(tester, 'Instance URL');
+    await tester.enterText(find.byType(TextField), instanceUrl);
+    await _tap(tester, 'Connect');
+    await _visible(tester, 'Invite code (optional)');
+    await tester.enterText(find.byType(TextField), inviteCode);
+    await _tap(tester, 'Continue with SIMKL');
+    await _visible(tester, 'Instance Member');
+    expect(completedCallbacks, 3);
+    expect(find.text('Settings'), findsNothing);
+    final memberFirst = await memberStorage.read();
+    expect(
+      memberFirst?.instance == instance &&
+          memberFirst?.token?.isNotEmpty == true &&
+          memberFirst?.token != second?.token,
+      isTrue,
+    );
+    final forbidden = await browser.getUri<Object?>(
+      instance.resolve('/api/v1/admin/members'),
+      options: Options(
+        headers: {'Authorization': 'Bearer ${memberFirst!.token}'},
+        validateStatus: (status) => status != null,
+      ),
+    );
+    expect(forbidden.statusCode, 403);
+
+    await _tap(tester, 'Sign out');
+    await _visible(tester, 'Signed out of Milo.');
+    expect((await memberStorage.read())?.token, isNull);
+    await _tap(tester, 'Continue with SIMKL');
+    await _visible(tester, 'Instance Member');
+    expect(completedCallbacks, 4);
+    final memberSecond = await memberStorage.read();
+    expect(
+      memberSecond?.token?.isNotEmpty == true &&
+          memberSecond?.token != memberFirst.token &&
+          (await adminStorage.read())?.token == second?.token,
+      isTrue,
+    );
+
+    await openAccount(adminId, adminStorage);
+    await _visible(tester, 'Instance Admin');
+    await _tap(tester, 'Settings');
+    await _visible(tester, 'Used');
+    await _tap(tester, 'Revoke member');
+    await _visible(tester, 'Revoke member access?');
+    await _tap(tester, 'Cancel');
+    await _tap(tester, 'Revoke member');
+    await _tap(tester, 'Revoke access');
+    final revoked = find.text('Revoked');
+    final revokeMember = find.text('Revoke member');
+    await _waitUntil(
+      tester,
+      () => revoked.evaluate().length == 2 && revokeMember.evaluate().isEmpty,
+    );
+    expect(revoked, findsNWidgets(2));
+    expect(revokeMember, findsNothing);
+
+    await openAccount(memberId, memberStorage);
+    await _visible(tester, 'Your session ended. Sign in with SIMKL again.');
+    expect((await memberStorage.read())?.token, isNull);
+    final router = ProviderScope.containerOf(
+      tester.element(find.byType(MiloApp)),
+    ).read(routerProvider);
+    router.go('/settings');
+    await _visible(tester, 'Sign in to Milo');
+    expect(find.text('Settings'), findsNothing);
   });
 }
 
+Future<void> _tap(WidgetTester tester, String text) async {
+  await _visible(tester, text);
+  await tester.tap(find.text(text));
+  await tester.pump();
+}
+
 Future<void> _visible(WidgetTester tester, String text) async {
-  final deadline = Stopwatch()..start();
   final finder = find.text(text);
-  while (finder.evaluate().isEmpty &&
-      deadline.elapsed < const Duration(seconds: 30)) {
-    await tester.pump(const Duration(milliseconds: 100));
-  }
+  await _waitUntil(tester, () => finder.evaluate().isNotEmpty);
   expect(
     finder,
     findsOneWidget,
@@ -146,4 +261,11 @@ Future<void> _visible(WidgetTester tester, String text) async {
         .join(' | '),
   );
   await tester.ensureVisible(finder);
+}
+
+Future<void> _waitUntil(WidgetTester tester, bool Function() ready) async {
+  final deadline = Stopwatch()..start();
+  while (!ready() && deadline.elapsed < const Duration(seconds: 30)) {
+    await tester.pump(const Duration(milliseconds: 100));
+  }
 }

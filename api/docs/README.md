@@ -7,7 +7,7 @@ This index describes the integrated API runtime during the SIMKL pivot. Old feat
 | Doc | Current code | Responsibility |
 |---|---|---|
 | [cmd.md](cmd.md) | `api/cmd/` | Startup, schema preflight, migration command, health/readiness routes |
-| [auth.md](auth.md) | `api/internal/auth/` | SIMKL OAuth attempts, verifier-bound Milo sessions, admin bootstrap and local recovery |
+| [auth.md](auth.md) | `api/internal/auth/` | SIMKL OAuth attempts, verifier-bound admin/member sessions, invitation management and local recovery |
 | [plumbing.md](plumbing.md) | `api/internal/{env,logging,crypto,utils}/` | Configuration access, logging, encryption primitive, HTTP helpers |
 | [schema.md](schema.md) | `api/internal/adapters/postgres/` | Schema guard, embedded Goose migration, SQLC artifacts |
 

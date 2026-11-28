@@ -19,6 +19,7 @@ type AuthAttempt struct {
 	SimklUserID                 pgtype.Int8        `json:"simkl_user_id"`
 	CreatedAt                   pgtype.Timestamptz `json:"created_at"`
 	ExpiresAt                   pgtype.Timestamptz `json:"expires_at"`
+	InviteID                    pgtype.UUID        `json:"invite_id"`
 }
 
 type MiloSchema struct {
@@ -42,4 +43,28 @@ type SimklAdmin struct {
 	RefreshTokenCiphertext string             `json:"refresh_token_ciphertext"`
 	AccessExpiresAt        pgtype.Timestamptz `json:"access_expires_at"`
 	UpdatedAt              pgtype.Timestamptz `json:"updated_at"`
+}
+
+type SimklInvite struct {
+	ID        pgtype.UUID        `json:"id"`
+	CodeHash  []byte             `json:"code_hash"`
+	Status    string             `json:"status"`
+	ExpiresAt pgtype.Timestamptz `json:"expires_at"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+	UsedAt    pgtype.Timestamptz `json:"used_at"`
+	UsedBy    pgtype.Int8        `json:"used_by"`
+	RevokedAt pgtype.Timestamptz `json:"revoked_at"`
+}
+
+type SimklMember struct {
+	SimklUserID            int64              `json:"simkl_user_id"`
+	Name                   string             `json:"name"`
+	AccessTokenCiphertext  pgtype.Text        `json:"access_token_ciphertext"`
+	RefreshTokenCiphertext pgtype.Text        `json:"refresh_token_ciphertext"`
+	AccessExpiresAt        pgtype.Timestamptz `json:"access_expires_at"`
+	Status                 string             `json:"status"`
+	InviteID               pgtype.UUID        `json:"invite_id"`
+	CreatedAt              pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt              pgtype.Timestamptz `json:"updated_at"`
+	RevokedAt              pgtype.Timestamptz `json:"revoked_at"`
 }

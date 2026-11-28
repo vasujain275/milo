@@ -148,7 +148,7 @@ class InstanceController extends Notifier<InstanceState> {
       final setupRequired = await _api.setupRequired();
       _show(InstancePhase.signIn, setupRequired: setupRequired);
     } on InstanceFailure catch (failure) {
-      _show(InstancePhase.entry, message: _message(failure));
+      _show(InstancePhase.entry, message: instanceFailureMessage(failure));
     }
   }
 
@@ -157,7 +157,7 @@ class InstanceController extends Notifier<InstanceState> {
     _show(InstancePhase.entry, setupRequired: false);
   }
 
-  Future<void> signIn(String? setupCredential) async {
+  Future<void> signIn({String? setupCredential, String? inviteCode}) async {
     if (_disposed || state.phase != InstancePhase.signIn) return;
     if (state.setupRequired && (setupCredential?.isEmpty ?? true)) {
       _show(InstancePhase.signIn, message: 'Enter the setup credential.');
@@ -173,7 +173,8 @@ class InstanceController extends Notifier<InstanceState> {
     try {
       final attempt = await api.start(
         deviceChallenge: _base64(sha256.convert(ascii.encode(verifier)).bytes),
-        setupCredential: setupCredential,
+        setupCredential: state.setupRequired ? setupCredential : null,
+        inviteCode: state.setupRequired ? null : inviteCode,
       );
       proof = (id: attempt.id, verifier: verifier);
       if (_disposed) {
@@ -232,7 +233,7 @@ class InstanceController extends Notifier<InstanceState> {
       _show(
         InstancePhase.signIn,
         setupRequired: setupRequired,
-        message: _message(failure),
+        message: instanceFailureMessage(failure),
       );
       if (proof != null) await _cancel(api, proof);
     } finally {
@@ -263,17 +264,44 @@ class InstanceController extends Notifier<InstanceState> {
         state.phase == InstancePhase.checkingSession) {
       return;
     }
-    _show(InstancePhase.checkingSession);
+    _show(InstancePhase.checkingSession, role: state.role);
     try {
       final role = await _api.role(token);
       _show(InstancePhase.signedIn, role: role);
     } on InstanceFailure catch (failure) {
       if (_disposed) return;
       if (failure == InstanceFailure.reauthenticate) {
-        await _forgetSession(_message(failure));
+        await _forgetSession(instanceFailureMessage(failure));
       } else {
-        _show(InstancePhase.sessionUnavailable, message: _message(failure));
+        _show(
+          InstancePhase.sessionUnavailable,
+          message: instanceFailureMessage(failure),
+        );
       }
+    }
+  }
+
+  Future<T> administer<T>(
+    Future<T> Function(InstanceApi api, String token) operation,
+  ) async {
+    final token = _token;
+    if (_disposed || token == null || state.role != 'admin') {
+      throw InstanceFailure.adminRequired;
+    }
+    try {
+      final result = await operation(_api, token);
+      if (_disposed || _token != token || state.role != 'admin') {
+        throw InstanceFailure.adminRequired;
+      }
+      return result;
+    } on InstanceFailure catch (failure) {
+      if (!_disposed &&
+          _token == token &&
+          (failure == InstanceFailure.reauthenticate ||
+              failure == InstanceFailure.adminRequired)) {
+        await checkSession();
+      }
+      rethrow;
     }
   }
 
@@ -283,11 +311,15 @@ class InstanceController extends Notifier<InstanceState> {
       return;
     }
     final role = state.role;
-    _show(InstancePhase.signingOut);
+    _show(InstancePhase.signingOut, role: role);
     try {
       await _api.logout(token);
     } on InstanceFailure catch (failure) {
-      _show(InstancePhase.signedIn, role: role, message: _message(failure));
+      _show(
+        InstancePhase.signedIn,
+        role: role,
+        message: instanceFailureMessage(failure),
+      );
       return;
     }
     await _forgetSession('Signed out of Milo.');
@@ -309,7 +341,7 @@ class InstanceController extends Notifier<InstanceState> {
       _show(
         InstancePhase.signIn,
         setupRequired: false,
-        message: _message(failure),
+        message: instanceFailureMessage(failure),
       );
       await _discardSession(api, token);
     } catch (_) {
@@ -379,20 +411,32 @@ class InstanceController extends Notifier<InstanceState> {
 
   static String _base64(List<int> bytes) =>
       base64UrlEncode(bytes).replaceAll('=', '');
-
-  static String _message(InstanceFailure failure) => switch (failure) {
-    InstanceFailure.unavailable =>
-      'Could not reach your Milo server. Check your connection and try again.',
-    InstanceFailure.unexpectedResponse =>
-      'The server returned an unexpected response. Try again.',
-    InstanceFailure.invalidSetup => 'The setup credential was rejected.',
-    InstanceFailure.invalidHandoff =>
-      'Could not start or verify the browser handoff. Try again.',
-    InstanceFailure.conflict =>
-      'This SIMKL account cannot sign in to this Milo instance.',
-    InstanceFailure.denied => 'SIMKL sign-in was canceled or the browser redirect could not be verified.',
-    InstanceFailure.expired => 'SIMKL sign-in expired. Try again.',
-    InstanceFailure.reauthenticate =>
-      'Your session ended. Sign in with SIMKL again.',
-  };
 }
+
+String instanceFailureMessage(InstanceFailure failure) => switch (failure) {
+  InstanceFailure.unavailable =>
+    'Could not reach your Milo server. Check your connection and try again.',
+  InstanceFailure.unexpectedResponse =>
+    'The server returned an unexpected response. Try again.',
+  InstanceFailure.invalidSetup => 'The setup credential was rejected.',
+  InstanceFailure.invalidHandoff =>
+    'Could not start or verify the browser handoff. Try again.',
+  InstanceFailure.conflict =>
+    'This SIMKL account cannot sign in to this Milo instance.',
+  InstanceFailure.denied =>
+    'SIMKL sign-in was canceled or the browser redirect could not be verified.',
+  InstanceFailure.inviteRequired =>
+    'Ask your Milo admin for an invite code to join this instance.',
+  InstanceFailure.inviteInvalid =>
+    'The invite code is invalid. Check the code and try again.',
+  InstanceFailure.inviteExpired =>
+    'This invite expired. Ask your admin for a new code.',
+  InstanceFailure.inviteUsed => 'This invite has already been used. Sign in if you already joined, or ask your admin for a new code.',
+  InstanceFailure.inviteRevoked =>
+    'This invite was revoked. Ask your admin for a new code.',
+  InstanceFailure.adminRequired =>
+    'An instance admin is required to manage invites and members.',
+  InstanceFailure.expired => 'SIMKL sign-in expired. Try again.',
+  InstanceFailure.reauthenticate =>
+    'Your session ended. Sign in with SIMKL again.',
+};

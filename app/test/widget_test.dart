@@ -2,11 +2,13 @@ import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:milo/app/app.dart';
+import 'package:milo/app/router.dart';
 import 'package:milo/app/theme/colors.dart';
 import 'package:milo/core/auth/token_storage.dart';
 import 'package:milo/features/instance/controller/instance_controller.dart';
@@ -184,6 +186,216 @@ void main() {
       expect(await TokenStorage().read(), isNull);
     });
   }
+
+  for (final (error, expected) in [
+    (
+      'invite_invalid',
+      'The invite code is invalid. Check the code and try again.',
+    ),
+    ('invite_expired', 'This invite expired. Ask your admin for a new code.'),
+    (
+      'invite_used',
+      'This invite has already been used. Sign in if you already joined, or ask your admin for a new code.',
+    ),
+    (
+      'invite_revoked',
+      'This invite was revoked. Ask your admin for a new code.',
+    ),
+    (
+      'invite_required',
+      'Ask your Milo admin for an invite code to join this instance.',
+    ),
+  ]) {
+    testWidgets('$error clears enrollment input and explains what to do', (
+      tester,
+    ) async {
+      final requests = <RequestOptions>[];
+      final required = error == 'invite_required';
+      await _open(
+        tester,
+        requests,
+        [],
+        (request) => switch ((request.method, request.path)) {
+          ('GET', '/api/v1/instance') => (200, {'setup_required': false}),
+          ('POST', '/api/v1/auth/attempts') => (201, _attempt),
+          ('POST', '/api/v1/auth/attempts/attempt-one/complete') => (
+            409,
+            {'error': error},
+          ),
+          ('DELETE', '/api/v1/auth/attempts/attempt-one') => (204, null),
+          _ => throw StateError('Unexpected request'),
+        },
+      );
+      await _connect(tester, 'https://milo.example');
+      if (!required) {
+        await tester.enterText(find.byType(TextField), '  fake-invite  ');
+      }
+      await tester.tap(find.text('Continue with SIMKL'));
+      await tester.pumpAndSettle();
+
+      final body = requests[1].data as Map;
+      expect(body.containsKey('setup_credential'), isFalse);
+      expect(body.containsKey('invite_code'), !required);
+      if (!required) expect(body['invite_code'], 'fake-invite');
+      expect(find.text(expected), findsOneWidget);
+      expect(
+        tester.widget<TextField>(find.byType(TextField)).controller?.text,
+        isEmpty,
+      );
+      expect(await TokenStorage().read(), isNull);
+    });
+  }
+
+  testWidgets('admin can copy issued code and confirm member revocation', (
+    tester,
+  ) async {
+    final requests = <RequestOptions>[];
+    await TokenStorage().save((
+      instance: Uri.parse('https://milo.example'),
+      token: 'admin-session',
+    ));
+    tester.view.physicalSize = const Size(800, 850);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    const code = 'fixture-invite-code';
+    final invite = {'id': 'invite-1', 'expires_at': '2026-12-01T12:00:00Z'};
+    var issued = false;
+    var inviteRevoked = false;
+    var memberRevoked = false;
+    String? copied;
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') {
+        copied = (call.arguments as Map)['text'] as String;
+      }
+      return null;
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+    );
+    await _open(tester, requests, [], (request) {
+      expect(request.headers['Authorization'], 'Bearer admin-session');
+      switch ((request.method, request.path)) {
+        case ('GET', '/api/v1/session'):
+          return (200, {'role': 'admin'});
+        case ('GET', '/api/v1/admin/invites'):
+          return (
+            200,
+            {
+              'invites': [
+                if (issued)
+                  {...invite, 'status': inviteRevoked ? 'revoked' : 'active'},
+              ],
+            },
+          );
+        case ('POST', '/api/v1/admin/invites'):
+          issued = true;
+          return (201, {...invite, 'code': code});
+        case ('DELETE', '/api/v1/admin/invites/invite-1'):
+          inviteRevoked = true;
+          return (204, null);
+        case ('GET', '/api/v1/admin/members'):
+          return (
+            200,
+            {
+              'members': [
+                {
+                  'id': 'member-1',
+                  'name': 'Fixture Member',
+                  'status': memberRevoked ? 'revoked' : 'active',
+                },
+              ],
+            },
+          );
+        case ('DELETE', '/api/v1/admin/members/member-1'):
+          memberRevoked = true;
+          return (204, null);
+        default:
+          throw StateError('Unexpected request');
+      }
+    });
+
+    await tester.tap(find.text('Settings'));
+    await tester.pumpAndSettle();
+    expect(find.text('Fixture Member'), findsOneWidget);
+    await tester.tap(find.text('Generate invite'));
+    await tester.pumpAndSettle();
+    expect(find.text(code), findsOneWidget);
+    await tester.tap(find.text('Copy invite code'));
+    await tester.pumpAndSettle();
+    expect(copied, code);
+    expect(find.text(code), findsNothing);
+
+    await tester.tap(find.text('Revoke invite'));
+    await tester.pumpAndSettle();
+    expect(inviteRevoked, isTrue);
+    expect(find.text('Revoke invite'), findsNothing);
+    expect(memberRevoked, isFalse);
+    await tester.tap(find.text('Revoke member'));
+    await tester.pumpAndSettle();
+    expect(find.text('Revoke member access?'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(memberRevoked, isFalse);
+
+    await tester.tap(find.text('Revoke member'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Revoke access'));
+    await tester.pumpAndSettle();
+    expect(memberRevoked, isTrue);
+    expect(find.text('Revoke member'), findsNothing);
+    expect(find.text('Revoked'), findsNWidgets(2));
+    expect(find.text(code), findsNothing);
+  });
+
+  testWidgets('member reconnects and cannot open admin Settings', (
+    tester,
+  ) async {
+    await TokenStorage().save((
+      instance: Uri.parse('https://milo.example'),
+      token: 'member-session',
+    ));
+    final requests = <RequestOptions>[];
+    await _open(
+      tester,
+      requests,
+      [],
+      (request) => switch ((request.method, request.path)) {
+        ('GET', '/api/v1/session') => (200, {'role': 'member'}),
+        ('POST', '/api/v1/session/logout') => (204, null),
+        ('POST', '/api/v1/auth/attempts') => (201, _attempt),
+        ('POST', '/api/v1/auth/attempts/attempt-one/complete') => (
+          200,
+          {'session_token': 'new-member-session'},
+        ),
+        _ => throw StateError('Unexpected request'),
+      },
+    );
+    expect(find.text('Instance Member'), findsOneWidget);
+    final router = ProviderScope.containerOf(
+      tester.element(find.byType(MiloApp)),
+    ).read(routerProvider);
+    router.go('/settings');
+    await tester.pumpAndSettle();
+    expect(find.text('Instance Member'), findsOneWidget);
+    expect(find.text('Settings'), findsNothing);
+
+    await tester.tap(find.text('Sign out'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Continue with SIMKL'));
+    await tester.pumpAndSettle();
+    expect(find.text('Instance Member'), findsOneWidget);
+    expect(
+      requests.where((request) => request.path.contains('/admin/')),
+      isEmpty,
+    );
+    final start = requests.singleWhere(
+      (request) => request.path == '/api/v1/auth/attempts',
+    );
+    expect((start.data as Map).containsKey('invite_code'), isFalse);
+    expect((await TokenStorage().read())?.token, 'new-member-session');
+  });
 
   testWidgets('offline instance keeps the address available to retry', (
     tester,

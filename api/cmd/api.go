@@ -48,6 +48,13 @@ func NewAPI(db databaseReadiness, authHandler *auth.Handler, authReady bool) *AP
 			r.Delete("/auth/attempts/{id}", authHandler.DeleteAttempt)
 			r.Get("/session", authHandler.Session)
 			r.Post("/session/logout", authHandler.Logout)
+			r.Route("/admin", func(r chi.Router) {
+				r.Get("/invites", authHandler.ListInvites)
+				r.Post("/invites", authHandler.CreateInvite)
+				r.Delete("/invites/{id}", authHandler.RevokeInvite)
+				r.Get("/members", authHandler.ListMembers)
+				r.Delete("/members/{id}", authHandler.RevokeMember)
+			})
 		})
 	}
 	a.router = r

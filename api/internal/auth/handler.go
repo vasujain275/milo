@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -22,6 +23,7 @@ import (
 
 const attemptLifetime = 10 * time.Minute
 const sessionLifetime = 30 * 24 * time.Hour
+const inviteLifetime = 24 * time.Hour
 
 type Handler struct {
 	db       *sql.DB
@@ -75,6 +77,7 @@ func (h *Handler) Instance(w http.ResponseWriter, r *http.Request) {
 type createAttemptRequest struct {
 	DeviceChallenge string `json:"device_challenge"`
 	SetupCredential string `json:"setup_credential"`
+	InviteCode      string `json:"invite_code"`
 }
 
 type createAttemptResponse struct {
@@ -85,6 +88,10 @@ type createAttemptResponse struct {
 func (h *Handler) CreateAttempt(w http.ResponseWriter, r *http.Request) {
 	var req createAttemptRequest
 	if decodeBody(r, &req) != nil {
+		writeError(w, http.StatusBadRequest, "invalid_request")
+		return
+	}
+	if req.SetupCredential != "" && req.InviteCode != "" {
 		writeError(w, http.StatusBadRequest, "invalid_request")
 		return
 	}
@@ -103,12 +110,29 @@ func (h *Handler) CreateAttempt(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	mode := "login"
+	var inviteID any
 	if !adminExists {
+		if req.InviteCode != "" {
+			writeError(w, http.StatusForbidden, "invite_invalid")
+			return
+		}
 		if len(h.config.SetupCredential) < 32 || subtle.ConstantTimeCompare([]byte(req.SetupCredential), []byte(h.config.SetupCredential)) != 1 {
 			writeError(w, http.StatusForbidden, "setup_credential_invalid")
 			return
 		}
 		mode = "setup"
+	} else if req.InviteCode != "" {
+		id, status := h.lookupInvite(r.Context(), req.InviteCode)
+		if status == "unavailable" {
+			writeError(w, http.StatusServiceUnavailable, "auth_unavailable")
+			return
+		}
+		if status != "active" {
+			writeError(w, http.StatusForbidden, "invite_"+status)
+			return
+		}
+		inviteID = id
+		mode = "invite"
 	}
 	id := uuid.New()
 	state, err := randomURLToken(32)
@@ -122,7 +146,49 @@ func (h *Handler) CreateAttempt(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "auth_unavailable")
 		return
 	}
-	_, err = h.db.ExecContext(r.Context(), `INSERT INTO public.auth_attempts (id,state_hash,device_challenge,mode,status,expires_at) VALUES ($1,$2,$3,$4,'pending',$5)`, id, stateSum[:], req.DeviceChallenge, mode, h.now().Add(attemptLifetime))
+	if inviteID != nil {
+		tx, txErr := h.db.BeginTx(r.Context(), &sql.TxOptions{Isolation: sql.LevelReadCommitted})
+		if txErr != nil {
+			writeError(w, http.StatusServiceUnavailable, "auth_unavailable")
+			return
+		}
+		defer func() { _ = tx.Rollback() }()
+		var inviteStatus string
+		var inviteExpiry time.Time
+		txErr = tx.QueryRowContext(r.Context(), `SELECT status,expires_at FROM public.simkl_invites WHERE id=$1 FOR UPDATE`, inviteID).Scan(&inviteStatus, &inviteExpiry)
+		if txErr != nil {
+			writeError(w, http.StatusServiceUnavailable, "auth_unavailable")
+			return
+		}
+		if inviteStatus == "revoked" {
+			writeError(w, http.StatusForbidden, "invite_revoked")
+			return
+		}
+		if inviteStatus == "used" {
+			writeError(w, http.StatusForbidden, "invite_used")
+			return
+		}
+		if !h.now().Before(inviteExpiry) {
+			writeError(w, http.StatusForbidden, "invite_expired")
+			return
+		}
+		var recent int
+		if err := tx.QueryRowContext(r.Context(), `SELECT count(*) FROM public.auth_attempts WHERE invite_id=$1 AND created_at>now()-interval '1 hour'`, inviteID).Scan(&recent); err != nil {
+			writeError(w, http.StatusServiceUnavailable, "auth_unavailable")
+			return
+		}
+		if recent >= 10 {
+			writeError(w, http.StatusTooManyRequests, "invite_rate_limited")
+			return
+		}
+		_, txErr = tx.ExecContext(r.Context(), `INSERT INTO public.auth_attempts (id,state_hash,device_challenge,mode,status,expires_at,invite_id) VALUES ($1,$2,$3,$4,'pending',$5,$6)`, id, stateSum[:], req.DeviceChallenge, mode, h.now().Add(attemptLifetime), inviteID)
+		if txErr == nil {
+			txErr = tx.Commit()
+		}
+		err = txErr
+	} else {
+		_, err = h.db.ExecContext(r.Context(), `INSERT INTO public.auth_attempts (id,state_hash,device_challenge,mode,status,expires_at,invite_id) VALUES ($1,$2,$3,$4,'pending',$5,$6)`, id, stateSum[:], req.DeviceChallenge, mode, h.now().Add(attemptLifetime), inviteID)
+	}
 	if err != nil {
 		writeError(w, http.StatusServiceUnavailable, "auth_unavailable")
 		return
@@ -211,13 +277,20 @@ func (h *Handler) completeRecoveryCallback(ctx context.Context, stateHash []byte
 	}
 	var oldAccessCipher string
 	_ = h.db.QueryRowContext(ctx, `SELECT access_token_ciphertext FROM public.simkl_admin WHERE singleton`).Scan(&oldAccessCipher)
-	if err := h.commitIdentity(ctx, id, "recovery", userID, accessCipher, refreshCipher, h.now().Add(time.Duration(token.ExpiresIn)*time.Second), ""); err != nil {
+	var oldMemberAccess string
+	_ = h.db.QueryRowContext(ctx, `SELECT COALESCE(access_token_ciphertext,'') FROM public.simkl_members WHERE simkl_user_id=$1`, userID).Scan(&oldMemberAccess)
+	if err := h.commitIdentity(ctx, id, "recovery", userID, "", accessCipher, refreshCipher, h.now().Add(time.Duration(token.ExpiresIn)*time.Second), ""); err != nil {
 		h.finishAttempt(ctx, id, "denied")
 		_ = h.provider.revoke(ctx, token.AccessToken)
 		return err
 	}
 	if oldAccessCipher != "" {
 		if oldAccess, err := h.crypt.Decrypt(oldAccessCipher); err == nil {
+			_ = h.provider.revoke(ctx, oldAccess)
+		}
+	}
+	if oldMemberAccess != "" {
+		if oldAccess, err := h.crypt.Decrypt(oldMemberAccess); err == nil {
 			_ = h.provider.revoke(ctx, oldAccess)
 		}
 	}
@@ -320,8 +393,9 @@ func (h *Handler) CompleteAttempt(w http.ResponseWriter, r *http.Request) {
 	}
 	defer func() { _ = tx.Rollback() }()
 	var storedChallenge, status, mode, codeCipher string
+	var inviteID sql.NullString
 	var expiry time.Time
-	err = tx.QueryRowContext(r.Context(), `SELECT device_challenge,status,mode,COALESCE(authorization_code_ciphertext,''),expires_at FROM public.auth_attempts WHERE id=$1 FOR UPDATE`, id).Scan(&storedChallenge, &status, &mode, &codeCipher, &expiry)
+	err = tx.QueryRowContext(r.Context(), `SELECT device_challenge,status,mode,COALESCE(authorization_code_ciphertext,''),expires_at,invite_id::text FROM public.auth_attempts WHERE id=$1 FOR UPDATE`, id).Scan(&storedChallenge, &status, &mode, &codeCipher, &expiry, &inviteID)
 	if errors.Is(err, sql.ErrNoRows) {
 		writeError(w, http.StatusGone, "attempt_gone")
 		return
@@ -397,10 +471,36 @@ func (h *Handler) CompleteAttempt(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "auth_unavailable")
 		return
 	}
-	if err := h.commitIdentity(r.Context(), id, mode, accountID, accessCipher, refreshCipher, h.now().Add(time.Duration(token.ExpiresIn)*time.Second), sessionToken); err != nil {
+	if err := h.commitIdentity(r.Context(), id, mode, accountID, inviteID.String, accessCipher, refreshCipher, h.now().Add(time.Duration(token.ExpiresIn)*time.Second), sessionToken); err != nil {
 		if errors.Is(err, errAccountConflict) {
+			h.finishAttempt(r.Context(), id, "denied")
 			_ = h.provider.revoke(r.Context(), token.AccessToken)
 			writeError(w, http.StatusConflict, "account_conflict")
+			return
+		} else if errors.Is(err, errInviteRequired) {
+			h.finishAttempt(r.Context(), id, "denied")
+			_ = h.provider.revoke(r.Context(), token.AccessToken)
+			writeError(w, http.StatusConflict, "invite_required")
+			return
+		} else if errors.Is(err, errInviteInvalid) {
+			h.finishAttempt(r.Context(), id, "denied")
+			_ = h.provider.revoke(r.Context(), token.AccessToken)
+			writeError(w, http.StatusForbidden, "invite_invalid")
+			return
+		} else if errors.Is(err, errInviteExpired) {
+			h.finishAttempt(r.Context(), id, "denied")
+			_ = h.provider.revoke(r.Context(), token.AccessToken)
+			writeError(w, http.StatusForbidden, "invite_expired")
+			return
+		} else if errors.Is(err, errInviteUsed) {
+			h.finishAttempt(r.Context(), id, "denied")
+			_ = h.provider.revoke(r.Context(), token.AccessToken)
+			writeError(w, http.StatusForbidden, "invite_used")
+			return
+		} else if errors.Is(err, errInviteRevoked) {
+			h.finishAttempt(r.Context(), id, "denied")
+			_ = h.provider.revoke(r.Context(), token.AccessToken)
+			writeError(w, http.StatusForbidden, "invite_revoked")
 			return
 		} else if errors.Is(err, errAttemptGone) {
 			_ = h.provider.revoke(r.Context(), token.AccessToken)
@@ -415,8 +515,13 @@ func (h *Handler) CompleteAttempt(w http.ResponseWriter, r *http.Request) {
 
 var errAccountConflict = errors.New("account conflict")
 var errAttemptGone = errors.New("attempt expired or consumed")
+var errInviteRequired = errors.New("invite required")
+var errInviteInvalid = errors.New("invite invalid")
+var errInviteExpired = errors.New("invite expired")
+var errInviteUsed = errors.New("invite used")
+var errInviteRevoked = errors.New("invite revoked")
 
-func (h *Handler) commitIdentity(ctx context.Context, id uuid.UUID, mode string, userID int64, accessCipher, refreshCipher string, accessExpiry time.Time, rawSession string) error {
+func (h *Handler) commitIdentity(ctx context.Context, id uuid.UUID, mode string, userID int64, inviteID, accessCipher, refreshCipher string, accessExpiry time.Time, rawSession string) error {
 	tx, err := h.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	if err != nil {
 		return err
@@ -453,6 +558,10 @@ func (h *Handler) commitIdentity(ctx context.Context, id uuid.UUID, mode string,
 	} else if err != nil {
 		return err
 	} else if mode == "recovery" {
+		_, _ = tx.ExecContext(ctx, `UPDATE public.simkl_members SET status='revoked',access_token_ciphertext=NULL,refresh_token_ciphertext=NULL,access_expires_at=NULL,revoked_at=now(),updated_at=now() WHERE simkl_user_id=$1 AND status='active'`, userID)
+		if _, err := tx.ExecContext(ctx, `DELETE FROM public.milo_sessions WHERE simkl_user_id=$1`, userID); err != nil {
+			return err
+		}
 		if _, err := tx.ExecContext(ctx, `DELETE FROM public.milo_sessions`); err != nil {
 			return err
 		}
@@ -461,6 +570,64 @@ func (h *Handler) commitIdentity(ctx context.Context, id uuid.UUID, mode string,
 		}
 	} else if mode == "login" && currentID == userID {
 		if _, err := tx.ExecContext(ctx, `UPDATE public.simkl_admin SET access_token_ciphertext=$1,refresh_token_ciphertext=$2,access_expires_at=$3,updated_at=now() WHERE singleton`, accessCipher, refreshCipher, accessExpiry); err != nil {
+			return err
+		}
+	} else if mode == "login" {
+		var memberStatus string
+		var memberID int64
+		err := tx.QueryRowContext(ctx, `SELECT simkl_user_id,status FROM public.simkl_members WHERE simkl_user_id=$1 FOR UPDATE`, userID).Scan(&memberID, &memberStatus)
+		if errors.Is(err, sql.ErrNoRows) || memberStatus != "active" {
+			return errInviteRequired
+		}
+		if err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE public.simkl_members SET access_token_ciphertext=$2,refresh_token_ciphertext=$3,access_expires_at=$4,updated_at=now() WHERE simkl_user_id=$1 AND status='active'`, userID, accessCipher, refreshCipher, accessExpiry); err != nil {
+			return err
+		}
+	} else if mode == "invite" {
+		if inviteID == "" || currentID == userID {
+			return errAccountConflict
+		}
+		inviteUUID, parseErr := uuid.Parse(inviteID)
+		if parseErr != nil {
+			return errInviteInvalid
+		}
+		var inviteStatus string
+		var inviteExpiry time.Time
+		err := tx.QueryRowContext(ctx, `SELECT status,expires_at FROM public.simkl_invites WHERE id=$1 FOR UPDATE`, inviteUUID).Scan(&inviteStatus, &inviteExpiry)
+		if errors.Is(err, sql.ErrNoRows) {
+			return errInviteInvalid
+		}
+		if err != nil {
+			return err
+		}
+		if inviteStatus == "revoked" {
+			return errInviteRevoked
+		}
+		if inviteStatus == "used" {
+			return errInviteUsed
+		}
+		if !h.now().Before(inviteExpiry) {
+			return errInviteExpired
+		}
+		var existingStatus string
+		err = tx.QueryRowContext(ctx, `SELECT status FROM public.simkl_members WHERE simkl_user_id=$1 FOR UPDATE`, userID).Scan(&existingStatus)
+		if err == nil && existingStatus == "active" {
+			return errAccountConflict
+		}
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		if existingStatus == "revoked" {
+			_, err = tx.ExecContext(ctx, `UPDATE public.simkl_members SET name=$2,status='active',access_token_ciphertext=$3,refresh_token_ciphertext=$4,access_expires_at=$5,invite_id=$6,revoked_at=NULL,updated_at=now() WHERE simkl_user_id=$1`, userID, strconv.FormatInt(userID, 10), accessCipher, refreshCipher, accessExpiry, inviteUUID)
+		} else {
+			_, err = tx.ExecContext(ctx, `INSERT INTO public.simkl_members (simkl_user_id,name,access_token_ciphertext,refresh_token_ciphertext,access_expires_at,status,invite_id) VALUES ($1,$2,$3,$4,$5,'active',$6)`, userID, strconv.FormatInt(userID, 10), accessCipher, refreshCipher, accessExpiry, inviteUUID)
+		}
+		if err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE public.simkl_invites SET status='used',used_at=now(),used_by=$2 WHERE id=$1 AND status='active' AND expires_at>now()`, inviteUUID, userID); err != nil {
 			return err
 		}
 	} else {
@@ -558,25 +725,110 @@ func (h *Handler) Session(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sum := sha256.Sum256([]byte(token))
-	var valid bool
-	err := h.db.QueryRowContext(r.Context(), `SELECT EXISTS (SELECT 1 FROM public.milo_sessions s JOIN public.simkl_admin a ON a.simkl_user_id=s.simkl_user_id WHERE s.token_hash=$1 AND s.revoked_at IS NULL AND s.expires_at>now())`, sum[:]).Scan(&valid)
+	var role string
+	err := h.db.QueryRowContext(r.Context(), `SELECT CASE WHEN EXISTS(SELECT 1 FROM public.simkl_admin a WHERE a.simkl_user_id=s.simkl_user_id) THEN 'admin' ELSE 'member' END FROM public.milo_sessions s WHERE s.token_hash=$1 AND s.revoked_at IS NULL AND s.expires_at>now() AND (EXISTS(SELECT 1 FROM public.simkl_admin a WHERE a.simkl_user_id=s.simkl_user_id) OR EXISTS(SELECT 1 FROM public.simkl_members m WHERE m.simkl_user_id=s.simkl_user_id AND m.status='active'))`, sum[:]).Scan(&role)
 	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			writeError(w, http.StatusUnauthorized, "session_invalid")
+			return
+		}
 		writeError(w, http.StatusServiceUnavailable, "auth_unavailable")
 		return
 	}
-	if !valid {
-		writeError(w, http.StatusUnauthorized, "session_invalid")
-		return
+	var validationErr error
+	if role == "admin" {
+		validationErr = h.validateProviderSession(r.Context(), sum[:])
+	} else {
+		validationErr = h.validateMemberProviderSession(r.Context(), sum[:])
 	}
-	if err := h.validateProviderSession(r.Context(), sum[:]); err != nil {
-		if errors.Is(err, errSessionInvalid) {
+	if validationErr != nil {
+		if errors.Is(validationErr, errSessionInvalid) {
 			writeError(w, http.StatusUnauthorized, "session_invalid")
 		} else {
 			writeError(w, http.StatusServiceUnavailable, "auth_unavailable")
 		}
 		return
 	}
-	writeJSON(w, http.StatusOK, sessionResponse{Role: "admin"})
+	writeJSON(w, http.StatusOK, sessionResponse{Role: role})
+}
+
+func (h *Handler) validateMemberProviderSession(ctx context.Context, tokenHash []byte) error {
+	tx, err := h.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	var userID int64
+	var status, accessCipher, refreshCipher string
+	var accessExpiry time.Time
+	err = tx.QueryRowContext(ctx, `SELECT simkl_user_id,status,COALESCE(access_token_ciphertext,''),COALESCE(refresh_token_ciphertext,''),COALESCE(access_expires_at,now()) FROM public.simkl_members WHERE simkl_user_id=(SELECT simkl_user_id FROM public.milo_sessions WHERE token_hash=$1) FOR UPDATE`, tokenHash).Scan(&userID, &status, &accessCipher, &refreshCipher, &accessExpiry)
+	if errors.Is(err, sql.ErrNoRows) || status != "active" {
+		return errSessionInvalid
+	}
+	if err != nil {
+		return err
+	}
+	var sessionExpiry time.Time
+	err = tx.QueryRowContext(ctx, `SELECT expires_at FROM public.milo_sessions WHERE token_hash=$1 AND simkl_user_id=$2 AND revoked_at IS NULL FOR UPDATE`, tokenHash, userID).Scan(&sessionExpiry)
+	if errors.Is(err, sql.ErrNoRows) || !h.now().Before(sessionExpiry) {
+		return errSessionInvalid
+	}
+	if err != nil {
+		return err
+	}
+	accessToken, err := h.crypt.Decrypt(accessCipher)
+	if err != nil {
+		return err
+	}
+	if !accessExpiry.After(h.now().Add(2 * time.Minute)) {
+		refreshToken, err := h.crypt.Decrypt(refreshCipher)
+		if err != nil {
+			return err
+		}
+		newToken, refreshErr := h.provider.refresh(ctx, refreshToken)
+		if refreshErr != nil {
+			if isProviderUnauthorized(refreshErr) {
+				return h.invalidateMemberTx(ctx, tx, userID)
+			}
+			return refreshErr
+		}
+		accessToken = newToken.AccessToken
+		newAccess, _, err := h.crypt.Encrypt(newToken.AccessToken)
+		if err != nil {
+			return err
+		}
+		newRefresh, _, err := h.crypt.Encrypt(newToken.RefreshToken)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE public.simkl_members SET access_token_ciphertext=$2,refresh_token_ciphertext=$3,access_expires_at=$4,updated_at=now() WHERE simkl_user_id=$1 AND status='active'`, userID, newAccess, newRefresh, h.now().Add(time.Duration(newToken.ExpiresIn)*time.Second)); err != nil {
+			return err
+		}
+	}
+	verified, err := h.provider.identity(ctx, accessToken)
+	if err != nil {
+		if isProviderUnauthorized(err) {
+			return h.invalidateMemberTx(ctx, tx, userID)
+		}
+		return err
+	}
+	if verified != userID {
+		return h.invalidateMemberTx(ctx, tx, userID)
+	}
+	return tx.Commit()
+}
+
+func (h *Handler) invalidateMemberTx(ctx context.Context, tx *sql.Tx, userID int64) error {
+	if _, err := tx.ExecContext(ctx, `UPDATE public.simkl_members SET status='revoked',access_token_ciphertext=NULL,refresh_token_ciphertext=NULL,access_expires_at=NULL,revoked_at=now(),updated_at=now() WHERE simkl_user_id=$1`, userID); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM public.milo_sessions WHERE simkl_user_id=$1`, userID); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	return errSessionInvalid
 }
 
 func (h *Handler) Logout(w http.ResponseWriter, r *http.Request) {

@@ -91,6 +91,15 @@ curl -sk https://127.0.0.1:8443/__control \
   -H 'Content-Type: application/json' -d '{"mode":"wrong-scope"}'
 ```
 
+For multi-account app journeys, the local browser adapter may append
+`fixture_account_id` and `fixture_account_type` to an authorization URL. The
+simulator binds that identity to the authorization code and resulting tokens,
+so separate logins remain isolated when the default account changes. These
+selector parameters are fixture-only. Seed account-specific upstream lists
+through loopback `POST /__control` with JSON fields `library_account_id` and
+`library`, then inspect them through `GET /__library/{account_id}`. Revoking a
+token does not alter the stored list.
+
 Run the focused local HTTPS self-check with:
 
 ```sh

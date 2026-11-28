@@ -45,6 +45,16 @@ class SimulatorSelfCheck(unittest.TestCase):
         cls.thread.join(timeout=2)
         cls.temp.cleanup()
 
+    def setUp(self):
+        with self.state.lock:
+            self.state.mode = "success"
+            self.state.account_id = 123456
+            self.state.account_type = "free"
+            self.state.codes.clear()
+            self.state.access_tokens.clear()
+            self.state.refresh_tokens.clear()
+            self.state.libraries.clear()
+
     @classmethod
     def call(cls, path, data=None, headers=None):
         body = None if data is None else urlencode(data).encode()
@@ -110,6 +120,70 @@ class SimulatorSelfCheck(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(json.loads(body)["mode"], "bad-identity")
         self.assertEqual(self.state.snapshot()[0], "bad-identity")
+
+    def test_persona_tokens_and_library_are_account_scoped(self):
+        self.call("/__control", {"mode": "success", "account_id": "123456"})
+        first = self._authorize_as(123456, "pro")
+        second = self._authorize_as(654321, "vip")
+
+        for tokens, account in ((first, (123456, "pro")), (second, (654321, "vip"))):
+            status, _, body = self.call("/users/settings", headers={
+                "Authorization": "Bearer " + tokens["access_token"],
+            })
+            self.assertEqual(status, 200)
+            self.assertEqual(json.loads(body)["account"], {"id": account[0], "type": account[1]})
+
+        status, _, body = self.call("/oauth/token", {
+            "grant_type": "refresh_token", "redirect_uri": self.state.redirect_uri,
+            "refresh_token": second["refresh_token"],
+        }, headers={"Authorization": "Basic " + base64.b64encode(
+            b"selfcheck-client:selfcheck-secret",
+        ).decode()})
+        self.assertEqual(status, 200)
+        refreshed = json.loads(body)
+        status, _, body = self.call("/users/settings", headers={
+            "Authorization": "Bearer " + refreshed["access_token"],
+        })
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body)["account"]["id"], 654321)
+
+        self.call("/__control", {"account_id": "111"})
+        self._json_call("/__control", {"library_account_id": 123456, "library": [{"id": 7, "title": "Admin"}]})
+        self._json_call("/__control", {"library_account_id": 654321, "library": [{"id": 9, "title": "Member"}]})
+        self.call("/oauth/revoke", {"client_id": "selfcheck-client", "client_secret": "selfcheck-secret", "token": first["access_token"]})
+
+        for account_id, expected in ((123456, "Admin"), (654321, "Member")):
+            status, _, body = self.call(f"/__library/{account_id}")
+            self.assertEqual(status, 200)
+            self.assertEqual(json.loads(body)["items"][0]["title"], expected)
+
+    def _authorize_as(self, account_id, account_type):
+        verifier = "persona-verifier-that-is-long-enough-for-pkce"
+        challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
+        query = urlencode({
+            "client_id": "selfcheck-client", "redirect_uri": self.state.redirect_uri,
+            "response_type": "code", "scope": "media:read media:write", "state": "persona-state",
+            "code_challenge": challenge, "code_challenge_method": "S256",
+            "fixture_account_id": account_id, "fixture_account_type": account_type,
+        })
+        status, headers, _ = self.call("/oauth/authorize?" + query)
+        self.assertEqual(status, 302)
+        code = parse_qs(urlsplit(headers["Location"]).query)["code"][0]
+        status, _, body = self.call("/oauth/token", {
+            "grant_type": "authorization_code", "client_id": "selfcheck-client",
+            "client_secret": "selfcheck-secret", "code": code,
+            "redirect_uri": self.state.redirect_uri, "code_verifier": verifier,
+        })
+        self.assertEqual(status, 200)
+        return json.loads(body)
+
+    @classmethod
+    def _json_call(cls, path, value):
+        request = Request(cls.origin + path, data=json.dumps(value).encode(), headers={
+            "Content-Type": "application/json",
+        })
+        with cls.opener.open(request) as response:
+            return response.status, response.headers, response.read()
 
 
 if __name__ == "__main__":

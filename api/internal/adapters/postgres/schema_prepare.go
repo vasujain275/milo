@@ -148,7 +148,7 @@ func inspectSchema(ctx context.Context, conn *sql.Conn) (schemaState, error) {
 	     AND t.typtype IN ('e', 'd', 'r') AND t.typrelid = 0),
 		  (SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
 		   WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p', 'v', 'm', 'f', 'S', 'c')
-	     AND c.relname NOT IN ('milo_schema', 'goose_db_version', 'simkl_admin', 'auth_attempts', 'auth_attempts_expiry_idx', 'milo_sessions')
+	    AND c.relname NOT IN ('milo_schema', 'goose_db_version', 'simkl_admin', 'auth_attempts', 'auth_attempts_expiry_idx', 'milo_sessions', 'simkl_invites', 'simkl_invites_expiry_idx', 'simkl_members', 'auth_attempts_invite_expiry_idx')
 	     AND NOT (c.relname = 'goose_db_version_id_seq' AND c.relkind = 'S' AND EXISTS (
 	       SELECT 1 FROM pg_depend d
 	       JOIN pg_class parent ON parent.oid = d.refobjid
@@ -287,7 +287,7 @@ func verifyPivotMarker(ctx context.Context, conn *sql.Conn) error {
 	if err := conn.QueryRowContext(ctx, `SELECT schema_version FROM public.milo_schema WHERE singleton`).Scan(&version); err != nil {
 		return schemaFailure(schemaErrorConnectivity, "prepare schema: read Milo schema version", err)
 	}
-	if version != 1 && version != 2 {
+	if version != 1 && version != 2 && version != 3 {
 		return schemaFailure(schemaErrorUnknown, "prepare schema: Milo schema marker has an unsupported version", nil)
 	}
 	wantConstraints := map[string]bool{
@@ -305,7 +305,7 @@ func verifyPivotMarker(ctx context.Context, conn *sql.Conn) error {
 		}
 	}
 	var rowsFound int
-	if err := conn.QueryRowContext(ctx, `SELECT count(*) FROM public.milo_schema WHERE singleton AND schema_name = 'simkl' AND schema_version IN (1, 2)`).Scan(&rowsFound); err != nil {
+	if err := conn.QueryRowContext(ctx, `SELECT count(*) FROM public.milo_schema WHERE singleton AND schema_name = 'simkl' AND schema_version IN (1, 2, 3)`).Scan(&rowsFound); err != nil {
 		return schemaFailure(schemaErrorConnectivity, "prepare schema: read Milo schema marker", err)
 	}
 	if rowsFound != 1 {
@@ -327,6 +327,9 @@ func verifyGooseHistory(ctx context.Context, conn *sql.Conn) error {
 	expected := [][2]int64{{0, 1}, {1, 1}}
 	if schemaVersion == 2 {
 		expected = append(expected, [2]int64{2, 1})
+	}
+	if schemaVersion == 3 {
+		expected = append(expected, [2]int64{2, 1}, [2]int64{3, 1})
 	}
 	for _, want := range expected {
 		if !rows.Next() {
@@ -360,10 +363,10 @@ func verifyAuthSchema(ctx context.Context, conn *sql.Conn) error {
 		return schemaFailure(schemaErrorConnectivity, "prepare schema: read schema version for auth tables", err)
 	}
 	var authTables int
-	if err := conn.QueryRowContext(ctx, `SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind IN ('r','p') AND c.relname IN ('simkl_admin','auth_attempts','milo_sessions')`).Scan(&authTables); err != nil {
+	if err := conn.QueryRowContext(ctx, `SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind IN ('r','p') AND c.relname IN ('simkl_admin','auth_attempts','milo_sessions','simkl_invites','simkl_members')`).Scan(&authTables); err != nil {
 		return schemaFailure(schemaErrorConnectivity, "prepare schema: inspect auth tables", err)
 	}
-	if (version == 1 && authTables != 0) || (version == 2 && authTables != 3) {
+	if (version == 1 && authTables != 0) || (version == 2 && authTables != 3) || (version == 3 && authTables != 5) {
 		return schemaFailure(schemaErrorUnknown, "prepare schema: auth tables do not match the Milo schema version", nil)
 	}
 	if version == 1 {
@@ -393,12 +396,32 @@ func verifyAuthSchema(ctx context.Context, conn *sql.Conn) error {
 		column{name: "created_at", typ: "timestamptz", nullable: "NO"},
 		column{name: "expires_at", typ: "timestamptz", nullable: "NO"},
 	)
+	if version == 3 {
+		add("auth_attempts", column{name: "invite_id", typ: "uuid", nullable: "YES"})
+		add("simkl_invites",
+			column{name: "id", typ: "uuid", nullable: "NO"}, column{name: "code_hash", typ: "bytea", nullable: "NO"},
+			column{name: "status", typ: "text", nullable: "NO"}, column{name: "expires_at", typ: "timestamptz", nullable: "NO"},
+			column{name: "created_at", typ: "timestamptz", nullable: "NO"}, column{name: "used_at", typ: "timestamptz", nullable: "YES"},
+			column{name: "used_by", typ: "int8", nullable: "YES"}, column{name: "revoked_at", typ: "timestamptz", nullable: "YES"},
+		)
+		add("simkl_members",
+			column{name: "simkl_user_id", typ: "int8", nullable: "NO"}, column{name: "name", typ: "text", nullable: "NO"},
+			column{name: "access_token_ciphertext", typ: "text", nullable: "YES"}, column{name: "refresh_token_ciphertext", typ: "text", nullable: "YES"},
+			column{name: "access_expires_at", typ: "timestamptz", nullable: "YES"}, column{name: "status", typ: "text", nullable: "NO"},
+			column{name: "invite_id", typ: "uuid", nullable: "NO"}, column{name: "created_at", typ: "timestamptz", nullable: "NO"},
+			column{name: "updated_at", typ: "timestamptz", nullable: "NO"}, column{name: "revoked_at", typ: "timestamptz", nullable: "YES"},
+		)
+	}
 	add("milo_sessions",
 		column{name: "token_hash", typ: "bytea", nullable: "NO"}, column{name: "simkl_user_id", typ: "int8", nullable: "NO"},
 		column{name: "created_at", typ: "timestamptz", nullable: "NO"}, column{name: "expires_at", typ: "timestamptz", nullable: "NO"},
 		column{name: "revoked_at", typ: "timestamptz", nullable: "YES"},
 	)
-	rows, err := conn.QueryContext(ctx, `SELECT table_name,column_name,udt_name,is_nullable FROM information_schema.columns WHERE table_schema='public' AND table_name = ANY($1::text[])`, []string{"simkl_admin", "auth_attempts", "milo_sessions"})
+	tables := []string{"simkl_admin", "auth_attempts", "milo_sessions"}
+	if version == 3 {
+		tables = append(tables, "simkl_invites", "simkl_members")
+	}
+	rows, err := conn.QueryContext(ctx, `SELECT table_name,column_name,udt_name,is_nullable FROM information_schema.columns WHERE table_schema='public' AND table_name = ANY($1::text[])`, tables)
 	if err != nil {
 		return schemaFailure(schemaErrorConnectivity, "prepare schema: inspect auth table columns", err)
 	}
@@ -435,7 +458,23 @@ func verifyAuthSchema(ctx context.Context, conn *sql.Conn) error {
 		"auth_attempts.auth_attempts_status_check":   "c:checkstatus=anyarray['pending'::text,'callback_received'::text,'processing'::text,'complete'::text,'denied'::text,'cancelled'::text,'expired'::text]",
 		"milo_sessions.milo_sessions_pkey":           "p:primarykeytoken_hash",
 	}
-	constraintRows, err := conn.QueryContext(ctx, `SELECT c.conrelid::regclass::text,c.conname,c.contype,pg_get_constraintdef(c.oid) FROM pg_constraint c WHERE c.connamespace='public'::regnamespace AND c.contype <> 'n' AND c.conrelid IN ('public.simkl_admin'::regclass,'public.auth_attempts'::regclass,'public.milo_sessions'::regclass)`)
+	if version == 3 {
+		expectedConstraints["auth_attempts.auth_attempts_mode_check"] = "c:checkmode=anyarray['login'::text,'setup'::text,'recovery'::text,'invite'::text]"
+		expectedConstraints["auth_attempts.auth_attempts_invite_id_fkey"] = "f:foreignkeyinvite_idreferencessimkl_invitesid"
+		expectedConstraints["simkl_invites.simkl_invites_pkey"] = "p:primarykeyid"
+		expectedConstraints["simkl_invites.simkl_invites_code_hash_key"] = "u:uniquecode_hash"
+		expectedConstraints["simkl_invites.simkl_invites_status_check"] = "c:checkstatus=anyarray['active'::text,'used'::text,'revoked'::text]"
+		expectedConstraints["simkl_members.simkl_members_pkey"] = "p:primarykeysimkl_user_id"
+		expectedConstraints["simkl_members.simkl_members_invite_id_key"] = "u:uniqueinvite_id"
+		expectedConstraints["simkl_members.simkl_members_invite_id_fkey"] = "f:foreignkeyinvite_idreferencessimkl_invitesid"
+		expectedConstraints["simkl_members.simkl_members_status_check"] = "c:checkstatus=anyarray['active'::text,'revoked'::text]"
+		expectedConstraints["simkl_members.simkl_members_check"] = "c:checkstatus='active'::textandaccess_token_ciphertextisnotnullandrefresh_token_ciphertextisnotnullandaccess_expires_atisnotnullandrevoked_atisnullorstatus='revoked'::textandaccess_token_ciphertextisnullandrefresh_token_ciphertextisnullandaccess_expires_atisnullandrevoked_atisnotnull"
+	}
+	constraintTables := []string{"public.simkl_admin", "public.auth_attempts", "public.milo_sessions"}
+	if version == 3 {
+		constraintTables = append(constraintTables, "public.simkl_invites", "public.simkl_members")
+	}
+	constraintRows, err := conn.QueryContext(ctx, `SELECT c.conrelid::regclass::text,c.conname,c.contype,pg_get_constraintdef(c.oid) FROM pg_constraint c WHERE c.connamespace='public'::regnamespace AND c.contype <> 'n' AND c.conrelid = ANY($1::regclass[])`, constraintTables)
 	if err != nil {
 		return schemaFailure(schemaErrorConnectivity, "prepare schema: inspect auth constraints", err)
 	}
@@ -474,7 +513,35 @@ func verifyAuthSchema(ctx context.Context, conn *sql.Conn) error {
 		"auth_recovery_single_open_idx": {"auth_attempts", true},
 		"milo_sessions_pkey":            {"milo_sessions", true},
 	}
-	indexRows, err := conn.QueryContext(ctx, `SELECT t.relname,idx.relname,i.indisunique,i.indisvalid,i.indisready,pg_get_indexdef(i.indexrelid),COALESCE(pg_get_expr(i.indpred,i.indrelid),'') FROM pg_index i JOIN pg_class idx ON idx.oid=i.indexrelid JOIN pg_class t ON t.oid=i.indrelid JOIN pg_namespace n ON n.oid=t.relnamespace WHERE n.nspname='public' AND t.relname IN ('simkl_admin','auth_attempts','milo_sessions')`)
+	indexTables := []string{"simkl_admin", "auth_attempts", "milo_sessions"}
+	if version == 3 {
+		expectedIndexes["auth_attempts_invite_expiry_idx"] = struct {
+			table  string
+			unique bool
+		}{"auth_attempts", false}
+		expectedIndexes["simkl_invites_pkey"] = struct {
+			table  string
+			unique bool
+		}{"simkl_invites", true}
+		expectedIndexes["simkl_invites_code_hash_key"] = struct {
+			table  string
+			unique bool
+		}{"simkl_invites", true}
+		expectedIndexes["simkl_invites_expiry_idx"] = struct {
+			table  string
+			unique bool
+		}{"simkl_invites", false}
+		expectedIndexes["simkl_members_pkey"] = struct {
+			table  string
+			unique bool
+		}{"simkl_members", true}
+		expectedIndexes["simkl_members_invite_id_key"] = struct {
+			table  string
+			unique bool
+		}{"simkl_members", true}
+		indexTables = append(indexTables, "simkl_invites", "simkl_members")
+	}
+	indexRows, err := conn.QueryContext(ctx, `SELECT t.relname,idx.relname,i.indisunique,i.indisvalid,i.indisready,pg_get_indexdef(i.indexrelid),COALESCE(pg_get_expr(i.indpred,i.indrelid),'') FROM pg_index i JOIN pg_class idx ON idx.oid=i.indexrelid JOIN pg_class t ON t.oid=i.indrelid JOIN pg_namespace n ON n.oid=t.relnamespace WHERE n.nspname='public' AND t.relname = ANY($1::text[])`, indexTables)
 	if err != nil {
 		return schemaFailure(schemaErrorConnectivity, "prepare schema: inspect auth indexes", err)
 	}
@@ -494,6 +561,14 @@ func verifyAuthSchema(ctx context.Context, conn *sql.Conn) error {
 		if name == "auth_attempts_expiry_idx" && (!strings.Contains(definition, "(expires_at)") || predicate != "") {
 			indexRows.Close()
 			return schemaFailure(schemaErrorUnknown, "prepare schema: auth expiry index is unexpected", nil)
+		}
+		if name == "auth_attempts_invite_expiry_idx" && (!strings.Contains(definition, "(invite_id, expires_at)") || predicate != "") {
+			indexRows.Close()
+			return schemaFailure(schemaErrorUnknown, "prepare schema: invite attempt index is unexpected", nil)
+		}
+		if name == "simkl_invites_expiry_idx" && (!strings.Contains(definition, "(expires_at)") || predicate != "") {
+			indexRows.Close()
+			return schemaFailure(schemaErrorUnknown, "prepare schema: invite expiry index is unexpected", nil)
 		}
 		if name == "auth_recovery_single_open_idx" && (!strings.Contains(definition, "(mode)") || normalizeSchemaExpression(predicate) != "mode='recovery'::textandstatus=anyarray['pending'::text,'callback_received'::text,'processing'::text]") {
 			indexRows.Close()

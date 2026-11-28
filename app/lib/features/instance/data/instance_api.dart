@@ -16,9 +16,22 @@ enum InstanceFailure implements Exception {
   denied,
   expired,
   reauthenticate,
+  inviteRequired,
+  inviteInvalid,
+  inviteExpired,
+  inviteUsed,
+  inviteRevoked,
+  adminRequired,
 }
 
 typedef SignInAttempt = ({String id, Uri authorizationUrl});
+typedef AdminInvite = ({String id, DateTime expiresAt, String status});
+typedef IssuedInvite = ({String id, String code, DateTime expiresAt});
+typedef AdminMember = ({String id, String name, String status});
+typedef AdminSettings = ({
+  List<AdminInvite> invites,
+  List<AdminMember> members,
+});
 
 Uri? parseInstanceUrl(String input) {
   final uri = Uri.tryParse(input.trim());
@@ -58,6 +71,7 @@ class InstanceApi {
   Future<SignInAttempt> start({
     required String deviceChallenge,
     String? setupCredential,
+    String? inviteCode,
   }) async {
     final response = await _request(
       'POST',
@@ -65,9 +79,13 @@ class InstanceApi {
       data: {
         'device_challenge': deviceChallenge,
         'setup_credential': ?setupCredential,
+        'invite_code': ?inviteCode,
       },
     );
-    if (response.statusCode == 403) throw InstanceFailure.invalidSetup;
+    _checkInviteError(response);
+    if (response.statusCode == 403 && setupCredential != null) {
+      throw InstanceFailure.invalidSetup;
+    }
     if (response.statusCode == 409) throw InstanceFailure.conflict;
     if (response case Response(
       statusCode: 201,
@@ -95,6 +113,7 @@ class InstanceApi {
       '/api/v1/auth/attempts/$attemptId/complete',
       data: {'device_verifier': verifier},
     );
+    _checkInviteError(response);
     switch (response.statusCode) {
       case 202:
         return null;
@@ -129,7 +148,7 @@ class InstanceApi {
     if (response.statusCode == 401) throw InstanceFailure.reauthenticate;
     if (response
         case Response(statusCode: 200, data: {'role': final String role})
-        when role.isNotEmpty) {
+        when role == 'admin' || role == 'member') {
       return role;
     }
     throw InstanceFailure.unexpectedResponse;
@@ -144,6 +163,117 @@ class InstanceApi {
     if (response.statusCode != 204 && response.statusCode != 401) {
       throw InstanceFailure.unexpectedResponse;
     }
+  }
+
+  Future<AdminSettings> adminSettings(String token) async {
+    final [invites, members] = await Future.wait([
+      _adminRequest('GET', '/api/v1/admin/invites', token, 200),
+      _adminRequest('GET', '/api/v1/admin/members', token, 200),
+    ]);
+    if ((invites, members) case (
+      {'invites': final List<Object?> inviteList},
+      {'members': final List<Object?> memberList},
+    )) {
+      return (
+        invites: inviteList.map(_parseInvite).toList(growable: false),
+        members: memberList.map(_parseMember).toList(growable: false),
+      );
+    }
+    throw InstanceFailure.unexpectedResponse;
+  }
+
+  Future<IssuedInvite> issueInvite(String token) async {
+    final data = await _adminRequest(
+      'POST',
+      '/api/v1/admin/invites',
+      token,
+      201,
+    );
+    if (data
+        case {
+          'id': final String id,
+          'code': final String code,
+          'expires_at': final String expiry,
+        }
+        when id.isNotEmpty && code.isNotEmpty) {
+      return (id: id, code: code, expiresAt: _parseExpiry(expiry));
+    }
+    throw InstanceFailure.unexpectedResponse;
+  }
+
+  Future<void> revokeInvite(String token, String id) async {
+    await _adminRequest(
+      'DELETE',
+      '/api/v1/admin/invites/${Uri.encodeComponent(id)}',
+      token,
+      204,
+    );
+  }
+
+  Future<void> revokeMember(String token, String id) async {
+    await _adminRequest(
+      'DELETE',
+      '/api/v1/admin/members/${Uri.encodeComponent(id)}',
+      token,
+      204,
+    );
+  }
+
+  Future<Object?> _adminRequest(
+    String method,
+    String path,
+    String token,
+    int expectedStatus,
+  ) async {
+    final response = await _request(method, path, token: token);
+    if (response.statusCode == 401) throw InstanceFailure.reauthenticate;
+    if (response.statusCode == 403) throw InstanceFailure.adminRequired;
+    if (response.statusCode != expectedStatus) {
+      throw InstanceFailure.unexpectedResponse;
+    }
+    return response.data;
+  }
+
+  static AdminInvite _parseInvite(Object? data) {
+    if (data
+        case {
+          'id': final String id,
+          'expires_at': final String expiry,
+          'status': final String status,
+        }
+        when id.isNotEmpty &&
+            const {'active', 'used', 'expired', 'revoked'}.contains(status)) {
+      return (id: id, expiresAt: _parseExpiry(expiry), status: status);
+    }
+    throw InstanceFailure.unexpectedResponse;
+  }
+
+  static AdminMember _parseMember(Object? data) {
+    if (data
+        case {
+          'id': final String id,
+          'name': final String name,
+          'status': final String status,
+        }
+        when id.isNotEmpty && const {'active', 'revoked'}.contains(status)) {
+      return (id: id, name: name, status: status);
+    }
+    throw InstanceFailure.unexpectedResponse;
+  }
+
+  static DateTime _parseExpiry(String expiry) =>
+      DateTime.tryParse(expiry) ?? (throw InstanceFailure.unexpectedResponse);
+
+  static void _checkInviteError(Response<dynamic> response) {
+    final failure = switch (response.data) {
+      {'error': 'invite_required'} => InstanceFailure.inviteRequired,
+      {'error': 'invite_invalid'} => InstanceFailure.inviteInvalid,
+      {'error': 'invite_expired'} => InstanceFailure.inviteExpired,
+      {'error': 'invite_used'} => InstanceFailure.inviteUsed,
+      {'error': 'invite_revoked'} => InstanceFailure.inviteRevoked,
+      _ => null,
+    };
+    if (failure != null) throw failure;
   }
 
   Future<Response<dynamic>> _request(

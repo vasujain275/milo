@@ -12,6 +12,7 @@ import ssl
 import subprocess
 import tempfile
 import threading
+from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlencode, urlsplit, urlunsplit
@@ -30,6 +31,26 @@ MODES = {
 REQUIRED_SCOPE = "media:read media:write"
 
 
+@dataclass(frozen=True)
+class Identity:
+    account_id: int
+    account_type: str
+
+
+@dataclass(frozen=True)
+class Grant:
+    challenge: str
+    identity: Identity
+    mode: str
+
+
+@dataclass
+class Token:
+    identity: Identity
+    mode: str
+    revoked: bool = False
+
+
 class FixtureState:
     def __init__(self, client_id: str, client_secret: str, redirect_uri: str,
                  account_id: int, account_type: str, mode: str) -> None:
@@ -40,9 +61,10 @@ class FixtureState:
         self.account_type = account_type
         self.mode = mode
         self.lock = threading.Lock()
-        self.codes: dict[str, str] = {}
-        self.access_tokens: dict[str, bool] = {}
-        self.refresh_tokens: set[str] = set()
+        self.codes: dict[str, Grant] = {}
+        self.access_tokens: dict[str, Token] = {}
+        self.refresh_tokens: dict[str, tuple[Identity, str]] = {}
+        self.libraries: dict[int, list[dict]] = {}
 
     def snapshot(self) -> tuple:
         with self.lock:
@@ -106,6 +128,9 @@ def make_handler(state: FixtureState):
             if parsed.path == "/users/settings":
                 self._settings()
                 return
+            if parsed.path.startswith("/__library/"):
+                self._library(parsed.path.removeprefix("/__library/"))
+                return
             self._json(404, {"error": "not_found"})
 
         def _authorize(self, query: dict[str, list[str]]) -> None:
@@ -115,7 +140,7 @@ def make_handler(state: FixtureState):
 
             redirect_uri = one("redirect_uri")
             challenge = one("code_challenge")
-            mode, _account_id, _account_type = state.snapshot()
+            mode, account_id, account_type = state.snapshot()
             if one("client_id") != state.client_id or redirect_uri != state.redirect_uri:
                 self._json(400, {"error": "invalid_client_or_redirect"})
                 return
@@ -137,8 +162,19 @@ def make_handler(state: FixtureState):
                 callback.update({"error": ["access_denied"]})
             else:
                 code = secrets.token_urlsafe(32)
+                selected_id = one("fixture_account_id")
+                selected_type = one("fixture_account_type") or account_type
+                if selected_id:
+                    try:
+                        account_id = int(selected_id)
+                    except ValueError:
+                        self._json(400, {"error": "invalid_fixture_account"})
+                        return
+                if account_id <= 0 or selected_type not in {"free", "pro", "vip"}:
+                    self._json(400, {"error": "invalid_fixture_account"})
+                    return
                 with state.lock:
-                    state.codes[code] = challenge
+                    state.codes[code] = Grant(challenge, Identity(account_id, selected_type), mode)
                 callback.update({"code": [code]})
             callback.update({"state": [state_value], "iss": [issuer]})
             target = urlunsplit((urlsplit(redirect_uri)._replace(query=urlencode(callback, doseq=True))))
@@ -176,25 +212,28 @@ def make_handler(state: FixtureState):
                 verifier = form.get("code_verifier", "")
                 challenge = _b64url(hashlib.sha256(verifier.encode()).digest())
                 with state.lock:
-                    expected = state.codes.pop(code, None)
-                if not expected or not secrets.compare_digest(expected, challenge):
+                    grant = state.codes.pop(code, None)
+                if not grant or not secrets.compare_digest(grant.challenge, challenge):
                     self._json(400, {"error": "invalid_grant"})
                     return
+                identity, mode = grant.identity, grant.mode
                 refresh = secrets.token_urlsafe(32)
                 with state.lock:
-                    state.refresh_tokens.add(refresh)
+                    state.refresh_tokens[refresh] = (identity, mode)
             elif grant_type == "refresh_token":
                 refresh = form.get("refresh_token", "")
                 with state.lock:
-                    if refresh not in state.refresh_tokens:
+                    grant = state.refresh_tokens.get(refresh)
+                    if not grant:
                         self._json(400, {"error": "invalid_grant"})
                         return
+                    identity, mode = grant
             else:
                 self._json(400, {"error": "unsupported_grant_type"})
                 return
             access = secrets.token_urlsafe(32)
             with state.lock:
-                state.access_tokens[access] = False
+                state.access_tokens[access] = Token(identity, mode)
             scope = "media:read" if mode == "wrong-scope" else REQUIRED_SCOPE
             self._json(200, {
                 "access_token": access,
@@ -207,19 +246,34 @@ def make_handler(state: FixtureState):
         def _settings(self) -> None:
             authorization = self.headers.get("Authorization", "")
             token = authorization.removeprefix("Bearer ") if authorization.startswith("Bearer ") else ""
-            mode, account_id, account_type = state.snapshot()
+            _mode, _account_id, _account_type = state.snapshot()
             with state.lock:
-                revoked = state.access_tokens.get(token, True)
-            if revoked or mode == "revoked":
+                access = state.access_tokens.get(token)
+            if access is None or access.revoked or access.mode == "revoked":
                 self._json(401, {"error": "invalid_token"})
                 return
-            if mode == "bad-identity":
-                self._json(200, {"account": {"type": account_type}})
+            identity = access.identity
+            if access.mode == "bad-identity":
+                self._json(200, {"account": {"type": identity.account_type}})
                 return
             self._json(200, {
                 "user": {"name": "fixture-user"},
-                "account": {"id": account_id, "type": account_type},
+                "account": {"id": identity.account_id, "type": identity.account_type},
             })
+
+        def _library(self, raw_account_id: str) -> None:
+            if not self.client_address[0].startswith("127."):
+                self._json(403, {"error": "loopback_only"})
+                return
+            try:
+                account_id = int(raw_account_id)
+                if account_id <= 0:
+                    raise ValueError
+                with state.lock:
+                    library = state.libraries.setdefault(account_id, [])
+                self._json(200, {"account_id": account_id, "items": library})
+            except ValueError:
+                self._json(400, {"error": "invalid_account_id"})
 
         def _revoke(self, form: dict[str, str]) -> None:
             if not self._valid_client(form):
@@ -228,8 +282,8 @@ def make_handler(state: FixtureState):
             token = form.get("token", "")
             with state.lock:
                 if token in state.access_tokens:
-                    state.access_tokens[token] = True
-                state.refresh_tokens.discard(token)
+                    state.access_tokens[token].revoked = True
+                state.refresh_tokens.pop(token, None)
             self._json(200, {})
 
         def _control(self) -> None:
@@ -250,6 +304,8 @@ def make_handler(state: FixtureState):
                 mode = query.get("mode", [body.get("mode", "")])[0]
                 account_id = query.get("account_id", [body.get("account_id", "")])[0]
                 account_type = query.get("account_type", [body.get("account_type", "")])[0]
+                library = body.get("library")
+                library_account_id = body.get("library_account_id", account_id)
                 if mode and mode not in MODES:
                     self._json(400, {"error": "invalid_mode"})
                     return
@@ -260,6 +316,13 @@ def make_handler(state: FixtureState):
                         state.account_id = int(account_id)
                     if account_type in {"free", "pro", "vip"}:
                         state.account_type = account_type
+                    if library is not None:
+                        if not isinstance(library, list) or not all(isinstance(item, dict) for item in library):
+                            raise ValueError("library must be a list of objects")
+                        key = int(library_account_id or state.account_id)
+                        if key <= 0:
+                            raise ValueError("invalid library account")
+                        state.libraries[key] = library
                 self._json(200, {"mode": state.mode, "account_id": state.account_id})
             except (ValueError, TypeError):
                 self._json(400, {"error": "invalid_control"})
