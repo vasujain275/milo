@@ -7,10 +7,11 @@ This index describes the integrated API runtime during the SIMKL pivot. Old feat
 | Doc | Current code | Responsibility |
 |---|---|---|
 | [cmd.md](cmd.md) | `api/cmd/` | Startup, schema preflight, migration command, health/readiness routes |
+| [auth.md](auth.md) | `api/internal/auth/` | SIMKL OAuth attempts, verifier-bound Milo sessions, admin bootstrap and local recovery |
 | [plumbing.md](plumbing.md) | `api/internal/{env,logging,crypto,utils}/` | Configuration access, logging, encryption primitive, HTTP helpers |
 | [schema.md](schema.md) | `api/internal/adapters/postgres/` | Schema guard, embedded Goose migration, SQLC artifacts |
 
-Current runtime dependency map: `cmd` imports `env`, `logging`, `utils`, and the PostgreSQL adapter; PostgreSQL imports its embedded migrations and Goose. `crypto` remains a utility package but is not wired into the current API runtime. No legacy auth, catalog, chat, watch, discovery, Redis, or external-provider service is registered.
+Current runtime dependency map: `cmd` imports `env`, `logging`, `utils`, the PostgreSQL adapter, and `auth`; `auth` imports the retained AES-GCM encryptor and calls the official SIMKL OAuth, settings, and token-revocation endpoints. PostgreSQL imports its embedded migrations and Goose. No legacy catalog, chat, watch, discovery, or Redis service is registered.
 
 ## Required maintenance
 

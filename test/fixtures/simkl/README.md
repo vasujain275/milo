@@ -1,0 +1,98 @@
+# Local SIMKL OAuth fixture
+
+This stdlib-only HTTPS server models the OAuth V2 endpoints used by the SIMKL
+sign-in flow. It is for local tests only; it does not contact SIMKL or change
+production configuration.
+
+Start it with the exact callback URL registered by the API test:
+
+```sh
+python3 test/fixtures/simkl/simulator.py \
+  --redirect-uri https://milo.test/api/v1/auth/simkl/callback \
+  --port 8443
+```
+
+The server binds `0.0.0.0` and reports loopback and Android emulator origins.
+The generated one-day certificate is also the fixture CA and includes SANs for
+`localhost`, `127.0.0.1`, and `10.0.2.2`. Its private key and certificate live
+in a temporary directory and are removed when the process exits. The printed
+certificate path can be used to set the app test's `MILO_TEST_CA_BASE64`, for
+example with `base64 -w0 <certificate-path>`. Do not reuse these credentials or
+certificate outside local tests.
+
+For a test API and simulator that both need to be trusted by the app, create one
+ephemeral certificate/key pair and pass them to both HTTPS listeners (the cert
+must include the `10.0.2.2` SAN):
+
+```sh
+openssl req -x509 -newkey rsa:2048 -nodes -days 1 \
+  -keyout /tmp/milo-fixture-key.pem -out /tmp/milo-fixture-ca.pem \
+  -subj '/CN=Milo local fixture' \
+  -addext 'subjectAltName=DNS:localhost,IP:127.0.0.1,IP:10.0.2.2' \
+  -addext 'basicConstraints=critical,CA:TRUE' \
+  -addext 'keyUsage=critical,digitalSignature,keyEncipherment,keyCertSign'
+```
+
+Pass that pair to the simulator with `--cert` and `--key`, configure the API
+test TLS listener with the same pair, and base64 encode the PEM certificate for
+`MILO_TEST_CA_BASE64`. Keep these files in a temporary test directory and
+delete them after the test run.
+
+Example shared fixture launch (API TLS listener on port `18443`, simulator on
+`18444`; start the API using the same cert/key before running the app test):
+
+```sh
+fixture_dir="$(mktemp -d "${TMPDIR:-/tmp}/milo-simkl.XXXXXX")"
+cleanup_fixture() {
+  if [ -n "${simulator_pid:-}" ]; then kill "$simulator_pid" 2>/dev/null || true; fi
+  rm -rf "$fixture_dir"
+}
+trap cleanup_fixture EXIT INT TERM
+openssl req -x509 -newkey rsa:2048 -nodes -days 1 \
+  -keyout "$fixture_dir/key.pem" -out "$fixture_dir/ca.pem" \
+  -subj '/CN=Milo local fixture' \
+  -addext 'subjectAltName=DNS:localhost,IP:127.0.0.1,IP:10.0.2.2' \
+  -addext 'basicConstraints=critical,CA:TRUE' \
+  -addext 'keyUsage=critical,digitalSignature,keyEncipherment,keyCertSign'
+export MILO_TEST_OAUTH_ORIGIN=https://10.0.2.2:18444
+export MILO_TEST_CA_BASE64="$(base64 -w0 "$fixture_dir/ca.pem")"
+python3 test/fixtures/simkl/simulator.py \
+  --host 0.0.0.0 --port 18444 \
+  --redirect-uri https://10.0.2.2:18443/api/v1/auth/simkl/callback \
+  --cert "$fixture_dir/ca.pem" --key "$fixture_dir/key.pem"
+```
+
+The simulator runs in the foreground. Run the API and app journey in the same
+test environment so the shared `MILO_TEST_CA_BASE64` remains available; stopping
+the fixture shell removes the temporary certificate and key. Set
+`MILO_TEST_INSTANCE_URL` and `MILO_TEST_SETUP_CREDENTIAL` from the test API
+startup entrypoint.
+
+The simulator defaults to client ID `milo-fixture-client` and secret
+`milo-fixture-secret`. Configure the API's test-only provider injection with
+those values and URLs rooted at the chosen fixture origin. The callback's
+`redirect_uri` must match `--redirect-uri` byte for byte. `/oauth/authorize`
+validates S256 PKCE, scope, state, client ID, and redirect; `/oauth/token`
+supports one-use authorization codes and non-rotating refresh tokens;
+`/users/settings` returns a numeric account ID and account type;
+`/oauth/revoke` revokes access and refresh tokens. Token and revoke requests
+accept normal URL-encoded OAuth fields and either body credentials or HTTP
+Basic client authentication. Token responses are JSON with the returned scope.
+
+Failure modes can be selected at startup with `--mode` or changed while the
+server is running by POSTing JSON or form data to `/__control` from loopback.
+Supported modes are `success`, `token-error`, `wrong-scope`, `bad-identity`,
+`revoked`, `callback-state-mismatch`, `callback-issuer-mismatch`, and
+`callback-error`. Controls also accept `account_id` and `account_type` (`free`,
+`pro`, or `vip`). For example:
+
+```sh
+curl -sk https://127.0.0.1:8443/__control \
+  -H 'Content-Type: application/json' -d '{"mode":"wrong-scope"}'
+```
+
+Run the focused local HTTPS self-check with:
+
+```sh
+python3 -m unittest discover -s test/fixtures/simkl -p 'test_*.py'
+```

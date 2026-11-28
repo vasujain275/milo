@@ -10,7 +10,15 @@ cp .env.example .env
 $EDITOR .env
 ```
 
-Set `MILO_VERSION` to an explicit candidate image tag, choose a strong `POSTGRES_PASSWORD`, and keep the password in `DATABASE_URL` in sync. The example tag is a placeholder. `AUTO_MIGRATE=true` applies the guarded initial schema on startup. The API listens on container port `8080` and is published on host port `7008` by default.
+Set `MILO_VERSION` to an explicit candidate image tag, choose a strong `POSTGRES_PASSWORD`, and set `DATABASE_URL` to use the same password. The example tag is a placeholder. `AUTO_MIGRATE=true` applies the guarded initial schema on startup. The API listens on container port `8080` and is published on host port `7008` by default.
+
+## SIMKL operator setup
+
+Register an AUTH V2 **Server apps & services** application with SIMKL. Set its callback to the exact public HTTPS `SIMKL_REDIRECT_URL` for this instance, ending in `/api/v1/auth/simkl/callback`. Configure TLS at the public proxy and forward that callback path unchanged; the API does not infer its callback from proxy headers. Copy the registered client ID and secret into `SIMKL_CLIENT_ID` and `SIMKL_CLIENT_SECRET`. The app requests `media:read media:write`.
+
+Generate both `SIMKL_TOKEN_ENCRYPTION_KEY` and `SIMKL_SETUP_CREDENTIAL` with `openssl rand -base64 32`. Keep the encryption key stable while encrypted SIMKL credentials exist. Set the setup credential before the first Instance Admin claim. The app sends it in the first bootstrap request; a successful claim consumes it, after which it can be removed from `.env`. Keep `.env` private and out of source control. The placeholders in `.env.example` are not usable credentials.
+
+The API requires `SIMKL_CLIENT_ID`, `SIMKL_CLIENT_SECRET`, `SIMKL_REDIRECT_URL`, and `SIMKL_TOKEN_ENCRYPTION_KEY` at startup. The encryption key must be at least 32 bytes. While no admin has claimed the instance, it also requires the setup credential; after the first claim, it may be removed. Missing required settings stop startup. `/ready` checks PostgreSQL and auth-config readiness, so Compose marks the API healthy only after both are ready.
 
 ## Start
 
@@ -22,21 +30,30 @@ curl http://localhost:7008/health
 curl http://localhost:7008/ready
 ```
 
+`/health` reports that the API process is running. `/ready` reports readiness after the API can reach PostgreSQL and has valid auth configuration. Compose uses `/ready` for the API container health check.
+
 The deploy helper requires an explicit candidate tag and uses the fixed `milo-simkl` project:
 
 ```bash
 chmod +x deploy.sh
-printf '%s' '<github-token-with-read:packages>' > GHCR_TOKEN
 ./deploy.sh vX.Y.Z-candidate.1
 ```
 
-The helper pulls and starts the selected stack without running Compose `down`. `GHCR_TOKEN` is only needed when the image is private and Docker is not already authenticated. Do not commit `.env` or `GHCR_TOKEN`.
+The helper pulls and starts the selected stack without running Compose `down`. `GHCR_TOKEN` is only needed when the image is private and Docker is not already authenticated; create it using a protected input method and restrict file access. Do not place the token in shell history or logs. Do not commit `.env` or `GHCR_TOKEN`.
 
 Run a migration explicitly when needed:
 
 ```bash
 docker compose run --rm simkl-api migrate up
 ```
+
+For a lost or revoked admin session, run the local recovery flow from the instance host (available in a release with the recovery CLI):
+
+```bash
+docker compose run --rm simkl-api admin-recover
+```
+
+The command prompts for confirmation, starts a one-time SIMKL identity transfer, and prints its authorization URL. Complete the verified SIMKL flow; no credentials are passed as command arguments.
 
 ## Storage and legacy deployment
 

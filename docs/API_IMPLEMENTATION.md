@@ -1,9 +1,9 @@
 # API implementation status
 
-This branch currently contains the SIMKL pivot's deployment and database foundation. It does not yet implement SIMKL OAuth, library sync, episode tracking, or the former Milo API feature set.
+This branch contains the SIMKL deployment/database foundation and SIMKL authentication/session routes. Library sync, episode tracking, and the former Milo API feature set are not implemented in the active runtime.
 
-The Go entrypoint requires `DATABASE_URL`, prepares the schema through `postgres.PrepareSchema`, and listens on `PORT` (default `8080`). `AUTO_MIGRATE` defaults to false ([`api/cmd/main.go:40-71`](../api/cmd/main.go:40)). The only command is `milo migrate up`; it uses the same schema guard with migrations enabled ([`main.go:27-38`](../api/cmd/main.go:27), [`main.go:96-109`](../api/cmd/main.go:96)).
+The Go entrypoint requires `DATABASE_URL`, prepares the schema through `postgres.PrepareSchema`, validates server SIMKL configuration and listens on `PORT` (default `8080`). `AUTO_MIGRATE` defaults to false. CLI commands are `milo migrate up` and local `milo admin-recover` ([`api/cmd/main.go:28-50`](../api/cmd/main.go:28), [`main.go:52-96`](../api/cmd/main.go:52), [`api/cmd/recovery.go:18-65`](../api/cmd/recovery.go:18)).
 
-The current HTTP surface is `GET /health` and `GET /ready`; the latter returns service unavailable if the database ping fails ([`api/cmd/api.go:37-57`](../api/cmd/api.go:37)). The JSON response helpers are documented in [`api/docs/plumbing.md`](../api/docs/plumbing.md).
+The HTTP surface includes health/readiness, instance setup status, SIMKL auth attempt creation, provider callback, verifier-bound completion/cancellation, session validation, and logout ([`api/cmd/api.go:40-52`](../api/cmd/api.go:40)). `/ready` checks PostgreSQL and startup auth readiness ([`api/cmd/api.go:63-75`](../api/cmd/api.go:63)). See [`api/docs/auth.md`](../api/docs/auth.md) for the full endpoint and credential lifecycle. The API has no library or episode-tracking routes yet.
 
-For code-level module ownership, schema safety behavior, and PostgreSQL integration checks, see [`api/docs/README.md`](../api/docs/README.md) and [`api/docs/schema.md`](../api/docs/schema.md). Deployment instructions live in [`infra/README.md`](../infra/README.md).
+For code-level module ownership, schema safety behavior, and PostgreSQL integration checks, see [`api/docs/README.md`](../api/docs/README.md), [`api/docs/auth.md`](../api/docs/auth.md), and [`api/docs/schema.md`](../api/docs/schema.md). Auth end-to-end behavior is still under review; deployment instructions live in [`infra/README.md`](../infra/README.md).

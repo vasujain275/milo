@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -81,7 +82,7 @@ func PrepareSchema(ctx context.Context, db *sql.DB, migrate bool) error {
 		return err
 	}
 	if state != schemaBlank && state != schemaPivot {
-		return schemaFailure(schemaErrorUnknown, fmt.Sprintf("prepare schema: refusing database with %s; only a blank database or the Milo SIMKL schema v1 is accepted", state), nil)
+		return schemaFailure(schemaErrorUnknown, fmt.Sprintf("prepare schema: refusing database with %s; only a blank database or a supported Milo SIMKL schema is accepted", state), nil)
 	}
 	if state == schemaBlank && !migrate {
 		return schemaFailure(schemaErrorUninitialized, "prepare schema: Milo SIMKL schema is not initialized; run `milo migrate up`", nil)
@@ -117,7 +118,7 @@ type schemaState string
 
 const (
 	schemaBlank schemaState = "blank"
-	schemaPivot schemaState = "the Milo SIMKL schema v1"
+	schemaPivot schemaState = "the Milo SIMKL schema"
 )
 
 func checkSearchPath(ctx context.Context, conn *sql.Conn) error {
@@ -146,8 +147,8 @@ func inspectSchema(ctx context.Context, conn *sql.Conn) (schemaState, error) {
 		   WHERE n.nspname NOT IN ('public', 'information_schema') AND n.nspname NOT LIKE 'pg_%'
 	     AND t.typtype IN ('e', 'd', 'r') AND t.typrelid = 0),
 		  (SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-	   WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p', 'v', 'm', 'f', 'S', 'c')
-	     AND c.relname NOT IN ('milo_schema', 'goose_db_version')
+		   WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p', 'v', 'm', 'f', 'S', 'c')
+	     AND c.relname NOT IN ('milo_schema', 'goose_db_version', 'simkl_admin', 'auth_attempts', 'auth_attempts_expiry_idx', 'milo_sessions')
 	     AND NOT (c.relname = 'goose_db_version_id_seq' AND c.relkind = 'S' AND EXISTS (
 	       SELECT 1 FROM pg_depend d
 	       JOIN pg_class parent ON parent.oid = d.refobjid
@@ -193,6 +194,9 @@ func inspectSchema(ctx context.Context, conn *sql.Conn) (schemaState, error) {
 		return "", err
 	}
 	if err := verifyGooseHistory(ctx, conn); err != nil {
+		return "", err
+	}
+	if err := verifyAuthSchema(ctx, conn); err != nil {
 		return "", err
 	}
 	return schemaPivot, nil
@@ -260,7 +264,7 @@ func verifyPivotMarker(ctx context.Context, conn *sql.Conn) error {
 	}
 	constraintRows, err := conn.QueryContext(ctx, `
 		SELECT contype, pg_get_constraintdef(oid)
-		FROM pg_constraint WHERE conrelid = 'public.milo_schema'::regclass
+		FROM pg_constraint WHERE conrelid = 'public.milo_schema'::regclass AND contype <> 'n'
 	`)
 	if err != nil {
 		return schemaFailure(schemaErrorConnectivity, "prepare schema: inspect Milo marker constraints", err)
@@ -279,11 +283,18 @@ func verifyPivotMarker(ctx context.Context, conn *sql.Conn) error {
 		return schemaFailure(schemaErrorConnectivity, "prepare schema: read Milo marker constraints", err)
 	}
 	constraintRows.Close()
+	var version int
+	if err := conn.QueryRowContext(ctx, `SELECT schema_version FROM public.milo_schema WHERE singleton`).Scan(&version); err != nil {
+		return schemaFailure(schemaErrorConnectivity, "prepare schema: read Milo schema version", err)
+	}
+	if version != 1 && version != 2 {
+		return schemaFailure(schemaErrorUnknown, "prepare schema: Milo schema marker has an unsupported version", nil)
+	}
 	wantConstraints := map[string]bool{
-		"p:PRIMARY KEY (singleton)":               true,
-		"c:CHECK (singleton)":                     true,
-		"c:CHECK ((schema_name = 'simkl'::text))": true,
-		"c:CHECK ((schema_version = 1))":          true,
+		"p:PRIMARY KEY (singleton)":                             true,
+		"c:CHECK (singleton)":                                   true,
+		"c:CHECK ((schema_name = 'simkl'::text))":               true,
+		fmt.Sprintf("c:CHECK ((schema_version = %d))", version): true,
 	}
 	if len(constraints) != len(wantConstraints) {
 		return schemaFailure(schemaErrorUnknown, "prepare schema: Milo schema marker constraints are incomplete", nil)
@@ -294,22 +305,29 @@ func verifyPivotMarker(ctx context.Context, conn *sql.Conn) error {
 		}
 	}
 	var rowsFound int
-	if err := conn.QueryRowContext(ctx, `SELECT count(*) FROM public.milo_schema WHERE singleton AND schema_name = 'simkl' AND schema_version = 1`).Scan(&rowsFound); err != nil {
+	if err := conn.QueryRowContext(ctx, `SELECT count(*) FROM public.milo_schema WHERE singleton AND schema_name = 'simkl' AND schema_version IN (1, 2)`).Scan(&rowsFound); err != nil {
 		return schemaFailure(schemaErrorConnectivity, "prepare schema: read Milo schema marker", err)
 	}
 	if rowsFound != 1 {
-		return schemaFailure(schemaErrorUnknown, "prepare schema: Milo schema marker does not identify SIMKL schema v1", nil)
+		return schemaFailure(schemaErrorUnknown, "prepare schema: Milo schema marker does not identify a supported SIMKL schema", nil)
 	}
 	return nil
 }
 
 func verifyGooseHistory(ctx context.Context, conn *sql.Conn) error {
+	var schemaVersion int64
+	if err := conn.QueryRowContext(ctx, `SELECT schema_version FROM public.milo_schema WHERE singleton`).Scan(&schemaVersion); err != nil {
+		return schemaFailure(schemaErrorConnectivity, "prepare schema: read schema version for Goose history", err)
+	}
 	rows, err := conn.QueryContext(ctx, `SELECT version_id, is_applied FROM public.goose_db_version ORDER BY id`)
 	if err != nil {
 		return schemaFailure(schemaErrorConnectivity, "prepare schema: read Goose history", err)
 	}
 	defer rows.Close()
 	expected := [][2]int64{{0, 1}, {1, 1}}
+	if schemaVersion == 2 {
+		expected = append(expected, [2]int64{2, 1})
+	}
 	for _, want := range expected {
 		if !rows.Next() {
 			return schemaFailure(schemaErrorUnknown, "prepare schema: Goose history does not match the SIMKL foundation", nil)
@@ -334,4 +352,168 @@ func verifyGooseHistory(ctx context.Context, conn *sql.Conn) error {
 		return schemaFailure(schemaErrorConnectivity, "prepare schema: read Goose history", err)
 	}
 	return nil
+}
+
+func verifyAuthSchema(ctx context.Context, conn *sql.Conn) error {
+	var version int
+	if err := conn.QueryRowContext(ctx, `SELECT schema_version FROM public.milo_schema WHERE singleton`).Scan(&version); err != nil {
+		return schemaFailure(schemaErrorConnectivity, "prepare schema: read schema version for auth tables", err)
+	}
+	var authTables int
+	if err := conn.QueryRowContext(ctx, `SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind IN ('r','p') AND c.relname IN ('simkl_admin','auth_attempts','milo_sessions')`).Scan(&authTables); err != nil {
+		return schemaFailure(schemaErrorConnectivity, "prepare schema: inspect auth tables", err)
+	}
+	if (version == 1 && authTables != 0) || (version == 2 && authTables != 3) {
+		return schemaFailure(schemaErrorUnknown, "prepare schema: auth tables do not match the Milo schema version", nil)
+	}
+	if version == 1 {
+		return nil
+	}
+	type column struct{ table, name, typ, nullable string }
+	expected := map[string]column{}
+	add := func(table string, values ...column) {
+		for _, value := range values {
+			value.table = table
+			expected[table+"."+value.name] = value
+		}
+	}
+	add("simkl_admin",
+		column{name: "singleton", typ: "bool", nullable: "NO"},
+		column{name: "simkl_user_id", typ: "int8", nullable: "NO"},
+		column{name: "access_token_ciphertext", typ: "text", nullable: "NO"},
+		column{name: "refresh_token_ciphertext", typ: "text", nullable: "NO"},
+		column{name: "access_expires_at", typ: "timestamptz", nullable: "NO"},
+		column{name: "updated_at", typ: "timestamptz", nullable: "NO"},
+	)
+	add("auth_attempts",
+		column{name: "id", typ: "uuid", nullable: "NO"}, column{name: "state_hash", typ: "bytea", nullable: "NO"},
+		column{name: "device_challenge", typ: "text", nullable: "NO"}, column{name: "device_verifier_ciphertext", typ: "text", nullable: "YES"},
+		column{name: "mode", typ: "text", nullable: "NO"}, column{name: "status", typ: "text", nullable: "NO"},
+		column{name: "authorization_code_ciphertext", typ: "text", nullable: "YES"}, column{name: "simkl_user_id", typ: "int8", nullable: "YES"},
+		column{name: "created_at", typ: "timestamptz", nullable: "NO"},
+		column{name: "expires_at", typ: "timestamptz", nullable: "NO"},
+	)
+	add("milo_sessions",
+		column{name: "token_hash", typ: "bytea", nullable: "NO"}, column{name: "simkl_user_id", typ: "int8", nullable: "NO"},
+		column{name: "created_at", typ: "timestamptz", nullable: "NO"}, column{name: "expires_at", typ: "timestamptz", nullable: "NO"},
+		column{name: "revoked_at", typ: "timestamptz", nullable: "YES"},
+	)
+	rows, err := conn.QueryContext(ctx, `SELECT table_name,column_name,udt_name,is_nullable FROM information_schema.columns WHERE table_schema='public' AND table_name = ANY($1::text[])`, []string{"simkl_admin", "auth_attempts", "milo_sessions"})
+	if err != nil {
+		return schemaFailure(schemaErrorConnectivity, "prepare schema: inspect auth table columns", err)
+	}
+	seen := make(map[string]bool, len(expected))
+	for rows.Next() {
+		var got column
+		if err := rows.Scan(&got.table, &got.name, &got.typ, &got.nullable); err != nil {
+			rows.Close()
+			return schemaFailure(schemaErrorConnectivity, "prepare schema: read auth table columns", err)
+		}
+		key := got.table + "." + got.name
+		want, ok := expected[key]
+		if !ok || want != got || seen[key] {
+			rows.Close()
+			return schemaFailure(schemaErrorUnknown, "prepare schema: auth table columns do not match the supported schema", nil)
+		}
+		seen[key] = true
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return schemaFailure(schemaErrorConnectivity, "prepare schema: read auth table columns", err)
+	}
+	rows.Close()
+	if len(seen) != len(expected) {
+		return schemaFailure(schemaErrorUnknown, "prepare schema: auth table columns are incomplete", nil)
+	}
+	expectedConstraints := map[string]string{
+		"simkl_admin.simkl_admin_pkey":               "p:primarykeysingleton",
+		"simkl_admin.simkl_admin_simkl_user_id_key":  "u:uniquesimkl_user_id",
+		"simkl_admin.simkl_admin_singleton_check":    "c:checksingleton",
+		"auth_attempts.auth_attempts_pkey":           "p:primarykeyid",
+		"auth_attempts.auth_attempts_state_hash_key": "u:uniquestate_hash",
+		"auth_attempts.auth_attempts_mode_check":     "c:checkmode=anyarray['login'::text,'setup'::text,'recovery'::text]",
+		"auth_attempts.auth_attempts_status_check":   "c:checkstatus=anyarray['pending'::text,'callback_received'::text,'processing'::text,'complete'::text,'denied'::text,'cancelled'::text,'expired'::text]",
+		"milo_sessions.milo_sessions_pkey":           "p:primarykeytoken_hash",
+	}
+	constraintRows, err := conn.QueryContext(ctx, `SELECT c.conrelid::regclass::text,c.conname,c.contype,pg_get_constraintdef(c.oid) FROM pg_constraint c WHERE c.connamespace='public'::regnamespace AND c.contype <> 'n' AND c.conrelid IN ('public.simkl_admin'::regclass,'public.auth_attempts'::regclass,'public.milo_sessions'::regclass)`)
+	if err != nil {
+		return schemaFailure(schemaErrorConnectivity, "prepare schema: inspect auth constraints", err)
+	}
+	seenConstraints := make(map[string]bool, len(expectedConstraints))
+	for constraintRows.Next() {
+		var table, name, kind, definition string
+		if err := constraintRows.Scan(&table, &name, &kind, &definition); err != nil {
+			constraintRows.Close()
+			return schemaFailure(schemaErrorConnectivity, "prepare schema: read auth constraints", err)
+		}
+		key := strings.TrimPrefix(table, "public.") + "." + name
+		got := kind + ":" + normalizeSchemaExpression(definition)
+		if expectedConstraints[key] != got || seenConstraints[key] {
+			constraintRows.Close()
+			return schemaFailure(schemaErrorUnknown, "prepare schema: auth constraints do not match the supported schema", nil)
+		}
+		seenConstraints[key] = true
+	}
+	if err := constraintRows.Err(); err != nil {
+		constraintRows.Close()
+		return schemaFailure(schemaErrorConnectivity, "prepare schema: read auth constraints", err)
+	}
+	constraintRows.Close()
+	if len(seenConstraints) != len(expectedConstraints) {
+		return schemaFailure(schemaErrorUnknown, "prepare schema: auth constraints are incomplete", nil)
+	}
+	expectedIndexes := map[string]struct {
+		table  string
+		unique bool
+	}{
+		"simkl_admin_pkey":              {"simkl_admin", true},
+		"simkl_admin_simkl_user_id_key": {"simkl_admin", true},
+		"auth_attempts_pkey":            {"auth_attempts", true},
+		"auth_attempts_state_hash_key":  {"auth_attempts", true},
+		"auth_attempts_expiry_idx":      {"auth_attempts", false},
+		"auth_recovery_single_open_idx": {"auth_attempts", true},
+		"milo_sessions_pkey":            {"milo_sessions", true},
+	}
+	indexRows, err := conn.QueryContext(ctx, `SELECT t.relname,idx.relname,i.indisunique,i.indisvalid,i.indisready,pg_get_indexdef(i.indexrelid),COALESCE(pg_get_expr(i.indpred,i.indrelid),'') FROM pg_index i JOIN pg_class idx ON idx.oid=i.indexrelid JOIN pg_class t ON t.oid=i.indrelid JOIN pg_namespace n ON n.oid=t.relnamespace WHERE n.nspname='public' AND t.relname IN ('simkl_admin','auth_attempts','milo_sessions')`)
+	if err != nil {
+		return schemaFailure(schemaErrorConnectivity, "prepare schema: inspect auth indexes", err)
+	}
+	seenIndexes := make(map[string]bool, len(expectedIndexes))
+	for indexRows.Next() {
+		var table, name, definition, predicate string
+		var unique, valid, ready bool
+		if err := indexRows.Scan(&table, &name, &unique, &valid, &ready, &definition, &predicate); err != nil {
+			indexRows.Close()
+			return schemaFailure(schemaErrorConnectivity, "prepare schema: read auth indexes", err)
+		}
+		want, ok := expectedIndexes[name]
+		if !ok || want.table != table || want.unique != unique || !valid || !ready || seenIndexes[name] {
+			indexRows.Close()
+			return schemaFailure(schemaErrorUnknown, "prepare schema: auth indexes do not match the supported schema", nil)
+		}
+		if name == "auth_attempts_expiry_idx" && (!strings.Contains(definition, "(expires_at)") || predicate != "") {
+			indexRows.Close()
+			return schemaFailure(schemaErrorUnknown, "prepare schema: auth expiry index is unexpected", nil)
+		}
+		if name == "auth_recovery_single_open_idx" && (!strings.Contains(definition, "(mode)") || normalizeSchemaExpression(predicate) != "mode='recovery'::textandstatus=anyarray['pending'::text,'callback_received'::text,'processing'::text]") {
+			indexRows.Close()
+			return schemaFailure(schemaErrorUnknown, "prepare schema: recovery serialization index is missing or unexpected", nil)
+		}
+		seenIndexes[name] = true
+	}
+	if err := indexRows.Err(); err != nil {
+		indexRows.Close()
+		return schemaFailure(schemaErrorConnectivity, "prepare schema: read auth indexes", err)
+	}
+	indexRows.Close()
+	if len(seenIndexes) != len(expectedIndexes) {
+		return schemaFailure(schemaErrorUnknown, "prepare schema: auth indexes are incomplete", nil)
+	}
+	return nil
+}
+
+func normalizeSchemaExpression(expression string) string {
+	expression = strings.ToLower(expression)
+	expression = strings.Join(strings.Fields(expression), "")
+	return strings.NewReplacer(" ", "", "(", "", ")", "").Replace(expression)
 }

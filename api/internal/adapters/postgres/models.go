@@ -4,8 +4,42 @@
 
 package postgres
 
+import (
+	"github.com/jackc/pgx/v5/pgtype"
+)
+
+type AuthAttempt struct {
+	ID                          pgtype.UUID        `json:"id"`
+	StateHash                   []byte             `json:"state_hash"`
+	DeviceChallenge             string             `json:"device_challenge"`
+	DeviceVerifierCiphertext    pgtype.Text        `json:"device_verifier_ciphertext"`
+	Mode                        string             `json:"mode"`
+	Status                      string             `json:"status"`
+	AuthorizationCodeCiphertext pgtype.Text        `json:"authorization_code_ciphertext"`
+	SimklUserID                 pgtype.Int8        `json:"simkl_user_id"`
+	CreatedAt                   pgtype.Timestamptz `json:"created_at"`
+	ExpiresAt                   pgtype.Timestamptz `json:"expires_at"`
+}
+
 type MiloSchema struct {
 	Singleton     bool   `json:"singleton"`
 	SchemaName    string `json:"schema_name"`
 	SchemaVersion int32  `json:"schema_version"`
+}
+
+type MiloSession struct {
+	TokenHash   []byte             `json:"token_hash"`
+	SimklUserID int64              `json:"simkl_user_id"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+	ExpiresAt   pgtype.Timestamptz `json:"expires_at"`
+	RevokedAt   pgtype.Timestamptz `json:"revoked_at"`
+}
+
+type SimklAdmin struct {
+	Singleton              bool               `json:"singleton"`
+	SimklUserID            int64              `json:"simkl_user_id"`
+	AccessTokenCiphertext  string             `json:"access_token_ciphertext"`
+	RefreshTokenCiphertext string             `json:"refresh_token_ciphertext"`
+	AccessExpiresAt        pgtype.Timestamptz `json:"access_expires_at"`
+	UpdatedAt              pgtype.Timestamptz `json:"updated_at"`
 }

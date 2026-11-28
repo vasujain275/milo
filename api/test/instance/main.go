@@ -1,0 +1,76 @@
+//go:build integration
+
+package main
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"log"
+	"net/http"
+	"os"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+	_ "github.com/jackc/pgx/v5/stdlib"
+	"github.com/vasujain275/milo/internal/adapters/postgres"
+	"github.com/vasujain275/milo/internal/auth"
+)
+
+func main() {
+	databaseURL := os.Getenv("DATABASE_URL")
+	if databaseURL == "" {
+		log.Fatal("DATABASE_URL is required")
+	}
+	db, err := sql.Open("pgx", databaseURL)
+	if err != nil {
+		log.Fatal("test database initialization failed")
+	}
+	defer db.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	if err := postgres.PrepareSchema(ctx, db, true); err != nil {
+		cancel()
+		log.Fatal("test API schema initialization failed")
+	}
+	cancel()
+	config := auth.Config{
+		ClientID:        os.Getenv("SIMKL_CLIENT_ID"),
+		ClientSecret:    os.Getenv("SIMKL_CLIENT_SECRET"),
+		RedirectURL:     os.Getenv("SIMKL_REDIRECT_URL"),
+		TokenEncryptKey: os.Getenv("SIMKL_TOKEN_ENCRYPTION_KEY"),
+		SetupCredential: os.Getenv("SIMKL_SETUP_CREDENTIAL"),
+	}
+	h, err := auth.NewHandlerForTest(db, config, os.Getenv("MILO_TEST_SIMKL_ORIGIN"), os.Getenv("MILO_TEST_SIMKL_BROWSER_ORIGIN"), os.Getenv("MILO_TEST_TLS_CA"))
+	if err != nil {
+		log.Fatal("test API auth initialization failed")
+	}
+	r := chi.NewRouter()
+	r.Get("/health", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
+	r.Get("/ready", func(w http.ResponseWriter, req *http.Request) {
+		pingCtx, cancel := context.WithTimeout(req.Context(), 2*time.Second)
+		defer cancel()
+		if db.PingContext(pingCtx) != nil {
+			http.Error(w, "not ready", http.StatusServiceUnavailable)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+	})
+	r.Route("/api/v1", func(r chi.Router) {
+		r.Get("/instance", h.Instance)
+		r.Post("/auth/attempts", h.CreateAttempt)
+		r.Get("/auth/simkl/callback", h.Callback)
+		r.Post("/auth/attempts/{id}/complete", h.CompleteAttempt)
+		r.Delete("/auth/attempts/{id}", h.DeleteAttempt)
+		r.Get("/session", h.Session)
+		r.Post("/session/logout", h.Logout)
+	})
+	addr := os.Getenv("MILO_TEST_LISTEN")
+	if addr == "" {
+		addr = "0.0.0.0:18443"
+	}
+	server := &http.Server{Addr: addr, Handler: r, ReadHeaderTimeout: 5 * time.Second}
+	log.Printf("integration API listening on %s", addr)
+	if err := server.ListenAndServeTLS(os.Getenv("MILO_TEST_TLS_CERT"), os.Getenv("MILO_TEST_TLS_KEY")); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		log.Fatal("test API listener failed")
+	}
+}

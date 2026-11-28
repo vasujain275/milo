@@ -5,6 +5,4 @@
     -->
     <uses-permission android:name="android.permission.INTERNET"/>
 
-    <!-- Debug-only: Allow cleartext HTTP for local API development -->
-    <application android:networkSecurityConfig="@xml/network_security_config" />
 </manifest>

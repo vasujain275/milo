@@ -1,19 +1,27 @@
 # `cmd` — API process and routes
 
-The integrated API is currently a small health/readiness process while SIMKL features are being built. `main` optionally loads `.env`, defaults `ENV` to `development`, and creates the logger ([`api/cmd/main.go:22-25`](../cmd/main.go:22)).
+The API process provides schema preparation, health/readiness, SIMKL authentication and Milo session routes. `main` optionally loads `.env`, defaults `ENV` to `development`, and creates the logger ([`api/cmd/main.go:22-26`](../cmd/main.go:22)).
 
 ## Startup and migration
 
-The only CLI subcommand is `milo migrate up`; other `migrate` arguments exit with usage status 2 ([`main.go:27-38`](../cmd/main.go:27)). Server startup requires `DATABASE_URL`, opens PostgreSQL, and calls the shared `postgres.PrepareSchema` with `AUTO_MIGRATE` defaulting false ([`main.go:40-58`](../cmd/main.go:40)). The listener defaults to port `8080`; read/write/idle timeouts are 15/15/60 seconds, and SIGINT/SIGTERM triggers a 30-second graceful shutdown ([`main.go:60-93`](../cmd/main.go:60)).
+The CLI supports `milo migrate up` and `milo admin-recover`; invalid arguments exit with usage status 2 ([`main.go:28-50`](../cmd/main.go:28)). Server startup requires `DATABASE_URL`, prepares PostgreSQL, loads SIMKL configuration, checks whether an admin claim exists, and requires the one-time setup credential only until that claim is made ([`main.go:52-92`](../cmd/main.go:52)). `AUTO_MIGRATE` defaults false. The listener defaults to port `8080`; read/write/idle timeouts are 15/15/60 seconds, and SIGINT/SIGTERM triggers graceful shutdown ([`main.go:93-127`](../cmd/main.go:93)).
 
 Both automatic startup migration and the manual command use `PrepareSchema`; the manual path passes `true` and allows 15 minutes ([`main.go:96-109`](../cmd/main.go:96)). The guard accepts only a blank database or this pivot's recognized schema, and migration is the only allowed schema change ([`schema_prepare.go:19-79`](../internal/adapters/postgres/schema_prepare.go:19)).
 
 Startup and migration errors are logged as sanitized reason categories rather than raw database errors; `schemaFailureReason` gives actionable guidance for legacy, unknown, uninitialized, configuration, connectivity, and migration failures ([`main.go:47-57`](../cmd/main.go:47), [`main.go:114-130`](../cmd/main.go:114)). Invalid `DATABASE_URL` format is also reported without credentials ([`main.go:45-49`](../cmd/main.go:45)).
 
+`milo admin-recover` reads the normal database and SIMKL settings, validates the database schema, and starts the recovery handler ([`recovery.go:19-49`](../cmd/recovery.go:19)). The shared `runAdminRecoveryFlow` requires the operator to type `yes`, prints a SIMKL authorization URL, then waits up to ten minutes for callback and transfer; credentials are not passed as command arguments ([`recovery.go:51-75`](../cmd/recovery.go:51)). The callback must reach the running Milo API at the exact configured HTTPS redirect URL. The operation replaces the one admin identity and clears all current Milo sessions.
+
 ## HTTP contract
 
-`NewAPI` installs request ID, real IP, request logging, recovery, and CORS middleware, then registers only `GET /health` and `GET /ready` ([`api/cmd/api.go:25-43`](../cmd/api.go:25)). Health returns 200 with `status=healthy` and `service=milo-api`. Readiness pings PostgreSQL with a two-second deadline and returns 503 when unavailable ([`api.go:45-57`](../cmd/api.go:45)). There are no feature or authentication routes in this runtime.
+`NewAPI` installs request ID, real IP, recovery, and CORS middleware, then registers health/readiness, instance status, auth attempts, callback, completion, cancellation, session, and logout routes ([`api/cmd/api.go:28-52`](../cmd/api.go:28)). It intentionally does not install request logging middleware, which could record sensitive callback query values. `GET /ready` pings PostgreSQL with a two-second deadline and reports unavailable if the database or startup auth readiness check fails ([`api.go:63-75`](../cmd/api.go:63)). Request and response semantics are documented in [`auth.md`](auth.md). A local TLS fixture test covers the recovery CLI callback and transfer; it does not verify the live SIMKL provider.
 
 ## Checks
 
-`api/cmd/api_test.go` covers route registration. Available gates from `api/` are `task test`, `task lint`, `task sqlc:generate`, and `task migrate:up` (see [`Taskfile.yaml`](../Taskfile.yaml)). `migrate:up` is a database-mutating operation and should target a disposable database during validation.
+`api/cmd/api_test.go` covers route registration. `TestAdminRecoveryCLIWithLocalTLSProvider` in `cmd/recovery_integration_test.go` is integration-tagged and passed against disposable PostgreSQL 16. It drives the shared CLI prompt and approval path, checks the generated authorization URL, submits the fixture callback, waits for success, and verifies admin replacement and Milo session clearing. It uses a local TLS provider fixture, not live SIMKL. From `api/`, run it with:
+
+```sh
+MILO_TEST_DATABASE_URL="$DISPOSABLE_PG_URL" go test -tags integration ./cmd -run TestAdminRecoveryCLIWithLocalTLSProvider -count=1
+```
+
+Available repository gates from `api/` are `task test`, `task lint`, `task sqlc:generate`, and `task migrate:up` (see [`Taskfile.yaml`](../Taskfile.yaml)). This targeted result does not claim those broader gates passed. `migrate:up` mutates the database and should target a disposable database during validation.

@@ -1,11 +1,11 @@
+import 'dart:convert';
+
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
-/// Secure storage wrapper for auth tokens
-class TokenStorage {
-  static const _accessTokenKey = 'simkl_access_token';
-  static const _refreshTokenKey = 'simkl_refresh_token';
+typedef StoredSession = ({Uri instance, String? token});
 
-  final FlutterSecureStorage _storage;
+class TokenStorage {
+  static const _key = 'milo_simkl_instance_session';
 
   TokenStorage({FlutterSecureStorage? storage})
     : _storage =
@@ -13,33 +13,30 @@ class TokenStorage {
           const FlutterSecureStorage(
             aOptions: AndroidOptions(encryptedSharedPreferences: true),
             iOptions: IOSOptions(
-              accessibility: KeychainAccessibility.first_unlock,
+              accessibility: KeychainAccessibility.first_unlock_this_device,
             ),
           );
 
-  Future<String?> getAccessToken() => _storage.read(key: _accessTokenKey);
+  final FlutterSecureStorage _storage;
 
-  Future<String?> getRefreshToken() => _storage.read(key: _refreshTokenKey);
+  Future<StoredSession?> read() async {
+    final value = await _storage.read(key: _key);
+    if (value == null) return null;
 
-  Future<void> saveTokens({
-    required String accessToken,
-    required String refreshToken,
-  }) async {
-    await Future.wait([
-      _storage.write(key: _accessTokenKey, value: accessToken),
-      _storage.write(key: _refreshTokenKey, value: refreshToken),
-    ]);
+    final data = jsonDecode(value) as Map<String, Object?>;
+    return (
+      instance: Uri.parse(data['instance'] as String),
+      token: data['session_token'] as String?,
+    );
   }
 
-  Future<void> clearTokens() async {
-    await Future.wait([
-      _storage.delete(key: _accessTokenKey),
-      _storage.delete(key: _refreshTokenKey),
-    ]);
-  }
+  Future<void> save(StoredSession session) => _storage.write(
+    key: _key,
+    value: jsonEncode({
+      'instance': session.instance.toString(),
+      'session_token': ?session.token,
+    }),
+  );
 
-  Future<bool> hasTokens() async {
-    final token = await getRefreshToken();
-    return token != null && token.isNotEmpty;
-  }
+  Future<void> clear() => _storage.delete(key: _key);
 }

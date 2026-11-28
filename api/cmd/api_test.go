@@ -14,7 +14,7 @@ type readyDB struct{ err error }
 func (d readyDB) PingContext(context.Context) error { return d.err }
 
 func TestHealthAndReadiness(t *testing.T) {
-	api := NewAPI(readyDB{})
+	api := NewAPI(readyDB{}, nil, true)
 	for _, path := range []string{"/health", "/ready"} {
 		r := httptest.NewRecorder()
 		api.Router().ServeHTTP(r, httptest.NewRequest(http.MethodGet, path, nil))
@@ -25,7 +25,7 @@ func TestHealthAndReadiness(t *testing.T) {
 }
 
 func TestReadinessFailsWhenDatabasePingFails(t *testing.T) {
-	api := NewAPI(readyDB{err: errors.New("offline")})
+	api := NewAPI(readyDB{err: errors.New("offline")}, nil, true)
 	r := httptest.NewRecorder()
 	api.Router().ServeHTTP(r, httptest.NewRequest(http.MethodGet, "/ready", nil))
 	if r.Code != http.StatusServiceUnavailable {
@@ -34,7 +34,7 @@ func TestReadinessFailsWhenDatabasePingFails(t *testing.T) {
 }
 
 func TestLegacyAPIRoutesAreRetired(t *testing.T) {
-	api := NewAPI(readyDB{})
+	api := NewAPI(readyDB{}, nil, true)
 	r := httptest.NewRecorder()
 	api.Router().ServeHTTP(r, httptest.NewRequest(http.MethodGet, "/api/v1/watchlist", nil))
 	if r.Code != http.StatusNotFound {

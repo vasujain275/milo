@@ -69,6 +69,22 @@ func TestPrepareSchemaPostgres(t *testing.T) {
 		}
 	})
 
+	t.Run("same-count weakened auth constraint rejected", func(t *testing.T) {
+		db, _ := testDatabase(t, adminURL)
+		if err := PrepareSchema(context.Background(), db, true); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Exec(`ALTER TABLE public.simkl_admin DROP CONSTRAINT simkl_admin_simkl_user_id_key`); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Exec(`ALTER TABLE public.simkl_admin ADD CONSTRAINT simkl_admin_updated_at_key UNIQUE (updated_at)`); err != nil {
+			t.Fatal(err)
+		}
+		if err := PrepareSchema(context.Background(), db, false); SchemaErrorKind(err) != schemaErrorUnknown {
+			t.Fatalf("expected weakened identity uniqueness to be refused, got %q (%v)", SchemaErrorKind(err), err)
+		}
+	})
+
 	t.Run("objects in another user schema rejected", func(t *testing.T) {
 		db, _ := testDatabase(t, adminURL)
 		if _, err := db.Exec(`CREATE SCHEMA private_data`); err != nil {

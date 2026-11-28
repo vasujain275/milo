@@ -15,6 +15,7 @@ import (
 	"github.com/joho/godotenv"
 
 	"github.com/vasujain275/milo/internal/adapters/postgres"
+	"github.com/vasujain275/milo/internal/auth"
 	"github.com/vasujain275/milo/internal/env"
 	"github.com/vasujain275/milo/internal/logging"
 )
@@ -34,6 +35,17 @@ func main() {
 			os.Exit(1)
 		}
 		logger.Info("database migrations complete")
+		return
+	}
+	if len(os.Args) > 1 && os.Args[1] == "admin-recover" {
+		if len(os.Args) != 2 {
+			logger.Error("usage: milo admin-recover")
+			os.Exit(2)
+		}
+		if err := runAdminRecovery(); err != nil {
+			logger.Error("admin recovery failed", "reason", err.Error())
+			os.Exit(1)
+		}
 		return
 	}
 
@@ -57,7 +69,28 @@ func main() {
 		os.Exit(1)
 	}
 
-	api := NewAPI(db)
+	authConfig := auth.Config{
+		ClientID:        env.GetString("SIMKL_CLIENT_ID", ""),
+		ClientSecret:    env.GetString("SIMKL_CLIENT_SECRET", ""),
+		RedirectURL:     env.GetString("SIMKL_REDIRECT_URL", ""),
+		TokenEncryptKey: env.GetString("SIMKL_TOKEN_ENCRYPTION_KEY", ""),
+		SetupCredential: env.GetString("SIMKL_SETUP_CREDENTIAL", ""),
+	}
+	var adminExists bool
+	if err := db.QueryRowContext(context.Background(), `SELECT EXISTS (SELECT 1 FROM public.simkl_admin WHERE singleton)`).Scan(&adminExists); err != nil {
+		logger.Error("auth setup check failed")
+		os.Exit(1)
+	}
+	if err := authConfig.Validate(!adminExists); err != nil {
+		logger.Error("auth configuration invalid", "reason", err.Error())
+		os.Exit(1)
+	}
+	authHandler, err := auth.NewHandler(db, authConfig)
+	if err != nil {
+		logger.Error("auth initialization failed", "reason", err.Error())
+		os.Exit(1)
+	}
+	api := NewAPI(db, authHandler, true)
 	port := env.GetString("PORT", "8080")
 	server := &http.Server{
 		Addr:         ":" + port,
