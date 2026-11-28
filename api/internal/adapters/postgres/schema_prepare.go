@@ -1,0 +1,337 @@
+package postgres
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"sync"
+	"time"
+
+	"github.com/pressly/goose/v3"
+	"github.com/vasujain275/milo/internal/adapters/postgres/migrations"
+)
+
+const schemaLockID int64 = 824634921
+
+const (
+	schemaErrorLegacy        = "legacy"
+	schemaErrorUnknown       = "unknown"
+	schemaErrorUninitialized = "uninitialized"
+	schemaErrorConfig        = "config"
+	schemaErrorConnectivity  = "connectivity"
+	schemaErrorMigration     = "migration"
+)
+
+var gooseConfigMu sync.Mutex
+
+type schemaError struct {
+	kind string
+	err  error
+}
+
+func (e *schemaError) Error() string { return e.err.Error() }
+func (e *schemaError) Unwrap() error { return e.err }
+
+func schemaFailure(kind, message string, cause error) error {
+	if cause != nil {
+		return &schemaError{kind: kind, err: fmt.Errorf("%s: %w", message, cause)}
+	}
+	return &schemaError{kind: kind, err: errors.New(message)}
+}
+
+// SchemaErrorKind returns a stable, safe category for an error from PrepareSchema.
+// It returns an empty string for errors not produced by PrepareSchema.
+func SchemaErrorKind(err error) string {
+	var schemaErr *schemaError
+	if !errors.As(err, &schemaErr) {
+		return ""
+	}
+	return schemaErr.kind
+}
+
+// PrepareSchema rejects unknown databases before applying the SIMKL schema.
+func PrepareSchema(ctx context.Context, db *sql.DB, migrate bool) error {
+	if db == nil {
+		return schemaFailure(schemaErrorConfig, "prepare schema: database is nil", nil)
+	}
+	if db.Stats().MaxOpenConnections == 1 {
+		return schemaFailure(schemaErrorConfig, "prepare schema: database pool must allow at least two connections", nil)
+	}
+
+	conn, err := db.Conn(ctx)
+	if err != nil {
+		return schemaFailure(schemaErrorConnectivity, "prepare schema: reserve PostgreSQL connection", err)
+	}
+	defer conn.Close()
+	if _, err := conn.ExecContext(ctx, `SELECT pg_advisory_lock($1)`, schemaLockID); err != nil {
+		return schemaFailure(schemaErrorConnectivity, "prepare schema: acquire advisory lock", err)
+	}
+	defer func() {
+		unlockCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_, _ = conn.ExecContext(unlockCtx, `SELECT pg_advisory_unlock($1)`, schemaLockID)
+	}()
+
+	if err := checkSearchPath(ctx, conn); err != nil {
+		return err
+	}
+	state, err := inspectSchema(ctx, conn)
+	if err != nil {
+		return err
+	}
+	if state != schemaBlank && state != schemaPivot {
+		return schemaFailure(schemaErrorUnknown, fmt.Sprintf("prepare schema: refusing database with %s; only a blank database or the Milo SIMKL schema v1 is accepted", state), nil)
+	}
+	if state == schemaBlank && !migrate {
+		return schemaFailure(schemaErrorUninitialized, "prepare schema: Milo SIMKL schema is not initialized; run `milo migrate up`", nil)
+	}
+	if !migrate {
+		return nil
+	}
+
+	gooseConfigMu.Lock()
+	defer gooseConfigMu.Unlock()
+	goose.SetBaseFS(migrations.Migrations)
+	goose.SetTableName("public.goose_db_version")
+	if err := goose.SetDialect("postgres"); err != nil {
+		return schemaFailure(schemaErrorConfig, "prepare schema: configure goose", err)
+	}
+	if err := goose.UpContext(ctx, db, "."); err != nil {
+		return schemaFailure(schemaErrorMigration, "prepare schema: apply SIMKL migrations", err)
+	}
+	if err := checkSearchPath(ctx, conn); err != nil {
+		return err
+	}
+	state, err = inspectSchema(ctx, conn)
+	if err != nil {
+		return err
+	}
+	if state != schemaPivot {
+		return schemaFailure(schemaErrorMigration, fmt.Sprintf("prepare schema: migration completed but database is %s", state), nil)
+	}
+	return nil
+}
+
+type schemaState string
+
+const (
+	schemaBlank schemaState = "blank"
+	schemaPivot schemaState = "the Milo SIMKL schema v1"
+)
+
+func checkSearchPath(ctx context.Context, conn *sql.Conn) error {
+	var safe bool
+	if err := conn.QueryRowContext(ctx, `SELECT current_schema() = 'public' AND array_to_string(current_schemas(false), ',') = 'public'`).Scan(&safe); err != nil {
+		return schemaFailure(schemaErrorConnectivity, "prepare schema: inspect PostgreSQL search_path", err)
+	}
+	if !safe {
+		return schemaFailure(schemaErrorConfig, "prepare schema: refusing non-default search_path; set it to public only", nil)
+	}
+	return nil
+}
+
+func inspectSchema(ctx context.Context, conn *sql.Conn) (schemaState, error) {
+	var otherSchemaObjects, publicExtraObjects, publicFunctions, publicTypes, publicExtensions int
+	err := conn.QueryRowContext(ctx, `
+		SELECT
+	  (SELECT count(*) FROM pg_namespace n
+	   WHERE n.nspname NOT IN ('public', 'information_schema') AND n.nspname NOT LIKE 'pg_%')
+	+ (SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+		   WHERE n.nspname NOT IN ('public', 'information_schema') AND n.nspname NOT LIKE 'pg_%'
+	     AND c.relkind IN ('r', 'p', 'v', 'm', 'f', 'S', 'c'))
+		+ (SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+		   WHERE n.nspname NOT IN ('public', 'information_schema') AND n.nspname NOT LIKE 'pg_%')
+		+ (SELECT count(*) FROM pg_type t JOIN pg_namespace n ON n.oid = t.typnamespace
+		   WHERE n.nspname NOT IN ('public', 'information_schema') AND n.nspname NOT LIKE 'pg_%'
+	     AND t.typtype IN ('e', 'd', 'r') AND t.typrelid = 0),
+		  (SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+	   WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p', 'v', 'm', 'f', 'S', 'c')
+	     AND c.relname NOT IN ('milo_schema', 'goose_db_version')
+	     AND NOT (c.relname = 'goose_db_version_id_seq' AND c.relkind = 'S' AND EXISTS (
+	       SELECT 1 FROM pg_depend d
+	       JOIN pg_class parent ON parent.oid = d.refobjid
+	       JOIN pg_namespace parent_ns ON parent_ns.oid = parent.relnamespace
+	       JOIN pg_attribute a ON a.attrelid = parent.oid AND a.attnum = d.refobjsubid
+	       WHERE d.classid = 'pg_class'::regclass AND d.objid = c.oid
+	         AND d.refclassid = 'pg_class'::regclass AND d.deptype IN ('a', 'i')
+	         AND parent_ns.nspname = 'public' AND parent.relname = 'goose_db_version' AND a.attname = 'id'
+	     ))),
+		  (SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'public'),
+		  (SELECT count(*) FROM pg_type t JOIN pg_namespace n ON n.oid = t.typnamespace
+	   WHERE n.nspname = 'public' AND t.typtype IN ('e', 'd', 'r') AND t.typrelid = 0),
+		  (SELECT count(*) FROM pg_extension e JOIN pg_namespace n ON n.oid = e.extnamespace WHERE n.nspname = 'public')
+	`).Scan(&otherSchemaObjects, &publicExtraObjects, &publicFunctions, &publicTypes, &publicExtensions)
+	if err != nil {
+		return "", schemaFailure(schemaErrorConnectivity, "prepare schema: inspect database objects", err)
+	}
+
+	var markerExists, gooseExists bool
+	if err := conn.QueryRowContext(ctx, `
+		SELECT to_regclass('public.milo_schema') IS NOT NULL,
+		       to_regclass('public.goose_db_version') IS NOT NULL
+	`).Scan(&markerExists, &gooseExists); err != nil {
+		return "", schemaFailure(schemaErrorConnectivity, "prepare schema: inspect schema markers", err)
+	}
+	if otherSchemaObjects != 0 || publicExtraObjects != 0 || publicFunctions != 0 || publicTypes != 0 || publicExtensions != 0 {
+		legacy, err := hasLegacySchema(ctx, conn)
+		if err != nil {
+			return "", schemaFailure(schemaErrorConnectivity, "prepare schema: identify legacy schema", err)
+		}
+		if legacy {
+			return "", schemaFailure(schemaErrorLegacy, "legacy Milo schema objects are present", nil)
+		}
+		return "", schemaFailure(schemaErrorUnknown, fmt.Sprintf("unknown application objects are present (non-public objects: %d, public relations: %d, public routines: %d, public types: %d, public extensions: %d)", otherSchemaObjects, publicExtraObjects, publicFunctions, publicTypes, publicExtensions), nil)
+	}
+	if !markerExists && !gooseExists {
+		return schemaBlank, nil
+	}
+	if !markerExists || !gooseExists {
+		return "", schemaFailure(schemaErrorUnknown, "partial or ambiguous Milo schema markers are present", nil)
+	}
+	if err := verifyPivotMarker(ctx, conn); err != nil {
+		return "", err
+	}
+	if err := verifyGooseHistory(ctx, conn); err != nil {
+		return "", err
+	}
+	return schemaPivot, nil
+}
+
+func hasLegacySchema(ctx context.Context, conn *sql.Conn) (bool, error) {
+	var found bool
+	err := conn.QueryRowContext(ctx, `
+		SELECT EXISTS (
+			SELECT 1 FROM pg_class c
+			JOIN pg_namespace n ON n.oid = c.relnamespace
+			WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p')
+			  AND c.relname = ANY($1::text[])
+		)
+	`, []string{
+		"users", "sessions", "refresh_tokens", "provider_tokens", "oauth_states",
+		"conversations", "messages", "unified_titles", "title_provider_ids", "watch_history",
+		"user_preferences", "taste_quiz_responses", "title_metadata_cache", "feedback",
+		"blocked_titles", "watchlist", "notification_preferences", "discover_actions",
+		"provider_api_cache", "memory_facts", "memory_summaries", "memory_embeddings",
+		"memory_events", "chat_session_states", "memory_proposals",
+	}).Scan(&found)
+	return found, err
+}
+
+func verifyPivotMarker(ctx context.Context, conn *sql.Conn) error {
+	rows, err := conn.QueryContext(ctx, `
+		SELECT a.attname, format_type(a.atttypid, a.atttypmod), a.attnotnull,
+		       COALESCE(pg_get_expr(d.adbin, d.adrelid), ''), a.attnum
+		FROM pg_attribute a
+		LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
+		WHERE a.attrelid = 'public.milo_schema'::regclass AND a.attnum > 0 AND NOT a.attisdropped
+		ORDER BY a.attnum
+	`)
+	if err != nil {
+		return schemaFailure(schemaErrorConnectivity, "prepare schema: inspect Milo marker columns", err)
+	}
+	type column struct {
+		name, typ, defaultExpr string
+		notNull                bool
+	}
+	var columns []column
+	for rows.Next() {
+		var c column
+		var position int
+		if err := rows.Scan(&c.name, &c.typ, &c.notNull, &c.defaultExpr, &position); err != nil {
+			rows.Close()
+			return schemaFailure(schemaErrorConnectivity, "prepare schema: read Milo marker columns", err)
+		}
+		columns = append(columns, c)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return schemaFailure(schemaErrorConnectivity, "prepare schema: read Milo marker columns", err)
+	}
+	rows.Close()
+	expected := []column{{"singleton", "boolean", "true", true}, {"schema_name", "text", "", true}, {"schema_version", "integer", "", true}}
+	if len(columns) != len(expected) {
+		return schemaFailure(schemaErrorUnknown, "prepare schema: Milo schema marker has an unexpected shape", nil)
+	}
+	for i := range expected {
+		if columns[i] != expected[i] {
+			return schemaFailure(schemaErrorUnknown, "prepare schema: Milo schema marker has an unexpected shape", nil)
+		}
+	}
+	constraintRows, err := conn.QueryContext(ctx, `
+		SELECT contype, pg_get_constraintdef(oid)
+		FROM pg_constraint WHERE conrelid = 'public.milo_schema'::regclass
+	`)
+	if err != nil {
+		return schemaFailure(schemaErrorConnectivity, "prepare schema: inspect Milo marker constraints", err)
+	}
+	var constraints []string
+	for constraintRows.Next() {
+		var kind, definition string
+		if err := constraintRows.Scan(&kind, &definition); err != nil {
+			constraintRows.Close()
+			return schemaFailure(schemaErrorConnectivity, "prepare schema: read Milo marker constraints", err)
+		}
+		constraints = append(constraints, kind+":"+definition)
+	}
+	if err := constraintRows.Err(); err != nil {
+		constraintRows.Close()
+		return schemaFailure(schemaErrorConnectivity, "prepare schema: read Milo marker constraints", err)
+	}
+	constraintRows.Close()
+	wantConstraints := map[string]bool{
+		"p:PRIMARY KEY (singleton)":               true,
+		"c:CHECK (singleton)":                     true,
+		"c:CHECK ((schema_name = 'simkl'::text))": true,
+		"c:CHECK ((schema_version = 1))":          true,
+	}
+	if len(constraints) != len(wantConstraints) {
+		return schemaFailure(schemaErrorUnknown, "prepare schema: Milo schema marker constraints are incomplete", nil)
+	}
+	for _, constraint := range constraints {
+		if !wantConstraints[constraint] {
+			return schemaFailure(schemaErrorUnknown, "prepare schema: Milo schema marker constraints are unexpected", nil)
+		}
+	}
+	var rowsFound int
+	if err := conn.QueryRowContext(ctx, `SELECT count(*) FROM public.milo_schema WHERE singleton AND schema_name = 'simkl' AND schema_version = 1`).Scan(&rowsFound); err != nil {
+		return schemaFailure(schemaErrorConnectivity, "prepare schema: read Milo schema marker", err)
+	}
+	if rowsFound != 1 {
+		return schemaFailure(schemaErrorUnknown, "prepare schema: Milo schema marker does not identify SIMKL schema v1", nil)
+	}
+	return nil
+}
+
+func verifyGooseHistory(ctx context.Context, conn *sql.Conn) error {
+	rows, err := conn.QueryContext(ctx, `SELECT version_id, is_applied FROM public.goose_db_version ORDER BY id`)
+	if err != nil {
+		return schemaFailure(schemaErrorConnectivity, "prepare schema: read Goose history", err)
+	}
+	defer rows.Close()
+	expected := [][2]int64{{0, 1}, {1, 1}}
+	for _, want := range expected {
+		if !rows.Next() {
+			return schemaFailure(schemaErrorUnknown, "prepare schema: Goose history does not match the SIMKL foundation", nil)
+		}
+		var version int64
+		var applied bool
+		if err := rows.Scan(&version, &applied); err != nil {
+			return schemaFailure(schemaErrorConnectivity, "prepare schema: read Goose history", err)
+		}
+		gotApplied := int64(0)
+		if applied {
+			gotApplied = 1
+		}
+		if version != want[0] || gotApplied != want[1] {
+			return schemaFailure(schemaErrorUnknown, "prepare schema: Goose history does not match the SIMKL foundation", nil)
+		}
+	}
+	if rows.Next() {
+		return schemaFailure(schemaErrorUnknown, "prepare schema: Goose history contains unexpected versions", nil)
+	}
+	if err := rows.Err(); err != nil {
+		return schemaFailure(schemaErrorConnectivity, "prepare schema: read Goose history", err)
+	}
+	return nil
+}

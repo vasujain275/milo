@@ -1,5 +1,5 @@
-# Stale findings — top-level docs vs current code
+# Archived API documentation
 
-Accumulated by doc writers while reading code. Each line: module, what the top-level doc claims (with its file:line), what the code actually does (with file:line). Resolved in the final wave when top-level docs are refreshed.
+Feature-module documentation from the pre-pivot runtime was removed from the active `api/docs/` index because those modules no longer exist in this branch. Historical implementation details remain available at [archived commit `a89d34b6dddeff5f11d468e054730e6ac9ecc113`](https://github.com/vasujain275/milo/tree/a89d34b6dddeff5f11d468e054730e6ac9ecc113).
 
-All 18 findings resolved 2026-08-06; top-level docs updated (docs/SCHEMA.md, docs/ARCHITECTURE.md, docs/API_IMPLEMENTATION.md, docs/AUTH.md, docs/GO_AI_RUNTIME.md, docs/MEMORY_AND_RETRIEVAL.md).
+Current docs describe only integrated code. When a feature returns, add its code and documentation together and update [`README.md`](README.md)'s module map.

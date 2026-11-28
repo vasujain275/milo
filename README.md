@@ -61,4 +61,4 @@ These are product goals, not claims about the current code. The pivot plan will 
 - [Source code](https://github.com/vasujain275/milo)
 - [Pre-pivot source and docs (archived commit)](https://github.com/vasujain275/milo/tree/a89d34b6dddeff5f11d468e054730e6ac9ecc113)
 
-The app icon above is retained from the existing project. Setup instructions and architecture documentation on `main` still describe the pre-pivot implementation and should not be used as instructions for a SIMKL-based Milo deployment.
+The app icon above is retained from the existing project. The Flutter app remains transitional; current API architecture and deployment instructions describe the SIMKL pivot foundation, not a complete SIMKL companion release.

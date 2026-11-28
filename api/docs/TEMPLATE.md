@@ -13,7 +13,7 @@ This folder is the **canonical code-level reference** for the Milo Go API. The h
 7. **Stale findings:** if the module contradicts a top-level doc (`docs/ARCHITECTURE.md`, `docs/API_IMPLEMENTATION.md`, `docs/AUTH.md`, `docs/SCHEMA.md`, `docs/GO_AI_RUNTIME.md`, `docs/MEMORY_AND_RETRIEVAL.md`), append a line to `api/docs/STALE_FINDINGS.md`:
    `- <module>: <top-level doc> says X (file:line), code does Y (file:line)`
 8. **Do NOT modify any Go code, SQL, or config.** Docs only. Only touch your output file + STALE_FINDINGS.md.
-9. **Cross-link:** link to related module docs with relative paths (e.g. `[auth.md](./auth.md)`).
+9. **Cross-link:** link to related active module docs with relative paths (e.g. `[cmd.md](./cmd.md)`). Historical feature docs live in the archived pre-pivot source, not this active index.
 
 ## Required Structure
 
