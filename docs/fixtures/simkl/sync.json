@@ -1,0 +1,71 @@
+{
+  "kind": "modeled SIMKL sync fixtures based on documented response fields",
+  "initial": {
+    "activities": {"all": "2026-01-01T00:00:00Z", "tv_shows": {}, "anime": {}, "movies": {}},
+    "shows": {"shows": [{"show": {"title": "Fixture Show", "ids": {"simkl": 1001}}, "status": "watching"}]},
+    "anime": {"anime": [{"show": {"title": "Fixture Anime", "ids": {"simkl": 2001}}, "status": "completed"}]},
+    "movies": {"movies": [{"movie": {"title": "Fixture Movie", "ids": {"simkl": 3001}}, "status": "completed"}]}
+  },
+  "incremental": {
+    "saved_activity_cursor_before_pull": {"all": "2026-01-01T00:00:00Z"},
+    "activities_response": {"all": "2026-01-02T00:00:00Z", "tv_shows": {"watching": "2026-01-02T00:00:00Z"}},
+    "request": {"path": "/sync/all-items", "query": {"date_from": "2026-01-01T00:00:00Z"}},
+    "response": {"shows": [{"show": {"title": "Fixture Show", "ids": {"simkl": 1001}}, "status": "watching"}]},
+    "save_activity_cursor_only_after_all_pulls_succeed": true
+  },
+  "removals": {
+    "request": {"path": "/sync/all-items", "query": {"extended": "simkl_ids_only"}},
+    "response": {"shows": [{"show": {"ids": {"simkl": 1001}}}], "anime": [], "movies": []}
+  },
+  "episodes": {
+    "full_read_query": {"extended": "full", "episode_watched_at": "yes", "include_all_episodes": "yes"},
+    "read_response": {"shows": [{"show": {"ids": {"simkl": 1001}}, "seasons": [{"number": 1, "episodes": [{"number": 1, "watched_at": "2026-01-02T00:00:00Z"}, {"number": 2}]}]}]},
+    "write_request": {"shows": [{"ids": {"simkl": 1001}, "seasons": [{"number": 1, "episodes": [{"number": 2, "watched_at": "2026-01-02T00:00:00Z"}]}]}]},
+    "write_acknowledgment": {"not_found": [], "added": {"episodes": 1}, "already_exists": {"episodes": 0}},
+    "read_back": {"watched_episode_numbers": [1, 2]},
+    "simulator_cases": [
+      {"case": "partial rejection", "write_acknowledgment": {"not_found": [{"ids": {"simkl": 1001}}], "added": {"episodes": 0}}, "expected": "rejected"},
+      {"case": "write outcome uncertain", "simulator_control": {"drop_response_after_apply": true}, "read_back": {"watched_episode_numbers": [1, 2]}, "expected": "verify before retry and resolve watched"},
+      {"case": "read-back not converged", "simulator_control": {"drop_response_after_apply": true}, "read_back": {"watched_episode_numbers": [1]}, "expected": "uncertain and no automatic retry"}
+    ]
+  },
+  "next_watch_info": {
+    "request": {"path": "/sync/all-items/shows", "query": {"next_watch_info": "yes"}},
+    "documented_response": {
+      "shows": [
+        {"show": {"ids": {"simkl": 1001}}, "status": "watching", "next_to_watch": "S02E04", "next_to_watch_info": {"title": "Fixture Episode", "season": 2, "episode": 4, "date": "2026-01-05"}},
+        {"show": {"ids": {"simkl": 1002}}, "status": "watching", "next_to_watch": null},
+        {"show": {"ids": {"simkl": 1003}}, "status": "completed", "next_to_watch": null}
+      ],
+      "anime": [{"show": {"ids": {"simkl": 2001}}, "status": "watching", "next_to_watch": "S01E05", "next_to_watch_info": {"title": "Fixture Anime Episode", "episode": 5, "date": "2026-01-05"}}]
+    },
+    "fallback_cases": [
+      {"case": "info omitted but next_to_watch present", "next_to_watch": "S02E04", "next_to_watch_info": null, "expected": "use stable next_to_watch identity and omit title/date details"},
+      {"case": "no next episode", "next_to_watch": null, "next_to_watch_info": null, "expected": "caught_up"}
+    ],
+    "field_shape": "SIMKL sync guide documents title, season, episode, date; anime omits season. Rows without an eligible next episode omit next_to_watch_info."
+  },
+  "next_episode_cases": [
+    {"case": "exact next", "episodes": [{"number": 1, "watched_at": "2026-01-01T00:00:00Z"}, {"number": 2}], "result": 2},
+    {"case": "airing", "episodes": [{"number": 1, "watched_at": "2026-01-01T00:00:00Z"}, {"number": 2, "date": "2099-01-01"}], "result": "airing"},
+    {"case": "caught up", "episodes": [{"number": 1, "watched_at": "2026-01-01T00:00:00Z"}], "result": "caught_up"},
+    {"case": "missing metadata", "episodes": [], "result": "unknown"},
+    {"case": "watched gap", "episodes": [{"number": 1, "watched_at": "2026-01-01T00:00:00Z"}, {"number": 2}, {"number": 3, "watched_at": "2026-01-03T00:00:00Z"}], "result": 2},
+    {"case": "special is skipped", "episodes": [{"number": 0, "type": "special"}, {"number": 1}], "result": 1},
+    {"case": "multiple seasons", "episodes": [{"season": 1, "number": 12, "watched_at": "2026-01-01T00:00:00Z"}, {"season": 2, "number": 1}], "result": {"season": 2, "episode": 1}},
+    {"case": "future-only episode", "episodes": [{"number": 1, "date": "2099-01-01"}], "result": "airing"}
+  ],
+  "quota": {
+    "documented_daily_limits": {"free": 500, "pro": 1000, "vip": 10000},
+    "unit": "requests_per_day_per_user_shared_across_v2_apps",
+    "simulator_cases": [
+      {"tier": "free", "requests_used": 499, "next_request": "allowed"},
+      {"tier": "free", "requests_used": 500, "next_request": "throttled"},
+      {"tier": "pro", "requests_used": 999, "next_request": "allowed"},
+      {"tier": "pro", "requests_used": 1000, "next_request": "throttled"},
+      {"tier": "vip", "requests_used": 9999, "next_request": "allowed"},
+      {"tier": "vip", "requests_used": 10000, "next_request": "throttled"}
+    ],
+    "kind": "daily limits documented by SIMKL; boundary outcomes modeled for the local simulator"
+  }
+}

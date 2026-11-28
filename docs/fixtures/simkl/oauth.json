@@ -1,0 +1,53 @@
+{
+  "kind": "modeled OAuth V2 fixture",
+  "callback": {
+    "iss": "https://simkl.com",
+    "state": "fixture-state",
+    "code": "fixture-code"
+  },
+  "token_exchange": {
+    "grant_type": "authorization_code",
+    "client_id": "fixture-client-id",
+    "code": "fixture-code",
+    "redirect_uri": "https://milo.example/oauth/callback",
+    "code_verifier": "fixture-pkce-verifier",
+    "scope": "media:read media:write"
+  },
+  "token_response": {
+    "access_token": "fixture-access-token",
+    "refresh_token": "fixture-refresh-token",
+    "scope": "media:read media:write"
+  },
+  "identity": {
+    "user": {"name": "fixture-user"},
+    "account": {"id": 123456, "type": "free"}
+  },
+  "simulator_cases": [
+    {
+      "case": "callback state mismatch",
+      "callback": {"iss": "https://simkl.com", "state": "unexpected-state", "code": "fixture-code"},
+      "expected": "reject before token exchange"
+    },
+    {
+      "case": "callback issuer mismatch",
+      "callback": {"iss": "https://attacker.example", "state": "fixture-state", "code": "fixture-code"},
+      "expected": "reject before token exchange"
+    },
+    {
+      "case": "authorization code replay",
+      "callback": {"iss": "https://simkl.com", "state": "fixture-state", "code": "fixture-code"},
+      "simulator_control": {"code_already_exchanged": true},
+      "expected": "token exchange rejected"
+    },
+    {
+      "case": "refresh retains refresh token",
+      "simulator_control": {"refresh_response": {"access_token": "refreshed-access-token", "refresh_token": "fixture-refresh-token", "expires_in": 604800}},
+      "expected": "update access token and expiry; retain the refresh token"
+    },
+    {
+      "case": "revoked credential",
+      "simulator_control": {"token_revoked": true},
+      "expected": "reauthorization required"
+    }
+  ]
+}
