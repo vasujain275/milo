@@ -73,6 +73,7 @@ func main() {
 		r.Get("/library", h.Library)
 		r.Post("/library/refresh", h.RefreshLibrary)
 		r.Get("/next-up", h.NextUp)
+		r.Post("/episodes/watched", h.WatchEpisode)
 	})
 	addr := os.Getenv("MILO_TEST_LISTEN")
 	if addr == "" {

@@ -894,7 +894,243 @@ void main() {
       );
     },
   );
+  testWidgets(
+    'Mark watched keeps the confirmed target until an explicit retry succeeds',
+    (tester) async {
+      await TokenStorage().save((
+        instance: Uri.parse('https://milo.example'),
+        token: 'watched-session',
+      ));
+      final pending = Completer<(int, Object?)>();
+      final requests = <RequestOptions>[];
+      final actions = <Object?>[];
+      var projectionAdvanced = false;
+      await _open(tester, requests, [], (request) {
+        switch (request.path) {
+          case '/api/v1/session':
+            return (200, {'role': 'member'});
+          case '/api/v1/library':
+            return (
+              200,
+              _libraryData(
+                items: [
+                  (
+                    '91',
+                    'show',
+                    'TV with the same title',
+                    projectionAdvanced ? 'completed' : 'watching',
+                  ),
+                ],
+              ),
+            );
+          case '/api/v1/next-up':
+            return (
+              200,
+              _nextUpData(
+                episode: projectionAdvanced
+                    ? {..._nextUpEpisode('Following episode'), 'number': 5}
+                    : _nextUpEpisode('Confirmed episode'),
+              ),
+            );
+          case '/api/v1/episodes/watched':
+            expect(request.method, 'POST');
+            expect(request.headers['Authorization'], 'Bearer watched-session');
+            final data = request.data as Map<String, Object?>;
+            final action = data['action'];
+            expect(data, {
+              'type': 'show',
+              'id': '91',
+              'numbering': 'season',
+              'season': 2,
+              'number': 4,
+              'action': action,
+            });
+            actions.add(action);
+            switch (action) {
+              case 'submit':
+                return pending.future;
+              case 'verify':
+                return (
+                  200,
+                  _watchOutcome('temporarily_unavailable', canRetry: true),
+                );
+              case 'retry':
+                return (200, _watchOutcome('already_watched'));
+            }
+          case '/api/v1/library/refresh':
+            expect(actions, ['submit', 'verify', 'retry']);
+            expect(request.method, 'POST');
+            projectionAdvanced = true;
+            return (200, _libraryData());
+        }
+        throw StateError('Unexpected request');
+      });
+      final router = ProviderScope.containerOf(
+        tester.element(find.byType(MiloApp)),
+      ).read(routerProvider);
+      router.go('/library/next-up');
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Mark watched'));
+      await tester.pumpAndSettle();
+      expect(find.text('Confirmed episode'), findsOneWidget);
+      expect(find.text('Season 2, Episode 4'), findsOneWidget);
+      expect(actions, isEmpty);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(actions, isEmpty);
+      await tester.tap(find.text('Mark watched'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Confirm watched'));
+      await tester.tap(find.text('Confirm watched'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.bySemanticsLabel('Checking watched status'), findsOneWidget);
+      expect(actions, ['submit']);
+
+      pending.complete((503, {'error': 'episode_watched_unavailable'}));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Could not verify whether this episode was marked watched.'),
+        findsOneWidget,
+      );
+      expect(find.text('Retry mark watched'), findsNothing);
+      expect(find.text('Following episode'), findsNothing);
+      expect(requests.where((r) => r.path == '/api/v1/next-up'), hasLength(1));
+      router.go('/library');
+      await tester.pumpAndSettle();
+      router.go('/library/next-up?type=show&id=91');
+      await tester.pumpAndSettle();
+      expect(find.text('Mark watched'), findsNothing);
+      expect(actions, ['submit']);
+      await tester.tap(find.text('Check result'));
+      await tester.pumpAndSettle();
+      expect(actions, ['submit', 'verify']);
+      expect(find.text('Confirmed episode'), findsOneWidget);
+      await tester.tap(find.text('Retry mark watched'));
+      await tester.pumpAndSettle();
+      expect(actions, ['submit', 'verify', 'retry']);
+      expect(find.text('This episode is watched on SIMKL.'), findsOneWidget);
+      expect(find.text('Confirmed episode'), findsOneWidget);
+      expect(find.text('Following episode'), findsNothing);
+      await tester.tap(find.text('Done'));
+      await tester.pumpAndSettle();
+      expect(find.text('Following episode'), findsOneWidget);
+      router.go('/library');
+      await tester.pumpAndSettle();
+      expect(find.text('TV show · Completed'), findsOneWidget);
+      expect(
+        requests.where((r) => r.path == '/api/v1/library/refresh'),
+        hasLength(1),
+      );
+    },
+  );
+  testWidgets(
+    'Mark watched exposes acknowledgment and ignores late proof after sign-out',
+    (tester) async {
+      await TokenStorage().save((
+        instance: Uri.parse('https://milo.example'),
+        token: 'first',
+      ));
+      final verification = Completer<(int, Object?)>();
+      final requests = <RequestOptions>[];
+      await _open(tester, requests, [], (request) {
+        final token = request.headers['Authorization'];
+        switch ((request.method, request.path)) {
+          case ('GET', '/api/v1/session'):
+            return (200, {'role': 'member'});
+          case ('POST', '/api/v1/session/logout'):
+            return (204, null);
+          case ('POST', '/api/v1/auth/attempts'):
+            return (201, _attempt);
+          case ('POST', '/api/v1/auth/attempts/attempt-one/complete'):
+            return (200, {'session_token': 'second'});
+          case ('GET', '/api/v1/library'):
+            return (200, _libraryData());
+          case ('GET', '/api/v1/next-up'):
+            return (
+              200,
+              _nextUpData(
+                type: 'anime',
+                episode: _nextUpEpisode(
+                  token == 'Bearer first'
+                      ? 'First account episode'
+                      : 'Second account episode',
+                  absolute: true,
+                ),
+              ),
+            );
+          case ('POST', '/api/v1/episodes/watched'):
+            expect(token, 'Bearer first');
+            final data = request.data as Map<String, Object?>;
+            final action = data['action'];
+            expect(data, {
+              'type': 'anime',
+              'id': '91',
+              'numbering': 'absolute',
+              'season': null,
+              'number': 403,
+              'action': action,
+            });
+            return switch (action) {
+              'submit' => (200, _watchOutcome('accepted', canVerify: true)),
+              'verify' => verification.future,
+              _ => throw StateError('Unexpected action'),
+            };
+        }
+        throw StateError('Unexpected request');
+      });
+      final router = ProviderScope.containerOf(
+        tester.element(find.byType(MiloApp)),
+      ).read(routerProvider);
+      router.go('/library/next-up?type=anime&id=91');
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Mark watched'));
+      await tester.pumpAndSettle();
+      expect(find.text('Episode 403 (absolute numbering)'), findsOneWidget);
+      await tester.tap(find.text('Confirm watched'));
+      await tester.pumpAndSettle();
+      expect(find.text('SIMKL accepted the watched update.'), findsOneWidget);
+      expect(find.text('This episode is watched on SIMKL.'), findsNothing);
+      expect(find.text('Retry mark watched'), findsNothing);
+      await tester.tap(find.text('Check result'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(
+        requests.where((r) => r.path == '/api/v1/episodes/watched'),
+        hasLength(2),
+      );
+      router.go('/');
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Sign out'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Continue with SIMKL'));
+      await tester.pumpAndSettle();
+      router.go('/library/next-up?type=anime&id=91');
+      await tester.pumpAndSettle();
+      verification.complete((200, _watchOutcome('already_watched')));
+      await tester.pumpAndSettle();
+      expect(find.text('Second account episode'), findsOneWidget);
+      expect(find.text('First account episode'), findsNothing);
+      expect(find.text('Mark watched'), findsOneWidget);
+      expect(find.text('This episode is watched on SIMKL.'), findsNothing);
+      expect(
+        requests.where((r) => r.path == '/api/v1/library/refresh'),
+        isEmpty,
+      );
+    },
+  );
 }
+
+Map<String, Object?> _watchOutcome(
+  String state, {
+  bool canVerify = false,
+  bool canRetry = false,
+}) => {
+  'state': state,
+  'can_verify': canVerify,
+  'can_retry': canRetry,
+  'retry_at': null,
+};
 
 Map<String, Object?> _nextUpData({
   String state = 'ready',

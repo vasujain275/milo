@@ -78,12 +78,18 @@ func (h *Handler) RefreshLibrary(w http.ResponseWriter, r *http.Request) {
 	}
 	var cursor sql.NullTime
 	var retry sql.NullTime
-	err = tx.QueryRowContext(ctx, `SELECT activity_cursor,retry_at FROM public.simkl_library_sync WHERE simkl_user_id=$1 FOR UPDATE`, userID).Scan(&cursor, &retry)
+	var projectionDirty bool
+	err = tx.QueryRowContext(ctx, `SELECT activity_cursor,retry_at,projection_dirty FROM public.simkl_library_sync WHERE simkl_user_id=$1 FOR UPDATE`, userID).Scan(&cursor, &retry, &projectionDirty)
 	if err != nil {
 		writeError(w, http.StatusServiceUnavailable, "library_unavailable")
 		return
 	}
 	now := h.now().UTC()
+	if projectionDirty {
+		// A verified episode write can land after the activity snapshot. Force the
+		// next bounded library reconciliation to start from the full snapshot.
+		cursor.Valid = false
+	}
 	if retry.Valid && retry.Time.After(now) {
 		if _, err := tx.ExecContext(ctx, `UPDATE public.simkl_library_sync SET last_attempt_at=$2,updated_at=$2 WHERE simkl_user_id=$1`, userID, now); err != nil {
 			writeError(w, http.StatusServiceUnavailable, "library_unavailable")
@@ -120,7 +126,7 @@ func (h *Handler) RefreshLibrary(w http.ResponseWriter, r *http.Request) {
 				if _, fetchErr = tx.ExecContext(ctx, `SAVEPOINT library_projection`); fetchErr == nil {
 					fetchErr = applyLibraryDelta(ctx, tx, userID, updates, removals)
 					if fetchErr == nil {
-						_, fetchErr = tx.ExecContext(ctx, `UPDATE public.simkl_library_sync SET activity_cursor=$2,last_success_at=$3,last_attempt_at=$3,retry_at=NULL,updated_at=$3 WHERE simkl_user_id=$1`, userID, newCursor, now)
+						_, fetchErr = tx.ExecContext(ctx, `UPDATE public.simkl_library_sync SET activity_cursor=$2,last_success_at=$3,last_attempt_at=$3,retry_at=NULL,projection_dirty=false,updated_at=$3 WHERE simkl_user_id=$1`, userID, newCursor, now)
 					}
 					if fetchErr != nil {
 						_, _ = tx.ExecContext(ctx, `ROLLBACK TO SAVEPOINT library_projection`)

@@ -9,6 +9,7 @@ This index describes the integrated API runtime during the SIMKL pivot. Old feat
 | [cmd.md](cmd.md) | `api/cmd/` | Startup, schema preflight, migration command, health/readiness routes |
 | [auth.md](auth.md) | `api/internal/auth/` | SIMKL OAuth attempts, verifier-bound admin/member sessions, invitation management and local recovery |
 | [library.md](library.md) | `api/internal/auth/library.go`, `api/internal/auth/next_up.go` | Account-scoped SIMKL library snapshots, activity cursor, foreground refresh, provider next-episode projection, and cache-only Next Up reads |
+| [episodes.md](episodes.md) | `api/internal/auth/episode_watched.go` | Durable, account-scoped watched-episode writes with exact read-back proof and explicit safe retry |
 | [plumbing.md](plumbing.md) | `api/internal/{env,logging,crypto,utils}/` | Configuration access, logging, encryption primitive, HTTP helpers |
 | [schema.md](schema.md) | `api/internal/adapters/postgres/` | Schema guard, embedded Goose migration, SQLC artifacts |
 
@@ -24,4 +25,4 @@ From `api/`: `task sqlc:generate` (should produce no diff), `task test`, and `ta
 
 ## Top-level references
 
-[Architecture](../../docs/ARCHITECTURE.md) · [API implementation](../../docs/API_IMPLEMENTATION.md) · [Auth status](../../docs/AUTH.md) · [Schema](../../docs/SCHEMA.md) · [Development](../../docs/DEVELOPMENT.md)
+[Architecture](../../docs/ARCHITECTURE.md) · [API implementation](../../docs/API_IMPLEMENTATION.md) · [Auth status](../../docs/AUTH.md) · [Schema](../../docs/SCHEMA.md) · [SIMKL contract](../../docs/SIMKL_CONTRACT.md) · [Development](../../docs/DEVELOPMENT.md)

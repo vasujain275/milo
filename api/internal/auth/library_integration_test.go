@@ -224,21 +224,24 @@ type libraryAccount struct {
 	activity  string
 	itemID    int64
 	removedAt string
+	watched   bool
 }
 
 type libraryFixture struct {
-	server          *httptest.Server
-	mu              sync.Mutex
-	accounts        map[int64]libraryAccount
-	tokens          map[string]int64
-	countsByAccount map[int64]map[string]int
-	fail            map[string]int
-	splitOnMax      map[int64]bool
+	server               *httptest.Server
+	mu                   sync.Mutex
+	accounts             map[int64]libraryAccount
+	tokens               map[string]int64
+	countsByAccount      map[int64]map[string]int
+	fail                 map[string]int
+	delay                map[string]time.Duration
+	historyApplyThenFail map[int64]int
+	splitOnMax           map[int64]bool
 }
 
 func newLibraryFixture(t *testing.T) *libraryFixture {
 	t.Helper()
-	f := &libraryFixture{accounts: map[int64]libraryAccount{}, tokens: map[string]int64{}, countsByAccount: map[int64]map[string]int{}, fail: map[string]int{}, splitOnMax: map[int64]bool{}}
+	f := &libraryFixture{accounts: map[int64]libraryAccount{}, tokens: map[string]int64{}, countsByAccount: map[int64]map[string]int{}, fail: map[string]int{}, delay: map[string]time.Duration{}, historyApplyThenFail: map[int64]int{}, splitOnMax: map[int64]bool{}}
 	f.server = httptest.NewTLSServer(http.HandlerFunc(f.serve))
 	t.Cleanup(f.server.Close)
 	return f
@@ -266,7 +269,12 @@ func (f *libraryFixture) serve(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	account := f.accounts[userID]
+	delay := f.delay[strconv.FormatInt(userID, 10)+":"+strings.TrimPrefix(r.URL.Path, "/sync/")]
+	delete(f.delay, strconv.FormatInt(userID, 10)+":"+strings.TrimPrefix(r.URL.Path, "/sync/"))
 	f.mu.Unlock()
+	if delay > 0 {
+		time.Sleep(delay)
+	}
 	if userID == 0 {
 		writeFlowJSON(w, http.StatusUnauthorized, map[string]string{"error": "invalid_token"})
 		return
@@ -280,6 +288,26 @@ func (f *libraryFixture) serve(w http.ResponseWriter, r *http.Request) {
 			showActivities["removed_from_list"] = account.removedAt
 		}
 		writeFlowJSON(w, http.StatusOK, map[string]any{"all": account.activity, "tv_shows": showActivities, "movies": map[string]string{}, "anime": map[string]string{}})
+	case r.URL.Path == "/sync/history":
+		var request struct {
+			Shows []json.RawMessage `json:"shows"`
+			Anime []json.RawMessage `json:"anime"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&request); err != nil || len(request.Shows)+len(request.Anime) != 1 {
+			writeFlowJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_history"})
+			return
+		}
+		f.mu.Lock()
+		account.watched = true
+		f.accounts[userID] = account
+		failAfterApply := f.historyApplyThenFail[userID]
+		delete(f.historyApplyThenFail, userID)
+		f.mu.Unlock()
+		if failAfterApply != 0 {
+			writeFlowJSON(w, failAfterApply, map[string]string{"error": "fixture_lost_response"})
+			return
+		}
+		writeFlowJSON(w, http.StatusCreated, map[string]any{"added": map[string]any{"episodes": 1}, "not_found": map[string]any{"shows": []any{}, "movies": []any{}, "episodes": []any{}}})
 	case strings.HasPrefix(r.URL.Path, "/sync/all-items/"):
 		mediaPath := strings.TrimPrefix(r.URL.Path, "/sync/all-items/")
 		mediaParts := strings.Split(mediaPath, "/")
@@ -319,6 +347,13 @@ func (f *libraryFixture) serve(w http.ResponseWriter, r *http.Request) {
 			if r.URL.Query().Get("next_watch_info") == "yes" {
 				row["next_to_watch_info"] = map[string]any{"title": "Fixture Episode", "season": 1, "episode": 1, "date": "2026-01-02"}
 			}
+			if r.URL.Query().Get("include_all_episodes") == "original" {
+				var watchedAt any
+				if account.watched {
+					watchedAt = "2026-01-02T00:00:00Z"
+				}
+				row["seasons"] = []any{map[string]any{"number": 1, "episodes": []any{map[string]any{"number": 1, "watched_at": watchedAt}}}}
+			}
 			writeFlowJSON(w, http.StatusOK, map[string]any{media: []any{row}})
 		}
 	default:
@@ -347,6 +382,12 @@ func (f *libraryFixture) failNext(key string, id int64, status int) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.fail[strconv.FormatInt(id, 10)+":"+key] = status
+}
+
+func (f *libraryFixture) delayNext(key string, id int64, delay time.Duration) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.delay[strconv.FormatInt(id, 10)+":"+key] = delay
 }
 
 func (f *libraryFixture) updateAccount(id int64, activity string, itemID int64) {

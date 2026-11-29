@@ -45,6 +45,21 @@ type SimklAdmin struct {
 	UpdatedAt              pgtype.Timestamptz `json:"updated_at"`
 }
 
+type SimklEpisodeOperation struct {
+	ID                  pgtype.UUID        `json:"id"`
+	SimklUserID         int64              `json:"simkl_user_id"`
+	MediaType           string             `json:"media_type"`
+	SimklItemID         int64              `json:"simkl_item_id"`
+	Numbering           string             `json:"numbering"`
+	Season              pgtype.Int4        `json:"season"`
+	EpisodeNumber       int32              `json:"episode_number"`
+	State               string             `json:"state"`
+	VerifiedUnwatchedAt pgtype.Timestamptz `json:"verified_unwatched_at"`
+	RetryAt             pgtype.Timestamptz `json:"retry_at"`
+	CreatedAt           pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt           pgtype.Timestamptz `json:"updated_at"`
+}
+
 type SimklInvite struct {
 	ID        pgtype.UUID        `json:"id"`
 	CodeHash  []byte             `json:"code_hash"`
@@ -74,12 +89,13 @@ type SimklLibraryItem struct {
 }
 
 type SimklLibrarySync struct {
-	SimklUserID    int64              `json:"simkl_user_id"`
-	ActivityCursor pgtype.Timestamptz `json:"activity_cursor"`
-	LastSuccessAt  pgtype.Timestamptz `json:"last_success_at"`
-	LastAttemptAt  pgtype.Timestamptz `json:"last_attempt_at"`
-	RetryAt        pgtype.Timestamptz `json:"retry_at"`
-	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
+	SimklUserID     int64              `json:"simkl_user_id"`
+	ActivityCursor  pgtype.Timestamptz `json:"activity_cursor"`
+	LastSuccessAt   pgtype.Timestamptz `json:"last_success_at"`
+	LastAttemptAt   pgtype.Timestamptz `json:"last_attempt_at"`
+	RetryAt         pgtype.Timestamptz `json:"retry_at"`
+	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
+	ProjectionDirty bool               `json:"projection_dirty"`
 }
 
 type SimklMember struct {

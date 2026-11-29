@@ -2,6 +2,7 @@
 
 import base64
 import hashlib
+from http.client import RemoteDisconnected
 import json
 import ssl
 import tempfile
@@ -9,7 +10,7 @@ import threading
 import unittest
 from http.server import ThreadingHTTPServer
 from pathlib import Path
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qs, urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, HTTPSHandler, Request, build_opener
 
@@ -56,11 +57,16 @@ class SimulatorSelfCheck(unittest.TestCase):
             self.state.libraries.clear()
             self.state.media_libraries.clear()
             self.state.activities.clear()
+            self.state.watched_history.clear()
             self.state.request_counts.clear()
             self.state.rate_limit_next.clear()
             self.state.fail_next.clear()
             self.state.delay_next_ms.clear()
             self.state.race_after.clear()
+            self.state.history_fail_next.clear()
+            self.state.history_reject_next.clear()
+            self.state.history_lost_response_next.clear()
+            self.state.history_delay_next_ms.clear()
 
     @classmethod
     def call(cls, path, data=None, headers=None):
@@ -277,6 +283,94 @@ class SimulatorSelfCheck(unittest.TestCase):
         status, _, body = self._sync_call("/sync/all-items/shows?extended=simkl_ids_only", admin)
         self.assertNotIn("next_to_watch", json.loads(body)["shows"][0]["show"])
 
+    def test_history_write_tv_nested_and_anime_flat_is_account_scoped(self):
+        admin = self._authorize_as(123456, "free")
+        member = self._authorize_as(654321, "pro")
+        self._json_call("/__control", {"account_id": 123456, "media": {
+            "shows": [{"show": {"title": "Fixture Show", "ids": {"simkl": 3001}}, "status": "watching", "next_to_watch": "S02E04", "next_to_watch_info": {"title": "Episode 4", "season": 2, "episode": 4}}],
+            "anime": [{"show": {"title": "Fixture Anime", "ids": {"simkl": 3002}}, "status": "watching", "next_to_watch": "E403"}],
+        }})
+        tv_write = {"shows": [{"ids": {"simkl": 3001}, "seasons": [{
+            "number": 2, "episodes": [{"number": 4, "watched_at": "2026-02-03T04:05:06Z"}],
+        }]}]}
+        status, _, body = self._sync_json_call("/sync/history", admin, tv_write)
+        self.assertEqual(status, 201)
+        tv_ack = json.loads(body)
+        self.assertEqual(tv_ack["added"]["episodes"], 1)
+        self.assertEqual(set(tv_ack["not_found"]), {"movies", "shows", "episodes"})
+        self.assertNotIn("anime", tv_ack["not_found"])
+        status, _, body = self._sync_call("/sync/all-items/shows?extended=full&include_all_episodes=original&episode_watched_at=yes", admin)
+        row = json.loads(body)["shows"][0]
+        self.assertEqual(row["show"]["ids"]["simkl"], 3001)
+        self.assertEqual(row["seasons"][0]["episodes"], [{"number": 4, "watched_at": "2026-02-03T04:05:06Z"}])
+        self.assertIsNone(row["next_to_watch"], "history write consumes only the exact matching TV marker")
+        status, _, body = self._sync_call("/sync/all-items/shows?extended=full&include_all_episodes=original&episode_watched_at=yes", member)
+        self.assertEqual(json.loads(body)["shows"], [])
+
+        anime_write = {"anime": [{"ids": {"simkl": 3002}, "episodes": [{
+            "number": 403, "watched_at": "2026-02-04T00:00:00Z",
+        }]}]}
+        status, _, body = self._sync_json_call("/sync/history", admin, anime_write)
+        self.assertEqual(status, 201)
+        anime_ack = json.loads(body)
+        self.assertEqual(set(anime_ack["not_found"]), {"movies", "shows", "episodes"})
+        self.assertNotIn("anime", anime_ack["not_found"])
+        self.assertNotIn("anime", anime_ack["added"])
+        self.assertEqual(anime_ack["added"]["shows"], 1)
+        status, _, body = self._sync_call("/sync/all-items/anime?extended=full&episode_watched_at=yes", admin)
+        row = json.loads(body)["anime"][0]
+        self.assertEqual(row["show"]["ids"]["simkl"], 3002)
+        self.assertEqual(row["episodes"], [{"number": 403, "watched_at": "2026-02-04T00:00:00Z"}])
+        self.assertNotIn("seasons", row, "flat anime history stays seasonless")
+        self.assertIsNone(row["next_to_watch"], "verified fixture write consumes the exact anime marker")
+        status, _, body = self.call("/__control/stats?account_id=123456")
+        stats = json.loads(body)
+        self.assertEqual(stats["requests"]["history"], 2)
+        self.assertEqual(len(stats["history"]), 2)
+        self.assertEqual(stats["history"][1]["episode"], 403)
+        self.assertEqual(stats["history"][1]["media_type"], "anime")
+        self.assertNotIn("season", stats["history"][1], "anime history remains seasonless")
+
+    def test_history_failure_reject_delay_and_lost_response_retry(self):
+        admin = self._authorize_as(123456, "free")
+        write = {"shows": [{"ids": {"simkl": 4001}, "seasons": [{
+            "number": 1, "episodes": [{"number": 7, "watched_at": "2026-03-04T00:00:00Z"}],
+        }]}]}
+        self._json_call("/__control", {"account_id": 123456, "history_fail_next": 1})
+        self.assertEqual(self._sync_json_call("/sync/history", admin, write)[0], 503)
+        self.assertEqual(len(self.state.watched_history.get(123456, {})), 0)
+
+        self._json_call("/__control", {"account_id": 123456, "history_reject_next": 1})
+        self.assertEqual(self._sync_json_call("/sync/history", admin, write)[0], 400)
+        self.assertEqual(len(self.state.watched_history.get(123456, {})), 0)
+
+        self._json_call("/__control", {"account_id": 123456, "rate_limit_next": 1})
+        status, headers, _ = self._sync_json_call("/sync/history", admin, write)
+        self.assertEqual(status, 429)
+        self.assertEqual(headers["Retry-After"], "2")
+        self.assertEqual(len(self.state.watched_history.get(123456, {})), 0)
+
+        self._json_call("/__control", {"account_id": 123456, "history_delay_ms": 15})
+        self.assertEqual(self._sync_json_call("/sync/history", admin, write)[0], 201)
+        self._json_call("/__control", {"account_id": 123456, "history_lost_response_next": 1})
+        with self.assertRaises((URLError, RemoteDisconnected)):
+            self._sync_json_call("/sync/history", admin, write)
+        self.assertEqual(self._sync_json_call("/sync/history", admin, write)[0], 201)
+        self.assertEqual(len(self.state.watched_history[123456]), 1)
+
+        self._json_call("/__control", {"account_id": 123456, "fail_key": "all-items/shows", "fail_count": 1})
+        query = "/sync/all-items/shows?extended=full&include_all_episodes=original&episode_watched_at=yes"
+        self.assertEqual(self._sync_call(query, admin)[0], 503)
+        status, _, body = self._sync_call(query, admin)
+        self.assertEqual(status, 200)
+        row = json.loads(body)["shows"][0]
+        self.assertEqual(row["seasons"][0]["episodes"][0]["watched_at"], "2026-03-04T00:00:00Z")
+
+        status, _, body = self.call("/__control/stats?account_id=123456")
+        stats = json.loads(body)
+        self.assertEqual(stats["requests"]["history"], 6)
+        self.assertEqual(stats["requests"]["all-items/shows"], 2)
+
     def _authorize_as(self, account_id, account_type):
         verifier = "persona-verifier-that-is-long-enough-for-pkce"
         challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
@@ -308,6 +402,18 @@ class SimulatorSelfCheck(unittest.TestCase):
     @classmethod
     def _sync_call(cls, path, tokens):
         return cls.call(path, headers={"Authorization": "Bearer " + tokens["access_token"]})
+
+    @classmethod
+    def _sync_json_call(cls, path, tokens, value):
+        request = Request(cls.origin + path, data=json.dumps(value).encode(), headers={
+            "Authorization": "Bearer " + tokens["access_token"],
+            "Content-Type": "application/json",
+        })
+        try:
+            with cls.opener.open(request) as response:
+                return response.status, response.headers, response.read()
+        except HTTPError as error:
+            return error.code, error.headers, error.read()
 
 
 def _activities(stamp):

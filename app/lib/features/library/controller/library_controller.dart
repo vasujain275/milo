@@ -20,17 +20,22 @@ final libraryProvider = NotifierProvider.autoDispose
 class LibraryController
     extends AutoDisposeFamilyNotifier<LibraryState, Object> {
   late Object _session;
-  bool _disposed = false;
+  Object? _generation;
   Timer? _retryTimer;
 
   @override
   LibraryState build(Object session) {
     _session = session;
+    final generation = _generation = Object();
     ref.onDispose(() {
-      _disposed = true;
+      _generation = null;
       _retryTimer?.cancel();
     });
-    unawaited(Future<void>.microtask(load));
+    unawaited(
+      Future<void>.microtask(() async {
+        if (_generation == generation) await load();
+      }),
+    );
     return (
       snapshot: null,
       loading: false,
@@ -41,7 +46,12 @@ class LibraryController
   }
 
   Future<void> load({bool refresh = false}) async {
-    if (_disposed || state.loading || (refresh && state.retryBlocked)) return;
+    final generation = _generation;
+    if (generation == null ||
+        state.loading ||
+        (refresh && state.retryBlocked)) {
+      return;
+    }
     final previous = state;
     state = (
       snapshot: previous.snapshot,
@@ -57,7 +67,7 @@ class LibraryController
             _session,
             (api, token) => fetchLibrary(api, token, refresh: refresh),
           );
-      if (_disposed) return;
+      if (_generation != generation) return;
       final retry = result.snapshot.retryAt?.difference(DateTime.now());
       final retryBlocked = retry != null && retry > Duration.zero;
       state = (
@@ -80,7 +90,7 @@ class LibraryController
         });
       }
     } on InstanceFailure catch (failure) {
-      if (_disposed) return;
+      if (_generation != generation) return;
       state = (
         snapshot: failure == InstanceFailure.reauthenticate
             ? null

@@ -56,8 +56,9 @@ type providerSettings struct {
 }
 
 type providerHTTPError struct {
-	status int
-	code   string
+	status     int
+	code       string
+	retryAfter string
 }
 
 func (e providerHTTPError) Error() string { return fmt.Sprintf("SIMKL returned HTTP %d", e.status) }
@@ -152,10 +153,58 @@ func (p *provider) getAPIJSON(ctx context.Context, path string, query url.Values
 			Error string `json:"error"`
 		}
 		_ = json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&body)
-		return resp.Header.Clone(), providerHTTPError{status: resp.StatusCode, code: body.Error}
+		return resp.Header.Clone(), providerHTTPError{status: resp.StatusCode, code: body.Error, retryAfter: resp.Header.Get("Retry-After")}
 	}
 	if err := decodeProviderJSON(resp.Body, dst); err != nil {
 		return resp.Header.Clone(), errors.New("SIMKL returned invalid JSON")
+	}
+	return resp.Header.Clone(), nil
+}
+
+func (p *provider) postAPIJSON(ctx context.Context, path, bearer string, body, dst any) (http.Header, error) {
+	base := p.apiBase
+	if base == "" {
+		base = simklAPIBase
+	}
+	u, err := url.Parse(base + path)
+	if err != nil {
+		return nil, err
+	}
+	payload, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, u.String(), strings.NewReader(string(payload)))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Accept", "application/json")
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("User-Agent", "Milo/1.0")
+	req.Header.Set("simkl-api-key", p.clientID)
+	req.Header.Set("Authorization", "Bearer "+bearer)
+	client := p.client
+	if client == nil {
+		client = &http.Client{Timeout: 10 * time.Second}
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("SIMKL request failed: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		var response struct {
+			Error string `json:"error"`
+		}
+		_ = json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&response)
+		return resp.Header.Clone(), providerHTTPError{status: resp.StatusCode, code: response.Error, retryAfter: resp.Header.Get("Retry-After")}
+	}
+	if dst != nil {
+		if err := decodeProviderJSON(resp.Body, dst); err != nil {
+			return resp.Header.Clone(), errors.New("SIMKL returned invalid JSON")
+		}
+	} else if _, err := io.Copy(io.Discard, io.LimitReader(resp.Body, maxProviderJSONBytes)); err != nil {
+		return resp.Header.Clone(), err
 	}
 	return resp.Header.Clone(), nil
 }

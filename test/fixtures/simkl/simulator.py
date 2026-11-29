@@ -8,6 +8,7 @@ import base64
 import hashlib
 import json
 import secrets
+import socket
 import ssl
 import subprocess
 import tempfile
@@ -118,11 +119,16 @@ class FixtureState:
         self.libraries: dict[int, list[dict]] = {}
         self.media_libraries: dict[int, dict[str, list[dict]]] = {}
         self.activities: dict[int, dict] = {}
+        self.watched_history: dict[int, dict[tuple, dict]] = {}
         self.request_counts: dict[int, dict[str, int]] = {}
         self.rate_limit_next: dict[int, int] = {}
         self.fail_next: dict[tuple[int, str], int] = {}
         self.delay_next_ms: dict[tuple[int, str], int] = {}
         self.race_after: dict[tuple[int, str], dict] = {}
+        self.history_fail_next: dict[int, int] = {}
+        self.history_reject_next: dict[int, int] = {}
+        self.history_lost_response_next: dict[int, int] = {}
+        self.history_delay_next_ms: dict[int, int] = {}
 
     def snapshot(self) -> tuple:
         with self.lock:
@@ -259,6 +265,8 @@ def make_handler(state: FixtureState):
                 self._revoke(self._form())
             elif parsed.path == "/__control":
                 self._control()
+            elif parsed.path == "/sync/history":
+                self._history_write()
             else:
                 self._json(404, {"error": "not_found"})
 
@@ -353,7 +361,8 @@ def make_handler(state: FixtureState):
                 return
             with state.lock:
                 counts = dict(state.request_counts.get(account_id, {}))
-            self._json(200, {"account_id": account_id, "requests": counts})
+                history = [dict(record) for record in state.watched_history.get(account_id, {}).values()]
+            self._json(200, {"account_id": account_id, "requests": counts, "history": history})
 
         def _sync(self, endpoint: str, media_type: str, query: dict[str, list[str]]) -> None:
             authorization = self.headers.get("Authorization", "")
@@ -386,6 +395,7 @@ def make_handler(state: FixtureState):
                 self.send_header("Retry-After", "2")
                 self.send_header("Content-Type", "application/json")
                 self.send_header("Cache-Control", "no-store")
+                self.send_header("Content-Length", str(len(b'{"error":"rate_limited"}')))
                 self.end_headers()
                 self.wfile.write(b'{"error":"rate_limited"}')
                 return
@@ -418,6 +428,171 @@ def make_handler(state: FixtureState):
             self._json(200, {field: [_public_row(row, include_next_watch_info) for row in rows]})
             if race_change:
                 _apply_race_change(state, account_id, race_change)
+
+        def _history_request(self, endpoint: str):
+            authorization = self.headers.get("Authorization", "")
+            token = authorization.removeprefix("Bearer ") if authorization.startswith("Bearer ") else ""
+            with state.lock:
+                access = state.access_tokens.get(token)
+                if access is None or access.revoked or access.mode == "revoked":
+                    self._json(401, {"error": "invalid_token"})
+                    return None
+                account_id = access.identity.account_id
+                counts = state.request_counts.setdefault(account_id, {})
+                counts[endpoint] = counts.get(endpoint, 0) + 1
+                limited = state.rate_limit_next.get(account_id, 0)
+                if limited:
+                    state.rate_limit_next[account_id] = limited - 1
+                is_write = endpoint == "history"
+                failure = state.history_fail_next.get(account_id, 0) if is_write else 0
+                rejection = state.history_reject_next.get(account_id, 0) if is_write else 0
+                lost_response = state.history_lost_response_next.get(account_id, 0) if is_write else 0
+                delay_ms = state.history_delay_next_ms.pop(account_id, 0) if is_write else 0
+                if not limited and failure:
+                    state.history_fail_next[account_id] = failure - 1
+                elif not limited and not failure and rejection:
+                    state.history_reject_next[account_id] = rejection - 1
+                elif not limited and not failure and not rejection and lost_response:
+                    state.history_lost_response_next[account_id] = lost_response - 1
+            if limited:
+                self.send_response(429)
+                self.send_header("Retry-After", "2")
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Content-Length", str(len(b'{"error":"rate_limited"}')))
+                self.end_headers()
+                self.wfile.write(b'{"error":"rate_limited"}')
+                return None
+            if failure:
+                self._json(503, {"error": "temporarily_unavailable"})
+                return None
+            if rejection:
+                self._json(400, {"error": "wrong_parameter"})
+                return None
+            if delay_ms:
+                time.sleep(delay_ms / 1000)
+            return account_id, bool(lost_response)
+
+        def _history_write(self) -> None:
+            request = self._history_request("history")
+            if request is None:
+                return
+            account_id, lose_response = request
+            try:
+                body = json.loads(self._body() or b"{}")
+                if not isinstance(body, dict):
+                    raise ValueError("history body must be an object")
+                events = []
+                counts = {"shows": 0, "anime": 0, "episodes": 0}
+                for media_type in ("shows", "anime"):
+                    rows = body.get(media_type, [])
+                    if not isinstance(rows, list):
+                        raise ValueError("history bucket must be an array")
+                    for row in rows:
+                        if not isinstance(row, dict):
+                            raise ValueError("history item must be an object")
+                        ids = row.get("ids")
+                        simkl_id = ids.get("simkl") if isinstance(ids, dict) else None
+                        if not isinstance(simkl_id, int) or isinstance(simkl_id, bool) or simkl_id <= 0:
+                            raise ValueError("history item needs a numeric SIMKL ID")
+                        if media_type == "shows":
+                            seasons = row.get("seasons")
+                            if not isinstance(seasons, list) or not seasons:
+                                raise ValueError("TV history requires nested seasons and episodes")
+                            for season in seasons:
+                                if not isinstance(season, dict) or not isinstance(season.get("number"), int) or season["number"] < 0:
+                                    raise ValueError("invalid TV season")
+                                episodes = season.get("episodes")
+                                if not isinstance(episodes, list) or not episodes:
+                                    raise ValueError("TV history requires nested episodes")
+                                coordinates = [(season["number"], episode) for episode in episodes]
+                        else:
+                            episodes = row.get("episodes")
+                            if not isinstance(episodes, list) or not episodes:
+                                raise ValueError("anime history requires flat episodes")
+                            coordinates = [(None, episode) for episode in episodes]
+                        for season_number, episode in coordinates:
+                            if not isinstance(episode, dict) or not isinstance(episode.get("number"), int) or episode["number"] < 1:
+                                raise ValueError("invalid history episode")
+                            event = {
+                                "media_type": media_type,
+                                "simkl_id": simkl_id,
+                                "episode": episode["number"],
+                                "watched_at": episode.get("watched_at") or row.get("watched_at") or "2026-01-01T00:00:00Z",
+                            }
+                            if media_type == "shows":
+                                event["season"] = season_number
+                            events.append(event)
+                        counts[media_type] += 1
+                        counts["episodes"] += len(coordinates)
+                if any(key not in {"shows", "anime", "movies"} for key in body):
+                    raise ValueError("unsupported history bucket")
+                if body.get("movies"):
+                    raise ValueError("movie history is outside this fixture flow")
+            except (ValueError, TypeError, json.JSONDecodeError):
+                self._json(400, {"error": "empty_field"})
+                return
+            with state.lock:
+                records = state.watched_history.setdefault(account_id, {})
+                for event in events:
+                    key = (event["media_type"], event["simkl_id"], event.get("season"), event["episode"])
+                    records[key] = event
+                    media_type = "anime" if event["media_type"] == "anime" else "shows"
+                    rows = state.media_libraries.setdefault(account_id, {}).setdefault(media_type, [])
+                    row = next((candidate for candidate in rows if _ids(media_type, candidate).get("simkl") == event["simkl_id"]), None)
+                    if row is None:
+                        row = {"show": {"ids": {"simkl": event["simkl_id"]}}, "status": "watching"}
+                        rows.append(row)
+                    if media_type == "anime":
+                        episodes = row.setdefault("episodes", [])
+                        episode = next((candidate for candidate in episodes if candidate.get("number") == event["episode"]), None)
+                        if episode is None:
+                            episode = {"number": event["episode"]}
+                            episodes.append(episode)
+                        episode["watched_at"] = event["watched_at"]
+                        row["last_watched_at"] = max(row.get("last_watched_at") or "", event["watched_at"])
+                        if row.get("next_to_watch") == f"E{event['episode']}":
+                            row["next_to_watch"] = None
+                            row["next_to_watch_info"] = None
+                        continue
+                    seasons = row.setdefault("seasons", [])
+                    season = next((candidate for candidate in seasons if candidate.get("number") == event["season"]), None)
+                    if season is None:
+                        season = {"number": event["season"], "episodes": []}
+                        seasons.append(season)
+                    episodes = season.setdefault("episodes", [])
+                    episode = next((candidate for candidate in episodes if candidate.get("number") == event["episode"]), None)
+                    if episode is None:
+                        episode = {"number": event["episode"]}
+                        episodes.append(episode)
+                    episode["watched_at"] = event["watched_at"]
+                    row["last_watched_at"] = max(row.get("last_watched_at") or "", event["watched_at"])
+                    if row.get("next_to_watch") == f"S{event['season']:02d}E{event['episode']:02d}":
+                        row["next_to_watch"] = None
+                        row["next_to_watch_info"] = None
+            if lose_response:
+                self.close_connection = True
+                try:
+                    self.connection.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass
+                self.connection.close()
+                return
+            statuses = []
+            for media_type in ("shows", "anime"):
+                for row in body.get(media_type, []):
+                    statuses.append({
+                        "request": {**row, "type": "anime" if media_type == "anime" else "show", "rating": row.get("rating")},
+                        "response": {
+                            "status": row.get("status", "watching"),
+                            "simkl_type": "anime" if media_type == "anime" else "tv",
+                            "anime_type": row.get("anime_type") if media_type == "anime" else None,
+                        },
+                    })
+            self._json(201, {
+                "added": {"movies": 0, "shows": counts["shows"] + counts["anime"], "episodes": counts["episodes"], "statuses": statuses},
+                "not_found": {"movies": [], "shows": [], "episodes": []},
+            })
 
         def _revoke(self, form: dict[str, str]) -> None:
             if not self._valid_client(form):
@@ -458,6 +633,10 @@ def make_handler(state: FixtureState):
                 fail_count = body.get("fail_count", 1)
                 delay_key = body.get("delay_key")
                 delay_ms = body.get("delay_ms", 0)
+                history_fail_next = body.get("history_fail_next")
+                history_reject_next = body.get("history_reject_next")
+                history_lost_response_next = body.get("history_lost_response_next")
+                history_delay_ms = body.get("history_delay_ms")
                 race_after = body.get("race_after")
                 race_change = body.get("race_change")
                 remove = body.get("remove")
@@ -505,6 +684,26 @@ def make_handler(state: FixtureState):
                         if not isinstance(delay_key, str) or not 0 <= milliseconds <= 2000:
                             raise ValueError("delay control out of bounds")
                         state.delay_next_ms[(target_account_id, delay_key)] = milliseconds
+                    if history_fail_next is not None:
+                        count = int(history_fail_next)
+                        if not 0 <= count <= 10:
+                            raise ValueError("history failure count out of bounds")
+                        state.history_fail_next[target_account_id] = count
+                    if history_reject_next is not None:
+                        count = int(history_reject_next)
+                        if not 0 <= count <= 10:
+                            raise ValueError("history rejection count out of bounds")
+                        state.history_reject_next[target_account_id] = count
+                    if history_lost_response_next is not None:
+                        count = int(history_lost_response_next)
+                        if not 0 <= count <= 10:
+                            raise ValueError("lost-response count out of bounds")
+                        state.history_lost_response_next[target_account_id] = count
+                    if history_delay_ms is not None:
+                        milliseconds = int(history_delay_ms)
+                        if not 0 <= milliseconds <= 5000:
+                            raise ValueError("history delay out of bounds")
+                        state.history_delay_next_ms[target_account_id] = milliseconds
                     if race_after is not None:
                         if not isinstance(race_after, str) or not isinstance(race_change, dict):
                             raise ValueError("invalid race control")

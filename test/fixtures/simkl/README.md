@@ -115,6 +115,18 @@ The loopback control endpoint also accepts `media` (an object containing
 request returns `429` with `Retry-After: 2`; failures return `503`. Race changes
 apply immediately after the selected successful response.
 
+Slice 07 models `POST /sync/history` for nested TV seasons/episodes and flat
+anime episode numbers. Writes persist per account and appear in full
+`all-items` responses with episode `watched_at` values. An exact matching
+`next_to_watch` marker is cleared when its episode is recorded. The loopback
+control accepts `history_fail_next` (503 before write), `history_reject_next`
+(400 before write), `history_lost_response_next` (apply once, then drop the
+connection), and `history_delay_ms` (0–5000). Use `fail_key` such as
+`all-items/anime` or `all-items/shows` to fail the authoritative readback.
+`GET /__control/stats?account_id=...` includes request counts and exact history
+records for that account. Repeating an applied write is idempotent by media ID
+and episode coordinates.
+
 For next-episode cases, seed `next_to_watch`, `next_to_watch_info`,
 `last_watched_at`, and optional `seasons` on per-account media rows. The standard
 response keeps `next_to_watch` and `last_watched_at`; `next_to_watch_info` is

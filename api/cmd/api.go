@@ -58,6 +58,7 @@ func NewAPI(db databaseReadiness, authHandler *auth.Handler, authReady bool) *AP
 			r.Get("/library", authHandler.Library)
 			r.Post("/library/refresh", authHandler.RefreshLibrary)
 			r.Get("/next-up", authHandler.NextUp)
+			r.Post("/episodes/watched", authHandler.WatchEpisode)
 		})
 	}
 	a.router = r

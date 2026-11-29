@@ -232,6 +232,32 @@ class InstanceApi {
     throw InstanceFailure.unexpectedResponse;
   }
 
+  Future<Map<String, Object?>?> requestEpisodeWatched(
+    String token, {
+    required Map<String, Object?> data,
+  }) async {
+    final response = await _request(
+      'POST',
+      '/api/v1/episodes/watched',
+      token: token,
+      data: data,
+    );
+    if (response.statusCode == 401) throw InstanceFailure.reauthenticate;
+    if (response case Response(
+      statusCode: 404,
+      data: {'error': 'operation_not_found'},
+    )) {
+      return null;
+    }
+    if (response case Response(
+      statusCode: 200,
+      data: final Map<String, Object?> data,
+    )) {
+      return data;
+    }
+    throw InstanceFailure.unexpectedResponse;
+  }
+
   Future<AdminSettings> adminSettings(String token) async {
     final [invites, members] = await Future.wait([
       _adminRequest('GET', '/api/v1/admin/invites', token, 200),

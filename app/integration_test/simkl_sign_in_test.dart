@@ -63,14 +63,17 @@ void main() {
     addTearDown(memberStorage.clear);
     final browser = Dio(BaseOptions(followRedirects: false))
       ..httpClientAdapter = IOHttpClientAdapter(createHttpClient: () => http);
-    Future<Object?> syncRequests(String accountId) async {
+    Future<Map<String, Object?>> fixtureStats(String accountId) async {
       final response = await browser.getUri<Map<String, Object?>>(
         oauth
             .resolve('/__control/stats')
             .replace(queryParameters: {'account_id': accountId}),
       );
-      return response.data!['requests'];
+      return response.data!;
     }
+
+    Future<Object?> syncRequests(String accountId) async =>
+        (await fixtureStats(accountId))['requests'];
 
     const adminEpisode = 'The Admin Returns';
     const memberEpisode = 'The Member Returns';
@@ -375,6 +378,60 @@ void main() {
     await _visible(tester, memberTitle);
     expect(find.text(adminTitle), findsNothing);
     expect(await syncRequests(memberId), memberSync);
+    await browser.postUri<Object?>(
+      oauth.resolve('/__control'),
+      data: {
+        'account_id': int.parse(memberId),
+        'history_lost_response_next': 1,
+        'fail_key': 'all-items/anime',
+        'fail_count': 1,
+      },
+      options: Options(contentType: Headers.jsonContentType),
+    );
+    await _tap(tester, memberTitle);
+    await _tap(tester, 'Mark watched');
+    await _visible(tester, animeEpisode);
+    expect(find.text('Episode 403 (absolute numbering)'), findsOneWidget);
+    await _tap(tester, 'Cancel');
+    expect(await syncRequests(memberId), memberSync);
+    await _tap(tester, 'Mark watched');
+    await _tap(tester, 'Confirm watched');
+    await _visible(
+      tester,
+      'Could not verify whether this episode was marked watched.',
+    );
+    expect(find.text('Retry mark watched'), findsNothing);
+    await _tap(tester, 'Check result');
+    await _visible(tester, 'Mark watched is temporarily unavailable.');
+    final checkResult = find.widgetWithText(FilledButton, 'Check result');
+    await _waitUntil(
+      tester,
+      () =>
+          checkResult.evaluate().isNotEmpty &&
+          tester.widget<FilledButton>(checkResult).onPressed != null,
+      timeout: const Duration(seconds: 90),
+    );
+    expect(tester.widget<FilledButton>(checkResult).onPressed, isNotNull);
+    expect(find.text('Retry mark watched'), findsNothing);
+    expect(await syncRequests(memberId), containsPair('history', 1));
+    await _tap(tester, 'Check result');
+    await _visible(tester, 'This episode is watched on SIMKL.');
+    expect(find.text(animeEpisode), findsOneWidget);
+    expect(find.text('Episode 403 (absolute numbering)'), findsOneWidget);
+    final memberWatched = await fixtureStats(memberId);
+    expect(memberWatched['requests'], containsPair('history', 1));
+    final history = memberWatched['history'] as List<Object?>;
+    expect(history, hasLength(1));
+    expect(history.single, containsPair('media_type', 'anime'));
+    expect(history.single, containsPair('simkl_id', 9105));
+    expect(history.single, containsPair('episode', 403));
+    final adminWatched = await fixtureStats(adminId);
+    expect(adminWatched['history'], isEmpty);
+    expect(adminWatched['requests'], adminSync);
+    await _tap(tester, 'Done');
+    await _visible(tester, 'No eligible next episode for this series.');
+    await tester.pageBack();
+    await _visible(tester, 'Library');
     await tester.pageBack();
     await _visible(tester, 'Instance Member');
 
@@ -456,9 +513,13 @@ Future<void> _visible(WidgetTester tester, String text) async {
   await tester.ensureVisible(finder);
 }
 
-Future<void> _waitUntil(WidgetTester tester, bool Function() ready) async {
+Future<void> _waitUntil(
+  WidgetTester tester,
+  bool Function() ready, {
+  Duration timeout = const Duration(seconds: 30),
+}) async {
   final deadline = Stopwatch()..start();
-  while (!ready() && deadline.elapsed < const Duration(seconds: 30)) {
+  while (!ready() && deadline.elapsed < timeout) {
     await tester.pump(const Duration(milliseconds: 100));
   }
 }
