@@ -115,6 +115,15 @@ The loopback control endpoint also accepts `media` (an object containing
 request returns `429` with `Retry-After: 2`; failures return `503`. Race changes
 apply immediately after the selected successful response.
 
+For next-episode cases, seed `next_to_watch`, `next_to_watch_info`,
+`last_watched_at`, and optional `seasons` on per-account media rows. The standard
+response keeps `next_to_watch` and `last_watched_at`; `next_to_watch_info` is
+included only with `?next_watch_info=yes`, only for `watching` rows, and is
+omitted when null. Anime info rows omit `season`. The self-check covers
+caught-up and unaired rows, specials, missing info, mismatched coordinates,
+same-title/different-ID rows, same-ID/account isolation, and anime absolute
+episode numbering (`E403`) plus an ambiguous `S01E05` shape.
+
 Run the focused local HTTPS self-check with:
 
 ```sh

@@ -37,13 +37,14 @@
         {"show": {"ids": {"simkl": 1002}}, "status": "watching", "next_to_watch": null},
         {"show": {"ids": {"simkl": 1003}}, "status": "completed", "next_to_watch": null}
       ],
-      "anime": [{"show": {"ids": {"simkl": 2001}}, "status": "watching", "next_to_watch": "S01E05", "next_to_watch_info": {"title": "Fixture Anime Episode", "episode": 5, "date": "2026-01-05"}}]
+      "anime": [{"show": {"ids": {"simkl": 2001}}, "status": "watching", "next_to_watch": "E5", "next_to_watch_info": {"title": "Fixture Anime Episode", "episode": 5, "date": "2026-01-05"}}]
     },
     "fallback_cases": [
-      {"case": "info omitted but next_to_watch present", "next_to_watch": "S02E04", "next_to_watch_info": null, "expected": "use stable next_to_watch identity and omit title/date details"},
-      {"case": "no next episode", "next_to_watch": null, "next_to_watch_info": null, "expected": "caught_up"}
+      {"case": "show info omitted but next_to_watch present", "next_to_watch": "S02E04", "next_to_watch_info": null, "expected": "show marker is sufficient; omit optional title/date details"},
+      {"case": "anime info omitted", "next_to_watch": "E5", "next_to_watch_info": null, "expected": "unsupported because anime requires matching positive episode details with no season"},
+      {"case": "no next episode", "next_to_watch": null, "next_to_watch_info": null, "expected": "no_eligible_episode"}
     ],
-    "field_shape": "SIMKL sync guide documents title, season, episode, date; anime omits season. Rows without an eligible next episode omit next_to_watch_info."
+    "field_shape": "The request query flag is next_watch_info=yes; the optional response property is next_to_watch_info. SIMKL sync guide documents title, season, episode, date; anime omits season. Rows without an eligible next episode omit next_to_watch_info. The marker is not an immutable episode ID."
   },
   "next_episode_cases": [
     {"case": "exact next", "episodes": [{"number": 1, "watched_at": "2026-01-01T00:00:00Z"}, {"number": 2}], "result": 2},

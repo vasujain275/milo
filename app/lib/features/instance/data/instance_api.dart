@@ -207,6 +207,31 @@ class InstanceApi {
     );
   }
 
+  Future<Map<String, Object?>?> requestNextUp(
+    String token, {
+    Map<String, String>? query,
+  }) async {
+    final response = await _request(
+      'GET',
+      '/api/v1/next-up',
+      token: token,
+      query: query,
+    );
+    if (response.statusCode == 401) throw InstanceFailure.reauthenticate;
+    if (response
+        case Response(statusCode: 404, data: {'error': 'series_not_found'})
+        when query != null) {
+      return null;
+    }
+    if (response case Response(
+      statusCode: 200,
+      data: final Map<String, Object?> data,
+    )) {
+      return data;
+    }
+    throw InstanceFailure.unexpectedResponse;
+  }
+
   Future<AdminSettings> adminSettings(String token) async {
     final [invites, members] = await Future.wait([
       _adminRequest('GET', '/api/v1/admin/invites', token, 200),
@@ -322,6 +347,7 @@ class InstanceApi {
     String method,
     String path, {
     Map<String, Object?>? data,
+    Map<String, String>? query,
     String? token,
     bool allowUnavailable = false,
   }) async {
@@ -329,6 +355,7 @@ class InstanceApi {
       final response = await _dio.request<dynamic>(
         path,
         data: data,
+        queryParameters: query,
         options: Options(
           method: method,
           followRedirects: false,

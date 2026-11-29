@@ -14,10 +14,18 @@ import (
 )
 
 type libraryItem struct {
-	ID     string `json:"id"`
-	Type   string `json:"type"`
-	Title  string `json:"title"`
-	Status string `json:"status"`
+	ID                 string     `json:"id"`
+	Type               string     `json:"type"`
+	Title              string     `json:"title"`
+	Status             string     `json:"status"`
+	LastWatchedAt      *time.Time `json:"-"`
+	NextWatchMarker    *string    `json:"-"`
+	NextWatchState     string     `json:"-"`
+	NextWatchTitle     *string    `json:"-"`
+	NextWatchSeason    *int       `json:"-"`
+	NextWatchNumber    *int       `json:"-"`
+	NextWatchNumbering *string    `json:"-"`
+	NextWatchAirDate   *string    `json:"-"`
 }
 
 type librarySnapshot struct {
@@ -291,6 +299,9 @@ func (h *Handler) fetchLibraryDelta(ctx context.Context, access string, oldCurso
 	}
 	for _, media := range []string{"shows", "movies", "anime"} {
 		query := url.Values{}
+		if media != "movies" {
+			query.Set("next_watch_info", "yes")
+		}
 		if dateFrom != "" {
 			query.Set("date_from", dateFrom)
 		}
@@ -369,7 +380,10 @@ func applyLibraryDelta(ctx context.Context, tx *sql.Tx, userID int64, updates []
 		if item.Type == "" || item.Title == "" || item.Status == "" {
 			return errors.New("SIMKL library item is incomplete")
 		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO public.simkl_library_items(simkl_user_id,media_type,simkl_item_id,title,status) VALUES($1,$2,$3,$4,$5) ON CONFLICT(simkl_user_id,media_type,simkl_item_id) DO UPDATE SET title=EXCLUDED.title,status=EXCLUDED.status,updated_at=now()`, userID, item.Type, id, item.Title, item.Status); err != nil {
+		if item.NextWatchState == "" {
+			item.NextWatchState = "unsupported"
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO public.simkl_library_items(simkl_user_id,media_type,simkl_item_id,title,status,last_watched_at,next_watch_marker,next_watch_state,next_watch_title,next_watch_season,next_watch_number,next_watch_numbering,next_watch_air_date) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) ON CONFLICT(simkl_user_id,media_type,simkl_item_id) DO UPDATE SET title=EXCLUDED.title,status=EXCLUDED.status,last_watched_at=EXCLUDED.last_watched_at,next_watch_marker=EXCLUDED.next_watch_marker,next_watch_state=EXCLUDED.next_watch_state,next_watch_title=EXCLUDED.next_watch_title,next_watch_season=EXCLUDED.next_watch_season,next_watch_number=EXCLUDED.next_watch_number,next_watch_numbering=EXCLUDED.next_watch_numbering,next_watch_air_date=EXCLUDED.next_watch_air_date,updated_at=now()`, userID, item.Type, id, item.Title, item.Status, item.LastWatchedAt, item.NextWatchMarker, item.NextWatchState, item.NextWatchTitle, item.NextWatchSeason, item.NextWatchNumber, item.NextWatchNumbering, item.NextWatchAirDate); err != nil {
 			return err
 		}
 	}
@@ -563,7 +577,106 @@ func decodeLibraryItem(raw json.RawMessage, media string) (libraryItem, error) {
 		// ID-only rows intentionally omit title; callers only use their identity.
 		entity.Title = ""
 	}
-	return libraryItem{ID: strconv.FormatInt(id, 10), Type: kind, Title: entity.Title, Status: status}, nil
+	item := libraryItem{ID: strconv.FormatInt(id, 10), Type: kind, Title: entity.Title, Status: status, NextWatchState: "unsupported"}
+	var lastWatched string
+	if json.Unmarshal(row["last_watched_at"], &lastWatched) == nil {
+		if parsed, err := time.Parse(time.RFC3339Nano, lastWatched); err == nil {
+			parsed = parsed.UTC()
+			item.LastWatchedAt = &parsed
+		}
+	}
+	if media == "shows" || media == "anime" {
+		if rawMarker, exists := row["next_to_watch"]; exists {
+			if string(rawMarker) == "null" {
+				if status == "watching" {
+					item.NextWatchState = "no_eligible_episode"
+				}
+			} else {
+				var marker string
+				if json.Unmarshal(rawMarker, &marker) == nil && marker != "" {
+					item.NextWatchMarker = &marker
+					item.NextWatchState = "unsupported"
+					if (media == "shows" || media == "anime") && status == "watching" {
+						setVerifiedNextWatchInfo(&item, marker, row["next_to_watch_info"], media)
+					}
+				}
+			}
+		}
+	}
+	return item, nil
+}
+
+func setVerifiedNextWatchInfo(item *libraryItem, marker string, raw json.RawMessage, media string) {
+	var season, episode int
+	parts := strings.Split(marker, "E")
+	if len(parts) != 2 {
+		return
+	}
+	if media == "anime" && parts[0] != "" {
+		return
+	}
+	episodeText := parts[1]
+	if episodeText == "" || strings.Trim(episodeText, "0123456789") != "" {
+		return
+	}
+	if strings.HasPrefix(parts[0], "S") {
+		seasonText := strings.TrimPrefix(parts[0], "S")
+		if seasonText == "" || strings.Trim(seasonText, "0123456789") != "" {
+			return
+		}
+		var err error
+		season, err = strconv.Atoi(seasonText)
+		if err != nil || season <= 0 {
+			return
+		}
+	} else if parts[0] != "" {
+		return
+	}
+	var err error
+	episode, err = strconv.Atoi(episodeText)
+	if err != nil || episode <= 0 {
+		return
+	}
+	var info struct {
+		Title   *string `json:"title"`
+		Season  *int    `json:"season"`
+		Episode *int    `json:"episode"`
+		Date    *string `json:"date"`
+	}
+	if len(raw) > 0 && string(raw) != "null" {
+		if json.Unmarshal(raw, &info) != nil || (info.Episode != nil && *info.Episode != episode) {
+			return
+		}
+		if media == "shows" && info.Season != nil && *info.Season != season {
+			return
+		}
+		if media == "anime" && info.Season != nil {
+			return
+		}
+		if info.Date != nil {
+			if _, err := time.Parse("2006-01-02", *info.Date); err != nil {
+				return
+			}
+			item.NextWatchAirDate = info.Date
+		}
+	}
+	item.NextWatchTitle = info.Title
+	if media == "shows" {
+		if !strings.HasPrefix(parts[0], "S") {
+			return
+		}
+		item.NextWatchSeason = &season
+		numbering := "season"
+		item.NextWatchNumbering = &numbering
+	} else {
+		if info.Episode == nil {
+			return
+		}
+		numbering := "absolute"
+		item.NextWatchNumbering = &numbering
+	}
+	item.NextWatchNumber = &episode
+	item.NextWatchState = "ready"
 }
 
 func librarySessionHash(r *http.Request) ([]byte, error) {

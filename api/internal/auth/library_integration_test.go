@@ -35,6 +35,11 @@ func TestLibrarySyncPostgres(t *testing.T) {
 	if err := json.Unmarshal(first.Body.Bytes(), &snapshot); err != nil {
 		t.Fatal(err)
 	}
+	for _, internalField := range []string{"last_watched_at", "next_watch_marker", "next_watch_state", "next_watch_numbering"} {
+		if strings.Contains(first.Body.String(), `"`+internalField+`"`) {
+			t.Fatalf("library response exposed internal Next Up field %q: %s", internalField, first.Body.String())
+		}
+	}
 	if len(snapshot.Items) != 1 || snapshot.Items[0].ID != "80101" || snapshot.Items[0].Type != "show" || snapshot.LastSuccessAt == nil || snapshot.LastAttemptAt == nil {
 		t.Fatalf("unexpected initial snapshot: %#v", snapshot)
 	}
@@ -310,7 +315,11 @@ func (f *libraryFixture) serve(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Query().Get("extended") == "simkl_ids_only" {
 			writeFlowJSON(w, http.StatusOK, map[string]any{media: []any{map[string]any{entity: map[string]any{"ids": map[string]int64{"simkl": account.itemID}}}}})
 		} else {
-			writeFlowJSON(w, http.StatusOK, map[string]any{media: []any{map[string]any{entity: map[string]any{"title": "Fixture " + media, "ids": map[string]int64{"simkl": account.itemID}}, "status": "watching"}}})
+			row := map[string]any{entity: map[string]any{"title": "Fixture " + media, "ids": map[string]int64{"simkl": account.itemID}}, "status": "watching", "last_watched_at": "2026-01-01T00:00:00Z", "next_to_watch": "S01E01"}
+			if r.URL.Query().Get("next_watch_info") == "yes" {
+				row["next_to_watch_info"] = map[string]any{"title": "Fixture Episode", "season": 1, "episode": 1, "date": "2026-01-02"}
+			}
+			writeFlowJSON(w, http.StatusOK, map[string]any{media: []any{row}})
 		}
 	default:
 		http.NotFound(w, r)

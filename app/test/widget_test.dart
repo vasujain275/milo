@@ -14,6 +14,7 @@ import 'package:milo/app/theme/colors.dart';
 import 'package:milo/core/auth/token_storage.dart';
 import 'package:milo/features/instance/controller/instance_controller.dart';
 import 'package:milo/features/instance/data/instance_api.dart';
+import 'package:milo/features/next_up/data/next_up_repository.dart';
 
 void main() {
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
@@ -683,7 +684,243 @@ void main() {
       expect(find.text('milo.example Bearer second'), findsNothing);
     },
   );
+
+  testWidgets('Next Up scopes episodes by type and ID and labels cached data', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 640);
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    final semantics = tester.ensureSemantics();
+    await TokenStorage().save((
+      instance: Uri.parse('https://milo.example'),
+      token: 'next-up-session',
+    ));
+    final requests = <RequestOptions>[];
+    var animeReads = 0;
+    await _open(tester, requests, [], (request) {
+      expect(request.method, 'GET');
+      expect(request.headers['Authorization'], 'Bearer next-up-session');
+      switch (request.path) {
+        case '/api/v1/session':
+          return (200, {'role': 'member'});
+        case '/api/v1/library':
+          return (
+            200,
+            _libraryData(
+              items: [
+                ('91', 'show', 'TV with the same title', 'watching'),
+                ('91', 'anime', 'TV with the same title', 'watching'),
+              ],
+            ),
+          );
+        case '/api/v1/next-up':
+          final query = request.queryParameters;
+          if (query.isEmpty) {
+            return (200, _nextUpData(episode: _nextUpEpisode('Season finale')));
+          }
+          expect(query['id'], '91');
+          if (query['type'] == 'show') {
+            return (200, _nextUpData(state: 'no_eligible_episode'));
+          }
+          expect(query['type'], 'anime');
+          return switch (animeReads++) {
+            0 => (503, {'error': 'unavailable'}),
+            1 => (200, _nextUpData(episode: _nextUpEpisode('Wrong episode'))),
+            _ => (
+              200,
+              _nextUpData(
+                type: 'anime',
+                episode: _nextUpEpisode('Animation finale', absolute: true),
+                attempt: '2026-11-02T10:02:00Z',
+                retry: '2099-11-02T10:02:00Z',
+              ),
+            ),
+          };
+        default:
+          throw StateError('Unexpected request');
+      }
+    });
+    final library = find.text('Library');
+    await tester.ensureVisible(library);
+    await tester.tap(library);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Next Up'));
+    await tester.pumpAndSettle();
+    expect(find.text('Season finale'), findsOneWidget);
+    expect(find.text('Season 2, Episode 4'), findsOneWidget);
+    expect(
+      find.bySemanticsLabel(
+        RegExp(r'TV with the same title\. Season finale\. Season 2, Episode 4'),
+      ),
+      findsOneWidget,
+    );
+    semantics.dispose();
+    expect(tester.takeException(), isNull);
+
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    final show = find.text('TV show · Watching');
+    await tester.ensureVisible(show);
+    await tester.tap(show);
+    await tester.pumpAndSettle();
+    expect(
+      find.text('No eligible next episode for this series.'),
+      findsOneWidget,
+    );
+    expect(find.text('Season finale'), findsNothing);
+
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    final anime = find.text('Anime · Watching');
+    await tester.ensureVisible(anime);
+    await tester.tap(anime);
+    await tester.pumpAndSettle();
+    expect(find.text('Could not load Next Up.'), findsOneWidget);
+    await tester.tap(find.text('Try again'));
+    await tester.pumpAndSettle();
+    expect(find.text('Wrong episode'), findsNothing);
+    expect(find.text('Could not load Next Up.'), findsOneWidget);
+    await tester.tap(find.text('Try again'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Showing Next Up from the last successful sync.'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('Try refreshing after '), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Animation finale'), 90);
+    expect(find.text('Animation finale'), findsOneWidget);
+    expect(find.text('Episode 403 (absolute numbering)'), findsOneWidget);
+    expect(find.text('Season finale'), findsNothing);
+    expect(tester.takeException(), isNull);
+
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(MiloApp)),
+    );
+    final session = container.read(instanceControllerProvider).verifiedSession!;
+    final snapshot = container
+        .read(
+          nextUpProvider((
+            session: session,
+            selection: (type: NextUpMedia.anime, id: '91'),
+          )),
+        )
+        .requireValue;
+    expect(snapshot.episode?.target, (
+      series: (type: NextUpMedia.anime, id: '91'),
+      numbering: EpisodeNumbering.absolute,
+      season: null,
+      number: 403,
+    ));
+  });
+
+  testWidgets(
+    'Next Up handles empty, unsupported, missing and revoked states',
+    (tester) async {
+      await TokenStorage().save((
+        instance: Uri.parse('https://milo.example'),
+        token: 'next-up-session',
+      ));
+      final requests = <RequestOptions>[];
+      await _open(tester, requests, [], (request) {
+        switch (request.path) {
+          case '/api/v1/session':
+            return (200, {'role': 'admin'});
+          case '/api/v1/library':
+            return (200, _libraryData());
+          case '/api/v1/next-up':
+            return switch (request.queryParameters['id']) {
+              null => (
+                200,
+                _nextUpData(state: 'no_eligible_episode', synced: null),
+              ),
+              '93' => (200, _nextUpData(state: 'unsupported')),
+              '94' => (404, {'error': 'series_not_found'}),
+              '95' => (401, {'error': 'session_invalid'}),
+              _ => throw StateError('Unexpected series'),
+            };
+          default:
+            throw StateError('Unexpected request');
+        }
+      });
+
+      final router = ProviderScope.containerOf(
+        tester.element(find.byType(MiloApp)),
+      ).read(routerProvider);
+      router.go('/library/next-up');
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Refresh your library to check for the next episode.'),
+        findsOneWidget,
+      );
+      router.go('/library/next-up?type=anime&id=93');
+      await tester.pumpAndSettle();
+      expect(
+        find.text('SIMKL could not verify the next episode for this series.'),
+        findsOneWidget,
+      );
+      router.go('/library/next-up?type=show&id=94');
+      await tester.pumpAndSettle();
+      expect(
+        find.text('This series is missing from your synced library.'),
+        findsOneWidget,
+      );
+      router.go('/library/next-up?id=94');
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Refresh to import your SIMKL library.'),
+        findsOneWidget,
+      );
+
+      router.go('/library/next-up?type=show&id=95');
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Your session ended. Sign in with SIMKL again.'),
+        findsOneWidget,
+      );
+      expect((await TokenStorage().read())?.token, isNull);
+      final nextUpRequests = requests
+          .where((request) => request.path == '/api/v1/next-up')
+          .length;
+      router.go('/library/next-up');
+      await tester.pumpAndSettle();
+      expect(find.text('Sign in to Milo'), findsOneWidget);
+      expect(
+        requests.where((request) => request.path == '/api/v1/next-up'),
+        hasLength(nextUpRequests),
+      );
+    },
+  );
 }
+
+Map<String, Object?> _nextUpData({
+  String state = 'ready',
+  String type = 'show',
+  Map<String, Object?>? episode,
+  String? synced = '2026-11-02T10:00:00Z',
+  String? attempt,
+  String? retry,
+}) => {
+  'state': state,
+  'series': episode == null
+      ? null
+      : {'id': '91', 'type': type, 'title': 'TV with the same title'},
+  'episode': episode,
+  'last_success_at': synced,
+  'last_attempt_at': attempt,
+  'retry_at': retry,
+};
+
+Map<String, Object?> _nextUpEpisode(String title, {bool absolute = false}) => {
+  'title': title,
+  'season': absolute ? null : 2,
+  'number': absolute ? 403 : 4,
+  'numbering': absolute ? 'absolute' : 'season',
+  'air_date': '2026-11-01',
+};
 
 Map<String, Object?> _libraryData({
   List<(String, String, String, String)> items = const [],

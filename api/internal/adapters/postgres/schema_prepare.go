@@ -287,7 +287,7 @@ func verifyPivotMarker(ctx context.Context, conn *sql.Conn) error {
 	if err := conn.QueryRowContext(ctx, `SELECT schema_version FROM public.milo_schema WHERE singleton`).Scan(&version); err != nil {
 		return schemaFailure(schemaErrorConnectivity, "prepare schema: read Milo schema version", err)
 	}
-	if version != 1 && version != 2 && version != 3 && version != 4 {
+	if version != 1 && version != 2 && version != 3 && version != 4 && version != 5 {
 		return schemaFailure(schemaErrorUnknown, "prepare schema: Milo schema marker has an unsupported version", nil)
 	}
 	wantConstraints := map[string]bool{
@@ -305,7 +305,7 @@ func verifyPivotMarker(ctx context.Context, conn *sql.Conn) error {
 		}
 	}
 	var rowsFound int
-	if err := conn.QueryRowContext(ctx, `SELECT count(*) FROM public.milo_schema WHERE singleton AND schema_name = 'simkl' AND schema_version IN (1, 2, 3, 4)`).Scan(&rowsFound); err != nil {
+	if err := conn.QueryRowContext(ctx, `SELECT count(*) FROM public.milo_schema WHERE singleton AND schema_name = 'simkl' AND schema_version IN (1, 2, 3, 4, 5)`).Scan(&rowsFound); err != nil {
 		return schemaFailure(schemaErrorConnectivity, "prepare schema: read Milo schema marker", err)
 	}
 	if rowsFound != 1 {
@@ -333,6 +333,9 @@ func verifyGooseHistory(ctx context.Context, conn *sql.Conn) error {
 	}
 	if schemaVersion == 4 {
 		expected = append(expected, [2]int64{2, 1}, [2]int64{3, 1}, [2]int64{4, 1})
+	}
+	if schemaVersion == 5 {
+		expected = append(expected, [2]int64{2, 1}, [2]int64{3, 1}, [2]int64{4, 1}, [2]int64{5, 1})
 	}
 	for _, want := range expected {
 		if !rows.Next() {
@@ -369,7 +372,7 @@ func verifyAuthSchema(ctx context.Context, conn *sql.Conn) error {
 	if err := conn.QueryRowContext(ctx, `SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind IN ('r','p') AND c.relname IN ('simkl_admin','auth_attempts','milo_sessions','simkl_invites','simkl_members')`).Scan(&authTables); err != nil {
 		return schemaFailure(schemaErrorConnectivity, "prepare schema: inspect auth tables", err)
 	}
-	if (version == 1 && authTables != 0) || (version == 2 && authTables != 3) || ((version == 3 || version == 4) && authTables != 5) {
+	if (version == 1 && authTables != 0) || (version == 2 && authTables != 3) || ((version == 3 || version == 4 || version == 5) && authTables != 5) {
 		return schemaFailure(schemaErrorUnknown, "prepare schema: auth tables do not match the Milo schema version", nil)
 	}
 	if version == 1 {
@@ -587,13 +590,13 @@ func verifyAuthSchema(ctx context.Context, conn *sql.Conn) error {
 	if len(seenIndexes) != len(expectedIndexes) {
 		return schemaFailure(schemaErrorUnknown, "prepare schema: auth indexes are incomplete", nil)
 	}
-	if version == 4 {
-		return verifyLibrarySchema(ctx, conn)
+	if version >= 4 {
+		return verifyLibrarySchema(ctx, conn, version)
 	}
 	return nil
 }
 
-func verifyLibrarySchema(ctx context.Context, conn *sql.Conn) error {
+func verifyLibrarySchema(ctx context.Context, conn *sql.Conn, version int) error {
 	var tableCount int
 	if err := conn.QueryRowContext(ctx, `SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind IN ('r','p') AND c.relname IN ('simkl_library_sync','simkl_library_items')`).Scan(&tableCount); err != nil {
 		return schemaFailure(schemaErrorConnectivity, "prepare schema: inspect library tables", err)
@@ -625,6 +628,18 @@ func verifyLibrarySchema(ctx context.Context, conn *sql.Conn) error {
 		column{name: "status", typ: "text", nullable: "NO"},
 		column{name: "updated_at", typ: "timestamptz", nullable: "NO"},
 	)
+	if version >= 5 {
+		add("simkl_library_items",
+			column{name: "last_watched_at", typ: "timestamptz", nullable: "YES"},
+			column{name: "next_watch_marker", typ: "text", nullable: "YES"},
+			column{name: "next_watch_state", typ: "text", nullable: "NO"},
+			column{name: "next_watch_title", typ: "text", nullable: "YES"},
+			column{name: "next_watch_season", typ: "int4", nullable: "YES"},
+			column{name: "next_watch_number", typ: "int4", nullable: "YES"},
+			column{name: "next_watch_numbering", typ: "text", nullable: "YES"},
+			column{name: "next_watch_air_date", typ: "date", nullable: "YES"},
+		)
+	}
 	rows, err := conn.QueryContext(ctx, `SELECT table_name,column_name,udt_name,is_nullable FROM information_schema.columns WHERE table_schema='public' AND table_name = ANY($1::text[])`, []string{"simkl_library_sync", "simkl_library_items"})
 	if err != nil {
 		return schemaFailure(schemaErrorConnectivity, "prepare schema: inspect library columns", err)
@@ -659,6 +674,11 @@ func verifyLibrarySchema(ctx context.Context, conn *sql.Conn) error {
 		"simkl_library_items.simkl_library_items_media_type_check":    "c:checkmedia_type=anyarray['movie'::text,'show'::text,'anime'::text]",
 		"simkl_library_items.simkl_library_items_simkl_item_id_check": "c:checksimkl_item_id>0",
 		"simkl_library_items.simkl_library_items_status_check":        "c:checkstatus=anyarray['watching'::text,'completed'::text,'plantowatch'::text,'hold'::text,'dropped'::text]",
+	}
+	if version >= 5 {
+		expectedConstraints["simkl_library_items.simkl_library_items_next_watch_state_check"] = "c:checknext_watch_state=anyarray['ready'::text,'no_eligible_episode'::text,'unsupported'::text]"
+		expectedConstraints["simkl_library_items.simkl_library_items_next_watch_numbering_check"] = "c:checknext_watch_numbering=anyarray['season'::text,'absolute'::text]"
+		expectedConstraints["simkl_library_items.simkl_library_items_next_watch_ready_check"] = "c:checknext_watch_state<>'ready'::textornext_watch_markerisnotnullandnext_watch_numberisnotnullandnext_watch_number>0andnext_watch_numberingisnotnullandnext_watch_numbering='absolute'::textornext_watch_numbering='season'::textandnext_watch_seasonisnotnullandnext_watch_season>0"
 	}
 	constraintRows, err := conn.QueryContext(ctx, `SELECT c.conrelid::regclass::text,c.conname,c.contype,pg_get_constraintdef(c.oid) FROM pg_constraint c WHERE c.connamespace='public'::regnamespace AND c.contype <> 'n' AND c.conrelid = ANY($1::regclass[])`, []string{"public.simkl_library_sync", "public.simkl_library_items"})
 	if err != nil {

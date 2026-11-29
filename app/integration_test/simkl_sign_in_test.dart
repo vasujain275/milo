@@ -63,34 +63,6 @@ void main() {
     addTearDown(memberStorage.clear);
     final browser = Dio(BaseOptions(followRedirects: false))
       ..httpClientAdapter = IOHttpClientAdapter(createHttpClient: () => http);
-    Future<void> seedLibrary(
-      String accountId,
-      String media,
-      String title,
-      String status,
-    ) async {
-      final itemKey = media == 'movies' ? 'movie' : 'show';
-      await browser.postUri<Object?>(
-        oauth.resolve('/__control'),
-        data: {
-          'account_id': int.parse(accountId),
-          'media': {
-            media: [
-              {
-                itemKey: {
-                  'title': title,
-                  'ids': {'simkl': 9105},
-                },
-                'status': status,
-                '_updated_at': '2026-01-03T00:00:00Z',
-              },
-            ],
-          },
-        },
-        options: Options(contentType: Headers.jsonContentType),
-      );
-    }
-
     Future<Object?> syncRequests(String accountId) async {
       final response = await browser.getUri<Map<String, Object?>>(
         oauth
@@ -100,8 +72,86 @@ void main() {
       return response.data!['requests'];
     }
 
-    await seedLibrary(adminId, 'movies', adminTitle, 'completed');
-    await seedLibrary(memberId, 'anime', memberTitle, 'watching');
+    const adminEpisode = 'The Admin Returns';
+    const memberEpisode = 'The Member Returns';
+    const animeEpisode = 'The Long Journey';
+    const sharedSeries = 'Same Series in Both Accounts';
+    Map<String, Object?> libraryRow(String key, String title, String status) =>
+        {
+          key: {
+            'title': title,
+            'ids': {'simkl': 9105},
+          },
+          'status': status,
+          '_updated_at': '2026-01-03T00:00:00Z',
+        };
+
+    for (final (account, kind, media, title, episode, season, number) in [
+      (adminId, 'movies', 'movie', adminTitle, adminEpisode, 2, 4),
+      (memberId, 'anime', 'show', memberTitle, memberEpisode, 1, 9),
+    ]) {
+      await browser.postUri<Object?>(
+        oauth.resolve('/__control'),
+        data: {
+          'account_id': int.parse(account),
+          'media': {
+            kind: [
+              {
+                ...libraryRow(
+                  media,
+                  title,
+                  kind == 'movies' ? 'completed' : 'watching',
+                ),
+                if (kind == 'anime') ...{
+                  'last_watched_at': '2026-01-02T00:00:00Z',
+                  'next_to_watch': 'E403',
+                  'next_to_watch_info': {
+                    'title': animeEpisode,
+                    'episode': 403,
+                    'date': '2026-01-04',
+                  },
+                },
+              },
+            ],
+            'shows': [
+              {
+                ...libraryRow('show', sharedSeries, 'watching'),
+                'last_watched_at': '2026-01-03T00:00:00Z',
+                'next_to_watch': 'S0${season}E0$number',
+                'next_to_watch_info': {
+                  'title': episode,
+                  'season': season,
+                  'episode': number,
+                  'date': '2026-01-04',
+                },
+              },
+            ],
+          },
+        },
+        options: Options(contentType: Headers.jsonContentType),
+      );
+    }
+
+    Future<void> verifyNextUp({
+      required String source,
+      required String episode,
+      required String coordinates,
+      required String otherEpisode,
+      String series = sharedSeries,
+      bool stale = false,
+    }) async {
+      await _tap(tester, source);
+      await _visible(tester, episode);
+      expect(find.text(series), findsOneWidget);
+      expect(find.text(coordinates), findsOneWidget);
+      expect(find.text(otherEpisode), findsNothing);
+      expect(
+        find.text('Showing Next Up from the last successful sync.'),
+        stale ? findsOneWidget : findsNothing,
+      );
+      await tester.pageBack();
+      await _visible(tester, 'Library');
+    }
 
     var completedCallbacks = 0;
     Future<void> openAccount(String accountId, TokenStorage storage) =>
@@ -199,12 +249,33 @@ void main() {
     await _tap(tester, 'Library');
     await _visible(tester, 'Refresh to import your SIMKL library.');
     expect(await syncRequests(adminId), adminBefore);
+    await _tap(tester, 'Next Up');
+    await _visible(
+      tester,
+      'Refresh your library to check for the next episode.',
+    );
+    await _tap(tester, 'Back to Library');
+    await _visible(tester, 'Library');
+    expect(await syncRequests(adminId), adminBefore);
     await _tap(tester, 'Refresh library');
     await _visible(tester, adminTitle);
     expect(find.text('Movie · Completed'), findsOneWidget);
     expect(find.text(memberTitle), findsNothing);
     final adminSync = await syncRequests(adminId);
     expect(adminSync, isNot(equals(adminBefore)));
+    await verifyNextUp(
+      source: 'Next Up',
+      episode: adminEpisode,
+      coordinates: 'Season 2, Episode 4',
+      otherEpisode: memberEpisode,
+    );
+    await verifyNextUp(
+      source: sharedSeries,
+      episode: adminEpisode,
+      coordinates: 'Season 2, Episode 4',
+      otherEpisode: memberEpisode,
+    );
+    expect(await syncRequests(adminId), adminSync);
     await tester.pageBack();
     await _visible(tester, 'Instance Admin');
 
@@ -264,6 +335,26 @@ void main() {
     expect(find.text(adminTitle), findsNothing);
     final memberSync = await syncRequests(memberId);
     expect(memberSync, isNot(equals(memberBefore)));
+    await verifyNextUp(
+      source: 'Next Up',
+      episode: memberEpisode,
+      coordinates: 'Season 1, Episode 9',
+      otherEpisode: adminEpisode,
+    );
+    await verifyNextUp(
+      source: sharedSeries,
+      episode: memberEpisode,
+      coordinates: 'Season 1, Episode 9',
+      otherEpisode: adminEpisode,
+    );
+    await verifyNextUp(
+      source: memberTitle,
+      series: memberTitle,
+      episode: animeEpisode,
+      coordinates: 'Episode 403 (absolute numbering)',
+      otherEpisode: memberEpisode,
+    );
+    expect(await syncRequests(memberId), memberSync);
     await tester.pageBack();
     await _visible(tester, 'Instance Member');
 
@@ -305,6 +396,15 @@ void main() {
     expect(find.text('Showing the last synced library.'), findsOneWidget);
     expect(find.text(adminTitle), findsOneWidget);
     expect(find.text(memberTitle), findsNothing);
+    final limitedSync = await syncRequests(adminId);
+    await verifyNextUp(
+      source: 'Next Up',
+      episode: adminEpisode,
+      coordinates: 'Season 2, Episode 4',
+      otherEpisode: memberEpisode,
+      stale: true,
+    );
+    expect(await syncRequests(adminId), limitedSync);
     await tester.pageBack();
     await _visible(tester, 'Instance Admin');
     await _tap(tester, 'Settings');

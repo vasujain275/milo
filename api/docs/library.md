@@ -1,10 +1,10 @@
 # SIMKL library sync — account-scoped library snapshots
 
-> The auth package reads each signed-in SIMKL account's cached library and imports provider changes on explicit refresh. This keeps provider credentials and sync state on the server while the app gets a scoped snapshot and freshness metadata. Both routes are registered by the active API.
+> The auth package reads each signed-in SIMKL account's cached library and imports provider changes on explicit refresh. It also stores conservative next-episode candidates from SIMKL and serves a cache-only Next Up projection. This keeps provider credentials and sync state on the server while the app gets a scoped snapshot and freshness metadata. All routes are registered by the active API.
 
 ## 1. Overview
 
-`GET /api/v1/library` reads the caller's cached projection. `POST /api/v1/library/refresh` checks SIMKL activities, fetches the changed movie, show, and anime records, reconciles removals when the corresponding removal activity advances, and commits projection and cursor changes together ([`api.go:58-59`](../cmd/api.go:58), [`library.go:32-159`](../internal/auth/library.go:32)). Refresh is foreground-only and is initiated by an explicit app action.
+`GET /api/v1/library` reads the caller's cached projection. `POST /api/v1/library/refresh` checks SIMKL activities, fetches the changed movie, show, and anime records, reconciles removals when the corresponding removal activity advances, and commits projection and cursor changes together ([`api.go:58-60`](../cmd/api.go:58), [`library.go:32-159`](../internal/auth/library.go:32)). For shows and anime it requests `next_watch_info=yes`; the provider response includes `next_to_watch_info`, used to verify or enrich a candidate ([`library.go:298-312`](../internal/auth/library.go:298), [`library.go:588-680`](../internal/auth/library.go:588)). `GET /api/v1/next-up` reads only that cached projection and sync metadata ([`api.go:60`](../cmd/api.go:60), [`next_up.go:33-169`](../internal/auth/next_up.go:33)). Refresh is foreground-only and is initiated by an explicit app action.
 
 Every query and mutation uses the SIMKL account ID validated from the Milo session. The session and owning account rows remain locked through each request's database work. Refresh also locks its per-account sync row, so concurrent refreshes for one account serialize and membership revocation cannot commit during a refresh ([`library.go:161-223`](../internal/auth/library.go:161), [`library.go:60-67`](../internal/auth/library.go:60)).
 
@@ -13,11 +13,14 @@ Every query and mutation uses the SIMKL account ID validated from the Milo sessi
 | File | Lines | Purpose |
 |---|---:|---|
 | `api/cmd/api.go` | 58-59 | Registers cached-read and refresh routes. |
-| `api/internal/auth/library.go` | 16-563 | Session-scoped handlers, cursor processing, bounded provider reads, persistence, and snapshot response. |
+| `api/internal/auth/library.go` | 16-689 | Session-scoped handlers, cursor processing, bounded provider reads, persistence, snapshot response, and next-watch decoding. |
 | `api/internal/auth/provider.go` | 121-160, 224-232 | Authenticated SIMKL JSON GET, timeout, 32 MiB response-body limit, and preserved response headers. |
 | `api/internal/adapters/postgres/migrations/00004_simkl_library.sql` | 1-34 | Adds schema version 4, per-account cursor metadata, and the library projection. |
-| `api/internal/adapters/postgres/schema_prepare.go` | 151, 287-317, 596-736 | Allows and validates the version 4 library schema. |
+| `api/internal/adapters/postgres/migrations/00005_simkl_next_watch.sql` | 1-28 | Adds last-watched and next-watch projection fields at schema version 5 and resets cursors for a full refresh. |
+| `api/internal/adapters/postgres/schema_prepare.go` | 151, 287-340, 596-736 | Allows schema versions through 5 and validates the library/next-watch schema. |
+| `api/internal/auth/next_up.go` | 1-169 | Validates a selected series and returns a cache-only ranked Next Up response. |
 | `api/internal/auth/library_integration_test.go` | 21-332 | PostgreSQL-backed account isolation, refresh, failure, rate-limit, and max-items fallback tests using a local HTTPS provider. |
+| `api/internal/auth/next_up_integration_test.go` | 1-114 | PostgreSQL Next Up selection/ranking and provider marker decoding tests. |
 
 ## 3. Key flows
 
@@ -50,7 +53,21 @@ Any provider or projection failure rolls back projection and cursor changes. HTT
 
 ### Response shape
 
-Both successful routes return an object containing `items`, `last_success_at`, `last_attempt_at`, and `retry_at`. `items` is always an array, including for an empty library. Each row has a decimal string SIMKL `id`, `type` (`movie`, `show`, or `anime`), `title`, and lowercase SIMKL list `status` (`watching`, `completed`, `plantowatch`, `hold`, or `dropped`). Timestamps are nullable UTC RFC3339 values ([`library.go:16-28`](../internal/auth/library.go:16), [`library.go:233-269`](../internal/auth/library.go:233)).
+Both library routes return an object containing `items`, `last_success_at`, `last_attempt_at`, and `retry_at`. `items` is always an array, including for an empty library. Each row has a decimal string SIMKL `id`, `type` (`movie`, `show`, or `anime`), `title`, and lowercase SIMKL list `status` (`watching`, `completed`, `plantowatch`, `hold`, or `dropped`). Timestamps are nullable UTC RFC3339 values ([`library.go:16-28`](../internal/auth/library.go:16), [`library.go:233-269`](../internal/auth/library.go:233)).
+
+### Read Next Up
+
+`GET /api/v1/next-up` is cache-only. It accepts either no selection (choose the next candidate across the account's show/anime rows) or both `type=show|anime` and a positive canonical decimal `id`. Partial, unsupported, or malformed selections return 400 `invalid_selection`; a well-formed selection absent from that account's library returns 404 `series_not_found`. Session and provider-identity validation still run through the library session boundary ([`next_up.go:33-69`](../internal/auth/next_up.go:33), [`library.go:164-230`](../internal/auth/library.go:164)).
+
+The response contains `state`, nullable `series` and `episode`, plus `last_success_at`, `last_attempt_at`, and `retry_at`. States are `ready`, `no_eligible_episode`, and `unsupported`; infrastructure failures return 503 `next_up_unavailable`. With no selection, watching rows are ordered by `last_watched_at DESC NULLS LAST`, then `media_type` ascending, then numeric SIMKL ID ascending. The handler skips rows marked `no_eligible_episode` and searches this order for the highest-ranked `ready` candidate. It returns the first `unsupported` candidate only if no ready candidate exists; this keeps an unverified anime row from masking a later verified TV target. Within a selected series, only that row is considered ([`next_up.go:64-70`](../internal/auth/next_up.go:64), [`next_up.go:76-132`](../internal/auth/next_up.go:76)).
+
+```text
+app -> GET /api/v1/next-up[?type=show|anime&id=...]
+    -> session/provider validation -> account-scoped cached projection
+    -> candidate order + conservative state -> JSON (no provider sync call)
+```
+
+SIMKL's provider docs define `next_to_watch` as a marker and describe optional `next_to_watch_info` details; the request flag is `next_watch_info=yes`. They do not provide an immutable episode ID. Milo marks a watching TV show ready for a positive `S<n>E<n>` marker, optionally checking matching details. It marks anime ready only for a strict `E<n>` marker plus matching positive `next_to_watch_info.episode` and no season, stored with `numbering=absolute`. Other anime shapes and malformed/mismatched markers remain `unsupported`; an explicit null marker is `no_eligible_episode` for a watching item ([`library.go:588-680`](../internal/auth/library.go:588), [`next_up.go:138-160`](../internal/auth/next_up.go:138)). See [`../../docs/SIMKL_CONTRACT.md`](../../docs/SIMKL_CONTRACT.md). The endpoint does not write watch history; that is future work.
 
 ## 4. Key types
 
@@ -68,6 +85,7 @@ Both successful routes return an object containing `items`, `last_success_at`, `
 |---|---|---|---|---|
 | `(*Handler).Library` | `(w http.ResponseWriter, r *http.Request)` | Validates session, reads the caller's cached snapshot, and returns JSON. | 401 `session_invalid`; 503 `library_unavailable`. | `api.go:58` |
 | `(*Handler).RefreshLibrary` | `(w http.ResponseWriter, r *http.Request)` | Serializes a per-account refresh and commits the new projection/cursor only after successful fetch and apply. | 401 invalid session; 429 cached response and retry hint; 503 with cached snapshot on upstream error. | `api.go:59` |
+| `(*Handler).NextUp` | `(w http.ResponseWriter, r *http.Request)` | Validates the library session, checks the optional typed series selection, and returns a cache-only ranked candidate or selected-series state. It makes no library sync or history write. | 400 `invalid_selection`; 401 `session_invalid`; 404 `series_not_found`; 503 `next_up_unavailable`. | `api.go:60` |
 | `(*Handler).beginLibrarySession` | `(r *http.Request) (*sql.Tx, int64, string, string, error)` | Validates Milo/provider session and begins a transaction holding account and session locks. | Invalid bearer/session returns `errSessionInvalid`; database, provider, or decrypt errors propagate to the handler. | Both library handlers |
 | `readLibrarySnapshot` | `(ctx context.Context, q interface{...}, userID int64) (librarySnapshot, error)` | Reads timestamp metadata and items scoped by SIMKL account ID. | Query and row scan errors. | Both handlers and refresh error paths |
 | `(*Handler).fetchLibraryDelta` | `(ctx context.Context, access string, oldCursor sql.NullTime, newCursor time.Time, activities libraryActivities) ([]libraryItem, map[string][]int64, http.Header, error)` | Fetches all three media types with the previous cursor and optional type-specific ID lists for removals. | Provider, payload, and timestamp errors. | `RefreshLibrary` |
@@ -86,6 +104,7 @@ Both successful routes return an object containing `items`, `last_success_at`, `
 | `libraryStatuses` | `(media string) []string` | Returns the valid status filters used for the split fallback. | No error. | `getLibraryItems`, `getLibraryIDs` |
 | `isMaxItemsError` | `(err error) bool` | Recognizes SIMKL HTTP 400 with error code `max_items`, which triggers the status-filter fallback. | No error. | `getLibraryItems`, `getLibraryIDs` |
 | `decodeLibraryItem` | `(raw json.RawMessage, media string) (libraryItem, error)` | Decodes title, SIMKL ID, media type, and status from the provider's media-specific object. | Malformed JSON or missing/invalid ID. | Provider item/ID helpers |
+| `setVerifiedNextWatchInfo` | `(item *libraryItem, marker string, raw json.RawMessage, media string)` | Promotes a watching TV row when a positive `S<n>E<n>` marker parses, or anime only when strict `E<n>` matches positive provider episode details without a season. Optional details may add title/date. | Invalid JSON, malformed dates, or mismatched coordinates leave the row unsupported. | `decodeLibraryItem` |
 | `librarySessionHash` | `(r *http.Request) ([]byte, error)` | SHA-256 hashes the bearer token for session lookup. | Empty token returns `errSessionInvalid`. | `beginLibrarySession` |
 
 The provider's shared `getAPIJSON` sends the SIMKL key and bearer token, uses a 10-second default HTTP timeout, limits successful JSON bodies to 32 MiB, preserves response headers for rate-limit handling, and returns typed HTTP errors ([`provider.go:121-160`](../internal/auth/provider.go:121), [`provider.go:224-232`](../internal/auth/provider.go:224)).
@@ -93,7 +112,7 @@ The provider's shared `getAPIJSON` sends the SIMKL key and bearer token, uses a 
 ## 6. Dependencies
 
 - Internal auth session validation and the encrypted SIMKL access tokens maintained by [`auth.md`](./auth.md).
-- PostgreSQL `simkl_library_sync` and `simkl_library_items` from migration 00004. SQL statements are inline in `library.go`; there are no SQLC library queries.
+- PostgreSQL `simkl_library_sync` and `simkl_library_items`; migration 00005 adds `last_watched_at` and next-watch projection fields/states. SQL statements are inline in `library.go` and `next_up.go`; there are no SQLC library queries ([`00005_simkl_next_watch.sql:1-22`](../internal/adapters/postgres/migrations/00005_simkl_next_watch.sql:1)).
 - SIMKL `/sync/activities` and `/sync/all-items/{shows,movies,anime}` endpoints, authenticated with the account's access token.
 - No Redis cache or background worker. The projection is persisted in PostgreSQL and refresh starts from the explicit HTTP request.
 
@@ -108,6 +127,8 @@ The provider's shared `getAPIJSON` sends the SIMKL key and bearer token, uses a 
 - Normal provider reads make one all-items request per media type and one compact-ID request for a type with removals. If SIMKL replies with HTTP 400 `max_items`, the code retries sequentially by status: shows/anime use `watching`, `plantowatch`, `hold`, `completed`, `dropped`; movies use `plantowatch`, `completed`, `dropped`. Each response is limited to 20,000 library rows or 60,000 IDs; an entire sync is limited to 100,000 projected rows and 300,000 reconciliation IDs. The JSON body limit is 32 MiB. These fixed bounds still reject larger results ([`library.go:32-36`](../internal/auth/library.go:32), [`library.go:284-317`](../internal/auth/library.go:284), [`library.go:418-509`](../internal/auth/library.go:418), [`provider.go:224-232`](../internal/auth/provider.go:224)).
 - Library rows have no foreign key to membership and revocation does not delete them. They are retained indefinitely; no expiry or cleanup job is implemented ([`00004_simkl_library.sql:6-26`](../internal/adapters/postgres/migrations/00004_simkl_library.sql:6), [`members.go:234-241`](../internal/auth/members.go:234)). The app cache is in-memory Riverpod state scoped by verified session; no library data is persisted on the device ([`library_controller.dart:17-56`](../../app/lib/features/library/controller/library_controller.dart:17), [`library_screen.dart:18-20`](../../app/lib/features/library/presentation/library_screen.dart:18)).
 - The UI calls GET when opening Library and POST only after the user presses Refresh. It labels data stale when `last_attempt_at` is newer than `last_success_at`, keeps the prior in-memory snapshot when a refresh fails, and observes both `Retry-After` and `retry_at` before enabling another attempt. A provider validation failure during GET returns an error; an already-open app can retain its current snapshot, while a new route entry cannot fetch it until validation works ([`library_controller.dart:31-78`](../../app/lib/features/library/controller/library_controller.dart:31), [`library_screen.dart:44-132`](../../app/lib/features/library/presentation/library_screen.dart:44), [`instance_api.dart:104-138`](../../app/lib/features/instance/data/instance_api.dart:104)).
+- Next Up ranks eligible account rows by most recent provider `last_watched_at`; missing timestamps sort last, then media type and numeric SIMKL ID break ties. `anime` sorts before `show` under the current ascending text order. It returns the highest-ranked ready row if any exists; only when none exists does it return the highest-ranked unsupported row. A selected target bypasses cross-series ranking. The cache can be stale: the response carries library sync timestamps, and the app labels a failed read, a newer attempt, or a future retry time as stale. It does not refresh the library from this route ([`next_up.go:64-70`](../internal/auth/next_up.go:64), [`next_up.go:90-131`](../internal/auth/next_up.go:90), [`next_up_screen.dart:25-39`](../../app/lib/features/next_up/presentation/next_up_screen.dart:25)).
+- The API supports anime only when SIMKL supplies the explicit flat marker and matching seasonless episode details; it does not derive an absolute number from watched counts or reinterpret a season marker. SIMKL's marker/details are not an immutable episode ID. Ambiguous data stays unsupported. No track action or write is implemented in this slice ([`library.go:588-680`](../internal/auth/library.go:588), [`next_up.go:138-160`](../internal/auth/next_up.go:138)).
 - The local integration fixture models SIMKL responses. Live-provider response and quota behavior have not been verified.
 
 ### Operator troubleshooting
@@ -122,7 +143,7 @@ The provider's shared `getAPIJSON` sends the SIMKL key and bearer token, uses a 
 
 ## 8. Tests
 
-`TestLibrarySyncPostgres` and `TestLibraryMaxItemsFallbackPostgres` are build-tagged `integration` and skip without `MILO_TEST_DATABASE_URL`. They verify initial import, unchanged activities avoiding item pulls, per-account isolation, removal reconciliation, failed partial fetch preserving the previous projection, 429 retry behavior, max-items fallback by status, and failure during a split pull preserving cursor/projection ([`library_integration_test.go:21-143`](../internal/auth/library_integration_test.go:21)). The fixture checks request counts per provider account. Run via `task test` or the focused command below from `api/`:
+`TestLibrarySyncPostgres` and `TestLibraryMaxItemsFallbackPostgres` are build-tagged `integration` and skip without `MILO_TEST_DATABASE_URL`. They verify initial import, unchanged activities avoiding item pulls, per-account isolation, removal reconciliation, failed partial fetch preserving the previous projection, 429 retry behavior, max-items fallback by status, and failure during a split pull preserving cursor/projection ([`library_integration_test.go:21-143`](../internal/auth/library_integration_test.go:21)). `TestNextUpPostgres` covers candidate ranking and tie-breaks, scoped selected-series reads, invalid and missing selections, state behavior, and marker decoding including mismatch/anime cases ([`next_up_integration_test.go:13-95`](../internal/auth/next_up_integration_test.go:13)). Flutter widget and Android integration tests cover route parsing, UI states, typed targets, scoped responses, GET-only behavior, and stale cached rendering ([`widget_test.dart:695-900`](../../app/test/widget_test.dart:695), [`simkl_sign_in_test.dart:123-390`](../../app/integration_test/simkl_sign_in_test.dart:123)). The fixture checks request counts per provider account. Run via `task test` or the focused command below from `api/`:
 
 ```sh
 MILO_TEST_DATABASE_URL="$DISPOSABLE_PG_URL" go test -tags integration ./internal/auth -run 'TestLibrary(Sync|MaxItemsFallback)Postgres' -count=1

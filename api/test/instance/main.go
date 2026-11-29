@@ -72,6 +72,7 @@ func main() {
 		})
 		r.Get("/library", h.Library)
 		r.Post("/library/refresh", h.RefreshLibrary)
+		r.Get("/next-up", h.NextUp)
 	})
 	addr := os.Getenv("MILO_TEST_LISTEN")
 	if addr == "" {

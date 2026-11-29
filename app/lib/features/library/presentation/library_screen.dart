@@ -1,7 +1,9 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../instance/controller/instance_controller.dart';
+import '../../next_up/data/next_up_repository.dart';
 import '../controller/library_controller.dart';
 import '../data/library_repository.dart';
 
@@ -56,23 +58,7 @@ class LibraryScreen extends ConsumerWidget {
           itemCount: items.length + 1,
           itemBuilder: (context, index) {
             if (index > 0) {
-              final item = items[index - 1];
-              return Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        item.title,
-                        style: Theme.of(context).textTheme.titleMedium,
-                      ),
-                      const SizedBox(height: 4),
-                      Text('${_type(item.type)} · ${_status(item.status)}'),
-                    ],
-                  ),
-                ),
-              );
+              return _itemCard(context, items[index - 1]);
             }
             return Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -119,6 +105,10 @@ class LibraryScreen extends ConsumerWidget {
                         : 'Your SIMKL library is empty.',
                   ),
                 const SizedBox(height: 8),
+                OutlinedButton(
+                  onPressed: () => context.go('/library/next-up'),
+                  child: const Text('Next Up'),
+                ),
                 if (snapshot != null)
                   FilledButton.tonal(
                     onPressed: state.loading || state.retryBlocked
@@ -137,6 +127,49 @@ class LibraryScreen extends ConsumerWidget {
           },
         ),
       ),
+    );
+  }
+
+  Widget _itemCard(BuildContext context, LibraryItem item) {
+    final selection = parseNextUpSelection(item.type, item.id);
+    final body = Padding(
+      padding: const EdgeInsets.all(16),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  item.title,
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+                const SizedBox(height: 4),
+                Text('${_type(item.type)} · ${_status(item.status)}'),
+              ],
+            ),
+          ),
+          if (selection != null) const Icon(Icons.chevron_right),
+        ],
+      ),
+    );
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      child: selection == null
+          ? body
+          : Semantics(
+              button: true,
+              hint: 'Open Next Up for this series',
+              child: InkWell(
+                onTap: () => context.go(
+                  Uri(
+                    path: '/library/next-up',
+                    queryParameters: {'type': item.type, 'id': item.id},
+                  ).toString(),
+                ),
+                child: body,
+              ),
+            ),
     );
   }
 

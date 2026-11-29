@@ -219,6 +219,64 @@ class SimulatorSelfCheck(unittest.TestCase):
         status, _, body = self.call("/__control/stats?account_id=654321")
         self.assertEqual(json.loads(body)["requests"]["all-items/shows"], 1)
 
+    def test_next_watch_provider_fields_are_optional_and_account_scoped(self):
+        admin = self._authorize_as(123456, "free")
+        member = self._authorize_as(654321, "pro")
+        show_rows = [
+            {"show": {"title": "Shared Title", "ids": {"simkl": 1001}}, "status": "watching", "last_watched_at": "2026-01-04T00:00:00Z", "next_to_watch": "S02E04", "next_to_watch_info": {"title": "Multi-season episode", "season": 2, "episode": 4, "date": "2026-01-05"}},
+            {"show": {"title": "Shared Title", "ids": {"simkl": 1002}}, "status": "watching", "last_watched_at": "2026-01-03T00:00:00Z", "next_to_watch": "S01E02", "next_to_watch_info": {"title": "Different series episode", "season": 1, "episode": 2, "date": "2026-01-06"}},
+            {"show": {"title": "Caught Up", "ids": {"simkl": 1003}}, "status": "watching", "next_to_watch": None, "seasons": [{"number": 1, "episodes": [{"number": 1, "watched_at": "2026-01-02T00:00:00Z"}]}]},
+            {"show": {"title": "Unaired", "ids": {"simkl": 1004}}, "status": "watching", "next_to_watch": None, "next_to_watch_info": None},
+            {"show": {"title": "Specials", "ids": {"simkl": 1005}}, "status": "watching", "next_to_watch": "S01E01", "next_to_watch_info": {"title": "Regular episode", "season": 1, "episode": 1, "date": "2026-01-07"}, "seasons": [{"number": 0, "episodes": [{"number": 1, "type": "special"}]}, {"number": 1, "episodes": [{"number": 1}]}]},
+            {"show": {"title": "Missing Info", "ids": {"simkl": 1006}}, "status": "watching", "next_to_watch": "S03E01"},
+            {"show": {"title": "Coordinate Mismatch", "ids": {"simkl": 1007}}, "status": "watching", "next_to_watch": "S01E03", "next_to_watch_info": {"title": "Provider mismatch", "season": 1, "episode": 4, "date": "2026-01-10"}},
+            {"show": {"title": "Completed", "ids": {"simkl": 1008}}, "status": "completed", "next_to_watch": None, "next_to_watch_info": {"title": "Should not appear", "season": 1, "episode": 1, "date": "2025-12-01"}},
+        ]
+        anime_rows = [
+            {"show": {"title": "Absolute Numbering", "ids": {"simkl": 2001}}, "status": "watching", "last_watched_at": "2026-01-08T00:00:00Z", "next_to_watch": "S01E05", "next_to_watch_info": {"title": "Anime Episode", "episode": 5, "date": "2026-01-09"}},
+            {"show": {"title": "Anime Unsupported", "ids": {"simkl": 2002}}, "status": "watching", "next_to_watch": None},
+            {"show": {"title": "Absolute Episode 403", "ids": {"simkl": 2003}}, "status": "watching", "next_to_watch": "E403", "next_to_watch_info": {"title": "Episode 403", "episode": 403, "date": "2026-01-10"}},
+            {"show": {"title": "Ambiguous Numbering", "ids": {"simkl": 2004}}, "status": "watching", "next_to_watch": "S01E05", "next_to_watch_info": {"title": "Episode 5", "episode": 5, "date": "2026-01-11"}},
+        ]
+        self._json_call("/__control", {"account_id": 123456, "media": {"shows": show_rows, "anime": anime_rows}})
+        self._json_call("/__control", {"account_id": 654321, "media": {"shows": [
+            {"show": {"title": "Shared Title", "ids": {"simkl": 1001}}, "status": "watching", "next_to_watch": "S01E09", "next_to_watch_info": {"title": "Member episode", "season": 1, "episode": 9, "date": "2026-02-01"}},
+        ]}})
+
+        status, _, body = self._sync_call("/sync/all-items/shows?status=watching&next_watch_info=yes", admin)
+        self.assertEqual(status, 200)
+        shows = {row["show"]["ids"]["simkl"]: row for row in json.loads(body)["shows"]}
+        self.assertEqual(shows[1001]["next_to_watch"], "S02E04")
+        self.assertEqual(shows[1001]["next_to_watch_info"]["season"], 2)
+        self.assertEqual(shows[1001]["last_watched_at"], "2026-01-04T00:00:00Z")
+        self.assertEqual(shows[1002]["next_to_watch_info"]["episode"], 2)
+        self.assertIsNone(shows[1003]["next_to_watch"])
+        self.assertNotIn("next_to_watch_info", shows[1004])
+        self.assertEqual(shows[1005]["next_to_watch"], "S01E01")
+        self.assertEqual(shows[1006]["next_to_watch"], "S03E01")
+        self.assertEqual(shows[1007]["next_to_watch"], "S01E03")
+        self.assertEqual(shows[1007]["next_to_watch_info"]["episode"], 4)
+
+        status, _, body = self._sync_call("/sync/all-items/anime?status=watching&next_watch_info=yes", admin)
+        anime = {row["show"]["ids"]["simkl"]: row for row in json.loads(body)["anime"]}
+        self.assertEqual(anime[2001]["next_to_watch_info"], {"title": "Anime Episode", "episode": 5, "date": "2026-01-09"})
+        self.assertNotIn("next_to_watch_info", anime[2002])
+        self.assertEqual(anime[2003]["next_to_watch"], "E403")
+        self.assertEqual(anime[2003]["next_to_watch_info"], {"title": "Episode 403", "episode": 403, "date": "2026-01-10"})
+        self.assertEqual(anime[2004]["next_to_watch"], "S01E05")
+        self.assertEqual(anime[2004]["next_to_watch_info"]["episode"], 5)
+
+        status, _, body = self._sync_call("/sync/all-items/shows?status=watching", member)
+        member_row = json.loads(body)["shows"][0]
+        self.assertEqual(member_row["show"]["ids"]["simkl"], 1001)
+        self.assertEqual(member_row["next_to_watch"], "S01E09")
+        self.assertNotIn("next_to_watch_info", member_row)
+        status, _, body = self._sync_call("/sync/all-items/shows?next_watch_info=yes", admin)
+        rows = {row["show"]["ids"]["simkl"]: row for row in json.loads(body)["shows"]}
+        self.assertNotIn("next_to_watch_info", rows[1008])
+        status, _, body = self._sync_call("/sync/all-items/shows?extended=simkl_ids_only", admin)
+        self.assertNotIn("next_to_watch", json.loads(body)["shows"][0]["show"])
+
     def _authorize_as(self, account_id, account_type):
         verifier = "persona-verifier-that-is-long-enough-for-pkce"
         challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()

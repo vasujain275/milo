@@ -52,8 +52,14 @@ def _simkl_ids_only(media_type: str, row: dict) -> dict:
     return {"movie" if media_type == "movies" else "show": {"ids": _ids(media_type, row)}}
 
 
-def _public_row(row: dict) -> dict:
-    return {key: value for key, value in row.items() if not key.startswith("_")}
+def _public_row(row: dict, include_next_watch_info: bool = False) -> dict:
+    return {
+        key: value for key, value in row.items()
+        if not key.startswith("_") and (
+            key != "next_to_watch_info"
+            or (include_next_watch_info and row.get("status") == "watching" and value is not None)
+        )
+    }
 
 
 def _apply_race_change(state: "FixtureState", account_id: int, change: dict) -> None:
@@ -408,7 +414,8 @@ def make_handler(state: FixtureState):
             if params.get("status"):
                 rows = [row for row in rows if row.get("status") == params["status"]]
             field = "shows" if media_type == "shows" else media_type
-            self._json(200, {field: [_public_row(row) for row in rows]})
+            include_next_watch_info = params.get("next_watch_info") == "yes"
+            self._json(200, {field: [_public_row(row, include_next_watch_info) for row in rows]})
             if race_change:
                 _apply_race_change(state, account_id, race_change)
 

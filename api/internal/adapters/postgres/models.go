@@ -57,12 +57,20 @@ type SimklInvite struct {
 }
 
 type SimklLibraryItem struct {
-	SimklUserID int64              `json:"simkl_user_id"`
-	MediaType   string             `json:"media_type"`
-	SimklItemID int64              `json:"simkl_item_id"`
-	Title       string             `json:"title"`
-	Status      string             `json:"status"`
-	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
+	SimklUserID        int64              `json:"simkl_user_id"`
+	MediaType          string             `json:"media_type"`
+	SimklItemID        int64              `json:"simkl_item_id"`
+	Title              string             `json:"title"`
+	Status             string             `json:"status"`
+	UpdatedAt          pgtype.Timestamptz `json:"updated_at"`
+	LastWatchedAt      pgtype.Timestamptz `json:"last_watched_at"`
+	NextWatchMarker    pgtype.Text        `json:"next_watch_marker"`
+	NextWatchState     string             `json:"next_watch_state"`
+	NextWatchTitle     pgtype.Text        `json:"next_watch_title"`
+	NextWatchSeason    pgtype.Int4        `json:"next_watch_season"`
+	NextWatchNumber    pgtype.Int4        `json:"next_watch_number"`
+	NextWatchNumbering pgtype.Text        `json:"next_watch_numbering"`
+	NextWatchAirDate   pgtype.Date        `json:"next_watch_air_date"`
 }
 
 type SimklLibrarySync struct {
