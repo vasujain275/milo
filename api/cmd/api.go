@@ -67,6 +67,7 @@ func NewAPI(db databaseReadiness, authHandler *auth.Handler, authReady bool) *AP
 			r.Get("/titles/{type}/{id}", authHandler.TitleDetails)
 			r.Post("/watchlist/operations", authHandler.WatchlistOperation)
 			r.Get("/discovery", authHandler.Discovery)
+			r.Get("/recommendations", authHandler.Recommendations)
 		})
 	}
 	a.router = r

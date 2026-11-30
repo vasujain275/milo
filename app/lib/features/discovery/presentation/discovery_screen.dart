@@ -6,16 +6,21 @@ import '../../catalog/data/catalog_repository.dart';
 import '../../instance/controller/instance_controller.dart';
 import '../data/discovery_repository.dart';
 
-class DiscoveryScreen extends ConsumerWidget {
+class DiscoveryScreen extends ConsumerStatefulWidget {
   const DiscoveryScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<DiscoveryScreen> createState() => _DiscoveryScreenState();
+}
+
+class _DiscoveryScreenState extends ConsumerState<DiscoveryScreen> {
+  bool _showRecommendations = false;
+
+  @override
+  Widget build(BuildContext context) {
     final session = ref.watch(
       instanceControllerProvider.select((state) => state.verifiedSession),
     );
-    final provider = session == null ? null : discoveryProvider(session);
-    final feed = provider == null ? null : ref.watch(provider);
     return Scaffold(
       appBar: AppBar(title: const Text('Discovery')),
       body: SafeArea(
@@ -23,36 +28,79 @@ class DiscoveryScreen extends ConsumerWidget {
           alignment: Alignment.topCenter,
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 720),
-            child: feed?.when(
-              skipLoadingOnRefresh: false,
-              loading: () => const Center(
-                child: CircularProgressIndicator(
-                  semanticsLabel: 'Loading SIMKL discovery',
+            child: Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: Wrap(
+                    spacing: 8,
+                    children: [
+                      ChoiceChip(
+                        label: const Text('Trending'),
+                        selected: !_showRecommendations,
+                        onSelected: (_) =>
+                            setState(() => _showRecommendations = false),
+                      ),
+                      ChoiceChip(
+                        label: const Text('Recommendations'),
+                        selected: _showRecommendations,
+                        onSelected: (_) =>
+                            setState(() => _showRecommendations = true),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-              error: (_, _) => ListView(
-                padding: const EdgeInsets.all(16),
-                children: [
-                  Semantics(
-                    liveRegion: true,
-                    child: const Text('SIMKL discovery is unavailable.'),
+                if (session != null)
+                  Expanded(
+                    child: _showRecommendations
+                        ? _feed(
+                            recommendationsProvider(session),
+                            'SIMKL recommendations',
+                            'SIMKL recommendations are unavailable.',
+                            (feed) => _RecommendationsList(feed: feed),
+                          )
+                        : _feed(
+                            discoveryProvider(session),
+                            'SIMKL discovery',
+                            'SIMKL discovery is unavailable.',
+                            (feed) => _DiscoveryList(feed: feed),
+                          ),
                   ),
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: OutlinedButton(
-                      onPressed: () => ref.invalidate(provider!),
-                      child: const Text('Try again'),
-                    ),
-                  ),
-                ],
-              ),
-              data: (feed) => _DiscoveryList(feed: feed),
+              ],
             ),
           ),
         ),
       ),
     );
   }
+
+  Widget _feed<T>(
+    AutoDisposeFutureProvider<T> provider,
+    String name,
+    String unavailable,
+    Widget Function(T) display,
+  ) => ref
+      .watch(provider)
+      .when(
+        skipLoadingOnRefresh: false,
+        loading: () => Center(
+          child: CircularProgressIndicator(semanticsLabel: 'Loading $name'),
+        ),
+        error: (_, _) => ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            Semantics(liveRegion: true, child: Text(unavailable)),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: OutlinedButton(
+                onPressed: () => ref.invalidate(provider),
+                child: const Text('Try again'),
+              ),
+            ),
+          ],
+        ),
+        data: display,
+      );
 }
 
 class _DiscoveryList extends StatelessWidget {
@@ -63,12 +111,6 @@ class _DiscoveryList extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final localizations = MaterialLocalizations.of(context);
-    final updated = localizations.formatFullDate(feed.updatedAt);
-    final time = localizations.formatTimeOfDay(
-      TimeOfDay.fromDateTime(feed.updatedAt),
-      alwaysUse24HourFormat: MediaQuery.alwaysUse24HourFormatOf(context),
-    );
     final sections = feed.sections.where((section) => section.items.isNotEmpty);
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
@@ -76,7 +118,7 @@ class _DiscoveryList extends StatelessWidget {
         Text('Trending on SIMKL', style: theme.textTheme.titleLarge),
         const Text('The same public charts for everyone.'),
         const SizedBox(height: 8),
-        Text('Source updated $updated, $time UTC'),
+        Text('Source updated ${_formatUpdatedAt(context, feed.updatedAt)}'),
         if (feed.stale)
           Semantics(
             liveRegion: true,
@@ -99,30 +141,106 @@ class _DiscoveryList extends StatelessWidget {
               }, style: theme.textTheme.titleMedium),
             ),
           ),
-          for (final entry in section.items)
-            Card(
-              margin: const EdgeInsets.only(bottom: 8),
-              clipBehavior: Clip.antiAlias,
-              child: ListTile(
-                horizontalTitleGap: 12,
-                leading: _DiscoveryPoster(
-                  type: section.type,
-                  url: entry.poster,
-                ),
-                title: Text(entry.title.title),
-                subtitle: Text(catalogTitleIdentity(entry.title)),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: () => context.pushNamed(
-                  'title-details',
-                  pathParameters: {
-                    'type': entry.title.key.type.name,
-                    'id': entry.title.key.id,
-                  },
-                ),
-              ),
-            ),
+          for (final entry in section.items) _DiscoveryCard(item: entry),
         ],
       ],
+    );
+  }
+}
+
+class _RecommendationsList extends StatelessWidget {
+  const _RecommendationsList({required this.feed});
+
+  final Recommendations feed;
+
+  @override
+  Widget build(BuildContext context) {
+    final libraryUpdatedAt = feed.libraryUpdatedAt;
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+      children: [
+        Text(
+          'Recommendations from SIMKL charts',
+          style: Theme.of(context).textTheme.titleLarge,
+        ),
+        if (feed.coldStart)
+          const Text(
+            'There is not enough viewing history for personalized suggestions. '
+            'These suggestions come from the public SIMKL charts.',
+          ),
+        Text('Source updated ${_formatUpdatedAt(context, feed.updatedAt)}'),
+        if (libraryUpdatedAt != null)
+          Text('Library synced ${_formatUpdatedAt(context, libraryUpdatedAt)}'),
+        if (feed.stale || feed.libraryStale)
+          Semantics(
+            liveRegion: true,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (feed.stale)
+                  const Text('Using the last available SIMKL charts.'),
+                if (feed.libraryStale)
+                  Text(
+                    libraryUpdatedAt == null
+                        ? 'Your SIMKL library has not been synced yet.'
+                        : 'Using your last synced SIMKL library.',
+                  ),
+              ],
+            ),
+          ),
+        const SizedBox(height: 16),
+        if (feed.items.isEmpty)
+          const Text('There are no recommendations to show right now.'),
+        for (final entry in feed.items)
+          _DiscoveryCard(item: entry.item, reason: entry.reason),
+      ],
+    );
+  }
+}
+
+String _formatUpdatedAt(BuildContext context, DateTime date) {
+  final localizations = MaterialLocalizations.of(context);
+  final day = localizations.formatFullDate(date);
+  final time = localizations.formatTimeOfDay(
+    TimeOfDay.fromDateTime(date),
+    alwaysUse24HourFormat: MediaQuery.alwaysUse24HourFormatOf(context),
+  );
+  return '$day, $time UTC';
+}
+
+class _DiscoveryCard extends StatelessWidget {
+  const _DiscoveryCard({required this.item, this.reason});
+
+  final DiscoveryItem item;
+  final String? reason;
+
+  @override
+  Widget build(BuildContext context) {
+    final identity = catalogTitleIdentity(item.title);
+    final explanation = reason;
+    return Card(
+      margin: const EdgeInsets.only(bottom: 8),
+      clipBehavior: Clip.antiAlias,
+      child: ListTile(
+        horizontalTitleGap: 12,
+        leading: _DiscoveryPoster(type: item.title.key.type, url: item.poster),
+        title: Text(item.title.title),
+        subtitle: explanation == null
+            ? Text(identity)
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [Text(identity), Text(explanation)],
+              ),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: () => context.pushNamed(
+          'title-details',
+          pathParameters: {
+            'type': item.title.key.type.name,
+            'id': item.title.key.id,
+          },
+        ),
+      ),
     );
   }
 }

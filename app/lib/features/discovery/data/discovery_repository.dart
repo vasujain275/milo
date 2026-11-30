@@ -12,6 +12,15 @@ typedef DiscoveryFeed = ({
 });
 typedef DiscoverySection = ({CatalogMedia type, List<DiscoveryItem> items});
 typedef DiscoveryItem = ({CatalogTitle title, String? poster});
+typedef Recommendation = ({DiscoveryItem item, String reason});
+typedef Recommendations = ({
+  DateTime updatedAt,
+  bool stale,
+  DateTime? libraryUpdatedAt,
+  bool libraryStale,
+  bool coldStart,
+  List<Recommendation> items,
+});
 
 final _simklPoster = RegExp(
   r'^https://simkl\.in/posters/[0-9]{2}/[A-Za-z0-9]{1,64}_m\.jpg$',
@@ -29,6 +38,18 @@ final discoveryProvider = FutureProvider.autoDispose
       });
     });
 
+final recommendationsProvider = FutureProvider.autoDispose
+    .family<Recommendations, Object>((ref, session) async {
+      final cancel = CancelToken();
+      ref.onDispose(cancel.cancel);
+      final instance = ref.read(instanceControllerProvider.notifier);
+      return instance.withVerifiedSession(session, (api, token) async {
+        final response = await api.requestRecommendations(token, cancel);
+        if (response.statusCode != 200) throw InstanceFailure.unavailable;
+        return _parseRecommendations(response.data);
+      });
+    });
+
 DiscoveryFeed _parseDiscovery(Object? data) {
   if (data
       case {
@@ -38,10 +59,7 @@ DiscoveryFeed _parseDiscovery(Object? data) {
         'sections': final List<Object?> rawSections,
       }
       when rawSections.length <= CatalogMedia.values.length) {
-    final updatedAt = DateTime.tryParse(updated);
-    if (updatedAt == null || !updatedAt.isUtc) {
-      throw InstanceFailure.unexpectedResponse;
-    }
+    final updatedAt = _parseUpdatedAt(updated);
     final sections = <CatalogMedia, DiscoverySection>{};
     for (final rawSection in rawSections) {
       if (rawSection
@@ -57,18 +75,11 @@ DiscoveryFeed _parseDiscovery(Object? data) {
         final items = <CatalogKey, DiscoveryItem>{};
         for (final rawItem in rawItems) {
           if (rawItem is! Map) throw InstanceFailure.unexpectedResponse;
-          final item = parseCatalogTitle({...rawItem, 'status': null});
-          if (item.key.type != type) throw InstanceFailure.unexpectedResponse;
-          final poster = rawItem['poster'];
-          items.putIfAbsent(
-            item.key,
-            () => (
-              title: item,
-              poster: poster is String && _simklPoster.hasMatch(poster)
-                  ? poster
-                  : null,
-            ),
-          );
+          final item = _parseDiscoveryItem(rawItem);
+          if (item.title.key.type != type) {
+            throw InstanceFailure.unexpectedResponse;
+          }
+          items.putIfAbsent(item.title.key, () => item);
         }
         sections[type] = (type: type, items: items.values.toList());
       } else {
@@ -82,4 +93,55 @@ DiscoveryFeed _parseDiscovery(Object? data) {
     );
   }
   throw InstanceFailure.unexpectedResponse;
+}
+
+Recommendations _parseRecommendations(Object? data) {
+  if (data
+      case {
+        'source': 'SIMKL',
+        'updated_at': final String updated,
+        'stale': final bool stale,
+        'library_updated_at': final String? libraryUpdated,
+        'library_stale': final bool libraryStale,
+        'cold_start': final bool coldStart,
+        'items': final List<Object?> rawItems,
+      }
+      when rawItems.length <= 12) {
+    final items = <Recommendation>[];
+    for (final rawItem in rawItems) {
+      if (rawItem case final Map item && {'reason': final String reason}
+          when reason.trim().isNotEmpty) {
+        items.add((item: _parseDiscoveryItem(item), reason: reason));
+      } else {
+        throw InstanceFailure.unexpectedResponse;
+      }
+    }
+    return (
+      updatedAt: _parseUpdatedAt(updated),
+      stale: stale,
+      libraryUpdatedAt: libraryUpdated == null
+          ? null
+          : _parseUpdatedAt(libraryUpdated),
+      libraryStale: libraryStale,
+      coldStart: coldStart,
+      items: items,
+    );
+  }
+  throw InstanceFailure.unexpectedResponse;
+}
+
+DateTime _parseUpdatedAt(String value) {
+  final parsed = DateTime.tryParse(value);
+  if (parsed == null || !parsed.isUtc) {
+    throw InstanceFailure.unexpectedResponse;
+  }
+  return parsed;
+}
+
+DiscoveryItem _parseDiscoveryItem(Map<dynamic, dynamic> rawItem) {
+  final poster = rawItem['poster'];
+  return (
+    title: parseCatalogTitle({...rawItem, 'status': null}),
+    poster: poster is String && _simklPoster.hasMatch(poster) ? poster : null,
+  );
 }

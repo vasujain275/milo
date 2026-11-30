@@ -28,7 +28,7 @@ The All Items response must contain the requested media bucket as an array. Milo
 
 ## Trending discovery
 
-The app's Discovery screen uses SIMKL's public [`today_100.json` trending feed](https://data.simkl.in/discover/trending/today_100.json), not personalized recommendations or per-account library data. Milo requests it without user credentials, keeps a bounded process-local snapshot for one hour, revalidates with `If-Modified-Since`, and can serve the last successful snapshot as stale for up to 24 hours. The screen names SIMKL in its “Trending on SIMKL” heading and shows the source update time and stale state. The local feed simulator and tests cover the modeled feed shape and failure behavior only; live feed availability and CDN compatibility remain unverified. See [the discovery API contract](../api/docs/discovery.md) for the response shape and bounds.
+Trending uses SIMKL's public [`today_100.json` feed](https://data.simkl.in/discover/trending/today_100.json), not account-specific library data. Milo requests it without user credentials, keeps a bounded process-local snapshot for one hour, revalidates with `If-Modified-Since`, and can serve the last successful snapshot as stale for up to 24 hours. The separate Recommendations view ranks this same bounded candidate set in memory using only the signed-in account's completed/currently watching media-type counts, excludes candidates already in that account's library, and returns a matching explanation. Deterministic local tests verify modeled behavior only; they do not establish live feed compatibility or real-world suggestion quality. See the [discovery](../api/docs/discovery.md) and [recommendation](../api/docs/recommendations.md) contracts.
 
 ## Episodes and writes
 

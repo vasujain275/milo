@@ -151,6 +151,104 @@ void main() {
     },
   );
 
+  testWidgets('Recommendations show account freshness and the exact reason', (
+    tester,
+  ) async {
+    await TokenStorage().save((
+      instance: Uri.parse('https://milo.example'),
+      token: 'recommendation-session',
+    ));
+    var reads = 0;
+    const reason = 'Based on your currently watching anime titles.';
+    await _open(tester, [], [], (request) {
+      switch (request.path) {
+        case '/api/v1/session':
+          return (200, {'role': 'member'});
+        case '/api/v1/library':
+          return (200, _libraryData());
+        case '/api/v1/discovery':
+          return (
+            200,
+            {
+              'source': 'SIMKL',
+              'updated_at': '2026-01-05T12:00:00Z',
+              'stale': false,
+              'sections': [],
+            },
+          );
+        case '/api/v1/recommendations':
+          expect(
+            request.headers['Authorization'],
+            'Bearer recommendation-session',
+          );
+          if (++reads == 1) {
+            return (503, {'error': 'recommendations_unavailable'});
+          }
+          final coldStart = reads == 2;
+          return (
+            200,
+            {
+              'source': 'SIMKL',
+              'updated_at': '2026-01-05T12:00:00Z',
+              'stale': !coldStart,
+              'library_updated_at': coldStart ? null : '2026-01-06T12:00:00Z',
+              'library_stale': true,
+              'cold_start': coldStart,
+              'items': [
+                if (!coldStart)
+                  {..._catalogTitle('anime', '55'), 'reason': reason},
+              ],
+            },
+          );
+        case '/api/v1/titles/anime/55':
+          return (200, _catalogTitle('anime', '55'));
+        default:
+          throw StateError('Unexpected path ${request.path}');
+      }
+    });
+    await tester.tap(find.text('Library'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Discovery'));
+    await tester.pumpAndSettle();
+    expect(reads, 0);
+    final recommendations = find.text('Recommendations');
+    await tester.tap(recommendations);
+    await tester.pumpAndSettle();
+    expect(find.text('SIMKL recommendations are unavailable.'), findsOneWidget);
+    await tester.tap(find.text('Try again'));
+    await tester.pumpAndSettle();
+    final coldStart = find.textContaining('not enough viewing history');
+    expect(coldStart, findsOneWidget);
+    expect(
+      find.text('There are no recommendations to show right now.'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('Library synced'), findsNothing);
+    await tester.tap(find.text('Trending'));
+    await tester.pumpAndSettle();
+    expect(find.text('Trending on SIMKL'), findsOneWidget);
+    await tester.tap(recommendations);
+    await tester.pumpAndSettle();
+    expect(coldStart, findsNothing);
+    expect(find.text('Using the last available SIMKL charts.'), findsOneWidget);
+    expect(find.text('Using your last synced SIMKL library.'), findsOneWidget);
+    expect(
+      find.textContaining('Library synced Tuesday, January 6, 2026'),
+      findsOneWidget,
+    );
+    final explanation = find.text(reason);
+    await tester.scrollUntilVisible(explanation, 160);
+    await tester.tap(explanation);
+    await tester.pumpAndSettle();
+    expect(find.text('Title details'), findsOneWidget);
+    expect(find.text('Anime · 2025 · SIMKL ID 55'), findsOneWidget);
+    expect(find.text('Plan to watch'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.text('Recommendations from SIMKL charts'), findsOneWidget);
+    expect(reads, 3);
+  });
+
   testWidgets('search cancels superseded work and opens exact SIMKL identity', (
     tester,
   ) async {

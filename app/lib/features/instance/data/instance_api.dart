@@ -293,6 +293,11 @@ class InstanceApi {
     CancelToken cancel,
   ) => _catalogRequest('GET', '/api/v1/discovery', token, cancel: cancel);
 
+  Future<Response<dynamic>> requestRecommendations(
+    String token,
+    CancelToken cancel,
+  ) => _catalogRequest('GET', '/api/v1/recommendations', token, cancel: cancel);
+
   Future<Response<dynamic>> requestWatchlistOperation(
     String token,
     Map<String, Object?> data,

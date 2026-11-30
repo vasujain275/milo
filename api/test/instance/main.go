@@ -112,6 +112,7 @@ func main() {
 		r.Get("/titles/{type}/{id}", h.TitleDetails)
 		r.Post("/watchlist/operations", h.WatchlistOperation)
 		r.Get("/discovery", h.Discovery)
+		r.Get("/recommendations", h.Recommendations)
 	})
 	addr := os.Getenv("MILO_TEST_LISTEN")
 	if addr == "" {

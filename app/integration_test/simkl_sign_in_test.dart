@@ -35,6 +35,9 @@ void main() {
     const voiceJourney = bool.fromEnvironment('MILO_TEST_VOICE');
     const catalogJourney = bool.fromEnvironment('MILO_TEST_CATALOG');
     const discoveryJourney = bool.fromEnvironment('MILO_TEST_DISCOVERY');
+    const recommendationsJourney = bool.fromEnvironment(
+      'MILO_TEST_RECOMMENDATIONS',
+    );
     final voice = FixtureVoiceInput();
     final instance = parseInstanceUrl(instanceUrl);
     final oauth = parseInstanceUrl(oauthOrigin);
@@ -145,6 +148,15 @@ void main() {
                   },
                 },
               },
+              if (recommendationsJourney && kind == 'anime')
+                {
+                  'show': {
+                    'title': 'Member fixture completed anime',
+                    'ids': {'simkl': 9106},
+                  },
+                  'status': 'completed',
+                  '_updated_at': '2026-01-03T00:00:00Z',
+                },
             ],
             'shows': [
               {
@@ -303,6 +315,20 @@ void main() {
     await _tap(tester, 'Back to Library');
     await _visible(tester, 'Library');
     expect(await syncRequests(adminId), adminBefore);
+    if (recommendationsJourney) {
+      await _openRecommendations(tester);
+      expect(find.textContaining('not enough viewing history'), findsOneWidget);
+      await _waitUntil(
+        tester,
+        () => find
+            .text('A trending pick to get you started.')
+            .evaluate()
+            .isNotEmpty,
+      );
+      expect(find.textContaining('Library synced'), findsNothing);
+      await tester.pageBack();
+      await _visible(tester, 'Library');
+    }
     await _tap(tester, 'Refresh library');
     await _visible(tester, adminTitle);
     expect(find.text('Movie · Completed'), findsOneWidget);
@@ -556,7 +582,38 @@ void main() {
     await _tap(tester, 'Done');
     await tester.pageBack();
     await _visible(tester, 'Library');
-    if (catalogJourney || discoveryJourney) {
+    if (recommendationsJourney) {
+      await _openRecommendations(tester);
+      expect(find.textContaining('not enough viewing history'), findsNothing);
+      expect(find.textContaining('Library synced'), findsOneWidget);
+      await _waitUntil(
+        tester,
+        () => find
+            .text('Based on 2 completed or currently watching anime titles.')
+            .evaluate()
+            .isNotEmpty,
+      );
+      await _tap(tester, _collisionAnime);
+      await _visible(tester, 'Title details');
+      await _visible(tester, 'Plan to watch');
+      expect(find.text(_collisionAnime), findsOneWidget);
+      expect(find.text(_collisionMovie), findsNothing);
+      await tester.pageBack();
+      await _visible(tester, 'Discovery');
+      expect(
+        tester
+            .widget<ChoiceChip>(
+              find.widgetWithText(ChoiceChip, 'Recommendations'),
+            )
+            .selected,
+        isTrue,
+      );
+      await _tap(tester, 'Trending');
+      await _visible(tester, 'The same public charts for everyone.');
+      await tester.pageBack();
+      await _visible(tester, 'Library');
+    }
+    if (catalogJourney || discoveryJourney || recommendationsJourney) {
       await _verifyCatalogJourney(tester, discovery: discoveryJourney);
       final memberCatalog = await fixtureStats(memberId);
       expect(memberCatalog['requests'], containsPair('add-to-list', 1));
@@ -567,12 +624,12 @@ void main() {
       expect(adminCatalog['status_writes'], isEmpty);
       expect(adminCatalog['requests'], isNot(contains('add-to-list')));
       const discoveryRead = 'discover/trending/today_100';
-      expect(adminCatalog['requests'], isNot(contains(discoveryRead)));
+      int feedRequests(Map<String, Object?> stats) =>
+          (stats['requests'] as Map<String, Object?>)[discoveryRead] as int? ??
+          0;
       expect(
-        memberCatalog['requests'],
-        discoveryJourney
-            ? containsPair(discoveryRead, 1)
-            : isNot(contains(discoveryRead)),
+        feedRequests(adminCatalog) + feedRequests(memberCatalog),
+        discoveryJourney || recommendationsJourney ? 1 : 0,
       );
     }
     await tester.pageBack();
@@ -639,6 +696,12 @@ const _collisionTitle = 'Fixture Catalog Collision';
 const _collisionMovie = 'Movie · 2024 · SIMKL ID 9111';
 const _collisionShow = 'TV show · 2023 · SIMKL ID 9111';
 const _collisionAnime = 'Anime · 2022 · SIMKL ID 9111';
+
+Future<void> _openRecommendations(WidgetTester tester) async {
+  await tester.tap(find.byTooltip('Discovery'));
+  await _tap(tester, 'Recommendations');
+  await _visible(tester, 'Recommendations from SIMKL charts');
+}
 
 Future<void> _verifyCatalogJourney(
   WidgetTester tester, {

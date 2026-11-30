@@ -1,6 +1,6 @@
 # SIMKL discovery — bounded public trending charts
 
-> `GET /api/v1/discovery` serves SIMKL's shared trending feed to an authenticated Milo session. The API validates and bounds the public feed, caches it in process memory, and can return a marked stale snapshot during a temporary upstream failure. This is active browse content, not personalized recommendation logic.
+> `GET /api/v1/discovery` serves SIMKL's shared trending feed to an authenticated Milo session. The API validates and bounds the public feed, caches it in process memory, and can return a marked stale snapshot during a temporary upstream failure. [`GET /api/v1/recommendations`](./recommendations.md) reuses this same cache and ranks its candidates against the current account's library snapshot.
 
 ## 1. Overview
 
@@ -8,13 +8,13 @@ Discovery reads the public SIMKL JSON feed at `https://data.simkl.in/discover/tr
 
 The upstream has `movies`, `tv`, and `anime` arrays. Milo returns those in stable `movie`, `show`, `anime` order, with at most 12 valid unique titles per section. Every returned title carries the canonical SIMKL ID, title, optional year and poster URL, and SIMKL page URL. Invalid item identity or path is skipped; malformed JSON or an oversized feed is rejected ([`discovery.go:199-248`](../internal/auth/discovery.go:199)).
 
-The cache is process-local and shared across authenticated accounts because this is the same public chart for everyone. It is fresh for one hour, revalidated with `If-Modified-Since` after that, and usable as stale fallback through 24 hours from its last successful fetch. Failed requests and rejected upstream responses suppress another fetch for 30 seconds by default or the positive integer `Retry-After` value, capped at five minutes. There is no persistent cache or production configuration knob ([`discovery.go:20-25`](../internal/auth/discovery.go:20), [`discovery.go:137-198`](../internal/auth/discovery.go:137)). This service does not rank candidates using a member's library; personalized suggestions are a separate future feature.
+The cache is process-local and shared across authenticated accounts because this is the same public chart for everyone. It is fresh for one hour, revalidated with `If-Modified-Since` after that, and usable as stale fallback through 24 hours from its last successful fetch. Failed requests and rejected upstream responses suppress another fetch for 30 seconds by default or the positive integer `Retry-After` value, capped at five minutes. There is no persistent cache or production configuration knob ([`discovery.go:20-25`](../internal/auth/discovery.go:20), [`discovery.go:137-198`](../internal/auth/discovery.go:137)). This endpoint returns global chart order; the separate recommendations endpoint ranks the bounded candidates using only the authenticated account's current library snapshot ([`recommendations.md`](./recommendations.md)).
 
 ## 2. Files
 
 | File | Relevant lines | Purpose |
 |---|---:|---|
-| `api/cmd/api.go` | 69 | Registers the authenticated discovery route. |
+| `api/cmd/api.go` | 69-70 | Registers authenticated discovery and recommendations routes. |
 | `api/internal/auth/handler.go` | 36-40, 55-57 | Holds one synchronized process-local snapshot and initializes its state. |
 | `api/internal/auth/discovery.go` | 1-284 | Authenticated handler, bounded HTTP client, conditional fetch/cache, response mapping, and validation. |
 | `api/internal/auth/discovery_test.go` | 1-78 | Unit coverage for section normalization, bounds, malformed JSON, oversized bodies, and redirect rejection. |
@@ -81,7 +81,7 @@ An upstream non-success HTTP response, transport error, oversized or malformed r
 
 ## 7. Gotchas & design decisions
 
-- **Global, not personalized.** The same process cache is shared by all accounts. Cards are SIMKL trending charts; there is no per-user ranking, recommendation score, or library-based filtering. Personalized suggestions are outside this slice.
+- **Global candidate feed.** The same process cache is shared by all accounts. `/api/v1/discovery` returns SIMKL trending order; the separate recommendations route ranks these bounded candidates in memory using only the authenticated account's library snapshot. The shared feed itself contains no library data.
 - **Attribution and recency.** The app's visible heading is “Trending on SIMKL”; the update time and stale banner are shown from the API response ([`discovery_screen.dart:66-82`](../../app/lib/features/discovery/presentation/discovery_screen.dart:66)). The detail screen is an internal path to the existing title and Watchlist actions ([`discovery_screen.dart:96-117`](../../app/lib/features/discovery/presentation/discovery_screen.dart:96)).
 - **Bounded upstream work.** One mutex prevents concurrent cache misses from fanning out. A fixed client timeout, no redirects/proxy, 4 MiB body cap, 100-row per-section source cap, and 12 accepted cards per section bound the work ([`discovery.go:20-25`](../internal/auth/discovery.go:20), [`discovery.go:77-91`](../internal/auth/discovery.go:77), [`discovery.go:112-160`](../internal/auth/discovery.go:112)).
 - **Conditional refresh.** The API sends the last source `Last-Modified` as `If-Modified-Since`; a valid `304` refreshes the local fetch age without changing the displayed source timestamp ([`discovery.go:131-141`](../internal/auth/discovery.go:131)).
