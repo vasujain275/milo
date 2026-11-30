@@ -61,6 +61,32 @@ type SimklCommandConfirmation struct {
 	CreatedAt        pgtype.Timestamptz `json:"created_at"`
 }
 
+type SimklConversationThread struct {
+	ID          pgtype.UUID        `json:"id"`
+	SimklUserID int64              `json:"simkl_user_id"`
+	Generation  pgtype.UUID        `json:"generation"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
+	ExpiresAt   pgtype.Timestamptz `json:"expires_at"`
+	TurnCount   int32              `json:"turn_count"`
+}
+
+type SimklConversationTurn struct {
+	SimklUserID     int64              `json:"simkl_user_id"`
+	ThreadID        pgtype.UUID        `json:"thread_id"`
+	TurnID          pgtype.UUID        `json:"turn_id"`
+	RequestHash     []byte             `json:"request_hash"`
+	RequestJson     []byte             `json:"request_json"`
+	State           string             `json:"state"`
+	Reply           pgtype.Text        `json:"reply"`
+	Recommendations []byte             `json:"recommendations"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
+	LeaseUntil      pgtype.Timestamptz `json:"lease_until"`
+	RunToken        pgtype.UUID        `json:"run_token"`
+	CompletedAt     pgtype.Timestamptz `json:"completed_at"`
+}
+
 type SimklEpisodeOperation struct {
 	ID                  pgtype.UUID        `json:"id"`
 	SimklUserID         int64              `json:"simkl_user_id"`

@@ -36,6 +36,8 @@ type Handler struct {
 	speech              speechClient
 	conversation        *conversation.Service
 	conversationEnabled bool
+	conversationRunMu   sync.Mutex
+	conversationRuns    map[conversationRunKey]context.CancelFunc
 	speechMu            sync.Mutex
 	speechByAccount     map[int64]*speechAccountLimit
 	catalogMu           sync.Mutex
@@ -91,7 +93,11 @@ func (h *Handler) Instance(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusServiceUnavailable, "auth_unavailable")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"setup_required": !exists, "speech": h.speech.mode})
+	conversationMode := h.config.ConversationProvider
+	if conversationMode == "" {
+		conversationMode = "disabled"
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"setup_required": !exists, "speech": h.speech.mode, "conversation": conversationMode})
 }
 
 type createAttemptRequest struct {
@@ -578,6 +584,9 @@ func (h *Handler) commitIdentity(ctx context.Context, id uuid.UUID, mode string,
 	} else if err != nil {
 		return err
 	} else if mode == "recovery" {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM public.simkl_conversation_threads WHERE simkl_user_id IN ($1,$2)`, currentID, userID); err != nil {
+			return err
+		}
 		_, _ = tx.ExecContext(ctx, `UPDATE public.simkl_members SET status='revoked',access_token_ciphertext=NULL,refresh_token_ciphertext=NULL,access_expires_at=NULL,revoked_at=now(),updated_at=now() WHERE simkl_user_id=$1 AND status='active'`, userID)
 		if _, err := tx.ExecContext(ctx, `DELETE FROM public.milo_sessions WHERE simkl_user_id=$1`, userID); err != nil {
 			return err

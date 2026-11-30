@@ -37,6 +37,12 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
         actions: [
           if (phase == InstancePhase.signedIn && session != null)
             IconButton(
+              tooltip: 'Conversations',
+              icon: const Icon(Icons.forum_outlined),
+              onPressed: () => context.push('/library/conversation'),
+            ),
+          if (phase == InstancePhase.signedIn && session != null)
+            IconButton(
               tooltip: 'Discovery',
               icon: const Icon(Icons.explore_outlined),
               onPressed: () => context.push('/library/discovery'),

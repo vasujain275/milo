@@ -163,6 +163,28 @@ upstream-response checks. The feed self-check covers the three sections,
 missing art, conditional caching, unavailable recovery, malformed data, and an
 oversized response.
 
+Slice 15 also exposes an OpenAI-compatible `POST /v1/chat/completions` endpoint
+on the same local HTTPS origin. Configure the test API's compatible model
+endpoint as `https://127.0.0.1:<port>/v1/chat/completions`, use any synthetic
+API key, and trust the fixture certificate in the test-only model transport.
+The fixture accepts a bounded JSON request with `model`, `messages`, and
+`stream: false`, and returns the standard one-choice Chat Completions envelope.
+It reads only the final user message's structured `text` and candidate list to
+select a deterministic reply and an existing `key` for the `show` candidate
+`Fixture Catalog Collision` (SIMKL ID `9111`). The sample journey replies are
+`Start with the fixture sci-fi series.` and `Try this lighter pick from the
+SIMKL chart.` for its initial and refinement turns. Other turns receive a
+generic grounded fixture reply; no recommendation is returned if the expected
+candidate is absent.
+
+The model route requires a nonempty Bearer header but does not validate or
+retain its value. Loopback controls accept `model_delay_next_ms` (0–5000) and
+`model_malformed_next` (0–10) to inject delay or malformed JSON responses.
+`GET /__control/stats?account_id=...` reports only the aggregate
+`model_requests` count for this simulator process; it does not store prompts,
+replies, model names, or authorization headers. This deterministic endpoint
+is a local test adapter, not a hosted model or provider-compatibility claim.
+
 Run the focused local HTTPS self-check with:
 
 ```sh

@@ -1,0 +1,610 @@
+package auth
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
+	"github.com/vasujain275/milo/internal/conversation"
+	"github.com/vasujain275/milo/internal/conversation/model"
+)
+
+const (
+	conversationThreadLifetime = 30 * 24 * time.Hour
+	conversationRunLease       = 60 * time.Second
+	conversationMaxThreads     = 50
+	conversationMaxTurns       = 100
+)
+
+type createConversationThreadRequest struct {
+	ThreadID string `json:"thread_id"`
+}
+
+type conversationThreadSummary struct {
+	ThreadID  string     `json:"thread_id"`
+	CreatedAt time.Time  `json:"created_at"`
+	UpdatedAt time.Time  `json:"updated_at"`
+	LastTurn  *time.Time `json:"last_turn_at"`
+	TurnCount int        `json:"turn_count"`
+}
+
+type savedConversationTurn struct {
+	TurnID          string                        `json:"turn_id"`
+	Text            string                        `json:"text"`
+	State           string                        `json:"state"`
+	Reply           string                        `json:"reply,omitempty"`
+	Recommendations []conversation.Recommendation `json:"recommendations"`
+	CreatedAt       time.Time                     `json:"created_at"`
+	CompletedAt     *time.Time                    `json:"completed_at,omitempty"`
+}
+
+type conversationThreadDetail struct {
+	ThreadID  string                  `json:"thread_id"`
+	CreatedAt time.Time               `json:"created_at"`
+	UpdatedAt time.Time               `json:"updated_at"`
+	Turns     []savedConversationTurn `json:"turns"`
+}
+
+type conversationRunKey struct {
+	userID int64
+	thread uuid.UUID
+	turn   uuid.UUID
+}
+
+func (h *Handler) registerConversationRun(key conversationRunKey, cancel context.CancelFunc) {
+	h.conversationRunMu.Lock()
+	if h.conversationRuns == nil {
+		h.conversationRuns = make(map[conversationRunKey]context.CancelFunc)
+	}
+	h.conversationRuns[key] = cancel
+	h.conversationRunMu.Unlock()
+}
+
+func (h *Handler) unregisterConversationRun(key conversationRunKey) {
+	h.conversationRunMu.Lock()
+	delete(h.conversationRuns, key)
+	h.conversationRunMu.Unlock()
+}
+
+func (h *Handler) cancelConversationRun(key conversationRunKey) {
+	h.conversationRunMu.Lock()
+	cancel := h.conversationRuns[key]
+	h.conversationRunMu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+}
+
+func (h *Handler) cleanupConversationThreads(ctx context.Context, tx *sql.Tx, userID int64) error {
+	_, err := tx.ExecContext(ctx, `WITH expired AS (
+		SELECT id FROM public.simkl_conversation_threads
+		WHERE simkl_user_id=$1 AND expires_at <= now()
+		ORDER BY expires_at LIMIT 100
+	) DELETE FROM public.simkl_conversation_threads t USING expired e WHERE t.id=e.id`, userID)
+	return err
+}
+
+func (h *Handler) CreateConversationThread(w http.ResponseWriter, r *http.Request) {
+	var req createConversationThreadRequest
+	if decodeBody(r, &req) != nil {
+		writeError(w, http.StatusBadRequest, "invalid_conversation_request")
+		return
+	}
+	id, err := uuid.Parse(req.ThreadID)
+	if err != nil || id == uuid.Nil {
+		writeError(w, http.StatusBadRequest, "invalid_conversation_request")
+		return
+	}
+	tx, userID, _, _, err := h.beginLibrarySession(r)
+	if err != nil {
+		h.writeLibraryAuthError(w, err)
+		return
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := h.cleanupConversationThreads(r.Context(), tx, userID); err != nil {
+		writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
+		return
+	}
+	var owner int64
+	var generation uuid.UUID
+	var created, updated time.Time
+	var count int
+	err = tx.QueryRowContext(r.Context(), `SELECT simkl_user_id,generation,created_at,updated_at,turn_count FROM public.simkl_conversation_threads WHERE id=$1 FOR UPDATE`, id).Scan(&owner, &generation, &created, &updated, &count)
+	if err == nil {
+		if owner != userID {
+			writeError(w, http.StatusNotFound, "conversation_thread_not_found")
+			return
+		}
+		if err := tx.Commit(); err != nil {
+			writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
+			return
+		}
+		writeJSON(w, http.StatusOK, conversationThreadSummary{ThreadID: id.String(), CreatedAt: created, UpdatedAt: updated, TurnCount: count})
+		return
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
+		return
+	}
+	var total int
+	if err := tx.QueryRowContext(r.Context(), `SELECT count(*) FROM public.simkl_conversation_threads WHERE simkl_user_id=$1`, userID).Scan(&total); err != nil {
+		writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
+		return
+	}
+	if total >= conversationMaxThreads {
+		writeError(w, http.StatusConflict, "conversation_thread_limit")
+		return
+	}
+	generation = uuid.New()
+	err = tx.QueryRowContext(r.Context(), `INSERT INTO public.simkl_conversation_threads(id,simkl_user_id,generation,expires_at) VALUES($1,$2,$3,$4) RETURNING created_at,updated_at`, id, userID, generation, h.now().Add(conversationThreadLifetime)).Scan(&created, &updated)
+	if err != nil {
+		// The global UUID key may have been created by another owner concurrently.
+		var claimed bool
+		_ = h.db.QueryRowContext(r.Context(), `SELECT EXISTS(SELECT 1 FROM public.simkl_conversation_threads WHERE id=$1 AND simkl_user_id<>$2)`, id, userID).Scan(&claimed)
+		if claimed {
+			writeError(w, http.StatusNotFound, "conversation_thread_not_found")
+		} else {
+			writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
+		}
+		return
+	}
+	if err := tx.Commit(); err != nil {
+		writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
+		return
+	}
+	writeJSON(w, http.StatusCreated, conversationThreadSummary{ThreadID: id.String(), CreatedAt: created, UpdatedAt: updated, TurnCount: 0})
+}
+
+func (h *Handler) ListConversationThreads(w http.ResponseWriter, r *http.Request) {
+	tx, userID, _, _, err := h.beginLibrarySession(r)
+	if err != nil {
+		h.writeLibraryAuthError(w, err)
+		return
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := h.cleanupConversationThreads(r.Context(), tx, userID); err != nil {
+		writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
+		return
+	}
+	rows, err := tx.QueryContext(r.Context(), `SELECT t.id,t.created_at,t.updated_at,t.turn_count,
+		(SELECT max(x.created_at) FROM public.simkl_conversation_turns x WHERE x.simkl_user_id=t.simkl_user_id AND x.thread_id=t.id)
+		FROM public.simkl_conversation_threads t WHERE t.simkl_user_id=$1 ORDER BY t.updated_at DESC,t.id LIMIT $2`, userID, conversationMaxThreads)
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
+		return
+	}
+	items := make([]conversationThreadSummary, 0)
+	for rows.Next() {
+		var item conversationThreadSummary
+		if err := rows.Scan(&item.ThreadID, &item.CreatedAt, &item.UpdatedAt, &item.TurnCount, &item.LastTurn); err != nil {
+			rows.Close()
+			writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
+			return
+		}
+		items = append(items, item)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
+		return
+	}
+	rows.Close()
+	if err := tx.Commit(); err != nil {
+		writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"threads": items})
+}
+
+func (h *Handler) GetConversationThread(w http.ResponseWriter, r *http.Request) {
+	id, err := uuid.Parse(chi.URLParam(r, "threadID"))
+	if err != nil {
+		writeError(w, http.StatusNotFound, "conversation_thread_not_found")
+		return
+	}
+	tx, userID, _, _, err := h.beginLibrarySession(r)
+	if err != nil {
+		h.writeLibraryAuthError(w, err)
+		return
+	}
+	defer func() { _ = tx.Rollback() }()
+	var detail conversationThreadDetail
+	var generation uuid.UUID
+	err = tx.QueryRowContext(r.Context(), `SELECT id,created_at,updated_at,generation FROM public.simkl_conversation_threads WHERE simkl_user_id=$1 AND id=$2 AND expires_at>now()`, userID, id).Scan(&detail.ThreadID, &detail.CreatedAt, &detail.UpdatedAt, &generation)
+	if errors.Is(err, sql.ErrNoRows) {
+		writeError(w, http.StatusNotFound, "conversation_thread_not_found")
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
+		return
+	}
+	rows, err := tx.QueryContext(r.Context(), `SELECT turn_id,request_json->>'text',state,COALESCE(reply,''),COALESCE(recommendations,'[]'::jsonb),created_at,completed_at FROM public.simkl_conversation_turns WHERE simkl_user_id=$1 AND thread_id=$2 ORDER BY created_at,turn_id`, userID, id)
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
+		return
+	}
+	detail.Turns = make([]savedConversationTurn, 0)
+	for rows.Next() {
+		var item savedConversationTurn
+		var recommendations []byte
+		if err := rows.Scan(&item.TurnID, &item.Text, &item.State, &item.Reply, &recommendations, &item.CreatedAt, &item.CompletedAt); err != nil {
+			rows.Close()
+			writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
+			return
+		}
+		if err := json.Unmarshal(recommendations, &item.Recommendations); err != nil {
+			rows.Close()
+			writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
+			return
+		}
+		if item.Recommendations == nil {
+			item.Recommendations = []conversation.Recommendation{}
+		}
+		detail.Turns = append(detail.Turns, item)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
+		return
+	}
+	rows.Close()
+	if err := tx.Commit(); err != nil {
+		writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
+		return
+	}
+	writeJSON(w, http.StatusOK, detail)
+}
+
+func (h *Handler) DeleteConversationThread(w http.ResponseWriter, r *http.Request) {
+	id, err := uuid.Parse(chi.URLParam(r, "threadID"))
+	if err != nil {
+		writeError(w, http.StatusNotFound, "conversation_thread_not_found")
+		return
+	}
+	tx, userID, _, _, err := h.beginLibrarySession(r)
+	if err != nil {
+		h.writeLibraryAuthError(w, err)
+		return
+	}
+	defer func() { _ = tx.Rollback() }()
+	rows, err := tx.QueryContext(r.Context(), `SELECT turn_id FROM public.simkl_conversation_turns WHERE simkl_user_id=$1 AND thread_id=$2 AND state='pending'`, userID, id)
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
+		return
+	}
+	var pending []uuid.UUID
+	for rows.Next() {
+		var turnID uuid.UUID
+		if err := rows.Scan(&turnID); err != nil {
+			rows.Close()
+			writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
+			return
+		}
+		pending = append(pending, turnID)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
+		return
+	}
+	rows.Close()
+	result, err := tx.ExecContext(r.Context(), `DELETE FROM public.simkl_conversation_threads WHERE simkl_user_id=$1 AND id=$2`, userID, id)
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
+		return
+	}
+	deleted, err := result.RowsAffected()
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
+		return
+	}
+	if deleted == 0 {
+		writeError(w, http.StatusNotFound, "conversation_thread_not_found")
+		return
+	}
+	if err := tx.Commit(); err != nil {
+		writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
+		return
+	}
+	for _, turnID := range pending {
+		h.cancelConversationRun(conversationRunKey{userID: userID, thread: id, turn: turnID})
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *Handler) ConversationThreadTurn(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, conversationRequestLimit)
+	threadID, err := uuid.Parse(chi.URLParam(r, "threadID"))
+	if err != nil {
+		writeError(w, http.StatusNotFound, "conversation_thread_not_found")
+		return
+	}
+	var req conversationTurnRequest
+	if decodeBody(r, &req) != nil || len(req.Context) != 0 {
+		writeError(w, http.StatusBadRequest, "invalid_conversation_request")
+		return
+	}
+	turnID, err := uuid.Parse(req.TurnID)
+	if err != nil || turnID == uuid.Nil {
+		writeError(w, http.StatusBadRequest, "invalid_conversation_request")
+		return
+	}
+	if err := conversation.ValidateRequest(req.Request); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_conversation_request")
+		return
+	}
+	if err := validateConversationTitleQuery(req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_conversation_request")
+		return
+	}
+	if h.conversation == nil || !h.conversationEnabled {
+		writeConversationState(w, http.StatusServiceUnavailable, conversation.Response{State: "disabled", Recommendations: []conversation.Recommendation{}})
+		return
+	}
+
+	tx, userID, _, accessToken, err := h.beginLibrarySession(r)
+	if err != nil {
+		h.writeLibraryAuthError(w, err)
+		return
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := h.cleanupConversationThreads(r.Context(), tx, userID); err != nil {
+		writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
+		return
+	}
+	var generation uuid.UUID
+	var turnCount int
+	if err := tx.QueryRowContext(r.Context(), `SELECT generation,turn_count FROM public.simkl_conversation_threads WHERE simkl_user_id=$1 AND id=$2 AND expires_at>now() FOR UPDATE`, userID, threadID).Scan(&generation, &turnCount); errors.Is(err, sql.ErrNoRows) {
+		writeError(w, http.StatusNotFound, "conversation_thread_not_found")
+		return
+	} else if err != nil {
+		writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
+		return
+	}
+	var library []libraryItem
+	var signals = make(map[string]int)
+	if req.LibraryConsent {
+		snapshot, readErr := readLibrarySnapshot(r.Context(), tx, userID)
+		if readErr != nil {
+			writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
+			return
+		}
+		library = snapshot.Items
+		for _, item := range library {
+			if item.Status == "completed" || item.Status == "watching" {
+				signals[item.Type]++
+			}
+		}
+	}
+	var priorContext []model.Message
+	if req.ContextConsent {
+		rows, err := tx.QueryContext(r.Context(), `SELECT request_json->>'text',reply FROM public.simkl_conversation_turns WHERE simkl_user_id=$1 AND thread_id=$2 AND state='completed' ORDER BY created_at DESC,turn_id DESC LIMIT 2`, userID, threadID)
+		if err != nil {
+			writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
+			return
+		}
+		var reversed []model.Message
+		for rows.Next() {
+			var text, reply string
+			if err := rows.Scan(&text, &reply); err != nil {
+				rows.Close()
+				writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
+				return
+			}
+			reversed = append(reversed, model.Message{Role: "user", Content: text}, model.Message{Role: "assistant", Content: reply})
+		}
+		if err := rows.Err(); err != nil {
+			rows.Close()
+			writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
+			return
+		}
+		rows.Close()
+		for i := len(reversed) - 2; i >= 0; i -= 2 {
+			priorContext = append(priorContext, reversed[i], reversed[i+1])
+		}
+	}
+	requestJSON, err := json.Marshal(req)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_conversation_request")
+		return
+	}
+	hash := sha256.Sum256(requestJSON)
+	runToken := uuid.New()
+	var priorHash []byte
+	var state string
+	var lease sql.NullTime
+	err = tx.QueryRowContext(r.Context(), `SELECT request_hash,state,lease_until FROM public.simkl_conversation_turns WHERE simkl_user_id=$1 AND thread_id=$2 AND turn_id=$3 FOR UPDATE`, userID, threadID, turnID).Scan(&priorHash, &state, &lease)
+	var created bool
+	if errors.Is(err, sql.ErrNoRows) {
+		if turnCount >= conversationMaxTurns {
+			writeError(w, http.StatusConflict, "conversation_turn_limit")
+			return
+		}
+		if _, err := tx.ExecContext(r.Context(), `INSERT INTO public.simkl_conversation_turns(simkl_user_id,thread_id,turn_id,request_hash,request_json,state,lease_until) VALUES($1,$2,$3,$4,$5,'pending',$6)`, userID, threadID, turnID, hash[:], requestJSON, h.now().Add(conversationRunLease)); err != nil {
+			writeError(w, http.StatusConflict, "conversation_turn_conflict")
+			return
+		}
+		created = true
+	} else if err != nil {
+		writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
+		return
+	} else {
+		if !bytes.Equal(priorHash, hash[:]) {
+			writeError(w, http.StatusConflict, "conversation_turn_conflict")
+			return
+		}
+		if state != "pending" {
+			var stored savedConversationTurn
+			var recommendationJSON []byte
+			stored.TurnID = turnID.String()
+			stored.Text = req.Text
+			stored.State = state
+			if err := tx.QueryRowContext(r.Context(), `SELECT COALESCE(reply,''),COALESCE(recommendations,'[]'::jsonb),created_at,completed_at FROM public.simkl_conversation_turns WHERE simkl_user_id=$1 AND thread_id=$2 AND turn_id=$3`, userID, threadID, turnID).Scan(&stored.Reply, &recommendationJSON, &stored.CreatedAt, &stored.CompletedAt); err != nil {
+				writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
+				return
+			}
+			_ = json.Unmarshal(recommendationJSON, &stored.Recommendations)
+			if stored.Recommendations == nil {
+				stored.Recommendations = []conversation.Recommendation{}
+			}
+			if err := tx.Commit(); err != nil {
+				writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
+				return
+			}
+			writeJSON(w, http.StatusOK, stored)
+			return
+		}
+		if lease.Valid && h.now().Before(lease.Time) {
+			if err := tx.Commit(); err != nil {
+				writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
+				return
+			}
+			writeJSON(w, http.StatusAccepted, map[string]any{"turn_id": turnID.String(), "state": "pending"})
+			return
+		}
+		result, err := tx.ExecContext(r.Context(), `UPDATE public.simkl_conversation_turns SET lease_until=$1,updated_at=now(),run_token=$2 WHERE simkl_user_id=$3 AND thread_id=$4 AND turn_id=$5 AND state='pending' AND lease_until<=now()`, h.now().Add(conversationRunLease), runToken, userID, threadID, turnID)
+		if err != nil {
+			writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
+			return
+		}
+		changed, _ := result.RowsAffected()
+		if changed != 1 {
+			writeError(w, http.StatusConflict, "conversation_busy")
+			return
+		}
+	}
+	req.Context = priorContext
+	if created {
+		if _, err := tx.ExecContext(r.Context(), `UPDATE public.simkl_conversation_threads SET turn_count=turn_count+1,updated_at=now(),expires_at=$1 WHERE simkl_user_id=$2 AND id=$3 AND generation=$4`, h.now().Add(conversationThreadLifetime), userID, threadID, generation); err != nil {
+			writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
+			return
+		}
+		if _, err := tx.ExecContext(r.Context(), `UPDATE public.simkl_conversation_turns SET run_token=$1 WHERE simkl_user_id=$2 AND thread_id=$3 AND turn_id=$4`, runToken, userID, threadID, turnID); err != nil {
+			writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
+			return
+		}
+	}
+	if _, err := tx.ExecContext(r.Context(), `UPDATE public.simkl_conversation_threads SET updated_at=now(),expires_at=$1 WHERE simkl_user_id=$2 AND id=$3 AND generation=$4`, h.now().Add(conversationThreadLifetime), userID, threadID, generation); err != nil {
+		writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
+		return
+	}
+	if err := tx.Commit(); err != nil {
+		writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
+		return
+	}
+	key := conversationRunKey{userID: userID, thread: threadID, turn: turnID}
+	ctx, cancel := context.WithTimeout(r.Context(), 25*time.Second)
+	h.registerConversationRun(key, cancel)
+	defer func() { cancel(); h.unregisterConversationRun(key) }()
+	response, status, code := h.runConversation(ctx, userID, accessToken, req, library, signals)
+	if code != "" {
+		response = conversation.Response{State: "failed", Recommendations: []conversation.Recommendation{}}
+		status = http.StatusOK
+	}
+	if response.State == "unavailable" || response.State == "disabled" || response.State == "failed" {
+		response.State = "failed"
+	}
+	if r.Context().Err() != nil || response.State == "canceled" {
+		response = conversation.Response{State: "canceled", Recommendations: []conversation.Recommendation{}}
+	}
+	finalCtx, finalCancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer finalCancel()
+	state = response.State
+	if state != "completed" && state != "canceled" {
+		state = "failed"
+	}
+	recommendations, _ := json.Marshal(response.Recommendations)
+	var reply any
+	if state == "completed" {
+		reply = response.Reply
+	}
+	_, err = h.db.ExecContext(finalCtx, `UPDATE public.simkl_conversation_turns SET state=$1,reply=$2,recommendations=$3,lease_until=NULL,run_token=NULL,updated_at=now(),completed_at=now() WHERE simkl_user_id=$4 AND thread_id=$5 AND turn_id=$6 AND run_token=$7 AND state='pending' AND EXISTS(SELECT 1 FROM public.simkl_conversation_threads t WHERE t.simkl_user_id=$4 AND t.id=$5 AND t.generation=$8) AND EXISTS(SELECT 1 FROM public.milo_sessions s WHERE s.simkl_user_id=$4 AND s.revoked_at IS NULL AND s.expires_at>now() AND s.token_hash=$9) AND (EXISTS(SELECT 1 FROM public.simkl_admin a WHERE a.simkl_user_id=$4) OR EXISTS(SELECT 1 FROM public.simkl_members m WHERE m.simkl_user_id=$4 AND m.status='active'))`, state, reply, recommendations, userID, threadID, turnID, runToken, generation, sessionHashForRequest(r))
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
+		return
+	}
+	var storedState string
+	if err := h.db.QueryRowContext(finalCtx, `SELECT state FROM public.simkl_conversation_turns WHERE simkl_user_id=$1 AND thread_id=$2 AND turn_id=$3`, userID, threadID, turnID).Scan(&storedState); err != nil {
+		writeError(w, http.StatusNotFound, "conversation_thread_not_found")
+		return
+	}
+	if storedState != state {
+		writeJSON(w, http.StatusOK, map[string]any{"turn_id": turnID.String(), "state": storedState, "reply": "", "recommendations": []conversation.Recommendation{}})
+		return
+	}
+	response.State = state
+	writeJSON(w, status, map[string]any{"turn_id": turnID.String(), "state": response.State, "reply": response.Reply, "recommendations": response.Recommendations})
+}
+
+func (h *Handler) CancelConversationThreadTurn(w http.ResponseWriter, r *http.Request) {
+	threadID, threadErr := uuid.Parse(chi.URLParam(r, "threadID"))
+	turnID, turnErr := uuid.Parse(chi.URLParam(r, "turnID"))
+	if threadErr != nil || turnErr != nil {
+		writeError(w, http.StatusNotFound, "conversation_turn_not_found")
+		return
+	}
+	tx, userID, _, _, err := h.beginLibrarySession(r)
+	if err != nil {
+		h.writeLibraryAuthError(w, err)
+		return
+	}
+	defer func() { _ = tx.Rollback() }()
+	result, err := tx.ExecContext(r.Context(), `UPDATE public.simkl_conversation_turns SET state='canceled',lease_until=NULL,run_token=NULL,reply=NULL,recommendations=NULL,updated_at=now(),completed_at=now() WHERE simkl_user_id=$1 AND thread_id=$2 AND turn_id=$3 AND state='pending' AND EXISTS(SELECT 1 FROM public.simkl_conversation_threads t WHERE t.simkl_user_id=$1 AND t.id=$2 AND t.expires_at>now())`, userID, threadID, turnID)
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
+		return
+	}
+	changed, err := result.RowsAffected()
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
+		return
+	}
+	var state string
+	if changed == 0 {
+		if err := tx.QueryRowContext(r.Context(), `SELECT state FROM public.simkl_conversation_turns x JOIN public.simkl_conversation_threads t ON t.id=x.thread_id AND t.simkl_user_id=x.simkl_user_id WHERE x.simkl_user_id=$1 AND x.thread_id=$2 AND x.turn_id=$3 AND t.expires_at>now()`, userID, threadID, turnID).Scan(&state); errors.Is(err, sql.ErrNoRows) {
+			writeError(w, http.StatusNotFound, "conversation_turn_not_found")
+			return
+		} else if err != nil {
+			writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
+			return
+		}
+	} else {
+		state = "canceled"
+	}
+	if err := tx.Commit(); err != nil {
+		writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
+		return
+	}
+	if state == "canceled" {
+		h.cancelConversationRun(conversationRunKey{userID: userID, thread: threadID, turn: turnID})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"turn_id": turnID.String(), "state": state})
+}
+
+func validateConversationTitleQuery(req conversationTurnRequest) error {
+	query := strings.TrimSpace(req.TitleQuery)
+	if query != "" && (len(query) < 2 || len(query) > 120 || (req.TitleType != "" && !validSearchType(req.TitleType))) {
+		return conversation.ErrInvalidInput
+	}
+	if query == "" && req.TitleType != "" {
+		return conversation.ErrInvalidInput
+	}
+	return nil
+}
+
+func sessionHashForRequest(r *http.Request) []byte {
+	hash, err := librarySessionHash(r)
+	if err != nil {
+		return make([]byte, 32)
+	}
+	return hash
+}

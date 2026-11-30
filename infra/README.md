@@ -87,6 +87,8 @@ Rollback remains a deployment/operator action: select the explicit previously re
 docker compose exec -T simkl-postgres sh -c 'pg_dump -U "$POSTGRES_USER" "$POSTGRES_DB"' > milo-simkl-postgres-$(date +%F).sql
 ```
 
+This dump includes saved conversation threads and their turns. Restrict access and retention for backups accordingly. Deleting a thread or revoking a member removes its active database rows, but does not erase older dumps; expire or securely remove those backups under the operator’s backup policy. Backup deletion also cannot retract text or candidate metadata already delivered to an external model provider, or audio delivered to a speech provider. See [conversation data boundaries](../api/docs/conversation.md#6-model-configuration-and-data-boundary).
+
 Restore only into an empty SIMKL database:
 
 ```bash

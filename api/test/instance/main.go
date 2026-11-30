@@ -124,6 +124,16 @@ func main() {
 		r.Get("/discovery", h.Discovery)
 		r.Get("/recommendations", h.Recommendations)
 		r.Post("/conversation/turn", h.ConversationTurn)
+		r.Route("/conversation/threads", func(r chi.Router) {
+			r.Post("/", h.CreateConversationThread)
+			r.Get("/", h.ListConversationThreads)
+			r.Route("/{threadID}", func(r chi.Router) {
+				r.Get("/", h.GetConversationThread)
+				r.Delete("/", h.DeleteConversationThread)
+				r.Post("/turns", h.ConversationThreadTurn)
+				r.Post("/turns/{turnID}/cancel", h.CancelConversationThreadTurn)
+			})
+		})
 	})
 	addr := os.Getenv("MILO_TEST_LISTEN")
 	if addr == "" {

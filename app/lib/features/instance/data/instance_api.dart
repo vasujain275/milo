@@ -38,6 +38,8 @@ typedef AdminSettings = ({
 
 enum SpeechProvider { disabled, openai, groq, custom }
 
+enum ConversationProvider { disabled, openai, compatible }
+
 enum TranscriptionFailure implements Exception {
   disabled,
   invalidAudio,
@@ -94,6 +96,30 @@ class InstanceApi {
       _ => SpeechProvider.disabled,
     };
   }
+
+  Future<ConversationProvider> conversationProvider() async {
+    final response = await _request('GET', '/api/v1/instance');
+    if (response.statusCode != 200) throw InstanceFailure.unexpectedResponse;
+    return switch (response.data) {
+      {'conversation': 'openai'} => ConversationProvider.openai,
+      {'conversation': 'compatible'} => ConversationProvider.compatible,
+      _ => ConversationProvider.disabled,
+    };
+  }
+
+  Future<Response<dynamic>> conversationRequest(
+    String method,
+    String path,
+    String token, {
+    Map<String, Object?>? data,
+    CancelToken? cancel,
+  }) => _catalogRequest(
+    method,
+    '/api/v1/conversation/$path',
+    token,
+    data: data,
+    cancel: cancel,
+  );
 
   Future<String> transcribe(
     String token,

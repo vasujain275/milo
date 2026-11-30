@@ -148,7 +148,7 @@ func inspectSchema(ctx context.Context, conn *sql.Conn) (schemaState, error) {
 	     AND t.typtype IN ('e', 'd', 'r') AND t.typrelid = 0),
 		  (SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
 		   WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p', 'v', 'm', 'f', 'S', 'c')
-		    AND c.relname NOT IN ('milo_schema', 'goose_db_version', 'simkl_admin', 'auth_attempts', 'auth_attempts_expiry_idx', 'milo_sessions', 'simkl_invites', 'simkl_invites_expiry_idx', 'simkl_members', 'auth_attempts_invite_expiry_idx', 'simkl_library_sync', 'simkl_library_sync_pkey', 'simkl_library_items', 'simkl_library_items_pkey', 'simkl_library_items_user_type_status_idx', 'simkl_episode_operations', 'simkl_episode_operations_pkey', 'simkl_episode_operations_target_idx', 'simkl_command_confirmations', 'simkl_command_confirmations_pkey', 'simkl_command_confirmations_expiry_idx', 'simkl_watchlist_operations', 'simkl_watchlist_operations_pkey', 'simkl_watchlist_operations_account_idx', 'simkl_watchlist_operations_open_target_idx')
+		    AND c.relname NOT IN ('milo_schema', 'goose_db_version', 'simkl_admin', 'auth_attempts', 'auth_attempts_expiry_idx', 'milo_sessions', 'simkl_invites', 'simkl_invites_expiry_idx', 'simkl_members', 'auth_attempts_invite_expiry_idx', 'simkl_library_sync', 'simkl_library_sync_pkey', 'simkl_library_items', 'simkl_library_items_pkey', 'simkl_library_items_user_type_status_idx', 'simkl_episode_operations', 'simkl_episode_operations_pkey', 'simkl_episode_operations_target_idx', 'simkl_command_confirmations', 'simkl_command_confirmations_pkey', 'simkl_command_confirmations_expiry_idx', 'simkl_watchlist_operations', 'simkl_watchlist_operations_pkey', 'simkl_watchlist_operations_account_idx', 'simkl_watchlist_operations_open_target_idx', 'simkl_conversation_threads', 'simkl_conversation_threads_pkey', 'simkl_conversation_threads_simkl_user_id_id_key', 'simkl_conversation_threads_account_idx', 'simkl_conversation_turns', 'simkl_conversation_turns_pkey', 'simkl_conversation_turns_thread_idx', 'simkl_conversation_turns_lease_idx')
 	     AND NOT (c.relname = 'goose_db_version_id_seq' AND c.relkind = 'S' AND EXISTS (
 	       SELECT 1 FROM pg_depend d
 	       JOIN pg_class parent ON parent.oid = d.refobjid
@@ -287,7 +287,7 @@ func verifyPivotMarker(ctx context.Context, conn *sql.Conn) error {
 	if err := conn.QueryRowContext(ctx, `SELECT schema_version FROM public.milo_schema WHERE singleton`).Scan(&version); err != nil {
 		return schemaFailure(schemaErrorConnectivity, "prepare schema: read Milo schema version", err)
 	}
-	if version != 1 && version != 2 && version != 3 && version != 4 && version != 5 && version != 6 && version != 7 && version != 8 {
+	if version != 1 && version != 2 && version != 3 && version != 4 && version != 5 && version != 6 && version != 7 && version != 8 && version != 9 {
 		return schemaFailure(schemaErrorUnknown, "prepare schema: Milo schema marker has an unsupported version", nil)
 	}
 	wantConstraints := map[string]bool{
@@ -305,7 +305,7 @@ func verifyPivotMarker(ctx context.Context, conn *sql.Conn) error {
 		}
 	}
 	var rowsFound int
-	if err := conn.QueryRowContext(ctx, `SELECT count(*) FROM public.milo_schema WHERE singleton AND schema_name = 'simkl' AND schema_version IN (1, 2, 3, 4, 5, 6, 7, 8)`).Scan(&rowsFound); err != nil {
+	if err := conn.QueryRowContext(ctx, `SELECT count(*) FROM public.milo_schema WHERE singleton AND schema_name = 'simkl' AND schema_version IN (1, 2, 3, 4, 5, 6, 7, 8, 9)`).Scan(&rowsFound); err != nil {
 		return schemaFailure(schemaErrorConnectivity, "prepare schema: read Milo schema marker", err)
 	}
 	if rowsFound != 1 {
@@ -345,6 +345,9 @@ func verifyGooseHistory(ctx context.Context, conn *sql.Conn) error {
 	}
 	if schemaVersion == 8 {
 		expected = append(expected, [2]int64{2, 1}, [2]int64{3, 1}, [2]int64{4, 1}, [2]int64{5, 1}, [2]int64{6, 1}, [2]int64{7, 1}, [2]int64{8, 1})
+	}
+	if schemaVersion == 9 {
+		expected = append(expected, [2]int64{2, 1}, [2]int64{3, 1}, [2]int64{4, 1}, [2]int64{5, 1}, [2]int64{6, 1}, [2]int64{7, 1}, [2]int64{8, 1}, [2]int64{9, 1})
 	}
 	for _, want := range expected {
 		if !rows.Next() {
@@ -769,7 +772,19 @@ func verifyLibrarySchema(ctx context.Context, conn *sql.Conn, version int) error
 		}
 	}
 	if version >= 8 {
-		return verifyWatchlistOperationSchema(ctx, conn)
+		if err := verifyWatchlistOperationSchema(ctx, conn); err != nil {
+			return err
+		}
+	}
+	if version >= 9 {
+		return verifyConversationThreadSchema(ctx, conn)
+	}
+	var conversationTables int
+	if err := conn.QueryRowContext(ctx, `SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind IN ('r','p') AND c.relname = ANY($1::text[])`, []string{"simkl_conversation_threads", "simkl_conversation_turns"}).Scan(&conversationTables); err != nil {
+		return schemaFailure(schemaErrorConnectivity, "prepare schema: inspect conversation tables", err)
+	}
+	if conversationTables != 0 {
+		return schemaFailure(schemaErrorUnknown, "prepare schema: conversation tables are unexpected for this schema version", nil)
 	}
 	var watchlistTables int
 	if err := conn.QueryRowContext(ctx, `SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind IN ('r','p') AND c.relname='simkl_watchlist_operations'`).Scan(&watchlistTables); err != nil {
@@ -1032,12 +1047,12 @@ func verifyWatchlistOperationSchema(ctx context.Context, conn *sql.Conn) error {
 		return schemaFailure(schemaErrorUnknown, "prepare schema: watchlist operation columns are incomplete", nil)
 	}
 	wantConstraints := map[string]string{
-		"simkl_watchlist_operations_pkey": "p:primarykeyid",
+		"simkl_watchlist_operations_pkey":                "p:primarykeyid",
 		"simkl_watchlist_operations_simkl_user_id_check": "c:checksimkl_user_id>0",
-		"simkl_watchlist_operations_media_type_check": "c:checkmedia_type=anyarray['movie'::text,'show'::text,'anime'::text]",
+		"simkl_watchlist_operations_media_type_check":    "c:checkmedia_type=anyarray['movie'::text,'show'::text,'anime'::text]",
 		"simkl_watchlist_operations_simkl_item_id_check": "c:checksimkl_item_id>0",
-		"simkl_watchlist_operations_state_check": "c:checkstate=anyarray['submitting'::text,'accepted'::text,'already_set'::text,'rejected'::text,'retryable'::text,'temporarily_unavailable'::text,'uncertain'::text]",
-		"simkl_watchlist_operations_status_check": "c:checkmedia_type='movie'::textandrequested_status=anyarray['plantowatch'::text,'completed'::text,'dropped'::text]ormedia_type=anyarray['show'::text,'anime'::text]andrequested_status=anyarray['watching'::text,'plantowatch'::text,'hold'::text,'completed'::text,'dropped'::text]",
+		"simkl_watchlist_operations_state_check":         "c:checkstate=anyarray['submitting'::text,'accepted'::text,'already_set'::text,'rejected'::text,'retryable'::text,'temporarily_unavailable'::text,'uncertain'::text]",
+		"simkl_watchlist_operations_status_check":        "c:checkmedia_type='movie'::textandrequested_status=anyarray['plantowatch'::text,'completed'::text,'dropped'::text]ormedia_type=anyarray['show'::text,'anime'::text]andrequested_status=anyarray['watching'::text,'plantowatch'::text,'hold'::text,'completed'::text,'dropped'::text]",
 	}
 	constraintRows, err := conn.QueryContext(ctx, `SELECT conname,contype,pg_get_constraintdef(oid) FROM pg_constraint WHERE connamespace='public'::regnamespace AND conrelid='public.simkl_watchlist_operations'::regclass AND contype <> 'n'`)
 	if err != nil {
@@ -1065,8 +1080,8 @@ func verifyWatchlistOperationSchema(ctx context.Context, conn *sql.Conn) error {
 		return schemaFailure(schemaErrorUnknown, "prepare schema: watchlist operation constraints are incomplete", nil)
 	}
 	wantIndexes := map[string]string{
-		"simkl_watchlist_operations_pkey": "createuniqueindexsimkl_watchlist_operations_pkeyonpublic.simkl_watchlist_operationsusingbtreeid",
-		"simkl_watchlist_operations_account_idx": "createindexsimkl_watchlist_operations_account_idxonpublic.simkl_watchlist_operationsusingbtree simkl_user_id,created_atdesc",
+		"simkl_watchlist_operations_pkey":            "createuniqueindexsimkl_watchlist_operations_pkeyonpublic.simkl_watchlist_operationsusingbtreeid",
+		"simkl_watchlist_operations_account_idx":     "createindexsimkl_watchlist_operations_account_idxonpublic.simkl_watchlist_operationsusingbtree simkl_user_id,created_atdesc",
 		"simkl_watchlist_operations_open_target_idx": "createuniqueindexsimkl_watchlist_operations_open_target_idxonpublic.simkl_watchlist_operationsusingbtreesimkl_user_id,media_type,simkl_item_idwhere",
 	}
 	indexRows, err := conn.QueryContext(ctx, `SELECT idx.relname,pg_get_indexdef(i.indexrelid),COALESCE(pg_get_expr(i.indpred,i.indrelid),'') FROM pg_index i JOIN pg_class idx ON idx.oid=i.indexrelid JOIN pg_class t ON t.oid=i.indrelid JOIN pg_namespace n ON n.oid=t.relnamespace WHERE n.nspname='public' AND t.relname='simkl_watchlist_operations' AND i.indisvalid AND i.indisready`)
@@ -1111,6 +1126,162 @@ func verifyWatchlistOperationSchema(ctx context.Context, conn *sql.Conn) error {
 	indexRows.Close()
 	if len(seenIndexes) != len(wantIndexes) {
 		return schemaFailure(schemaErrorUnknown, "prepare schema: watchlist operation indexes are incomplete", nil)
+	}
+	return nil
+}
+
+func verifyConversationThreadSchema(ctx context.Context, conn *sql.Conn) error {
+	var tableCount int
+	if err := conn.QueryRowContext(ctx, `SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind IN ('r','p') AND c.relname = ANY($1::text[])`, []string{"simkl_conversation_threads", "simkl_conversation_turns"}).Scan(&tableCount); err != nil {
+		return schemaFailure(schemaErrorConnectivity, "prepare schema: inspect conversation tables", err)
+	}
+	if tableCount != 2 {
+		return schemaFailure(schemaErrorUnknown, "prepare schema: conversation tables are incomplete", nil)
+	}
+	type column struct{ table, name, typ, nullable string }
+	wantColumns := map[string]column{}
+	add := func(table string, values ...column) {
+		for _, value := range values {
+			value.table = table
+			wantColumns[table+"."+value.name] = value
+		}
+	}
+	add("simkl_conversation_threads",
+		column{name: "id", typ: "uuid", nullable: "NO"},
+		column{name: "simkl_user_id", typ: "int8", nullable: "NO"},
+		column{name: "generation", typ: "uuid", nullable: "NO"},
+		column{name: "created_at", typ: "timestamptz", nullable: "NO"},
+		column{name: "updated_at", typ: "timestamptz", nullable: "NO"},
+		column{name: "expires_at", typ: "timestamptz", nullable: "NO"},
+		column{name: "turn_count", typ: "int4", nullable: "NO"},
+	)
+	add("simkl_conversation_turns",
+		column{name: "simkl_user_id", typ: "int8", nullable: "NO"},
+		column{name: "thread_id", typ: "uuid", nullable: "NO"},
+		column{name: "turn_id", typ: "uuid", nullable: "NO"},
+		column{name: "request_hash", typ: "bytea", nullable: "NO"},
+		column{name: "request_json", typ: "jsonb", nullable: "NO"},
+		column{name: "state", typ: "text", nullable: "NO"},
+		column{name: "reply", typ: "text", nullable: "YES"},
+		column{name: "recommendations", typ: "jsonb", nullable: "YES"},
+		column{name: "created_at", typ: "timestamptz", nullable: "NO"},
+		column{name: "updated_at", typ: "timestamptz", nullable: "NO"},
+		column{name: "lease_until", typ: "timestamptz", nullable: "YES"},
+		column{name: "run_token", typ: "uuid", nullable: "YES"},
+		column{name: "completed_at", typ: "timestamptz", nullable: "YES"},
+	)
+	rows, err := conn.QueryContext(ctx, `SELECT table_name,column_name,udt_name,is_nullable FROM information_schema.columns WHERE table_schema='public' AND table_name = ANY($1::text[])`, []string{"simkl_conversation_threads", "simkl_conversation_turns"})
+	if err != nil {
+		return schemaFailure(schemaErrorConnectivity, "prepare schema: inspect conversation columns", err)
+	}
+	seen := make(map[string]bool, len(wantColumns))
+	for rows.Next() {
+		var got column
+		if err := rows.Scan(&got.table, &got.name, &got.typ, &got.nullable); err != nil {
+			rows.Close()
+			return schemaFailure(schemaErrorConnectivity, "prepare schema: read conversation columns", err)
+		}
+		key := got.table + "." + got.name
+		if want, ok := wantColumns[key]; !ok || want != got || seen[key] {
+			rows.Close()
+			return schemaFailure(schemaErrorUnknown, "prepare schema: conversation columns do not match the supported schema", nil)
+		}
+		seen[key] = true
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return schemaFailure(schemaErrorConnectivity, "prepare schema: read conversation columns", err)
+	}
+	rows.Close()
+	if len(seen) != len(wantColumns) {
+		return schemaFailure(schemaErrorUnknown, "prepare schema: conversation columns are incomplete", nil)
+	}
+	wantConstraints := map[string]string{
+		"simkl_conversation_threads_pkey":                       "p:primarykeyid",
+		"simkl_conversation_threads_simkl_user_id_id_key":       "u:uniquesimkl_user_id,id",
+		"simkl_conversation_threads_account_check":              "c:checksimkl_user_id>0",
+		"simkl_conversation_threads_turn_count_check":           "c:checkturn_count>=0andturn_count<=100",
+		"simkl_conversation_turns_pkey":                         "p:primarykeysimkl_user_id,thread_id,turn_id",
+		"simkl_conversation_turns_account_check":                "c:checksimkl_user_id>0",
+		"simkl_conversation_turns_hash_check":                   "c:checkoctet_lengthrequest_hash=32",
+		"simkl_conversation_turns_state_check":                  "c:checkstate=anyarray['pending'::text,'completed'::text,'failed'::text,'canceled'::text]",
+		"simkl_conversation_turns_pending_shape_check":          "c:checkstate='pending'::textandlease_untilisnotnullandcompleted_atisnullorstate<>'pending'::textandlease_untilisnullandcompleted_atisnotnull",
+		"simkl_conversation_turns_result_shape_check":           "c:checkstate='completed'::textandreplyisnotnullandrecommendationsisnotnullorstate<>'completed'::textandreplyisnullandrecommendationsisnull",
+		"simkl_conversation_turns_simkl_user_id_thread_id_fkey": "f:foreignkeysimkl_user_id,thread_idreferencessimkl_conversation_threadssimkl_user_id,idondeletecascade",
+	}
+	constraintRows, err := conn.QueryContext(ctx, `SELECT conname,contype,pg_get_constraintdef(oid) FROM pg_constraint WHERE connamespace='public'::regnamespace AND conrelid = ANY($1::regclass[]) AND contype <> 'n'`, []string{"public.simkl_conversation_threads", "public.simkl_conversation_turns"})
+	if err != nil {
+		return schemaFailure(schemaErrorConnectivity, "prepare schema: inspect conversation constraints", err)
+	}
+	seenConstraints := map[string]bool{}
+	for constraintRows.Next() {
+		var name, kind, definition string
+		if err := constraintRows.Scan(&name, &kind, &definition); err != nil {
+			constraintRows.Close()
+			return schemaFailure(schemaErrorConnectivity, "prepare schema: read conversation constraints", err)
+		}
+		if want, ok := wantConstraints[name]; !ok || want != kind+":"+normalizeSchemaExpression(definition) || seenConstraints[name] {
+			constraintRows.Close()
+			return schemaFailure(schemaErrorUnknown, "prepare schema: conversation constraints do not match the supported schema", nil)
+		}
+		seenConstraints[name] = true
+	}
+	if err := constraintRows.Err(); err != nil {
+		constraintRows.Close()
+		return schemaFailure(schemaErrorConnectivity, "prepare schema: read conversation constraints", err)
+	}
+	constraintRows.Close()
+	if len(seenConstraints) != len(wantConstraints) {
+		return schemaFailure(schemaErrorUnknown, "prepare schema: conversation constraints are incomplete", nil)
+	}
+	wantIndexes := map[string]string{
+		"simkl_conversation_threads_pkey":                 "createuniqueindexsimkl_conversation_threads_pkeyonpublic.simkl_conversation_threadsusingbtreeid",
+		"simkl_conversation_threads_simkl_user_id_id_key": "createuniqueindexsimkl_conversation_threads_simkl_user_id_id_keyonpublic.simkl_conversation_threadsusingbtreesimkl_user_id,id",
+		"simkl_conversation_threads_account_idx":          "createindexsimkl_conversation_threads_account_idxonpublic.simkl_conversation_threadsusingbtreesimkl_user_id,updated_atdesc",
+		"simkl_conversation_turns_pkey":                   "createuniqueindexsimkl_conversation_turns_pkeyonpublic.simkl_conversation_turnsusingbtreesimkl_user_id,thread_id,turn_id",
+		"simkl_conversation_turns_thread_idx":             "createindexsimkl_conversation_turns_thread_idxonpublic.simkl_conversation_turnsusingbtreesimkl_user_id,thread_id,created_atdesc",
+		"simkl_conversation_turns_lease_idx":              "createindexsimkl_conversation_turns_lease_idxonpublic.simkl_conversation_turnsusingbtreelease_untilwhere",
+	}
+	indexRows, err := conn.QueryContext(ctx, `SELECT idx.relname,pg_get_indexdef(i.indexrelid),COALESCE(pg_get_expr(i.indpred,i.indrelid),'') FROM pg_index i JOIN pg_class idx ON idx.oid=i.indexrelid JOIN pg_class t ON t.oid=i.indrelid JOIN pg_namespace n ON n.oid=t.relnamespace WHERE n.nspname='public' AND t.relname = ANY($1::text[]) AND i.indisvalid AND i.indisready`, []string{"simkl_conversation_threads", "simkl_conversation_turns"})
+	if err != nil {
+		return schemaFailure(schemaErrorConnectivity, "prepare schema: inspect conversation indexes", err)
+	}
+	seenIndexes := map[string]bool{}
+	for indexRows.Next() {
+		var name, definition, predicate string
+		if err := indexRows.Scan(&name, &definition, &predicate); err != nil {
+			indexRows.Close()
+			return schemaFailure(schemaErrorConnectivity, "prepare schema: read conversation indexes", err)
+		}
+		want, ok := wantIndexes[name]
+		if !ok || seenIndexes[name] {
+			indexRows.Close()
+			return schemaFailure(schemaErrorUnknown, "prepare schema: conversation indexes do not match the supported schema", nil)
+		}
+		normalized := normalizeSchemaExpression(definition)
+		if strings.Contains(name, "lease_idx") {
+			if normalizeSchemaExpression(predicate) != "state='pending'::text" {
+				indexRows.Close()
+				return schemaFailure(schemaErrorUnknown, "prepare schema: conversation lease index predicate is unexpected", nil)
+			}
+			want += normalizeSchemaExpression(predicate)
+		} else if predicate != "" {
+			indexRows.Close()
+			return schemaFailure(schemaErrorUnknown, "prepare schema: conversation index predicate is unexpected", nil)
+		}
+		if normalized != want {
+			indexRows.Close()
+			return schemaFailure(schemaErrorUnknown, "prepare schema: conversation index definition is unexpected", nil)
+		}
+		seenIndexes[name] = true
+	}
+	if err := indexRows.Err(); err != nil {
+		indexRows.Close()
+		return schemaFailure(schemaErrorConnectivity, "prepare schema: read conversation indexes", err)
+	}
+	indexRows.Close()
+	if len(seenIndexes) != len(wantIndexes) {
+		return schemaFailure(schemaErrorUnknown, "prepare schema: conversation indexes are incomplete", nil)
 	}
 	return nil
 }

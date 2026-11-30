@@ -22,6 +22,212 @@ import 'support/fixture_voice_input.dart';
 void main() {
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
   testWidgets(
+    'Conversation retry checks the same turn and consent stays separate',
+    (tester) async {
+      tester.view.physicalSize = const Size(360, 720);
+      tester.view.devicePixelRatio = 1;
+      tester.platformDispatcher.textScaleFactorTestValue = 1.6;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await TokenStorage().save((
+        instance: Uri.parse('https://milo.example'),
+        token: 'conversation-session',
+      ));
+      final voice = FixtureVoiceInput(permission: false);
+      final requests = <RequestOptions>[];
+      var enabled = true;
+      var submissions = 0;
+      String? thread;
+      Map<String, Object?>? firstBody;
+      Map<String, Object?>? saved;
+      await _open(tester, requests, [], (request) {
+        switch (request.path) {
+          case '/api/v1/session':
+            return (200, {'role': 'member'});
+          case '/api/v1/instance':
+            return (
+              200,
+              {
+                'setup_required': false,
+                'speech': 'custom',
+                'conversation': enabled ? 'compatible' : 'disabled',
+              },
+            );
+          case '/api/v1/library':
+            return (200, _libraryData());
+          case '/api/v1/conversation/threads':
+            if (request.method == 'POST') {
+              thread = (request.data as Map)['thread_id'] as String;
+              return (201, {'thread_id': thread});
+            }
+            return (
+              200,
+              {
+                'threads': [
+                  if (thread != null)
+                    {
+                      'thread_id': thread,
+                      'updated_at': '2026-01-05T12:00:00Z',
+                      'turn_count': saved == null ? 0 : 1,
+                    },
+                ],
+              },
+            );
+          case '/api/v1/titles/show/55':
+            return (200, _catalogTitle('show', '55'));
+        }
+        if (request.path == '/api/v1/conversation/threads/$thread') {
+          if (request.method == 'DELETE') {
+            thread = null;
+            saved = null;
+            return (204, null);
+          }
+          return (
+            200,
+            {
+              'thread_id': thread,
+              'turns': [?saved],
+            },
+          );
+        }
+        if (request.path == '/api/v1/conversation/threads/$thread/turns') {
+          expect(
+            request.headers['Authorization'],
+            'Bearer conversation-session',
+          );
+          final body = Map<String, Object?>.of(
+            request.data as Map<String, Object?>,
+          );
+          expect(body['context_consent'], true);
+          expect(body['library_consent'], false);
+          expect(body['spoilers_allowed'], false);
+          if (++submissions == 1) {
+            firstBody = body;
+            return (503, {'error': 'conversation_unavailable'});
+          }
+          expect(body, firstBody);
+          final result = <String, Object?>{
+            'turn_id': body['turn_id'],
+            'state': 'completed',
+            'reply': 'Try the lighter TV pick.',
+            'recommendations': [
+              {
+                ..._catalogTitle(
+                  'show',
+                  '55',
+                  title: 'A long synthetic title with no poster available',
+                ),
+                'reason': 'One short season.',
+              },
+            ],
+          };
+          saved = {...result, 'text': body['text']};
+          return (200, result);
+        }
+        throw StateError('Unexpected path ${request.path}');
+      }, voice: voice);
+      await tester.ensureVisible(find.text('Library'));
+      await tester.tap(find.text('Library'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Conversations'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('New conversation'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Conversation options'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Use earlier messages'));
+      await tester.tap(find.text('Use earlier messages'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Done'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byTooltip('Voice input'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Press to talk'));
+      await tester.tap(find.text('Press to talk'));
+      await tester.pumpAndSettle();
+      expect(voice.calls, ['stopSpeaking', 'discard', 'permission']);
+      await tester.tap(find.byTooltip('Close voice input'));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(find.byType(TextField), 'Suggest a short TV show');
+      tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+      await tester.pumpAndSettle();
+      final semantics = tester.ensureSemantics();
+      expect(find.byTooltip('Send message'), findsOneWidget);
+      expect(tester.getBottomRight(find.byType(TextField)).dy, lessThan(420));
+      await tester.tap(find.byTooltip('Send message'));
+      tester.view.resetViewInsets();
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Check turn'));
+      await tester.tap(find.text('Check turn'));
+      await tester.pumpAndSettle();
+      expect(find.text('Try the lighter TV pick.'), findsOneWidget);
+      expect(find.text('One short season.'), findsOneWidget);
+      final reply = find.text('Read reply aloud');
+      await Scrollable.ensureVisible(tester.element(reply), alignment: .5);
+      await tester.pump();
+      await tester.tap(reply);
+      await tester.pumpAndSettle();
+      expect(voice.calls.last, 'speak:Try the lighter TV pick.');
+      await tester.tap(find.text('Stop playback'));
+      await tester.pumpAndSettle();
+      expect(voice.calls.last, 'stopSpeaking');
+      final identity = find.text('TV show · 2025 · SIMKL ID 55');
+      await Scrollable.ensureVisible(tester.element(identity), alignment: .5);
+      await tester.pump();
+      await tester.tap(identity);
+      await tester.pumpAndSettle();
+      expect(find.text('Title details'), findsOneWidget);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(find.text('1 turn'), findsOneWidget);
+      await tester.tap(find.text('1 turn'));
+      await tester.pumpAndSettle();
+      expect(find.text('Try the lighter TV pick.'), findsOneWidget);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      final delete = find.byWidgetPredicate(
+        (widget) =>
+            widget is IconButton &&
+            (widget.tooltip?.startsWith('Delete conversation from') ?? false),
+      );
+      await tester.tap(delete);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Delete'));
+      await tester.pumpAndSettle();
+      expect(find.text('No saved conversations yet.'), findsOneWidget);
+      enabled = false;
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Conversations'));
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('Conversation model is disabled'),
+        findsOneWidget,
+      );
+      expect(
+        tester
+            .widget<FilledButton>(
+              find.ancestor(
+                of: find.text('New conversation'),
+                matching: find.byWidgetPredicate(
+                  (widget) => widget is FilledButton,
+                ),
+              ),
+            )
+            .onPressed,
+        isNull,
+      );
+      semantics.dispose();
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
     'Discovery recovers, labels stale charts and opens the exact typed title',
     (tester) async {
       tester.view.physicalSize = const Size(320, 640);

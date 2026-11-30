@@ -1,26 +1,28 @@
-# Conversation — authenticated, grounded model turns
+# Conversation — saved, authenticated, grounded model threads
 
-> `POST /api/v1/conversation/turn` uses an operator-configured chat model to discuss media and suggest titles from a bounded set of SIMKL candidates. It is stateless: each request supplies its own optional context, and the service does not save conversation turns. The integration runner has a deterministic in-process fixture; it is not a production provider mode.
+> `POST /api/v1/conversation/turn` remains a stateless compatibility route. The Android conversation surface uses authenticated owner-scoped thread routes, saving bounded turn text and completed replies/cards in PostgreSQL so a member can resume or delete their own conversations. The integration runner has a deterministic local fixture; it is not a production provider mode.
 
 ## 1. Overview
 
 The handler authenticates the current Milo session, optionally reads that account's library projection, assembles candidates from SIMKL title search and the shared Trending snapshot, and sends one bounded prompt to the configured model. The model can return prose and candidate keys; Milo resolves every recommendation card from the server-side candidate map. With library consent, a watched explicit-search result may remain as discussion context, marked `discussion_only: true`; its key is excluded from card resolution regardless of the model's phrasing. It cannot create an executable action, arbitrary URL, title identity, or provider call ([`conversation.go:23-45`](../internal/auth/conversation.go:23), [`conversation.go:49-73`](../internal/auth/conversation.go:49), [`conversation.go:108-171`](../internal/auth/conversation.go:108), [`service.go:115-165`](../internal/conversation/service.go:115), [`service.go:234-260`](../internal/conversation/service.go:234)).
 
-Conversation history is not stored by this slice. Clients may include up to four user/assistant messages only when `context_consent` is true. `library_consent` independently allows use of the authenticated account's library: the model receives only bounded completed/currently-watching counts by media type. With consent, discovery-derived candidates exclude exact typed titles marked completed or watching. Watched explicit `title_query` results may be included as factual discussion context with `discussion_only: true`, but are never eligible for recommendation cards, even if the user's wording or model output asks for them. Clear new/unwatched-title wording also removes those watched search results from model context. Other statuses, such as `plantowatch`, are not treated as watched. Without that consent, the handler does not load the account's library projection ([`service.go:49-56`](../internal/conversation/service.go:49), [`service.go:115-130`](../internal/conversation/service.go:115), [`service.go:170-204`](../internal/conversation/service.go:170), [`conversation.go:49-73`](../internal/auth/conversation.go:49), [`conversation.go:112-153`](../internal/auth/conversation.go:112), [`conversation.go:220-237`](../internal/auth/conversation.go:220)).
+For the stateless compatibility route, callers may include up to four user/assistant messages only when `context_consent` is true. Saved threads store request text and completed answers in PostgreSQL; only the latest two completed user/assistant pairs are added server-side when a saved turn opts into `context_consent`. `library_consent` independently allows use of the authenticated account's library: the model receives only bounded completed/currently-watching counts by media type. With consent, discovery-derived candidates exclude exact typed titles marked completed or watching. Watched explicit `title_query` results may be included as factual discussion context with `discussion_only: true`, but are never eligible for recommendation cards, even if the user's wording or model output asks for them. Clear new/unwatched-title wording also removes those watched search results from model context. Other statuses, such as `plantowatch`, are not treated as watched. Without that consent, the handler does not load the account's library projection ([`service.go:49-56`](../internal/conversation/service.go:49), [`service.go:115-130`](../internal/conversation/service.go:115), [`service.go:170-204`](../internal/conversation/service.go:170), [`conversation.go:49-73`](../internal/auth/conversation.go:49), [`conversation.go:112-153`](../internal/auth/conversation.go:112), [`conversation.go:220-237`](../internal/auth/conversation.go:220)).
 
 ## 2. Files
 
 | File | Lines | Purpose |
 |------|------:|---------|
-| [`api/internal/auth/conversation.go`](../internal/auth/conversation.go) | 248 | Authenticated HTTP handler, optional SIMKL search, candidate assembly, status mapping, URL validation. |
+| [`api/internal/auth/conversation.go`](../internal/auth/conversation.go) | 242 | Stateless turn handler, optional SIMKL search, candidate assembly, status mapping, URL validation. |
+| [`api/internal/auth/conversation_threads.go`](../internal/auth/conversation_threads.go) | 610 | Owner-scoped thread lifecycle, turn persistence, idempotency, cancellation, lease reclaim, expiry cleanup. |
 | [`api/internal/conversation/service.go`](../internal/conversation/service.go) | 343 | Request bounds, consent checks, account rate/concurrency limits, prompt construction, cancellation, and server-side model-output resolution. |
 | [`api/internal/conversation/service_test.go`](../internal/conversation/service_test.go) | 151 | Service request bounds, consent separation, cancellation, candidate-key resolution, fallback, and limiter tests. |
 | [`api/internal/conversation/model/client.go`](../internal/conversation/model/client.go) | 201 | Disabled/OpenAI/compatible provider configuration and bounded chat-completions transport. |
 | [`api/internal/conversation/model/client_test.go`](../internal/conversation/model/client_test.go) | 245 | Provider configuration and local TLS transport contract tests. |
 | [`api/internal/auth/conversation_integration_test.go`](../internal/auth/conversation_integration_test.go) | 146 | PostgreSQL-backed route coverage for watched-title discussion-only handling, paraphrase card exclusion, and new-title exclusion. |
+| [`api/internal/auth/conversation_threads_integration_test.go`](../internal/auth/conversation_threads_integration_test.go) | 156 | PostgreSQL-backed saved-thread ownership, replay, cancellation, deletion, and request-size coverage. |
 | [`api/internal/auth/config.go`](../internal/auth/config.go) | 86 | Conversation environment fields and startup validation. |
-| [`api/internal/auth/handler.go`](../internal/auth/handler.go) | 995 | Creates the model client and conversation service during handler startup. |
-| [`api/cmd/api.go`](../cmd/api.go) | 96 | Registers the conversation route inside the authenticated API group. |
+| [`api/internal/auth/handler.go`](../internal/auth/handler.go) | 1004 | Creates the model client and conversation service during handler startup. |
+| [`api/cmd/api.go`](../cmd/api.go) | 106 | Registers stateless and thread conversation routes inside the authenticated API group. |
 | [`api/cmd/main.go`](../cmd/main.go) | 172 | Loads conversation provider settings from the process environment. |
 
 ## 3. Request and response
@@ -67,9 +69,28 @@ Recommendation fields are resolved from the server's verified candidate, not cop
 | 500 | `failed` | Unexpected model response state. |
 | 503 | `disabled`, `unavailable`, or `{"error":"conversation_unavailable"}` | Model is disabled, SIMKL/model service is unavailable, or required account data could not be read. |
 
-The handler maps model-disabled and provider/feed failures to bounded generic responses and does not expose provider error bodies ([`conversation.go:72-109`](../internal/auth/conversation.go:72), [`conversation.go:124-190`](../internal/auth/conversation.go:124), [`service.go:152-165`](../internal/conversation/service.go:152)).
 
-## 4. Key flow
+## 4. Saved thread routes
+
+All thread routes require the ordinary authenticated Milo session and resolve ownership from its verified SIMKL account. A caller-supplied UUID is an identifier, not authorization; another account's thread is reported as not found. The client creates a stable thread UUID and sends it to `POST /api/v1/conversation/threads` as `{"thread_id":"<uuid>"}`. Repeating create with that account's existing UUID returns its existing summary. `GET /api/v1/conversation/threads` returns `{threads:[...]}` ordered by recent activity; `GET /api/v1/conversation/threads/{threadID}` returns the thread and turns. `DELETE` on that path hard-deletes the active thread and cascades its turns, returning 204.
+
+Submit a saved turn to `POST /api/v1/conversation/threads/{threadID}/turns` with a client-stable `turn_id` plus the normal turn fields. Its full JSON body is limited to 16 KiB; malformed or oversized bodies return 400 `invalid_conversation_request`. The saved-thread route rejects caller-supplied `context`; earlier messages are assembled server-side only when `context_consent` is true. That consent is per request and defaults off. Up to the two most recent completed user/assistant pairs (four messages) are included. `library_consent` independently controls account-library signals, and `spoilers_allowed` independently controls spoiler preference. The request body is persisted before model I/O, so turn text is retained even if the turn later fails or is canceled. A completed turn stores its reply and resolved recommendation cards; canceled or failed turns have no saved reply/cards.
+
+```json
+{
+  "turn_id": "0f7a5c9c-f7d2-4db9-9258-6f4daf5b13aa",
+  "text": "Give me a short sci-fi show",
+  "context_consent": true,
+  "library_consent": false,
+  "spoilers_allowed": false
+}
+```
+
+The turn response includes `turn_id`, `state`, `reply`, and `recommendations`. A fresh run returns the same completed/canceled response shape as the stateless route; a duplicate request with the same UUID and identical serialized request returns the stored terminal result. A UUID reused with a different request returns 409 `conversation_turn_conflict`. While the matching request is pending, replay returns 202 `{turn_id,state:"pending"}`. After a 60-second lease expires, an identical replay may reclaim the run. `POST /api/v1/conversation/threads/{threadID}/turns/{turnID}/cancel` marks a pending turn canceled, cancels a local in-flight call when present, and returns `{turn_id,state}`; a completed turn is not overwritten. Client retries must preserve both UUID and body.
+
+Threads expire after 30 days without activity; access performs bounded cleanup of up to 100 expired threads for that account. Each account can hold up to 50 threads, and each thread accepts up to 100 distinct turns. Limits return 409 `conversation_thread_limit` or `conversation_turn_limit`. Delete and expiry cascade to turns. Member revocation and local admin recovery also delete the affected accounts' conversation threads. The database run token, thread generation, and current session/account checks prevent a late provider result from recreating or updating a deleted, revoked, or superseded thread ([`conversation_threads.go:21-24`](../internal/auth/conversation_threads.go:21), [`conversation_threads.go:86-93`](../internal/auth/conversation_threads.go:86), [`conversation_threads.go:324-545`](../internal/auth/conversation_threads.go:324), [`members.go:204-252`](../internal/auth/members.go:204), [`handler.go:574-618`](../internal/auth/handler.go:574), [`00009_conversation_threads.sql:6-41`](../internal/adapters/postgres/migrations/00009_conversation_threads.sql:6)).
+
+## 5. Key flow
 
 1. Decode at most 16 KiB, validate the request and optional catalog search fields, authenticate the session, and bind library reads to the resolved SIMKL account ([`conversation.go:23-50`](../internal/auth/conversation.go:23)).
 2. If `library_consent=true`, read only that account's current projection and count completed/currently-watching items by type. Commit the account transaction before any SIMKL or model request ([`conversation.go:51-73`](../internal/auth/conversation.go:51)).
@@ -77,7 +98,7 @@ The handler maps model-disabled and provider/feed failures to bounded generic re
 4. Candidate sources are optional SIMKL catalog search (five results, five-minute process-local cache) and the shared Discovery-derived recommendation set. The handler caps and deduplicates to twelve candidates. With library consent, discovery candidates omit exact typed completed/watching items. Watched explicit search candidates can remain for discussion marked `discussion_only`, unless fixed new/unwatched wording removes them entirely ([`conversation.go:108-153`](../internal/auth/conversation.go:108), [`conversation.go:220-237`](../internal/auth/conversation.go:220)).
 5. The service applies exclusions, creates opaque `c1`…candidate keys, adds consented context and the prompt, calls one model, and resolves only allowed keys to server-owned metadata. Discussion-only candidates are present in the prompt but excluded from the allowed map ([`service.go:115-165`](../internal/conversation/service.go:115), [`service.go:242-270`](../internal/conversation/service.go:242)).
 
-## 5. Model configuration and data boundary
+## 6. Model configuration and data boundary
 
 Conversation is disabled by default. Set `CONVERSATION_PROVIDER=disabled`, `openai`, or `compatible`. OpenAI mode requires `CONVERSATION_API_KEY` and `CONVERSATION_MODEL` and uses the fixed `https://api.openai.com/v1/chat/completions` endpoint. Compatible mode also requires `CONVERSATION_ENDPOINT`, an HTTPS chat-completions URL without user info, query, or fragment. Supplying model settings while disabled is a startup error ([`main.go:77-83`](../cmd/main.go:77), [`client.go:34-69`](../internal/conversation/model/client.go:34), [`client.go:89-107`](../internal/conversation/model/client.go:89)).
 
@@ -85,17 +106,17 @@ The model receives the user's text, up to four explicitly consented user/assista
 
 The adapter sends a non-streaming JSON chat-completions request with a 512-token completion cap; it accepts only one `finish_reason=stop` choice with text and no tool calls. It caps messages at 12, serialized request at 16 KiB, response at 64 KiB, and returned content at 8 KiB. The client has a 20-second timeout and rejects redirects ([`client.go:17-25`](../internal/conversation/model/client.go:17), [`client.go:109-117`](../internal/conversation/model/client.go:109), [`client.go:119-200`](../internal/conversation/model/client.go:119)).
 
-Milo does not persist turn text or model replies in this slice. The operator-selected provider receives request content described above; retention and handling after delivery are governed by that provider's terms and configuration, not by Milo. This slice has no mutation tools or action endpoint; a recommendation card is display data only ([`service.go:144-165`](../internal/conversation/service.go:144), [`client.go:126-141`](../internal/conversation/model/client.go:126)).
+Saved thread text, completed replies and resolved cards are stored in the instance PostgreSQL database. A thread delete or expiry removes its active rows, and member revocation/admin recovery removes affected active rows. This is separate from database backups: an older backup can still contain content deleted from the live database until that backup expires or is securely removed. It is also separate from external processing: the configured model provider receives the current user text, any consented prior messages, candidate metadata and optional coarse library counts. Milo cannot recall or delete data already sent to that provider; its retention is governed by the operator's provider and account configuration. If voice is used, audio first goes to the separately configured speech provider for transcription; the resulting visible transcript is then the saved user turn and can be sent to the model. Local deletion does not change either external provider's retention. No prompt/reply content is intentionally included in app/API telemetry. Recommendation cards remain display data and do not execute mutations ([`conversation_threads.go:324-545`](../internal/auth/conversation_threads.go:324), [`00009_conversation_threads.sql:6-41`](../internal/adapters/postgres/migrations/00009_conversation_threads.sql:6), [`speech.md`](speech.md)).
 
-## 6. Limits and design decisions
+## 7. Limits and design decisions
 
 - User text: 2,000 bytes; context: at most four user/assistant messages and 4,000 aggregate bytes; exclusions: 24; candidates: 12; reply: 2,000 bytes; up to three recommendation cards with reasons capped at 240 bytes ([`service.go:16-25`](../internal/conversation/service.go:16), [`service.go:170-204`](../internal/conversation/service.go:170)).
 - One in-flight turn per account and at most five starts per rolling minute; account limiter state is process-local and bounded to 4,096 entries, with idle entries eligible for cleanup ([`service.go:74-85`](../internal/conversation/service.go:74), [`service.go:270-300`](../internal/conversation/service.go:270)).
-- The handler bounds a turn with a 25-second request context; the provider client itself has a 20-second timeout ([`conversation.go:147-149`](../internal/auth/conversation.go:147), [`client.go:17-20`](../internal/conversation/model/client.go:17)).
+- The stateless handler bounds a turn with a 25-second request context; saved thread runs also use a 25-second request context and a 60-second persisted lease. The provider client itself has a 20-second timeout ([`conversation.go:147-149`](../internal/auth/conversation.go:147), [`conversation_threads.go:21-24`](../internal/auth/conversation_threads.go:21), [`client.go:17-20`](../internal/conversation/model/client.go:17)).
 - The prompt is a safety boundary, not a proof that generated prose is factually correct. Candidate identities and card metadata remain server-resolved; prose can still be mistaken or unsupported.
-- No chat history or taste profile is stored by this slice. Persistent conversation threads are outside this API's behavior and require their own retention/deletion contract.
+- Persistent thread history is distinct from a long-term taste profile: the API stores only each thread's turn text, terminal reply and resolved cards, and reads recent completed turns for model context only after per-turn consent. It does not build a cross-thread taste memory.
 
-## 7. Function reference
+## 8. Function reference
 
 ### `api/internal/auth/conversation.go`
 
@@ -103,12 +124,24 @@ Milo does not persist turn text or model replies in this slice. The operator-sel
 |----------|-----------|--------------|-----------------|-----------|
 | `(*Handler).ConversationTurn` | `(w http.ResponseWriter, r *http.Request)` | Authenticates, optionally reads account data, gathers bounded SIMKL candidates, executes a model turn, and writes the typed response. | 400 invalid request, existing 401 auth errors, 409 busy, 429 rate limit/provider, 503 disabled/unavailable, 500 unexpected state. | `api/cmd/api.go:71` |
 | `writeError` | `(w http.ResponseWriter, status int, code string)` | Writes the standard generic `{error}` envelope for invalid requests, busy/rate limits, and unavailable local dependencies. | Supplied HTTP status. | `ConversationTurn` |
-| `writeConversationState` | `(w http.ResponseWriter, status int, body conversation.Response)` | Ensures recommendations serialize as an empty array. | Supplied HTTP status. | `ConversationTurn`, `writeConversationProviderError` |
-| `(*Handler).writeConversationProviderError` | `(w http.ResponseWriter, err error)` | Maps catalog rate limits to 429 and other provider errors to 503 without exposing details. | HTTP 429 or 503. | `ConversationTurn` |
+| `writeConversationState` | `(w http.ResponseWriter, status int, body conversation.Response)` | Ensures recommendations serialize as an empty array. | Supplied HTTP status. | `ConversationTurn`, `ConversationThreadTurn` |
 | `safeConversationPoster`, `safeConversationURL` | `(*string) *string` | Keeps only validated SIMKL poster/title URLs for response cards. | Invalid values become nil. | `ConversationTurn` |
 | `libraryContainsWatched` | `([]libraryItem, mediaType, id string) bool` | Checks exact typed identity in an already account-scoped projection for completed/currently-watching status. | None. | `ConversationTurn` |
 | `requestsNewTitle` | `(text string) bool` | Applies a fixed phrase list to decide whether explicit search matches should also exclude completed/currently-watching titles. | None. | `ConversationTurn` |
 | `isConversationCancel` | `(text string) bool` | Recognizes the fixed local cancel phrases. | None. | `ConversationTurn` |
+
+### `api/internal/auth/conversation_threads.go`
+
+| Function | Signature | What it does | Errors / status | Called by |
+|----------|-----------|--------------|-----------------|-----------|
+| `(*Handler).CreateConversationThread` | `(w http.ResponseWriter, r *http.Request)` | Creates an owner-scoped thread or idempotently returns the same account's existing UUID. | 400 invalid ID/body, 401 session, 404 other-owner ID, 409 account cap, 503 storage. | `api/cmd/api.go:77` |
+| `(*Handler).ListConversationThreads` | `(w http.ResponseWriter, r *http.Request)` | Deletes up to 100 expired rows for the account, then returns at most 50 summaries ordered by recent activity. | Existing auth errors, 503 storage. | `api/cmd/api.go:78` |
+| `(*Handler).GetConversationThread` | `(w http.ResponseWriter, r *http.Request)` | Returns one live owned thread and its saved turns. | 404 missing, expired, or other-owner thread; 503 storage. | `api/cmd/api.go:80` |
+| `(*Handler).DeleteConversationThread` | `(w http.ResponseWriter, r *http.Request)` | Deletes the account-owned thread (turns cascade) and cancels any matching local run after commit. | 404 missing or other-owner thread; 503 storage; success 204. | `api/cmd/api.go:81` |
+| `(*Handler).ConversationThreadTurn` | `(w http.ResponseWriter, r *http.Request)` | Claims an idempotent persisted turn, releases the transaction before model I/O, then stores a guarded terminal result. | 400 invalid request, 401 session, 404 unavailable thread, 409 hash/limit/busy conflict, 202 matching pending replay, 503 storage/model state envelope. | `api/cmd/api.go:82` |
+| `(*Handler).CancelConversationThreadTurn` | `(w http.ResponseWriter, r *http.Request)` | Marks a pending turn canceled and cancels its local provider context when present. | 404 missing turn/thread; existing auth errors; 200 state. | `api/cmd/api.go:83` |
+| `(*Handler).cleanupConversationThreads` | `(ctx context.Context, tx *sql.Tx, userID int64) error` | Deletes at most 100 expired threads for the account; FK cascade deletes turns. | Database error. | Thread list, create, saved turn. |
+| `registerConversationRun`, `unregisterConversationRun`, `cancelConversationRun` | `(key conversationRunKey, cancel context.CancelFunc)` / `(key conversationRunKey)` | Track and cancel only in-process calls; PostgreSQL run token/generation checks remain the durable guard. | None. | Saved turn, cancel, delete. |
 
 ### `api/internal/conversation/service.go`
 
@@ -132,6 +165,6 @@ Milo does not persist turn text or model replies in this slice. The operator-sel
 | `(client).Complete` | `(ctx context.Context, messages []Message) (string, error)` | Sends bounded chat-completions request and validates one text-only stop result. | `ErrDisabled`, `ErrUnavailable`, `ErrInvalidResponse`, `ErrTimeout`, context error. | `conversation.Service.Run` |
 | `validateMessages` | `(messages []Message) error` | Enforces message count, allowed roles, nonempty text and aggregate size. | Validation error. | `Complete` |
 
-## 8. Tests
+## 9. Tests
 
-Service coverage in `service_test.go` includes `TestRunMapsOnlySuppliedCandidateKeys`, `TestRunKeepsContextAndLibraryConsentIndependent`, `TestRunCancelDoesNotCallModelAndMalformedContentFallsBackToText`, `TestRunMapsUnavailableWithoutProviderDetails`, `TestBeginTurnIsPerAccountBounded`, and `TestValidateRequestBoundsAndTypes`. Adapter tests in `model/client_test.go` are `TestConfigValidate`, `TestNewProviderEndpointsAndDisabled`, `TestCompleteHostedAndCompatibleFixtures`, `TestCompleteFailuresAndBounds`, and `TestCompleteRedirectAndCancellation`; hosted and compatible profiles use local TLS servers, not live model services. PostgreSQL integration coverage is `TestConversationPostgresWatchedDiscussionAndNewTitleExclusion`, which checks that watched explicit-search context is marked discussion-only, cannot become a card on a direct or paraphrased request, and is omitted for clear new-title requests. The integration runner's deterministic in-process adapter is enabled only by `MILO_TEST_CONVERSATION_FIXTURE=1`; it is not a production provider mode. These tests verify request handling and data boundaries, not answer quality, factual accuracy, live SIMKL/model availability, or provider retention behavior.
+Service coverage in `service_test.go` includes `TestRunMapsOnlySuppliedCandidateKeys`, `TestRunKeepsContextAndLibraryConsentIndependent`, `TestRunCancelDoesNotCallModelAndMalformedContentFallsBackToText`, `TestRunMapsUnavailableWithoutProviderDetails`, `TestBeginTurnIsPerAccountBounded`, and `TestValidateRequestBoundsAndTypes`. Adapter tests in `model/client_test.go` are `TestConfigValidate`, `TestNewProviderEndpointsAndDisabled`, `TestCompleteHostedAndCompatibleFixtures`, `TestCompleteFailuresAndBounds`, and `TestCompleteRedirectAndCancellation`; hosted and compatible profiles use local TLS servers, not live model services. PostgreSQL integration coverage includes `TestConversationPostgresWatchedDiscussionAndNewTitleExclusion` and `TestConversationThreadsPostgresScopeReplayCancelAndDelete`, which exercises account isolation, idempotent thread creation, canceling a pending model call, replaying its canceled result without a second call, and hard deletion. It does not cover every cap, expiry, lease-reclaim, recovery, or late-result race. The integration runner's deterministic in-process adapter is enabled only by `MILO_TEST_CONVERSATION_FIXTURE=1`; it is not a production provider mode. These tests verify request handling and data boundaries, not answer quality, factual accuracy, live SIMKL/model availability, or provider retention behavior.

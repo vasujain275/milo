@@ -66,6 +66,9 @@ class SimulatorSelfCheck(unittest.TestCase):
             self.state.trending_unavailable_next = 0
             self.state.trending_malformed_next = 0
             self.state.trending_oversize_next = 0
+            self.state.model_request_count = 0
+            self.state.model_delay_next_ms = 0
+            self.state.model_malformed_next = 0
             self.state.rate_limit_next.clear()
             self.state.fail_next.clear()
             self.state.delay_next_ms.clear()
@@ -475,6 +478,65 @@ class SimulatorSelfCheck(unittest.TestCase):
         self.assertEqual(self.call("/discover/trending/today_100.json")[2], b'{"tv":')
         self._json_call("/__control", {"trending_oversize_next": 1})
         self.assertGreater(len(self.call("/discover/trending/today_100.json")[2]), 1024 * 1024)
+
+    def test_model_compatible_fixture_is_grounded_and_does_not_retain_content(self):
+        messages = [
+            {"role": "system", "content": "system prompt"},
+            {"role": "user", "content": json.dumps({
+                "text": "Give me a short sci-fi show",
+                "candidates": [
+                    {"key": "c1", "type": "movie", "title": "Fixture Catalog Collision"},
+                    {"key": "c2", "type": "show", "title": "Fixture Catalog Collision"},
+                ],
+            })},
+        ]
+        status, _, body = self._model_call({"model": "fixture", "messages": messages, "stream": False})
+        self.assertEqual(status, 200)
+        completion = json.loads(body)
+        content = json.loads(completion["choices"][0]["message"]["content"])
+        self.assertEqual(content["reply"], "Start with the fixture sci-fi series.")
+        self.assertEqual(content["recommendations"][0]["key"], "c2")
+
+        messages[-1]["content"] = json.dumps({
+            "text": "Something lighter",
+            "candidates": [{"key": "c1", "type": "show", "title": "Fixture Catalog Collision"}],
+        })
+        status, _, body = self._model_call({"model": "fixture", "messages": messages, "stream": False})
+        self.assertEqual(status, 200)
+        content = json.loads(json.loads(body)["choices"][0]["message"]["content"])
+        self.assertEqual(content["reply"], "Try this lighter pick from the SIMKL chart.")
+        self.assertEqual(content["recommendations"][0]["key"], "c1")
+
+        status, _, body = self.call("/__control/stats?account_id=123456")
+        stats = json.loads(body)
+        self.assertEqual(stats["model_requests"], 2)
+        self.assertNotIn("prompts", stats)
+        self.assertNotIn("replies", stats)
+
+        self._json_call("/__control", {"model_malformed_next": 1})
+        status, _, body = self._model_call({"model": "fixture", "messages": messages, "stream": False})
+        self.assertEqual(status, 200)
+        with self.assertRaises(json.JSONDecodeError):
+            json.loads(body)
+
+        self._json_call("/__control", {"model_delay_next_ms": 1})
+        status, _, body = self._model_call({"model": "fixture", "messages": messages, "stream": False})
+        self.assertEqual(status, 200)
+        stats = json.loads(self.call("/__control/stats?account_id=123456")[2])
+        self.assertEqual(stats["model_requests"], 4)
+
+    @classmethod
+    def _model_call(cls, payload, token="fixture-model-key"):
+        request = Request(cls.origin + "/v1/chat/completions", data=json.dumps(payload).encode(), headers={
+            "Authorization": "Bearer " + token,
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+        })
+        try:
+            with cls.opener.open(request) as response:
+                return response.status, response.headers, response.read()
+        except HTTPError as error:
+            return error.code, error.headers, error.read()
 
     def _authorize_as(self, account_id, account_type):
         verifier = "persona-verifier-that-is-long-enough-for-pkce"

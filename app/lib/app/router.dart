@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -6,6 +7,9 @@ import '../features/catalog/presentation/title_details_screen.dart';
 import '../features/catalog/presentation/title_search_screen.dart';
 import '../features/commands/data/command_repository.dart';
 import '../features/commands/presentation/commands_screen.dart';
+import '../features/conversation/data/conversation_repository.dart';
+import '../features/conversation/presentation/conversation_history_screen.dart';
+import '../features/conversation/presentation/conversation_thread_screen.dart';
 import '../features/discovery/presentation/discovery_screen.dart';
 import '../features/instance/controller/instance_controller.dart';
 import '../features/instance/presentation/instance_entry_screen.dart';
@@ -36,6 +40,42 @@ final routerProvider = Provider<GoRouter>((ref) {
               GoRoute(
                 path: 'discovery',
                 builder: (context, state) => const DiscoveryScreen(),
+              ),
+              GoRoute(
+                path: 'conversation',
+                builder: (context, state) {
+                  final session = ref
+                      .read(instanceControllerProvider)
+                      .verifiedSession;
+                  return session == null
+                      ? const InstanceEntryScreen()
+                      : ConversationHistoryScreen(
+                          key: ValueKey(session),
+                          session: session,
+                        );
+                },
+                routes: [
+                  GoRoute(
+                    path: ':thread',
+                    name: 'conversation-thread',
+                    redirect: (_, state) =>
+                        isConversationId(state.pathParameters['thread'])
+                        ? null
+                        : '/library/conversation',
+                    builder: (context, state) {
+                      final session = ref
+                          .read(instanceControllerProvider)
+                          .verifiedSession;
+                      if (session == null) return const InstanceEntryScreen();
+                      final thread = state.pathParameters['thread']!;
+                      return ConversationThreadScreen(
+                        key: ValueKey((session, thread)),
+                        session: session,
+                        thread: thread,
+                      );
+                    },
+                  ),
+                ],
               ),
               GoRoute(
                 path: 'title/:type/:id',

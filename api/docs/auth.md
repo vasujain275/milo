@@ -9,7 +9,7 @@ The package creates short-lived OAuth attempts and binds each result to the mobi
 
 After the browser callback, the app polls the selected instance's completion endpoint with its verifier. The API checks the verifier against the challenge, exchanges the code with SIMKL, resolves the numeric SIMKL identity, encrypts provider tokens, and creates a random Milo session ([`handler.go:376-514`](../internal/auth/handler.go:376)). Active members sign in without a new invite. A new identity must present an invite code, which is bound to its OAuth attempt and consumed in the same transaction that creates the member and session ([`handler.go:88-196`](../internal/auth/handler.go:88), [`handler.go:524-648`](../internal/auth/handler.go:524)). Initial setup creates the singleton admin only if it is still unclaimed; local recovery transfers it and invalidates prior sessions ([`handler.go:524-648`](../internal/auth/handler.go:524)).
 
-Admins issue 24-hour, one-use codes. The API returns a code only at creation and stores its SHA-256 digest. Admins can list and revoke unused invites, list enrolled members, and revoke a member. Member revocation disables the membership, erases the server-side provider credentials, deletes Milo sessions, then attempts SIMKL token revocation ([`members.go:108-221`](../internal/auth/members.go:108)).
+Admins issue 24-hour, one-use codes. The API returns a code only at creation and stores its SHA-256 digest. Admins can list and revoke unused invites, list enrolled members, and revoke a member. Member revocation disables the membership, erases the server-side provider credentials, deletes Milo sessions and active conversation threads, then attempts SIMKL token revocation; the library projection is preserved ([`members.go:108-221`](../internal/auth/members.go:108), [`members.go:230-252`](../internal/auth/members.go:230)).
 
 The provider endpoints and scope are constants for the official SIMKL service. The only endpoint override is an unexported test seam in Go tests; there is no production endpoint environment setting ([`provider.go:14-25`](../internal/auth/provider.go:14)).
 
@@ -42,7 +42,7 @@ The provider endpoints and scope are constants for the official SIMKL service. T
 | `POST /api/v1/admin/invites` | Issues a one-use invite code. |
 | `DELETE /api/v1/admin/invites/{id}` | Revokes an unused invite. |
 | `GET /api/v1/admin/members` | Lists member IDs, display names, and status. |
-| `DELETE /api/v1/admin/members/{id}` | Revokes a member and invalidates their Milo sessions. |
+| `DELETE /api/v1/admin/members/{id}` | Revokes a member, invalidates their Milo sessions, and deletes their active conversation threads. |
 
 The route table is registered in `NewAPI` ([`cmd/api.go:40-52`](../cmd/api.go:40)); request bodies and status handling are implemented by the referenced handler methods below.
 
@@ -74,7 +74,7 @@ After SIMKL verifies the account identity, the transaction locks the attempt, sc
 
 Admin endpoints require a live admin Milo session, validated against the database on every request ([`members.go:48-80`](../internal/auth/members.go:48)). Invite listing includes `id`, `expires_at`, and status, with expiry computed for display. Creating an invite returns `{id, code, expires_at}` once. Revoking an unused active invite returns 204; missing or already unavailable invites return a not-found error. Member revocation returns 204 and is idempotent ([`members.go:82-156`](../internal/auth/members.go:82), [`members.go:189-221`](../internal/auth/members.go:189)). Member listing returns the SIMKL numeric account ID as a string in both `id` and `name`, plus active/revoked status ([`members.go:158-187`](../internal/auth/members.go:158)).
 
-Member revocation is separate from invite cancellation. It locks the admin and member rows, marks the member revoked, clears encrypted access and refresh credentials, deletes all their Milo sessions, commits, then best-effort revokes the current SIMKL access token. The member's upstream SIMKL library is not modified ([`members.go:189-221`](../internal/auth/members.go:189)). Each protected session check also verifies active membership; refresh uses the member's own credentials, and invalid provider credentials invalidate that membership and sessions ([`handler.go:682-793`](../internal/auth/handler.go:682)).
+Member revocation is separate from invite cancellation. It locks the admin and member rows, marks the member revoked, clears encrypted access and refresh credentials, deletes all their Milo sessions and conversation threads, commits, then best-effort revokes the current SIMKL access token. The member's upstream SIMKL library and local library projection are not modified. Deleting active conversation rows does not erase prior database backups or content already sent to external model or speech providers ([`members.go:189-252`](../internal/auth/members.go:189), [`conversation.md`](conversation.md)). Each protected session check also verifies active membership; refresh uses the member's own credentials, and invalid provider credentials invalidate that membership and sessions ([`handler.go:682-793`](../internal/auth/handler.go:682)).
 
 ### Callback, completion, and cancellation
 

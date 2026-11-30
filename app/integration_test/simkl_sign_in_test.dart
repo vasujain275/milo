@@ -38,6 +38,13 @@ void main() {
     const recommendationsJourney = bool.fromEnvironment(
       'MILO_TEST_RECOMMENDATIONS',
     );
+    const conversationJourney = bool.fromEnvironment('MILO_TEST_CONVERSATION');
+    const modelDisabled = bool.fromEnvironment(
+      'MILO_TEST_CONVERSATION_DISABLED',
+    );
+    const speechDisabled = bool.fromEnvironment(
+      'MILO_TEST_CONVERSATION_SPEECH_DISABLED',
+    );
     final voice = FixtureVoiceInput();
     final instance = parseInstanceUrl(instanceUrl);
     final oauth = parseInstanceUrl(oauthOrigin);
@@ -216,7 +223,8 @@ void main() {
           ProviderScope(
             key: ValueKey(accountId),
             overrides: [
-              if (voiceJourney) voiceInputProvider.overrideWithValue(voice),
+              if (voiceJourney || conversationJourney)
+                voiceInputProvider.overrideWithValue(voice),
               tokenStorageProvider.overrideWithValue(storage),
               instanceApiProvider.overrideWithValue((selected) {
                 expectSync(selected, instance);
@@ -632,6 +640,21 @@ void main() {
         discoveryJourney || recommendationsJourney ? 1 : 0,
       );
     }
+    if (conversationJourney) {
+      final before = await fixtureStats(memberId);
+      expect(before['model_requests'], 0);
+      await _verifyConversation(
+        tester,
+        voice,
+        modelDisabled: modelDisabled,
+        speechDisabled: speechDisabled,
+        reopen: () => openAccount(memberId, memberStorage),
+      );
+      final after = await fixtureStats(memberId);
+      expect(after['model_requests'], modelDisabled ? 0 : 2);
+      expect(after['history'], before['history']);
+      expect(after['status_writes'], before['status_writes']);
+    }
     await tester.pageBack();
     await _visible(tester, 'Instance Member');
 
@@ -640,6 +663,12 @@ void main() {
     await _tap(tester, 'Library');
     await _visible(tester, adminTitle);
     expect(find.text(memberTitle), findsNothing);
+    if (conversationJourney) {
+      await tester.tap(find.byTooltip('Conversations'));
+      await _visible(tester, 'No saved conversations yet.');
+      await tester.pageBack();
+      await _visible(tester, 'Library');
+    }
     expect(await syncRequests(adminId), adminSync);
     await browser.postUri<Object?>(
       oauth.resolve('/__control'),
@@ -696,6 +725,108 @@ const _collisionTitle = 'Fixture Catalog Collision';
 const _collisionMovie = 'Movie · 2024 · SIMKL ID 9111';
 const _collisionShow = 'TV show · 2023 · SIMKL ID 9111';
 const _collisionAnime = 'Anime · 2022 · SIMKL ID 9111';
+
+Future<void> _verifyConversation(
+  WidgetTester tester,
+  FixtureVoiceInput voice, {
+  required bool modelDisabled,
+  required bool speechDisabled,
+  required Future<void> Function() reopen,
+}) async {
+  const typed = 'Give me a short sci-fi show';
+  const firstReply = 'Start with the fixture sci-fi series.';
+  const spoken = 'Something lighter';
+  const secondReply = 'Try this lighter pick from the SIMKL chart.';
+  Future<void> tapTooltip(String tooltip) async {
+    final button = find.byTooltip(tooltip);
+    await _waitUntil(tester, () => button.evaluate().isNotEmpty);
+    await tester.ensureVisible(button);
+    await tester.tap(button);
+    await tester.pump();
+  }
+
+  await tapTooltip('Conversations');
+  await _visible(tester, 'No saved conversations yet.');
+  if (modelDisabled) {
+    final button = find.ancestor(
+      of: find.text('New conversation'),
+      matching: find.byWidgetPredicate((widget) => widget is FilledButton),
+    );
+    expect(tester.widget<FilledButton>(button).onPressed, isNull);
+    await tester.pageBack();
+    await _visible(tester, 'Library');
+    return;
+  }
+  await _tap(tester, 'New conversation');
+  await _visible(tester, 'Conversation');
+  await _waitUntil(tester, () => find.byType(TextField).evaluate().isNotEmpty);
+  await tester.enterText(find.byType(TextField), typed);
+  await tapTooltip('Send message');
+  await _visible(tester, firstReply);
+  await tapTooltip('Conversation options');
+  await _tap(tester, 'Use earlier messages');
+  await _tap(tester, 'Done');
+  await tapTooltip('Voice input');
+  if (speechDisabled) {
+    await _visible(
+      tester,
+      'Voice is disabled on this instance. You can still type.',
+    );
+    expect(find.text('Press to talk'), findsNothing);
+    await tapTooltip('Close voice input');
+    await tester.enterText(find.byType(TextField), spoken);
+    await tapTooltip('Send message');
+  } else {
+    voice.calls.clear();
+    await _tap(tester, 'Press to talk');
+    await _tap(tester, 'Stop recording');
+    await _visible(tester, spoken);
+    await _waitUntil(tester, () => voice.calls.contains('speak:$secondReply'));
+    expect(
+      voice.calls,
+      containsAllInOrder([
+        'stopSpeaking',
+        'start',
+        'finish',
+        'speak:$secondReply',
+      ]),
+    );
+    await _tap(tester, 'Stop playback');
+    expect(voice.calls.last, 'stopSpeaking');
+  }
+  await _visible(tester, secondReply);
+  final card = find.text(_collisionShow).last;
+  await _waitUntil(tester, () => card.evaluate().isNotEmpty);
+  await tester.ensureVisible(card);
+  await tester.tap(card);
+  await _visible(tester, 'Title details');
+  await _visible(tester, _collisionShow);
+  expect(find.text(_collisionMovie), findsNothing);
+  await tester.pageBack();
+  await _visible(tester, 'Conversation');
+  await tester.pageBack();
+  await _visible(tester, '2 turns');
+  await tester.pumpWidget(const SizedBox.shrink());
+  await tester.pumpAndSettle();
+  await reopen();
+  await _tap(tester, 'Library');
+  await tapTooltip('Conversations');
+  await _tap(tester, '2 turns');
+  await _visible(tester, secondReply);
+  await tester.pageBack();
+  await _visible(tester, '2 turns');
+  final delete = find.byWidgetPredicate(
+    (widget) =>
+        widget is IconButton &&
+        (widget.tooltip?.startsWith('Delete conversation from') ?? false),
+  );
+  await tester.tap(delete);
+  await _visible(tester, 'Delete conversation?');
+  await _tap(tester, 'Delete');
+  await _visible(tester, 'No saved conversations yet.');
+  await tester.pageBack();
+  await _visible(tester, 'Library');
+}
 
 Future<void> _openRecommendations(WidgetTester tester) async {
   await tester.tap(find.byTooltip('Discovery'));

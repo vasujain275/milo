@@ -18,6 +18,7 @@ type conversationTurnRequest struct {
 	conversation.Request
 	TitleQuery string `json:"title_query,omitempty"`
 	TitleType  string `json:"title_type,omitempty"`
+	TurnID     string `json:"turn_id,omitempty"`
 }
 
 func (h *Handler) ConversationTurn(w http.ResponseWriter, r *http.Request) {
@@ -33,9 +34,6 @@ func (h *Handler) ConversationTurn(w http.ResponseWriter, r *http.Request) {
 		if len(query) < 2 || len(query) > 120 || (mediaType != "" && !validSearchType(mediaType)) {
 			writeError(w, http.StatusBadRequest, "invalid_conversation_request")
 			return
-		}
-		if mediaType == "" {
-			mediaType = "all"
 		}
 	} else if mediaType != "" {
 		writeError(w, http.StatusBadRequest, "invalid_conversation_request")
@@ -73,40 +71,47 @@ func (h *Handler) ConversationTurn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if h.conversation == nil || !h.conversationEnabled {
-		writeConversationState(w, http.StatusServiceUnavailable, conversation.Response{State: "disabled", Recommendations: []conversation.Recommendation{}})
+	response, status, code := h.runConversation(r.Context(), userID, accessToken, req, library, signals)
+	if code != "" {
+		writeError(w, status, code)
 		return
+	}
+	writeConversationState(w, status, response)
+}
+
+func (h *Handler) runConversation(ctx context.Context, userID int64, accessToken string, req conversationTurnRequest, library []libraryItem, signals map[string]int) (conversation.Response, int, string) {
+	query := strings.TrimSpace(req.TitleQuery)
+	mediaType := req.TitleType
+	if query != "" && mediaType == "" {
+		mediaType = "all"
+	}
+	if h.conversation == nil || !h.conversationEnabled {
+		return conversation.Response{State: "disabled", Recommendations: []conversation.Recommendation{}}, http.StatusServiceUnavailable, ""
 	}
 	release, err := h.conversation.BeginTurn(userID)
 	if errors.Is(err, model.ErrDisabled) {
-		writeConversationState(w, http.StatusServiceUnavailable, conversation.Response{State: "disabled", Recommendations: []conversation.Recommendation{}})
-		return
+		return conversation.Response{State: "disabled", Recommendations: []conversation.Recommendation{}}, http.StatusServiceUnavailable, ""
 	}
 	if errors.Is(err, conversation.ErrBusy) {
-		writeError(w, http.StatusConflict, "conversation_busy")
-		return
+		return conversation.Response{}, http.StatusConflict, "conversation_busy"
 	}
 	if errors.Is(err, conversation.ErrRateLimited) {
-		writeError(w, http.StatusTooManyRequests, "conversation_rate_limited")
-		return
+		return conversation.Response{}, http.StatusTooManyRequests, "conversation_rate_limited"
 	}
 	if err != nil {
-		writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
-		return
+		return conversation.Response{}, http.StatusServiceUnavailable, "conversation_unavailable"
 	}
 	defer release()
 
 	if isConversationCancel(req.Text) {
-		response, runErr := h.conversation.Run(r.Context(), userID, req.Request, nil, nil)
+		response, runErr := h.conversation.Run(ctx, userID, req.Request, nil, nil)
 		if runErr != nil {
-			writeError(w, http.StatusBadRequest, "invalid_conversation_request")
-			return
+			return conversation.Response{}, http.StatusBadRequest, "invalid_conversation_request"
 		}
-		writeConversationState(w, http.StatusOK, response)
-		return
+		return response, http.StatusOK, ""
 	}
 
-	discovery, discoveryErr := h.discoverySnapshot(r.Context())
+	discovery, discoveryErr := h.discoverySnapshot(ctx)
 	candidates := make([]conversation.Candidate, 0, maxConversationCandidates)
 	seen := make(map[string]struct{}, maxConversationCandidates)
 	excludeQueriedWatched := req.LibraryConsent && requestsNewTitle(req.Text)
@@ -128,10 +133,14 @@ func (h *Handler) ConversationTurn(w http.ResponseWriter, r *http.Request) {
 		key := "conversation:" + mediaType + ":" + strings.ToLower(query)
 		results, _, cached := h.catalogCacheGet(key)
 		if !cached {
-			results, _, err = h.provider.searchTitles(r.Context(), accessToken, mediaType, query, 1, 5)
+			results, _, err = h.provider.searchTitles(ctx, accessToken, mediaType, query, 1, 5)
 			if err != nil {
-				h.writeConversationProviderError(w, err)
-				return
+				var providerErr providerHTTPError
+				status := http.StatusServiceUnavailable
+				if errors.As(err, &providerErr) && providerErr.status == http.StatusTooManyRequests {
+					status = http.StatusTooManyRequests
+				}
+				return conversation.Response{State: "unavailable", Recommendations: []conversation.Recommendation{}}, status, ""
 			}
 			h.catalogCachePut(key, results, false, 5*time.Minute)
 		}
@@ -143,8 +152,7 @@ func (h *Handler) ConversationTurn(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if discoveryErr != nil && !searchAvailable {
-		writeConversationState(w, http.StatusServiceUnavailable, conversation.Response{State: "unavailable", Recommendations: []conversation.Recommendation{}})
-		return
+		return conversation.Response{State: "unavailable", Recommendations: []conversation.Recommendation{}}, http.StatusServiceUnavailable, ""
 	}
 	base := rankRecommendations(discovery, nil, nil, false).Items
 	for _, item := range base {
@@ -153,24 +161,22 @@ func (h *Handler) ConversationTurn(w http.ResponseWriter, r *http.Request) {
 		appendCandidate(conversation.Candidate{ID: item.ID, Type: item.Type, Title: item.Title, Year: item.Year, Poster: poster, URL: page}, req.LibraryConsent)
 	}
 
-	ctx, cancel := context.WithTimeout(r.Context(), 25*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 25*time.Second)
 	defer cancel()
 	response, err := h.conversation.Run(ctx, userID, req.Request, candidates, signals)
 	if err != nil {
 		if errors.Is(err, conversation.ErrInvalidInput) {
-			writeError(w, http.StatusBadRequest, "invalid_conversation_request")
-			return
+			return conversation.Response{}, http.StatusBadRequest, "invalid_conversation_request"
 		}
-		writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
-		return
+		return conversation.Response{}, http.StatusServiceUnavailable, "conversation_unavailable"
 	}
 	switch response.State {
 	case "completed", "canceled":
-		writeConversationState(w, http.StatusOK, response)
+		return response, http.StatusOK, ""
 	case "disabled", "unavailable":
-		writeConversationState(w, http.StatusServiceUnavailable, response)
+		return response, http.StatusServiceUnavailable, ""
 	default:
-		writeConversationState(w, http.StatusInternalServerError, response)
+		return response, http.StatusInternalServerError, ""
 	}
 }
 
@@ -181,18 +187,6 @@ func writeConversationState(w http.ResponseWriter, status int, body conversation
 		body.Recommendations = []conversation.Recommendation{}
 	}
 	writeJSON(w, status, body)
-}
-
-func (h *Handler) writeConversationProviderError(w http.ResponseWriter, err error) {
-	var providerErr providerHTTPError
-	status := http.StatusServiceUnavailable
-	if errors.As(err, &providerErr) && providerErr.status == http.StatusTooManyRequests {
-		status = http.StatusTooManyRequests
-		if providerErr.retryAfter != "" {
-			w.Header().Set("Retry-After", providerErr.retryAfter)
-		}
-	}
-	writeConversationState(w, status, conversation.Response{State: "unavailable", Recommendations: []conversation.Recommendation{}})
 }
 
 func safeConversationPoster(value *string) *string {

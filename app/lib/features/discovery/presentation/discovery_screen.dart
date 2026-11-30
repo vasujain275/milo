@@ -1,10 +1,10 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../catalog/data/catalog_repository.dart';
 import '../../instance/controller/instance_controller.dart';
 import '../data/discovery_repository.dart';
+import 'discovery_card.dart';
 
 class DiscoveryScreen extends ConsumerStatefulWidget {
   const DiscoveryScreen({super.key});
@@ -141,7 +141,7 @@ class _DiscoveryList extends StatelessWidget {
               }, style: theme.textTheme.titleMedium),
             ),
           ),
-          for (final entry in section.items) _DiscoveryCard(item: entry),
+          for (final entry in section.items) DiscoveryCard(item: entry),
         ],
       ],
     );
@@ -192,7 +192,7 @@ class _RecommendationsList extends StatelessWidget {
         if (feed.items.isEmpty)
           const Text('There are no recommendations to show right now.'),
         for (final entry in feed.items)
-          _DiscoveryCard(item: entry.item, reason: entry.reason),
+          DiscoveryCard(item: entry.item, reason: entry.reason),
       ],
     );
   }
@@ -206,81 +206,4 @@ String _formatUpdatedAt(BuildContext context, DateTime date) {
     alwaysUse24HourFormat: MediaQuery.alwaysUse24HourFormatOf(context),
   );
   return '$day, $time UTC';
-}
-
-class _DiscoveryCard extends StatelessWidget {
-  const _DiscoveryCard({required this.item, this.reason});
-
-  final DiscoveryItem item;
-  final String? reason;
-
-  @override
-  Widget build(BuildContext context) {
-    final identity = catalogTitleIdentity(item.title);
-    final explanation = reason;
-    return Card(
-      margin: const EdgeInsets.only(bottom: 8),
-      clipBehavior: Clip.antiAlias,
-      child: ListTile(
-        horizontalTitleGap: 12,
-        leading: _DiscoveryPoster(type: item.title.key.type, url: item.poster),
-        title: Text(item.title.title),
-        subtitle: explanation == null
-            ? Text(identity)
-            : Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [Text(identity), Text(explanation)],
-              ),
-        trailing: const Icon(Icons.chevron_right),
-        onTap: () => context.pushNamed(
-          'title-details',
-          pathParameters: {
-            'type': item.title.key.type.name,
-            'id': item.title.key.id,
-          },
-        ),
-      ),
-    );
-  }
-}
-
-class _DiscoveryPoster extends StatelessWidget {
-  const _DiscoveryPoster({required this.type, required this.url});
-
-  final CatalogMedia type;
-  final String? url;
-
-  @override
-  Widget build(BuildContext context) {
-    final fallback = Center(
-      child: Icon(switch (type) {
-        CatalogMedia.movie => Icons.movie_outlined,
-        CatalogMedia.show => Icons.tv_outlined,
-        CatalogMedia.anime => Icons.animation,
-      }),
-    );
-    return ExcludeSemantics(
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(4),
-        child: SizedBox(
-          width: 36,
-          height: 48,
-          child: ColoredBox(
-            color: Theme.of(context).colorScheme.surfaceContainerHighest,
-            child: url == null
-                ? fallback
-                : Image.network(
-                    url!,
-                    fit: BoxFit.cover,
-                    cacheWidth: 144,
-                    frameBuilder: (_, child, frame, _) =>
-                        frame == null ? fallback : child,
-                    errorBuilder: (_, _, _) => fallback,
-                  ),
-          ),
-        ),
-      ),
-    );
-  }
 }

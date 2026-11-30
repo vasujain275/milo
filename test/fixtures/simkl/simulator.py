@@ -157,6 +157,9 @@ class FixtureState:
         self.trending_unavailable_next = 0
         self.trending_malformed_next = 0
         self.trending_oversize_next = 0
+        self.model_request_count = 0
+        self.model_delay_next_ms = 0
+        self.model_malformed_next = 0
         self.rate_limit_next: dict[int, int] = {}
         self.fail_next: dict[tuple[int, str], int] = {}
         self.delay_next_ms: dict[tuple[int, str], int] = {}
@@ -239,6 +242,9 @@ def make_handler(state: FixtureState):
             if parsed.path == "/discover/trending/today_100.json":
                 self._trending()
                 return
+            if parsed.path == "/v1/chat/completions":
+                self._json(405, {"error": "method_not_allowed"})
+                return
             if parsed.path == "/sync/activities":
                 self._sync("activities", "", parse_qs(parsed.query))
                 return
@@ -318,8 +324,86 @@ def make_handler(state: FixtureState):
                 self._history_write()
             elif parsed.path == "/sync/add-to-list":
                 self._add_to_list()
+            elif parsed.path == "/v1/chat/completions":
+                self._model_chat_completion()
             else:
                 self._json(404, {"error": "not_found"})
+
+        def _model_chat_completion(self) -> None:
+            # This local endpoint implements only the bounded Chat Completions
+            # shape used by the test model adapter. It never stores prompt text,
+            # generated replies, or authorization headers.
+            if not self.headers.get("Authorization", "").startswith("Bearer "):
+                self._json(401, {"error": "invalid_api_key"})
+                return
+            try:
+                payload = json.loads(self._body() or b"{}")
+                if (not isinstance(payload, dict) or payload.get("stream") is not False
+                        or not isinstance(payload.get("model"), str)
+                        or not isinstance(payload.get("messages"), list)):
+                    raise ValueError("invalid chat completion request")
+                messages = payload["messages"]
+                if not messages or any(not isinstance(row, dict) for row in messages):
+                    raise ValueError("invalid chat completion messages")
+            except (ValueError, TypeError, json.JSONDecodeError):
+                self._json(400, {"error": "invalid_request"})
+                return
+
+            with state.lock:
+                state.model_request_count += 1
+                delay_ms = state.model_delay_next_ms
+                state.model_delay_next_ms = 0
+                malformed = state.model_malformed_next
+                if malformed:
+                    state.model_malformed_next -= 1
+            if delay_ms:
+                time.sleep(delay_ms / 1000)
+            if malformed:
+                malformed_body = b'{"choices":'
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Content-Length", str(len(malformed_body)))
+                self.end_headers()
+                self.wfile.write(malformed_body)
+                return
+
+            prompt = {}
+            for message in reversed(messages):
+                if message.get("role") == "user" and isinstance(message.get("content"), str):
+                    try:
+                        candidate = json.loads(message["content"])
+                        if isinstance(candidate, dict):
+                            prompt = candidate
+                    except json.JSONDecodeError:
+                        pass
+                    break
+            text = prompt.get("text", "")
+            if text == "Give me a short sci-fi show":
+                reply = "Start with the fixture sci-fi series."
+                reason = "A show from the current SIMKL fixture candidates."
+            elif text == "Something lighter":
+                reply = "Try this lighter pick from the SIMKL chart."
+                reason = "A lighter show from the current SIMKL fixture candidates."
+            else:
+                reply = "Here is a grounded fixture response."
+                reason = "This title is among the current SIMKL fixture candidates."
+            key = ""
+            candidates = prompt.get("candidates", [])
+            if isinstance(candidates, list):
+                for candidate in candidates:
+                    if (isinstance(candidate, dict) and candidate.get("type") == "show"
+                            and candidate.get("title") == "Fixture Catalog Collision"
+                            and isinstance(candidate.get("key"), str)):
+                        key = candidate["key"]
+                        break
+            recommendations = [{"key": key, "reason": reason}] if key else []
+            content = json.dumps({"reply": reply, "recommendations": recommendations}, separators=(",", ":"))
+            self._json(200, {
+                "id": "chatcmpl-fixture",
+                "object": "chat.completion",
+                "choices": [{"index": 0, "finish_reason": "stop", "message": {"role": "assistant", "content": content}}],
+            })
 
         def _token(self, form: dict[str, str]) -> None:
             mode, _account_id, _account_type = state.snapshot()
@@ -414,7 +498,8 @@ def make_handler(state: FixtureState):
                 counts = dict(state.request_counts.get(account_id, {}))
                 history = [dict(record) for record in state.watched_history.get(account_id, {}).values()]
                 status_writes = [dict(record) for record in state.status_writes.get(account_id, [])]
-            self._json(200, {"account_id": account_id, "requests": counts, "history": history, "status_writes": status_writes})
+                model_requests = state.model_request_count
+            self._json(200, {"account_id": account_id, "requests": counts, "history": history, "status_writes": status_writes, "model_requests": model_requests})
 
         def _catalog_account(self, endpoint: str, route_key: str, needs_auth: bool):
             if self.headers.get("simkl-api-key") != state.client_id:
@@ -877,6 +962,8 @@ def make_handler(state: FixtureState):
                 trending_unavailable_next = body.get("trending_unavailable_next")
                 trending_malformed_next = body.get("trending_malformed_next")
                 trending_oversize_next = body.get("trending_oversize_next")
+                model_delay_next_ms = body.get("model_delay_next_ms")
+                model_malformed_next = body.get("model_malformed_next")
                 race_after = body.get("race_after")
                 race_change = body.get("race_change")
                 remove = body.get("remove")
@@ -939,6 +1026,16 @@ def make_handler(state: FixtureState):
                             if not 0 <= count <= 10:
                                 raise ValueError("trending control count out of bounds")
                             setattr(state, field_name, count)
+                    if model_malformed_next is not None:
+                        count = int(model_malformed_next)
+                        if not 0 <= count <= 10:
+                            raise ValueError("model malformed count out of bounds")
+                        state.model_malformed_next = count
+                    if model_delay_next_ms is not None:
+                        milliseconds = int(model_delay_next_ms)
+                        if not 0 <= milliseconds <= 5000:
+                            raise ValueError("model delay out of bounds")
+                        state.model_delay_next_ms = milliseconds
                     if fail_key is not None:
                         count = int(fail_count)
                         if not isinstance(fail_key, str) or not 0 <= count <= 10:

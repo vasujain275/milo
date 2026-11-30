@@ -75,7 +75,7 @@ DiscoveryFeed _parseDiscovery(Object? data) {
         final items = <CatalogKey, DiscoveryItem>{};
         for (final rawItem in rawItems) {
           if (rawItem is! Map) throw InstanceFailure.unexpectedResponse;
-          final item = _parseDiscoveryItem(rawItem);
+          final item = parseDiscoveryItem(rawItem);
           if (item.title.key.type != type) {
             throw InstanceFailure.unexpectedResponse;
           }
@@ -111,7 +111,7 @@ Recommendations _parseRecommendations(Object? data) {
     for (final rawItem in rawItems) {
       if (rawItem case final Map item && {'reason': final String reason}
           when reason.trim().isNotEmpty) {
-        items.add((item: _parseDiscoveryItem(item), reason: reason));
+        items.add((item: parseDiscoveryItem(item), reason: reason));
       } else {
         throw InstanceFailure.unexpectedResponse;
       }
@@ -138,7 +138,7 @@ DateTime _parseUpdatedAt(String value) {
   return parsed;
 }
 
-DiscoveryItem _parseDiscoveryItem(Map<dynamic, dynamic> rawItem) {
+DiscoveryItem parseDiscoveryItem(Map<dynamic, dynamic> rawItem) {
   final poster = rawItem['poster'];
   return (
     title: parseCatalogTitle({...rawItem, 'status': null}),
