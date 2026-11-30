@@ -3,6 +3,7 @@
 package auth
 
 import (
+	"context"
 	"crypto/tls"
 	"crypto/x509"
 	"database/sql"
@@ -17,6 +18,9 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
+
+	"github.com/vasujain275/milo/internal/conversation"
+	"github.com/vasujain275/milo/internal/conversation/model"
 )
 
 // NewHandlerForTest is available only in integration-tag builds so fixture URLs
@@ -70,6 +74,29 @@ func ConfigureDiscoveryForTest(h *Handler, origin string) error {
 	}
 	h.discovery.feedURL = origin + "/discover/trending/today_100.json"
 	h.discovery.client = h.provider.client
+	return nil
+}
+
+type conversationFixtureClient struct{}
+
+func (conversationFixtureClient) Complete(ctx context.Context, messages []model.Message) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	if len(messages) == 0 || messages[len(messages)-1].Role != "user" {
+		return "", model.ErrInvalidResponse
+	}
+	return `{"reply":"Here is a grounded fixture response.","recommendations":[{"key":"c1","reason":"This title matches the fixture request."}]}`, nil
+}
+
+// ConfigureConversationFixtureForTest installs a deterministic in-process model
+// only in integration builds. It never contacts an external model provider.
+func ConfigureConversationFixtureForTest(h *Handler) error {
+	if h == nil {
+		return errors.New("test conversation handler is required")
+	}
+	h.conversation = conversation.New(conversationFixtureClient{})
+	h.conversationEnabled = true
 	return nil
 }
 

@@ -19,6 +19,8 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
+	"github.com/vasujain275/milo/internal/conversation"
+	"github.com/vasujain275/milo/internal/conversation/model"
 	"github.com/vasujain275/milo/internal/crypto"
 )
 
@@ -27,18 +29,20 @@ const sessionLifetime = 30 * 24 * time.Hour
 const inviteLifetime = 24 * time.Hour
 
 type Handler struct {
-	db              *sql.DB
-	config          Config
-	crypt           *crypto.TokenEncryptor
-	provider        provider
-	speech          speechClient
-	speechMu        sync.Mutex
-	speechByAccount map[int64]*speechAccountLimit
-	catalogMu       sync.Mutex
-	catalogCache    map[string]catalogCacheEntry
-	discoveryMu     sync.Mutex
-	discovery       discoveryState
-	now             func() time.Time
+	db                  *sql.DB
+	config              Config
+	crypt               *crypto.TokenEncryptor
+	provider            provider
+	speech              speechClient
+	conversation        *conversation.Service
+	conversationEnabled bool
+	speechMu            sync.Mutex
+	speechByAccount     map[int64]*speechAccountLimit
+	catalogMu           sync.Mutex
+	catalogCache        map[string]catalogCacheEntry
+	discoveryMu         sync.Mutex
+	discovery           discoveryState
+	now                 func() time.Time
 }
 
 func NewHandler(db *sql.DB, config Config) (*Handler, error) {
@@ -56,6 +60,12 @@ func NewHandler(db *sql.DB, config Config) (*Handler, error) {
 		clientID: config.ClientID, secret: config.ClientSecret, redirect: config.RedirectURL, endpoints: officialEndpoints,
 	}, now: time.Now, speechByAccount: make(map[int64]*speechAccountLimit), catalogCache: make(map[string]catalogCacheEntry), discovery: newDiscoveryState()}
 	h.speech = newSpeechClient(config)
+	conversationClient, err := model.New(model.Config{Provider: config.ConversationProvider, APIKey: config.ConversationAPIKey, Endpoint: config.ConversationEndpoint, Model: config.ConversationModel})
+	if err != nil {
+		return nil, err
+	}
+	h.conversation = conversation.New(conversationClient)
+	h.conversationEnabled = config.ConversationProvider != "" && config.ConversationProvider != "disabled"
 	return h, nil
 }
 

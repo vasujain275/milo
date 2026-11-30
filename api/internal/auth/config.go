@@ -5,18 +5,24 @@ import (
 	"fmt"
 	"net/url"
 	"strings"
+
+	"github.com/vasujain275/milo/internal/conversation/model"
 )
 
 type Config struct {
-	ClientID        string
-	ClientSecret    string
-	RedirectURL     string
-	TokenEncryptKey string
-	SetupCredential string
-	SpeechProvider  string
-	SpeechAPIKey    string
-	SpeechEndpoint  string
-	SpeechModel     string
+	ClientID             string
+	ClientSecret         string
+	RedirectURL          string
+	TokenEncryptKey      string
+	SetupCredential      string
+	SpeechProvider       string
+	SpeechAPIKey         string
+	SpeechEndpoint       string
+	SpeechModel          string
+	ConversationProvider string
+	ConversationAPIKey   string
+	ConversationEndpoint string
+	ConversationModel    string
 }
 
 func (c Config) Validate(requireSetup bool) error {
@@ -42,6 +48,9 @@ func (c Config) ValidateBase() error {
 	}
 	if err := c.validateSpeech(); err != nil {
 		return fmt.Errorf("speech configuration: %w", err)
+	}
+	if err := (model.Config{Provider: c.ConversationProvider, APIKey: c.ConversationAPIKey, Endpoint: c.ConversationEndpoint, Model: c.ConversationModel}).Validate(); err != nil {
+		return fmt.Errorf("conversation configuration: %w", err)
 	}
 	return nil
 }

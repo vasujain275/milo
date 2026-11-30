@@ -35,15 +35,19 @@ func main() {
 	}
 	cancel()
 	config := auth.Config{
-		ClientID:        os.Getenv("SIMKL_CLIENT_ID"),
-		ClientSecret:    os.Getenv("SIMKL_CLIENT_SECRET"),
-		RedirectURL:     os.Getenv("SIMKL_REDIRECT_URL"),
-		TokenEncryptKey: os.Getenv("SIMKL_TOKEN_ENCRYPTION_KEY"),
-		SetupCredential: os.Getenv("SIMKL_SETUP_CREDENTIAL"),
-		SpeechProvider:  os.Getenv("SPEECH_PROVIDER"),
-		SpeechAPIKey:    os.Getenv("SPEECH_API_KEY"),
-		SpeechEndpoint:  os.Getenv("SPEECH_ENDPOINT"),
-		SpeechModel:     os.Getenv("SPEECH_MODEL"),
+		ClientID:             os.Getenv("SIMKL_CLIENT_ID"),
+		ClientSecret:         os.Getenv("SIMKL_CLIENT_SECRET"),
+		RedirectURL:          os.Getenv("SIMKL_REDIRECT_URL"),
+		TokenEncryptKey:      os.Getenv("SIMKL_TOKEN_ENCRYPTION_KEY"),
+		SetupCredential:      os.Getenv("SIMKL_SETUP_CREDENTIAL"),
+		SpeechProvider:       os.Getenv("SPEECH_PROVIDER"),
+		SpeechAPIKey:         os.Getenv("SPEECH_API_KEY"),
+		SpeechEndpoint:       os.Getenv("SPEECH_ENDPOINT"),
+		SpeechModel:          os.Getenv("SPEECH_MODEL"),
+		ConversationProvider: os.Getenv("CONVERSATION_PROVIDER"),
+		ConversationAPIKey:   os.Getenv("CONVERSATION_API_KEY"),
+		ConversationEndpoint: os.Getenv("CONVERSATION_ENDPOINT"),
+		ConversationModel:    os.Getenv("CONVERSATION_MODEL"),
 	}
 	h, err := auth.NewHandlerForTest(db, config, os.Getenv("MILO_TEST_SIMKL_ORIGIN"), os.Getenv("MILO_TEST_SIMKL_BROWSER_ORIGIN"), os.Getenv("MILO_TEST_TLS_CA"))
 	if err != nil {
@@ -73,6 +77,12 @@ func main() {
 		}
 		defer closeSpeech()
 		log.Print("integration speech fixture enabled")
+	}
+	if os.Getenv("MILO_TEST_CONVERSATION_FIXTURE") == "1" {
+		if err := auth.ConfigureConversationFixtureForTest(h); err != nil {
+			log.Fatal("test conversation fixture initialization failed")
+		}
+		log.Print("integration conversation fixture enabled")
 	}
 	r := chi.NewRouter()
 	r.Get("/health", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
@@ -113,6 +123,7 @@ func main() {
 		r.Post("/watchlist/operations", h.WatchlistOperation)
 		r.Get("/discovery", h.Discovery)
 		r.Get("/recommendations", h.Recommendations)
+		r.Post("/conversation/turn", h.ConversationTurn)
 	})
 	addr := os.Getenv("MILO_TEST_LISTEN")
 	if addr == "" {
