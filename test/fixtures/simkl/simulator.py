@@ -32,6 +32,12 @@ MODES = {
 }
 REQUIRED_SCOPE = "media:read media:write"
 MEDIA_TYPES = {"shows", "movies", "anime"}
+CATALOG = [
+    {"title": "Fixture Catalog Collision", "year": 2024, "endpoint_type": "movies", "poster": "https://simkl.test/poster/9111", "url": "https://simkl.test/movies/9111", "ids": {"simkl_id": 9111, "slug": "fixture-catalog-collision-movie"}, "details": {"ids": {"simkl": 9111, "slug": "fixture-catalog-collision-movie"}}},
+    {"title": "Fixture Catalog Collision", "year": 2023, "endpoint_type": "tv", "poster": "https://simkl.test/poster/9111", "url": "https://simkl.test/tv/9111", "ids": {"simkl_id": 9111, "slug": "fixture-catalog-collision-tv"}, "details": {"ids": {"simkl": 9111, "slug": "fixture-catalog-collision-tv"}}},
+    {"title": "Fixture Catalog Collision", "year": 2022, "endpoint_type": "anime", "poster": "https://simkl.test/poster/9111", "url": "https://simkl.test/anime/9111", "ids": {"simkl_id": 9111, "slug": "fixture-catalog-collision-anime"}, "details": {"ids": {"simkl": 9111, "slug": "fixture-catalog-collision-anime"}}},
+    {"title": "Fixture Airing Coercion", "year": 2025, "endpoint_type": "tv", "poster": "https://simkl.test/poster/9112", "url": "https://simkl.test/tv/9112", "ids": {"simkl_id": 9112, "slug": "fixture-airing-coercion"}, "details": {"ids": {"simkl": 9112, "slug": "fixture-airing-coercion"}}},
+]
 
 
 def _default_activities() -> dict:
@@ -121,6 +127,10 @@ class FixtureState:
         self.activities: dict[int, dict] = {}
         self.watched_history: dict[int, dict[tuple, dict]] = {}
         self.request_counts: dict[int, dict[str, int]] = {}
+        self.status_writes: dict[int, list[dict]] = {}
+        self.catalog_rate_limit_next: dict[tuple[int, str], int] = {}
+        self.add_to_list_ambiguous_next: dict[int, int] = {}
+        self.add_to_list_lost_response_next: dict[int, int] = {}
         self.rate_limit_next: dict[int, int] = {}
         self.fail_next: dict[tuple[int, str], int] = {}
         self.delay_next_ms: dict[tuple[int, str], int] = {}
@@ -148,11 +158,13 @@ def make_handler(state: FixtureState):
             # OAuth codes and tokens must never enter access logs.
             return
 
-        def _json(self, status: int, value: dict) -> None:
+        def _json(self, status: int, value, headers: dict[str, str] | None = None) -> None:
             body = json.dumps(value, separators=(",", ":")).encode()
             self.send_response(status)
             self.send_header("Content-Type", "application/json")
             self.send_header("Cache-Control", "no-store")
+            for key, header_value in (headers or {}).items():
+                self.send_header(key, header_value)
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
@@ -201,8 +213,16 @@ def make_handler(state: FixtureState):
             if parsed.path == "/sync/activities":
                 self._sync("activities", "", parse_qs(parsed.query))
                 return
+            if parsed.path.startswith("/search/"):
+                self._search(parsed.path.removeprefix("/search/"), parse_qs(parsed.query))
+                return
+            if parsed.path.startswith(("/movies/", "/tv/", "/anime/")):
+                self._details(parsed.path)
+                return
             if parsed.path.startswith("/sync/all-items/"):
-                self._sync("all-items", parsed.path.removeprefix("/sync/all-items/"), parse_qs(parsed.query))
+                media_path = parsed.path.removeprefix("/sync/all-items/")
+                media_type = media_path.removesuffix("/all")
+                self._sync("all-items", media_type, parse_qs(parsed.query))
                 return
             self._json(404, {"error": "not_found"})
 
@@ -267,6 +287,8 @@ def make_handler(state: FixtureState):
                 self._control()
             elif parsed.path == "/sync/history":
                 self._history_write()
+            elif parsed.path == "/sync/add-to-list":
+                self._add_to_list()
             else:
                 self._json(404, {"error": "not_found"})
 
@@ -362,7 +384,82 @@ def make_handler(state: FixtureState):
             with state.lock:
                 counts = dict(state.request_counts.get(account_id, {}))
                 history = [dict(record) for record in state.watched_history.get(account_id, {}).values()]
-            self._json(200, {"account_id": account_id, "requests": counts, "history": history})
+                status_writes = [dict(record) for record in state.status_writes.get(account_id, [])]
+            self._json(200, {"account_id": account_id, "requests": counts, "history": history, "status_writes": status_writes})
+
+        def _catalog_account(self, endpoint: str, route_key: str, needs_auth: bool):
+            if self.headers.get("simkl-api-key") != state.client_id:
+                self._json(401, {"error": "invalid_api_key"})
+                return None
+            token = self.headers.get("Authorization", "").removeprefix("Bearer ")
+            with state.lock:
+                access = state.access_tokens.get(token)
+                if needs_auth and (access is None or access.revoked or access.mode == "revoked"):
+                    self._json(401, {"error": "invalid_token"})
+                    return None
+                account_id = access.identity.account_id if access else state.account_id
+                counts = state.request_counts.setdefault(account_id, {})
+                counts[route_key] = counts.get(route_key, 0) + 1
+                limited = state.catalog_rate_limit_next.get((account_id, route_key), 0)
+                if limited:
+                    state.catalog_rate_limit_next[(account_id, route_key)] = limited - 1
+            if limited:
+                self.send_response(429)
+                self.send_header("Retry-After", "2")
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Cache-Control", "no-store")
+                body = b'{"error":"rate_limited"}'
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return None
+            return account_id
+
+        def _search(self, search_type: str, query: dict[str, list[str]]) -> None:
+            if search_type not in {"movie", "tv", "anime", "all"}:
+                self._json(404, {"error": "not_found"})
+                return
+            account_id = self._catalog_account("search", f"search/{search_type}", True)
+            if account_id is None:
+                return
+            text = query.get("q", [""])[0].strip().casefold()
+            try:
+                page = int(query.get("page", ["1"])[0])
+                limit = int(query.get("limit", ["10"])[0])
+            except ValueError:
+                self._json(400, {"error": "invalid_search"})
+                return
+            if not text or page < 1 or limit < 1 or limit > 50:
+                self._json(400, {"error": "invalid_search"})
+                return
+            kinds = {"movie": {"movies"}, "tv": {"tv"}, "anime": {"anime"}, "all": {"movies", "tv", "anime"}}[search_type]
+            matches = [row for row in CATALOG if row["endpoint_type"] in kinds and text in row["title"].casefold()]
+            offset = (page - 1) * limit
+            result = [{key: value for key, value in row.items() if key != "details"} for row in matches[offset:offset + limit]]
+            self._json(200, result, {
+                "X-Pagination-Page": str(page),
+                "X-Pagination-Limit": str(limit),
+                "X-Pagination-Page-Count": str((len(matches) + limit - 1) // limit),
+                "X-Pagination-Item-Count": str(len(matches)),
+            })
+
+        def _details(self, path: str) -> None:
+            route_type, _, raw_id = path.strip("/").partition("/")
+            route_key = f"{route_type}/{raw_id}"
+            account_id = self._catalog_account("details", route_key, False)
+            if account_id is None:
+                return
+            kind = {"movies": "movies", "tv": "tv", "anime": "anime"}.get(route_type)
+            if not kind or not raw_id.isdigit():
+                self._json(404, {"error": "not_found"})
+                return
+            item = next((row for row in CATALOG if row["endpoint_type"] == kind and row["ids"]["simkl_id"] == int(raw_id)), None)
+            if item is None:
+                self._json(404, {"error": "not_found"})
+                return
+            detail = {key: item[key] for key in ("title", "year", "poster", "url")}
+            detail["ids"] = item["details"]["ids"]
+            self._json(200, detail)
 
         def _sync(self, endpoint: str, media_type: str, query: dict[str, list[str]]) -> None:
             authorization = self.headers.get("Authorization", "")
@@ -428,6 +525,75 @@ def make_handler(state: FixtureState):
             self._json(200, {field: [_public_row(row, include_next_watch_info) for row in rows]})
             if race_change:
                 _apply_race_change(state, account_id, race_change)
+
+        def _add_to_list(self) -> None:
+            account_id = self._catalog_account("add-to-list", "add-to-list", True)
+            if account_id is None:
+                return
+            try:
+                body = json.loads(self._body() or b"{}")
+                if not isinstance(body, dict) or len(body) != 1:
+                    raise ValueError("expected one media category")
+                media_type, rows = next(iter(body.items()))
+                if media_type not in MEDIA_TYPES or not isinstance(rows, list) or len(rows) != 1:
+                    raise ValueError("expected one typed item")
+                item = rows[0]
+                ids = item.get("ids") if isinstance(item, dict) else None
+                simkl_id = ids.get("simkl") if isinstance(ids, dict) else None
+                to = item.get("to") if isinstance(item, dict) else None
+                if not isinstance(simkl_id, int) or isinstance(simkl_id, bool) or simkl_id <= 0 or to not in {"plantowatch", "watching", "completed", "hold", "dropped"}:
+                    raise ValueError("invalid status item")
+            except (ValueError, TypeError, json.JSONDecodeError):
+                self._json(400, {"error": "invalid_parameter"})
+                return
+            with state.lock:
+                ambiguous = state.add_to_list_ambiguous_next.get(account_id, 0)
+                lost = state.add_to_list_lost_response_next.get(account_id, 0)
+                if ambiguous:
+                    state.add_to_list_ambiguous_next[account_id] = ambiguous - 1
+                elif lost:
+                    state.add_to_list_lost_response_next[account_id] = lost - 1
+            if ambiguous:
+                self._json(200, {"unexpected": True})
+                return
+            catalog_kind = {"movies": "movies", "shows": "tv", "anime": "anime"}[media_type]
+            catalogue_row = next((row for row in CATALOG if row["endpoint_type"] == catalog_kind and row["ids"]["simkl_id"] == simkl_id), None)
+            if catalogue_row is None:
+                added_field = "shows" if media_type == "anime" else media_type
+                not_found_field = "movies" if media_type == "movies" else "shows"
+                self._json(200, {"added": {added_field: []}, "not_found": {
+                    "movies": [{"ids": {"simkl": simkl_id}}] if not_found_field == "movies" else [],
+                    "shows": [{"ids": {"simkl": simkl_id}}] if not_found_field == "shows" else [],
+                    "episodes": [],
+                }})
+                return
+            list_key = "shows" if media_type == "shows" else media_type
+            actual_to = "watching" if media_type == "shows" and simkl_id == 9112 and to == "completed" else to
+            with state.lock:
+                library = state.media_libraries.setdefault(account_id, {}).setdefault(list_key, [])
+                provider_field = "movie" if media_type == "movies" else "show"
+                stored = next((row for row in library if _ids(media_type, row).get("simkl") == simkl_id), None)
+                if stored is None:
+                    stored = {provider_field: {"title": catalogue_row["title"], "ids": {"simkl": simkl_id}}, "status": actual_to}
+                    library.append(stored)
+                else:
+                    stored["status"] = actual_to
+                writes = state.status_writes.setdefault(account_id, [])
+                writes.append({"media_type": media_type, "simkl_id": simkl_id, "to": actual_to})
+            added_field = "shows" if media_type == "anime" else media_type
+            added_row = {"to": actual_to, "ids": {"simkl": simkl_id}}
+            if media_type == "anime":
+                added_row["type"] = "show"
+            response = {"added": {added_field: [added_row]}, "not_found": {"movies": [], "shows": [], "episodes": []}}
+            if lost:
+                self.close_connection = True
+                try:
+                    self.connection.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass
+                self.connection.close()
+                return
+            self._json(200, response)
 
         def _history_request(self, endpoint: str):
             authorization = self.headers.get("Authorization", "")
@@ -637,6 +803,10 @@ def make_handler(state: FixtureState):
                 history_reject_next = body.get("history_reject_next")
                 history_lost_response_next = body.get("history_lost_response_next")
                 history_delay_ms = body.get("history_delay_ms")
+                rate_limit_key = body.get("rate_limit_key")
+                rate_limit_count = body.get("rate_limit_count", 1)
+                add_to_list_ambiguous_next = body.get("add_to_list_ambiguous_next")
+                add_to_list_lost_response_next = body.get("add_to_list_lost_response_next")
                 race_after = body.get("race_after")
                 race_change = body.get("race_change")
                 remove = body.get("remove")
@@ -674,6 +844,21 @@ def make_handler(state: FixtureState):
                         if not 0 <= count <= 10:
                             raise ValueError("rate limit count out of bounds")
                         state.rate_limit_next[target_account_id] = count
+                    if rate_limit_key is not None:
+                        count = int(rate_limit_count)
+                        if not isinstance(rate_limit_key, str) or not 0 <= count <= 10:
+                            raise ValueError("catalog rate limit control out of bounds")
+                        state.catalog_rate_limit_next[(target_account_id, rate_limit_key)] = count
+                    if add_to_list_ambiguous_next is not None:
+                        count = int(add_to_list_ambiguous_next)
+                        if not 0 <= count <= 10:
+                            raise ValueError("ambiguous write count out of bounds")
+                        state.add_to_list_ambiguous_next[target_account_id] = count
+                    if add_to_list_lost_response_next is not None:
+                        count = int(add_to_list_lost_response_next)
+                        if not 0 <= count <= 10:
+                            raise ValueError("lost write count out of bounds")
+                        state.add_to_list_lost_response_next[target_account_id] = count
                     if fail_key is not None:
                         count = int(fail_count)
                         if not isinstance(fail_key, str) or not 0 <= count <= 10:

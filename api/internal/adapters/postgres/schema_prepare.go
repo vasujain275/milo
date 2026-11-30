@@ -148,7 +148,7 @@ func inspectSchema(ctx context.Context, conn *sql.Conn) (schemaState, error) {
 	     AND t.typtype IN ('e', 'd', 'r') AND t.typrelid = 0),
 		  (SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
 		   WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p', 'v', 'm', 'f', 'S', 'c')
-		    AND c.relname NOT IN ('milo_schema', 'goose_db_version', 'simkl_admin', 'auth_attempts', 'auth_attempts_expiry_idx', 'milo_sessions', 'simkl_invites', 'simkl_invites_expiry_idx', 'simkl_members', 'auth_attempts_invite_expiry_idx', 'simkl_library_sync', 'simkl_library_sync_pkey', 'simkl_library_items', 'simkl_library_items_pkey', 'simkl_library_items_user_type_status_idx', 'simkl_episode_operations', 'simkl_episode_operations_pkey', 'simkl_episode_operations_target_idx', 'simkl_command_confirmations', 'simkl_command_confirmations_pkey', 'simkl_command_confirmations_expiry_idx')
+		    AND c.relname NOT IN ('milo_schema', 'goose_db_version', 'simkl_admin', 'auth_attempts', 'auth_attempts_expiry_idx', 'milo_sessions', 'simkl_invites', 'simkl_invites_expiry_idx', 'simkl_members', 'auth_attempts_invite_expiry_idx', 'simkl_library_sync', 'simkl_library_sync_pkey', 'simkl_library_items', 'simkl_library_items_pkey', 'simkl_library_items_user_type_status_idx', 'simkl_episode_operations', 'simkl_episode_operations_pkey', 'simkl_episode_operations_target_idx', 'simkl_command_confirmations', 'simkl_command_confirmations_pkey', 'simkl_command_confirmations_expiry_idx', 'simkl_watchlist_operations', 'simkl_watchlist_operations_pkey', 'simkl_watchlist_operations_account_idx', 'simkl_watchlist_operations_open_target_idx')
 	     AND NOT (c.relname = 'goose_db_version_id_seq' AND c.relkind = 'S' AND EXISTS (
 	       SELECT 1 FROM pg_depend d
 	       JOIN pg_class parent ON parent.oid = d.refobjid
@@ -287,7 +287,7 @@ func verifyPivotMarker(ctx context.Context, conn *sql.Conn) error {
 	if err := conn.QueryRowContext(ctx, `SELECT schema_version FROM public.milo_schema WHERE singleton`).Scan(&version); err != nil {
 		return schemaFailure(schemaErrorConnectivity, "prepare schema: read Milo schema version", err)
 	}
-	if version != 1 && version != 2 && version != 3 && version != 4 && version != 5 && version != 6 && version != 7 {
+	if version != 1 && version != 2 && version != 3 && version != 4 && version != 5 && version != 6 && version != 7 && version != 8 {
 		return schemaFailure(schemaErrorUnknown, "prepare schema: Milo schema marker has an unsupported version", nil)
 	}
 	wantConstraints := map[string]bool{
@@ -305,7 +305,7 @@ func verifyPivotMarker(ctx context.Context, conn *sql.Conn) error {
 		}
 	}
 	var rowsFound int
-	if err := conn.QueryRowContext(ctx, `SELECT count(*) FROM public.milo_schema WHERE singleton AND schema_name = 'simkl' AND schema_version IN (1, 2, 3, 4, 5, 6, 7)`).Scan(&rowsFound); err != nil {
+	if err := conn.QueryRowContext(ctx, `SELECT count(*) FROM public.milo_schema WHERE singleton AND schema_name = 'simkl' AND schema_version IN (1, 2, 3, 4, 5, 6, 7, 8)`).Scan(&rowsFound); err != nil {
 		return schemaFailure(schemaErrorConnectivity, "prepare schema: read Milo schema marker", err)
 	}
 	if rowsFound != 1 {
@@ -342,6 +342,9 @@ func verifyGooseHistory(ctx context.Context, conn *sql.Conn) error {
 	}
 	if schemaVersion == 7 {
 		expected = append(expected, [2]int64{2, 1}, [2]int64{3, 1}, [2]int64{4, 1}, [2]int64{5, 1}, [2]int64{6, 1}, [2]int64{7, 1})
+	}
+	if schemaVersion == 8 {
+		expected = append(expected, [2]int64{2, 1}, [2]int64{3, 1}, [2]int64{4, 1}, [2]int64{5, 1}, [2]int64{6, 1}, [2]int64{7, 1}, [2]int64{8, 1})
 	}
 	for _, want := range expected {
 		if !rows.Next() {
@@ -761,7 +764,22 @@ func verifyLibrarySchema(ctx context.Context, conn *sql.Conn, version int) error
 		}
 	}
 	if version >= 7 {
-		return verifyCommandConfirmationSchema(ctx, conn)
+		if err := verifyCommandConfirmationSchema(ctx, conn); err != nil {
+			return err
+		}
+	}
+	if version >= 8 {
+		return verifyWatchlistOperationSchema(ctx, conn)
+	}
+	var watchlistTables int
+	if err := conn.QueryRowContext(ctx, `SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind IN ('r','p') AND c.relname='simkl_watchlist_operations'`).Scan(&watchlistTables); err != nil {
+		return schemaFailure(schemaErrorConnectivity, "prepare schema: inspect watchlist operation table", err)
+	}
+	if watchlistTables != 0 {
+		return schemaFailure(schemaErrorUnknown, "prepare schema: watchlist operation table is unexpected for this schema version", nil)
+	}
+	if version >= 7 {
+		return nil
 	}
 	var commandTables int
 	if err := conn.QueryRowContext(ctx, `SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind IN ('r','p') AND c.relname='simkl_command_confirmations'`).Scan(&commandTables); err != nil {
@@ -961,6 +979,138 @@ func verifyCommandConfirmationSchema(ctx context.Context, conn *sql.Conn) error 
 	}
 	if normalizeSchemaExpression(expiryIndex) != "createindexsimkl_command_confirmations_expiry_idxonpublic.simkl_command_confirmationsusingbtreeexpires_at" {
 		return schemaFailure(schemaErrorUnknown, "prepare schema: command confirmation expiry index is unexpected", nil)
+	}
+	return nil
+}
+
+func verifyWatchlistOperationSchema(ctx context.Context, conn *sql.Conn) error {
+	var tableCount int
+	if err := conn.QueryRowContext(ctx, `SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind IN ('r','p') AND c.relname='simkl_watchlist_operations'`).Scan(&tableCount); err != nil {
+		return schemaFailure(schemaErrorConnectivity, "prepare schema: inspect watchlist operation table", err)
+	}
+	if tableCount != 1 {
+		return schemaFailure(schemaErrorUnknown, "prepare schema: watchlist operation table is missing", nil)
+	}
+	type column struct{ name, typ, nullable string }
+	wantColumns := []column{
+		{name: "id", typ: "uuid", nullable: "NO"},
+		{name: "simkl_user_id", typ: "int8", nullable: "NO"},
+		{name: "media_type", typ: "text", nullable: "NO"},
+		{name: "simkl_item_id", typ: "int8", nullable: "NO"},
+		{name: "requested_status", typ: "text", nullable: "NO"},
+		{name: "expected_status", typ: "text", nullable: "YES"},
+		{name: "actual_status", typ: "text", nullable: "YES"},
+		{name: "state", typ: "text", nullable: "NO"},
+		{name: "retry_at", typ: "timestamptz", nullable: "YES"},
+		{name: "verified_unset_at", typ: "timestamptz", nullable: "YES"},
+		{name: "created_at", typ: "timestamptz", nullable: "NO"},
+		{name: "updated_at", typ: "timestamptz", nullable: "NO"},
+	}
+	rows, err := conn.QueryContext(ctx, `SELECT column_name,udt_name,is_nullable FROM information_schema.columns WHERE table_schema='public' AND table_name='simkl_watchlist_operations' ORDER BY ordinal_position`)
+	if err != nil {
+		return schemaFailure(schemaErrorConnectivity, "prepare schema: inspect watchlist operation columns", err)
+	}
+	seen := 0
+	for rows.Next() {
+		var got column
+		if err := rows.Scan(&got.name, &got.typ, &got.nullable); err != nil {
+			rows.Close()
+			return schemaFailure(schemaErrorConnectivity, "prepare schema: read watchlist operation columns", err)
+		}
+		if seen >= len(wantColumns) || got != wantColumns[seen] {
+			rows.Close()
+			return schemaFailure(schemaErrorUnknown, "prepare schema: watchlist operation columns do not match the supported schema", nil)
+		}
+		seen++
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return schemaFailure(schemaErrorConnectivity, "prepare schema: read watchlist operation columns", err)
+	}
+	rows.Close()
+	if seen != len(wantColumns) {
+		return schemaFailure(schemaErrorUnknown, "prepare schema: watchlist operation columns are incomplete", nil)
+	}
+	wantConstraints := map[string]string{
+		"simkl_watchlist_operations_pkey": "p:primarykeyid",
+		"simkl_watchlist_operations_simkl_user_id_check": "c:checksimkl_user_id>0",
+		"simkl_watchlist_operations_media_type_check": "c:checkmedia_type=anyarray['movie'::text,'show'::text,'anime'::text]",
+		"simkl_watchlist_operations_simkl_item_id_check": "c:checksimkl_item_id>0",
+		"simkl_watchlist_operations_state_check": "c:checkstate=anyarray['submitting'::text,'accepted'::text,'already_set'::text,'rejected'::text,'retryable'::text,'temporarily_unavailable'::text,'uncertain'::text]",
+		"simkl_watchlist_operations_status_check": "c:checkmedia_type='movie'::textandrequested_status=anyarray['plantowatch'::text,'completed'::text,'dropped'::text]ormedia_type=anyarray['show'::text,'anime'::text]andrequested_status=anyarray['watching'::text,'plantowatch'::text,'hold'::text,'completed'::text,'dropped'::text]",
+	}
+	constraintRows, err := conn.QueryContext(ctx, `SELECT conname,contype,pg_get_constraintdef(oid) FROM pg_constraint WHERE connamespace='public'::regnamespace AND conrelid='public.simkl_watchlist_operations'::regclass AND contype <> 'n'`)
+	if err != nil {
+		return schemaFailure(schemaErrorConnectivity, "prepare schema: inspect watchlist operation constraints", err)
+	}
+	seenConstraints := map[string]bool{}
+	for constraintRows.Next() {
+		var name, kind, definition string
+		if err := constraintRows.Scan(&name, &kind, &definition); err != nil {
+			constraintRows.Close()
+			return schemaFailure(schemaErrorConnectivity, "prepare schema: read watchlist operation constraints", err)
+		}
+		if wantConstraints[name] != kind+":"+normalizeSchemaExpression(definition) || seenConstraints[name] {
+			constraintRows.Close()
+			return schemaFailure(schemaErrorUnknown, "prepare schema: watchlist operation constraints do not match the supported schema", nil)
+		}
+		seenConstraints[name] = true
+	}
+	if err := constraintRows.Err(); err != nil {
+		constraintRows.Close()
+		return schemaFailure(schemaErrorConnectivity, "prepare schema: read watchlist operation constraints", err)
+	}
+	constraintRows.Close()
+	if len(seenConstraints) != len(wantConstraints) {
+		return schemaFailure(schemaErrorUnknown, "prepare schema: watchlist operation constraints are incomplete", nil)
+	}
+	wantIndexes := map[string]string{
+		"simkl_watchlist_operations_pkey": "createuniqueindexsimkl_watchlist_operations_pkeyonpublic.simkl_watchlist_operationsusingbtreeid",
+		"simkl_watchlist_operations_account_idx": "createindexsimkl_watchlist_operations_account_idxonpublic.simkl_watchlist_operationsusingbtree simkl_user_id,created_atdesc",
+		"simkl_watchlist_operations_open_target_idx": "createuniqueindexsimkl_watchlist_operations_open_target_idxonpublic.simkl_watchlist_operationsusingbtreesimkl_user_id,media_type,simkl_item_idwhere",
+	}
+	indexRows, err := conn.QueryContext(ctx, `SELECT idx.relname,pg_get_indexdef(i.indexrelid),COALESCE(pg_get_expr(i.indpred,i.indrelid),'') FROM pg_index i JOIN pg_class idx ON idx.oid=i.indexrelid JOIN pg_class t ON t.oid=i.indrelid JOIN pg_namespace n ON n.oid=t.relnamespace WHERE n.nspname='public' AND t.relname='simkl_watchlist_operations' AND i.indisvalid AND i.indisready`)
+	if err != nil {
+		return schemaFailure(schemaErrorConnectivity, "prepare schema: inspect watchlist operation indexes", err)
+	}
+	seenIndexes := map[string]bool{}
+	for indexRows.Next() {
+		var name, definition, predicate string
+		if err := indexRows.Scan(&name, &definition, &predicate); err != nil {
+			indexRows.Close()
+			return schemaFailure(schemaErrorConnectivity, "prepare schema: read watchlist operation indexes", err)
+		}
+		if wantIndexes[name] == "" || seenIndexes[name] {
+			indexRows.Close()
+			return schemaFailure(schemaErrorUnknown, "prepare schema: watchlist operation indexes do not match the supported schema", nil)
+		}
+		normalized := normalizeSchemaExpression(definition)
+		if strings.Contains(name, "open_target") {
+			if normalizeSchemaExpression(predicate) != "state=anyarray['submitting'::text,'accepted'::text,'retryable'::text,'temporarily_unavailable'::text,'uncertain'::text]" {
+				indexRows.Close()
+				return schemaFailure(schemaErrorUnknown, "prepare schema: open watchlist operation uniqueness is missing", nil)
+			}
+		} else if predicate != "" {
+			indexRows.Close()
+			return schemaFailure(schemaErrorUnknown, "prepare schema: watchlist operation index predicate is unexpected", nil)
+		}
+		want := strings.ReplaceAll(wantIndexes[name], " ", "")
+		if strings.Contains(name, "open_target") {
+			want += normalizeSchemaExpression(predicate)
+		}
+		if normalized != want {
+			indexRows.Close()
+			return schemaFailure(schemaErrorUnknown, "prepare schema: watchlist operation index definition is unexpected", nil)
+		}
+		seenIndexes[name] = true
+	}
+	if err := indexRows.Err(); err != nil {
+		indexRows.Close()
+		return schemaFailure(schemaErrorConnectivity, "prepare schema: read watchlist operation indexes", err)
+	}
+	indexRows.Close()
+	if len(seenIndexes) != len(wantIndexes) {
+		return schemaFailure(schemaErrorUnknown, "prepare schema: watchlist operation indexes are incomplete", nil)
 	}
 	return nil
 }

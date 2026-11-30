@@ -79,7 +79,7 @@ func TestLibraryRemovalReaddAndDuplicateOrderingPostgres(t *testing.T) {
 	state.activity = "2026-03-02T00:00:00Z"
 	state.removed = state.activity
 	state.ids = []int64{80802}
-	state.rows = nil
+	state.rows = []map[string]any{}
 	mu.Unlock()
 	removed := libraryRequest(h, http.MethodPost, "/api/v1/library/refresh", tokens[808])
 	if removed.Code != http.StatusOK || strings.Contains(removed.Body.String(), `"id":"80801"`) {

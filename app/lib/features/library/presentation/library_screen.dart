@@ -7,15 +7,26 @@ import '../../next_up/data/next_up_repository.dart';
 import '../controller/library_controller.dart';
 import '../data/library_repository.dart';
 
-class LibraryScreen extends ConsumerWidget {
+class LibraryScreen extends ConsumerStatefulWidget {
   const LibraryScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<LibraryScreen> createState() => _LibraryScreenState();
+}
+
+class _LibraryScreenState extends ConsumerState<LibraryScreen> {
+  bool _watchlistOnly = false;
+
+  @override
+  Widget build(BuildContext context) {
     final (session, phase) = ref.watch(
       instanceControllerProvider.select(
         (state) => (state.verifiedSession, state.phase),
       ),
+    );
+    ref.listen(
+      instanceControllerProvider.select((state) => state.verifiedSession),
+      (_, _) => setState(() => _watchlistOnly = false),
     );
     final provider = session == null ? null : libraryProvider(session);
     final state = provider == null ? null : ref.watch(provider);
@@ -24,6 +35,12 @@ class LibraryScreen extends ConsumerWidget {
       appBar: AppBar(
         title: const Text('Library'),
         actions: [
+          if (phase == InstancePhase.signedIn && session != null)
+            IconButton(
+              tooltip: 'Search SIMKL',
+              icon: const Icon(Icons.search),
+              onPressed: () => context.push('/library/search'),
+            ),
           if (phase == InstancePhase.signedIn && session != null)
             IconButton(
               tooltip: 'Commands',
@@ -53,7 +70,10 @@ class LibraryScreen extends ConsumerWidget {
     LibraryController controller,
   ) {
     final snapshot = state.snapshot;
-    final items = snapshot?.items ?? const <LibraryItem>[];
+    final allItems = snapshot?.items ?? const <LibraryItem>[];
+    final items = _watchlistOnly
+        ? allItems.where((item) => item.status == 'plantowatch').toList()
+        : allItems;
     final lastSuccess = snapshot?.lastSuccessAt;
     final lastAttempt = snapshot?.lastAttemptAt;
     final stale =
@@ -112,6 +132,8 @@ class LibraryScreen extends ConsumerWidget {
                   Text(
                     lastSuccess == null
                         ? 'Refresh to import your SIMKL library.'
+                        : _watchlistOnly
+                        ? 'Your SIMKL Watchlist is empty.'
                         : 'Your SIMKL library is empty.',
                   ),
                 const SizedBox(height: 8),
@@ -131,6 +153,12 @@ class LibraryScreen extends ConsumerWidget {
                     onPressed: controller.load,
                     child: const Text('Try again'),
                   ),
+                FilterChip(
+                  label: const Text('Watchlist'),
+                  selected: _watchlistOnly,
+                  onSelected: (selected) =>
+                      setState(() => _watchlistOnly = selected),
+                ),
                 const SizedBox(height: 12),
               ],
             );

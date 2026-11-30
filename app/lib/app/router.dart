@@ -1,6 +1,9 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../features/catalog/data/catalog_repository.dart';
+import '../features/catalog/presentation/title_details_screen.dart';
+import '../features/catalog/presentation/title_search_screen.dart';
 import '../features/commands/data/command_repository.dart';
 import '../features/commands/presentation/commands_screen.dart';
 import '../features/instance/controller/instance_controller.dart';
@@ -25,6 +28,28 @@ final routerProvider = Provider<GoRouter>((ref) {
                 : null,
             builder: (context, state) => const LibraryScreen(),
             routes: [
+              GoRoute(
+                path: 'search',
+                builder: (context, state) => const TitleSearchScreen(),
+              ),
+              GoRoute(
+                path: 'title/:type/:id',
+                name: 'title-details',
+                redirect: (_, state) =>
+                    parseCatalogKey(
+                          state.pathParameters['type'],
+                          state.pathParameters['id'],
+                        ) ==
+                        null
+                    ? '/library/search'
+                    : null,
+                builder: (context, state) => TitleDetailsScreen(
+                  titleKey: parseCatalogKey(
+                    state.pathParameters['type'],
+                    state.pathParameters['id'],
+                  )!,
+                ),
+              ),
               GoRoute(
                 path: 'commands',
                 builder: (context, state) => CommandsScreen(

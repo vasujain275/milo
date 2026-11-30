@@ -33,6 +33,7 @@ void main() {
       'MILO_TEST_SETUP_CREDENTIAL',
     );
     const voiceJourney = bool.fromEnvironment('MILO_TEST_VOICE');
+    const catalogJourney = bool.fromEnvironment('MILO_TEST_CATALOG');
     final voice = FixtureVoiceInput();
     final instance = parseInstanceUrl(instanceUrl);
     final oauth = parseInstanceUrl(oauthOrigin);
@@ -79,6 +80,29 @@ void main() {
 
     Future<Object?> syncRequests(String accountId) async =>
         (await fixtureStats(accountId))['requests'];
+
+    for (final accountId in [adminId, memberId]) {
+      final stats = await fixtureStats(accountId);
+      expect(
+        stats,
+        allOf(
+          containsPair('requests', isEmpty),
+          containsPair('history', isEmpty),
+          containsPair('status_writes', isEmpty),
+        ),
+        reason:
+            'Start a fresh SIMKL simulator for every Android fixture run. '
+            'Account $accountId already has fixture activity.',
+      );
+    }
+    final instanceState = await browser.getUri<Map<String, Object?>>(
+      instance.resolve('/api/v1/instance'),
+    );
+    expect(
+      instanceState.data,
+      containsPair('setup_required', true),
+      reason: 'Use a fresh PostgreSQL database for every Android fixture run.',
+    );
 
     const adminEpisode = 'The Admin Returns';
     const memberEpisode = 'The Member Returns';
@@ -525,10 +549,23 @@ void main() {
         ),
       ),
     );
-    expect((await fixtureStats(adminId))['history'], isEmpty);
+    final adminTouch = await fixtureStats(adminId);
+    expect(adminTouch['history'], isEmpty);
+    expect(adminTouch['requests'], isNot(contains('history')));
     await _tap(tester, 'Done');
     await tester.pageBack();
     await _visible(tester, 'Library');
+    if (catalogJourney) {
+      await _verifyCatalogJourney(tester);
+      final memberCatalog = await fixtureStats(memberId);
+      expect(memberCatalog['requests'], containsPair('add-to-list', 1));
+      expect(memberCatalog['status_writes'], [
+        {'media_type': 'movies', 'simkl_id': 9111, 'to': 'plantowatch'},
+      ]);
+      final adminCatalog = await fixtureStats(adminId);
+      expect(adminCatalog['status_writes'], isEmpty);
+      expect(adminCatalog['requests'], isNot(contains('add-to-list')));
+    }
     await tester.pageBack();
     await _visible(tester, 'Instance Member');
 
@@ -587,6 +624,53 @@ void main() {
     await _visible(tester, 'Sign in to Milo');
     expect(find.text('Settings'), findsNothing);
   });
+}
+
+const _collisionTitle = 'Fixture Catalog Collision';
+const _collisionMovie = 'Movie · 2024 · SIMKL ID 9111';
+const _collisionShow = 'TV show · 2023 · SIMKL ID 9111';
+const _collisionAnime = 'Anime · 2022 · SIMKL ID 9111';
+
+Future<void> _verifyCatalogJourney(WidgetTester tester) async {
+  await tester.tap(find.byTooltip('Search SIMKL'));
+  await _visible(tester, 'Search SIMKL');
+  final query = find.byType(TextField);
+  await tester.enterText(query, 'Milo fixture no match');
+  await _visible(tester, 'No titles found.');
+  await tester.enterText(query, _collisionTitle);
+  await _visible(tester, _collisionMovie);
+  expect(find.text(_collisionShow), findsOneWidget);
+  expect(find.text(_collisionAnime), findsOneWidget);
+  await _tap(tester, _collisionMovie);
+  await _visible(tester, 'Title details');
+  await _visible(tester, _collisionTitle);
+  expect(find.text(_collisionMovie), findsOneWidget);
+  expect(find.text(_collisionShow), findsNothing);
+  await _tap(tester, 'Plan to watch');
+  await _visible(tester, 'Confirm SIMKL status change');
+  expect(
+    find.text(
+      '$_collisionTitle\n$_collisionMovie\n\nNew status: Plan to watch',
+    ),
+    findsOneWidget,
+  );
+  await _tap(tester, 'Confirm status change');
+  await _visible(
+    tester,
+    'SIMKL accepted the change. Check to verify the status.',
+  );
+  expect(find.text('SIMKL status: Plan to watch'), findsNothing);
+  await _tap(tester, 'Check SIMKL status');
+  await _visible(tester, 'SIMKL verified this status.');
+  expect(find.text('SIMKL status: Plan to watch'), findsOneWidget);
+  await _tap(tester, 'Done');
+  await tester.pageBack();
+  await _visible(tester, 'Search SIMKL');
+  await tester.pageBack();
+  await _visible(tester, 'Library');
+  await _tap(tester, 'Watchlist');
+  await _visible(tester, _collisionTitle);
+  expect(find.text('Movie · Plan to watch'), findsOneWidget);
 }
 
 Future<void> _tap(WidgetTester tester, String text) async {

@@ -298,6 +298,7 @@ type libraryAccount struct {
 	itemID    int64
 	removedAt string
 	watched   bool
+	status    string
 }
 
 type libraryFixture struct {
@@ -397,6 +398,30 @@ func (f *libraryFixture) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeFlowJSON(w, http.StatusCreated, map[string]any{"added": map[string]any{"episodes": 1}, "not_found": map[string]any{"shows": []any{}, "movies": []any{}, "episodes": []any{}}})
+	case r.URL.Path == "/sync/add-to-list":
+		var request map[string][]struct {
+			To  string `json:"to"`
+			IDs struct {
+				Simkl int64 `json:"simkl"`
+			} `json:"ids"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+			writeFlowJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_add_to_list"})
+			return
+		}
+		if movies := request["movies"]; len(movies) == 1 {
+			writeFlowJSON(w, http.StatusOK, map[string]any{"added": map[string]any{"movies": []any{map[string]any{"to": movies[0].To, "ids": map[string]int64{"simkl": movies[0].IDs.Simkl}}}}, "not_found": map[string]any{"movies": []any{}}})
+			return
+		}
+		if shows := request["shows"]; len(shows) == 1 {
+			writeFlowJSON(w, http.StatusOK, map[string]any{"added": map[string]any{"shows": []any{map[string]any{"type": "show", "to": shows[0].To, "ids": map[string]int64{"simkl": shows[0].IDs.Simkl}}}}, "not_found": map[string]any{"shows": []any{}}})
+			return
+		}
+		if anime := request["anime"]; len(anime) == 1 {
+			writeFlowJSON(w, http.StatusOK, map[string]any{"added": map[string]any{"shows": []any{map[string]any{"type": "show", "to": anime[0].To, "ids": map[string]int64{"simkl": anime[0].IDs.Simkl}}}}, "not_found": map[string]any{"shows": []any{}}})
+			return
+		}
+		writeFlowJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_add_to_list"})
 	case strings.HasPrefix(r.URL.Path, "/sync/all-items/"):
 		mediaPath := strings.TrimPrefix(r.URL.Path, "/sync/all-items/")
 		mediaParts := strings.Split(mediaPath, "/")
@@ -432,7 +457,11 @@ func (f *libraryFixture) serve(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Query().Get("extended") == "simkl_ids_only" {
 			writeFlowJSON(w, http.StatusOK, map[string]any{media: []any{map[string]any{entity: map[string]any{"ids": map[string]int64{"simkl": account.itemID}}}}})
 		} else {
-			row := map[string]any{entity: map[string]any{"title": "Fixture " + media, "ids": map[string]int64{"simkl": account.itemID}}, "status": "watching", "last_watched_at": "2026-01-01T00:00:00Z", "next_to_watch": "S01E01"}
+			status := account.status
+			if status == "" {
+				status = "watching"
+			}
+			row := map[string]any{entity: map[string]any{"title": "Fixture " + media, "ids": map[string]int64{"simkl": account.itemID}}, "status": status, "last_watched_at": "2026-01-01T00:00:00Z", "next_to_watch": "S01E01"}
 			if r.URL.Query().Get("next_watch_info") == "yes" {
 				row["next_to_watch_info"] = map[string]any{"title": "Fixture Episode", "season": 1, "episode": 1, "date": "2026-01-02"}
 			}
@@ -495,4 +524,12 @@ func (f *libraryFixture) updateAccount(id int64, activity string, itemID int64) 
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.accounts[id] = libraryAccount{activity: activity, itemID: itemID}
+}
+
+func (f *libraryFixture) setStatus(id int64, status string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	account := f.accounts[id]
+	account.status = status
+	f.accounts[id] = account
 }

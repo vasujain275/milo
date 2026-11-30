@@ -90,8 +90,56 @@ func TestLibraryProviderRejectsExcessItemsInSingleResponse(t *testing.T) {
 	}
 }
 
+func TestLibraryProviderRequiresExplicitMediaBucket(t *testing.T) {
+	for name, body := range map[string]string{
+		"missing": `{}`,
+		"null":    `{"shows":null}`,
+		"object":  `{"shows":{}}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				fmt.Fprint(w, body)
+			}))
+			defer server.Close()
+			p := &provider{client: server.Client(), apiBase: server.URL}
+			if _, _, err := p.getLibraryItemsRequest(context.Background(), "token", "shows", nil); err == nil {
+				t.Fatal("malformed provider response was accepted as an empty library")
+			}
+		})
+	}
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprint(w, `{"shows":[]}`)
+	}))
+	defer server.Close()
+	p := &provider{client: server.Client(), apiBase: server.URL}
+	items, _, err := p.getLibraryItemsRequest(context.Background(), "token", "shows", nil)
+	if err != nil || items == nil || len(items) != 0 {
+		t.Fatalf("explicit empty library = %#v, %v; want non-nil empty slice", items, err)
+	}
+}
+
 func TestParseRetryAfterClampsBeforeDurationConversion(t *testing.T) {
 	if got := parseRetryAfter("9223372036854775807", time.Now()); got != time.Hour {
 		t.Fatalf("parseRetryAfter extreme integer = %s, want %s", got, time.Hour)
+	}
+}
+
+func TestCatalogRequestsUseOfficialSearchShapeAndRequiredParameters(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/search/tv" || r.URL.Query().Get("q") != "Example" || r.URL.Query().Get("client_id") != "client" || r.URL.Query().Get("app-name") != "milo" || r.URL.Query().Get("app-version") != "1.0" {
+			t.Errorf("unexpected search URL: %s", r.URL.String())
+		}
+		if r.Header.Get("Authorization") != "Bearer access" || r.Header.Get("User-Agent") == "" {
+			t.Errorf("missing provider authentication or User-Agent: %#v", r.Header)
+		}
+		w.Header().Set("X-Pagination-Page-Count", "1")
+		fmt.Fprint(w, `[{"title":"Example Show","year":2024,"endpoint_type":"tv","ids":{"simkl_id":9123}}]`)
+	}))
+	defer server.Close()
+	p := &provider{client: server.Client(), apiBase: server.URL, clientID: "client"}
+	items, hasMore, err := p.searchTitles(context.Background(), "access", "show", "Example", 1, 20)
+	if err != nil || hasMore || len(items) != 1 || items[0].ID != "9123" || items[0].Type != "show" {
+		t.Fatalf("searchTitles() = %#v, %v, %v", items, hasMore, err)
 	}
 }

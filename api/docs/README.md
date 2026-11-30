@@ -9,13 +9,14 @@ This index describes the integrated API runtime during the SIMKL pivot. Old feat
 | [cmd.md](cmd.md) | `api/cmd/` | Startup, schema preflight, migration command, and HTTP route registration |
 | [auth.md](auth.md) | `api/internal/auth/` | SIMKL OAuth attempts, verifier-bound admin/member sessions, invitation management and local recovery |
 | [library.md](library.md) | `api/internal/auth/library.go`, `api/internal/auth/next_up.go` | Account-scoped SIMKL library snapshots, activity cursor, foreground refresh, provider next-episode projection, and cache-only Next Up reads |
+| [watchlist.md](watchlist.md) | `api/internal/auth/search.go`, `api/internal/auth/watchlist.go` | Authenticated catalog search/details and durable, account-scoped status changes with provider read-before-write checks |
 | [episodes.md](episodes.md) | `api/internal/auth/episode_watched.go` | Durable, account-scoped watched-episode writes with exact read-back proof and explicit safe retry |
 | [commands.md](commands.md) | `api/internal/auth/commands.go` | Deterministic text-command resolution and expiring, session-scoped confirmation for an exact episode target |
 | [speech.md](speech.md) | `api/internal/auth/speech.go`, speech fields in `api/internal/auth/config.go` and `api/internal/auth/handler.go` | Authenticated WAV transcription through an explicitly configured provider; no command parsing or episode mutation |
 | [plumbing.md](plumbing.md) | `api/internal/{env,logging,crypto,utils}/` | Configuration access, logging, encryption primitive, HTTP helpers |
 | [schema.md](schema.md) | `api/internal/adapters/postgres/` | Schema guard, embedded Goose migration, SQLC artifacts |
 
-Current runtime dependency map: `cmd` imports `env`, `logging`, `utils`, the PostgreSQL adapter, and `auth`; `auth` imports the retained AES-GCM encryptor and calls the official SIMKL OAuth, settings, and token-revocation endpoints plus the configured speech transcription provider when enabled. PostgreSQL imports its embedded migrations and Goose. No legacy catalog, chat, watch, discovery, or Redis service is registered.
+Current runtime dependency map: `cmd` imports `env`, `logging`, `utils`, the PostgreSQL adapter, and `auth`; `auth` imports the retained AES-GCM encryptor and calls official SIMKL OAuth, settings, library, catalog, and list endpoints plus the configured speech transcription provider when enabled. PostgreSQL imports its embedded migrations and Goose. No legacy chat, discovery, or Redis service is registered.
 
 ## Required maintenance
 

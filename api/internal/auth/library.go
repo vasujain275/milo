@@ -469,18 +469,25 @@ func (p *provider) getLibraryItems(ctx context.Context, bearer, media string, qu
 }
 
 func (p *provider) getLibraryItemsRequest(ctx context.Context, bearer, endpoint string, query url.Values) ([]libraryItem, http.Header, error) {
-	var result map[string][]json.RawMessage
+	var result map[string]json.RawMessage
 	header, err := p.getAPIJSON(ctx, "/sync/all-items/"+endpoint, query, bearer, &result)
 	if err != nil {
 		return nil, header, err
 	}
 	media := strings.Split(endpoint, "/")[0]
-	field := media
-	if len(result[field]) > maxLibraryItemsPerRequest {
+	field, ok := result[media]
+	if !ok || len(field) == 0 || string(field) == "null" {
+		return nil, header, errors.New("SIMKL library response omitted its media bucket")
+	}
+	var bucket []json.RawMessage
+	if err := json.Unmarshal(field, &bucket); err != nil || bucket == nil {
+		return nil, header, errors.New("SIMKL library media bucket is invalid")
+	}
+	if len(bucket) > maxLibraryItemsPerRequest {
 		return nil, header, errors.New("SIMKL library response exceeds item limit")
 	}
 	items := make([]libraryItem, 0)
-	for _, raw := range result[field] {
+	for _, raw := range bucket {
 		item, err := decodeLibraryItem(raw, media)
 		if err != nil {
 			return nil, header, err

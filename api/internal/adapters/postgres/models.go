@@ -126,3 +126,18 @@ type SimklMember struct {
 	UpdatedAt              pgtype.Timestamptz `json:"updated_at"`
 	RevokedAt              pgtype.Timestamptz `json:"revoked_at"`
 }
+
+type SimklWatchlistOperation struct {
+	ID              pgtype.UUID        `json:"id"`
+	SimklUserID     int64              `json:"simkl_user_id"`
+	MediaType       string             `json:"media_type"`
+	SimklItemID     int64              `json:"simkl_item_id"`
+	RequestedStatus string             `json:"requested_status"`
+	ExpectedStatus  pgtype.Text        `json:"expected_status"`
+	ActualStatus    pgtype.Text        `json:"actual_status"`
+	State           string             `json:"state"`
+	RetryAt         pgtype.Timestamptz `json:"retry_at"`
+	VerifiedUnsetAt pgtype.Timestamptz `json:"verified_unset_at"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
+}

@@ -270,6 +270,55 @@ class InstanceApi {
     );
   }
 
+  Future<Response<dynamic>> searchCatalog(
+    String token,
+    Map<String, String> query,
+    CancelToken cancel,
+  ) => _catalogRequest(
+    'GET',
+    '/api/v1/search',
+    token,
+    query: query,
+    cancel: cancel,
+  );
+
+  Future<Response<dynamic>> requestTitle(
+    String token,
+    String type,
+    String id,
+  ) => _catalogRequest('GET', '/api/v1/titles/$type/$id', token);
+
+  Future<Response<dynamic>> requestWatchlistOperation(
+    String token,
+    Map<String, Object?> data,
+  ) => _catalogRequest(
+    'POST',
+    '/api/v1/watchlist/operations',
+    token,
+    data: data,
+  );
+
+  Future<Response<dynamic>> _catalogRequest(
+    String method,
+    String path,
+    String token, {
+    Map<String, String>? query,
+    Map<String, Object?>? data,
+    CancelToken? cancel,
+  }) async {
+    final response = await _request(
+      method,
+      path,
+      token: token,
+      query: query,
+      data: data,
+      cancel: cancel,
+      allowUnavailable: true,
+    );
+    if (response.statusCode == 401) throw InstanceFailure.reauthenticate;
+    return response;
+  }
+
   Future<Map<String, Object?>?> requestNextUp(
     String token, {
     Map<String, String>? query,

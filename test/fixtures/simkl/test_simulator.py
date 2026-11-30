@@ -59,6 +59,10 @@ class SimulatorSelfCheck(unittest.TestCase):
             self.state.activities.clear()
             self.state.watched_history.clear()
             self.state.request_counts.clear()
+            self.state.status_writes.clear()
+            self.state.catalog_rate_limit_next.clear()
+            self.state.add_to_list_ambiguous_next.clear()
+            self.state.add_to_list_lost_response_next.clear()
             self.state.rate_limit_next.clear()
             self.state.fail_next.clear()
             self.state.delay_next_ms.clear()
@@ -371,6 +375,75 @@ class SimulatorSelfCheck(unittest.TestCase):
         self.assertEqual(stats["requests"]["history"], 6)
         self.assertEqual(stats["requests"]["all-items/shows"], 2)
 
+    def test_catalog_search_details_and_account_scoped_status_write(self):
+        admin = self._authorize_as(123456, "free")
+        member = self._authorize_as(654321, "pro")
+        search = "/search/all?" + urlencode({"q": "Fixture Catalog Collision", "page": 1, "limit": 10})
+        status, headers, body = self._catalog_call(search, admin)
+        rows = json.loads(body)
+        self.assertEqual(status, 200)
+        self.assertEqual([row["endpoint_type"] for row in rows], ["movies", "tv", "anime"])
+        self.assertEqual([row["year"] for row in rows], [2024, 2023, 2022])
+        self.assertEqual(headers["X-Pagination-Page"], "1")
+        self.assertEqual(headers["X-Pagination-Limit"], "10")
+        self.assertEqual(headers["X-Pagination-Item-Count"], "3")
+        self.assertEqual(rows[0]["ids"]["simkl_id"], 9111)
+        self.assertEqual(json.loads(self._catalog_call("/search/movie?q=Fixture%20Catalog%20Collision", admin)[2])[0]["year"], 2024)
+        self.assertEqual(self._catalog_call("/search/tv?q=Fixture%20Catalog%20Collision", admin)[0], 200)
+        self.assertEqual(json.loads(self._catalog_call("/search/tv?q=Fixture%20Catalog%20Collision", admin)[2])[0]["endpoint_type"], "tv")
+        self.assertEqual(json.loads(self._catalog_call("/search/anime?q=Milo%20fixture%20no%20match", admin)[2]), [])
+
+        status, _, body = self._catalog_call("/movies/9111?extended=full", admin)
+        details = json.loads(body)
+        self.assertEqual(status, 200)
+        self.assertNotIn("movie", details, "detail records are direct, not wrapped")
+        self.assertEqual(details["ids"]["simkl"], 9111)
+        self.assertEqual(details["year"], 2024)
+        for route, year in (("tv", 2023), ("anime", 2022)):
+            status, _, body = self._catalog_call(f"/{route}/9111?extended=full", admin)
+            self.assertEqual(status, 200)
+            typed_details = json.loads(body)
+            self.assertNotIn(route, typed_details)
+            self.assertEqual(typed_details["ids"]["simkl"], 9111)
+            self.assertEqual(typed_details["year"], year)
+
+        self._json_call("/__control", {"account_id": 654321, "add_to_list_ambiguous_next": 1})
+        write = {"movies": [{"ids": {"simkl": 9111}, "to": "plantowatch"}]}
+        self.assertEqual(self._sync_json_call("/sync/add-to-list", member, write)[0], 200)
+        self.assertEqual(len(self.state.status_writes.get(654321, [])), 0)
+        self.assertEqual(self._sync_json_call("/sync/add-to-list", member, write)[0], 200)
+        self.assertEqual(self._sync_call("/sync/all-items/movies/all", member)[0], 200)
+        member_items = json.loads(self._sync_call("/sync/all-items/movies/all", member)[2])["movies"]
+        self.assertEqual(member_items[0]["status"], "plantowatch")
+        self.assertEqual(member_items[0]["movie"]["ids"]["simkl"], 9111)
+        self.assertEqual(json.loads(self._sync_call("/sync/all-items/movies/all", admin)[2])["movies"], [])
+
+        status, _, body = self.call("/__control/stats?account_id=654321")
+        stats = json.loads(body)
+        self.assertEqual(stats["requests"]["add-to-list"], 2)
+        self.assertEqual(stats["status_writes"], [{"media_type": "movies", "simkl_id": 9111, "to": "plantowatch"}])
+        self.assertEqual(json.loads(self.call("/__control/stats?account_id=123456")[2])["status_writes"], [])
+
+        anime_write = {"anime": [{"ids": {"simkl": 9111}, "to": "plantowatch"}]}
+        status, _, body = self._sync_json_call("/sync/add-to-list", member, anime_write)
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body)["added"]["shows"][0], {
+            "to": "plantowatch", "ids": {"simkl": 9111}, "type": "show",
+        })
+
+        coerced = {"shows": [{"ids": {"simkl": 9112}, "to": "completed"}]}
+        status, _, body = self._sync_json_call("/sync/add-to-list", admin, coerced)
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body)["added"]["shows"][0]["to"], "watching")
+        admin_items = json.loads(self._sync_call("/sync/all-items/shows/all", admin)[2])["shows"]
+        self.assertEqual(admin_items[0]["status"], "watching")
+
+        self._json_call("/__control", {"account_id": 123456, "rate_limit_key": "search/movie", "rate_limit_count": 1})
+        status, headers, _ = self._catalog_call("/search/movie?q=Fixture", admin)
+        self.assertEqual(status, 429)
+        self.assertEqual(headers["Retry-After"], "2")
+        self.assertEqual(self._catalog_call("/search/movie?q=Fixture", admin)[0], 200)
+
     def _authorize_as(self, account_id, account_type):
         verifier = "persona-verifier-that-is-long-enough-for-pkce"
         challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
@@ -401,12 +474,17 @@ class SimulatorSelfCheck(unittest.TestCase):
 
     @classmethod
     def _sync_call(cls, path, tokens):
-        return cls.call(path, headers={"Authorization": "Bearer " + tokens["access_token"]})
+        return cls.call(path, headers={"Authorization": "Bearer " + tokens["access_token"], "simkl-api-key": "selfcheck-client"})
+
+    @classmethod
+    def _catalog_call(cls, path, tokens):
+        return cls.call(path, headers={"Authorization": "Bearer " + tokens["access_token"], "simkl-api-key": "selfcheck-client"})
 
     @classmethod
     def _sync_json_call(cls, path, tokens, value):
         request = Request(cls.origin + path, data=json.dumps(value).encode(), headers={
             "Authorization": "Bearer " + tokens["access_token"],
+            "simkl-api-key": "selfcheck-client",
             "Content-Type": "application/json",
         })
         try:

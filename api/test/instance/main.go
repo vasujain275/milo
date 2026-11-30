@@ -103,6 +103,9 @@ func main() {
 		r.Post("/commands/cancel", h.CancelCommand)
 		r.Post("/commands/transcribe", h.Transcribe)
 		r.Post("/episodes/watched", h.WatchEpisode)
+		r.Get("/search", h.SearchTitles)
+		r.Get("/titles/{type}/{id}", h.TitleDetails)
+		r.Post("/watchlist/operations", h.WatchlistOperation)
 	})
 	addr := os.Getenv("MILO_TEST_LISTEN")
 	if addr == "" {

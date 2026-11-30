@@ -136,6 +136,21 @@ caught-up and unaired rows, specials, missing info, mismatched coordinates,
 same-title/different-ID rows, same-ID/account isolation, and anime absolute
 episode numbering (`E403`) plus an ambiguous `S01E05` shape.
 
+Slice 11 models the local catalog routes used by the app: bearer-authenticated
+`GET /search/{movie,tv,anime,all}` returns the provider's flat array with
+`endpoint_type` and `ids.simkl_id`; `GET /movies/{id}`, `/tv/{id}`, and
+`/anime/{id}` return direct title records with `ids.simkl`. The built-in
+`Fixture Catalog Collision` entries share SIMKL ID `9111` across movie (2024),
+TV (2023), and anime (2022), while search text with no match returns `[]`.
+`POST /sync/add-to-list` applies one typed status per account and
+`GET /sync/all-items/{movies,shows,anime}/all` exposes that account's result.
+Successful anime writes are normalized into `added.shows` with `type: show`;
+the airing TV seed at ID `9112` models the provider returning `watching` when
+`completed` is requested. `GET /__control/stats?account_id=...` includes
+`status_writes` alongside request counts. Catalog-specific controls accept
+`rate_limit_key` plus `rate_limit_count` (for example `search/movie`),
+`add_to_list_ambiguous_next`, and `add_to_list_lost_response_next`.
+
 Run the focused local HTTPS self-check with:
 
 ```sh

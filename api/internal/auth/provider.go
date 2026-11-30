@@ -130,6 +130,7 @@ func (p *provider) getAPIJSON(ctx context.Context, path string, query url.Values
 	if err != nil {
 		return nil, err
 	}
+	query = simklAPIQuery(query, p.clientID)
 	u.RawQuery = query.Encode()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
 	if err != nil {
@@ -170,6 +171,7 @@ func (p *provider) postAPIJSON(ctx context.Context, path, bearer string, body, d
 	if err != nil {
 		return nil, err
 	}
+	u.RawQuery = simklAPIQuery(nil, p.clientID).Encode()
 	payload, err := json.Marshal(body)
 	if err != nil {
 		return nil, err
@@ -207,6 +209,19 @@ func (p *provider) postAPIJSON(ctx context.Context, path, bearer string, body, d
 		return resp.Header.Clone(), err
 	}
 	return resp.Header.Clone(), nil
+}
+
+// SIMKL requires these identification parameters on every API request,
+// including authenticated synchronization calls.
+func simklAPIQuery(query url.Values, clientID string) url.Values {
+	result := make(url.Values, len(query)+3)
+	for key, values := range query {
+		result[key] = append([]string(nil), values...)
+	}
+	result.Set("client_id", clientID)
+	result.Set("app-name", "milo")
+	result.Set("app-version", "1.0")
+	return result
 }
 
 func (p *provider) revoke(ctx context.Context, token string) error {

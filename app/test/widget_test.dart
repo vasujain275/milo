@@ -21,6 +21,280 @@ import 'support/fixture_voice_input.dart';
 
 void main() {
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
+  testWidgets('search cancels superseded work and opens exact SIMKL identity', (
+    tester,
+  ) async {
+    await TokenStorage().save((
+      instance: Uri.parse('https://milo.example'),
+      token: 'catalog-session',
+    ));
+    final requests = <RequestOptions>[];
+    final first = Completer<(int, Object?)>();
+    await _open(tester, requests, [], (request) {
+      switch (request.path) {
+        case '/api/v1/session':
+          return (200, {'role': 'member'});
+        case '/api/v1/library':
+          return (200, _libraryData());
+        case '/api/v1/search':
+          expect(request.headers['Authorization'], 'Bearer catalog-session');
+          expect(request.queryParameters['page'], '1');
+          final query = request.queryParameters['q'];
+          if (query == 'old') return first.future;
+          expect(query, 'New Title');
+          return (
+            200,
+            {
+              'items': [
+                _catalogTitle('movie', '55'),
+                _catalogTitle('show', '55'),
+                _catalogTitle('anime', '55'),
+                _catalogTitle('anime', '55'),
+              ],
+              'page': 1,
+              'has_more': false,
+            },
+          );
+        case '/api/v1/titles/anime/55':
+          return (200, _catalogTitle('anime', '55', status: 'watching'));
+        default:
+          throw StateError('Unexpected path ${request.path}');
+      }
+    });
+    await tester.tap(find.text('Library'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Search SIMKL'));
+    await tester.pumpAndSettle();
+    final input = find.byType(TextField);
+    await tester.enterText(input, 'draft');
+    await tester.pump(const Duration(milliseconds: 150));
+    await tester.enterText(input, 'old');
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    final superseded = requests.singleWhere(
+      (request) => request.path == '/api/v1/search',
+    );
+    await tester.enterText(input, ' New Title ');
+    await tester.pump();
+    await tester.pump();
+    expect(superseded.cancelToken?.isCancelled, isTrue);
+    first.complete((
+      200,
+      {
+        'items': [_catalogTitle('movie', '32', title: 'Superseded')],
+        'page': 1,
+        'has_more': false,
+      },
+    ));
+    await tester.pumpAndSettle();
+    expect(find.text('Superseded'), findsNothing);
+    expect(find.text('Same Title'), findsNWidgets(3));
+    expect(find.text('Movie · 2025 · SIMKL ID 55'), findsOneWidget);
+    expect(find.text('TV show · 2025 · SIMKL ID 55'), findsOneWidget);
+    await tester.tap(find.text('Anime · 2025 · SIMKL ID 55'));
+    await tester.pumpAndSettle();
+    expect(find.text('Last synced SIMKL status: Watching'), findsOneWidget);
+    expect(find.text('On hold'), findsOneWidget);
+  });
+
+  testWidgets(
+    'restored Watchlist check unlocks retry for the saved operation',
+    (tester) async {
+      await TokenStorage().save((
+        instance: Uri.parse('https://milo.example'),
+        token: 'watchlist-session',
+      ));
+      const savedId = '0c430e94-5f3e-4feb-ae20-ef10f7f6d277';
+      final requests = <RequestOptions>[];
+      var checked = false;
+      var verified = false;
+      await _open(tester, requests, [], (request) {
+        switch ((request.method, request.path)) {
+          case ('GET', '/api/v1/session'):
+            return (200, {'role': 'member'});
+          case ('GET', '/api/v1/library'):
+          case ('POST', '/api/v1/library/refresh'):
+            return (
+              200,
+              _libraryData(
+                items: [
+                  if (verified) ('55', 'movie', 'Same Title', 'plantowatch'),
+                ],
+              ),
+            );
+          case ('GET', '/api/v1/titles/movie/55'):
+            return (
+              200,
+              {
+                ..._catalogTitle('movie', '55', status: 'plantowatch'),
+                if (!verified)
+                  'pending_operation': {
+                    'operation_id': savedId,
+                    'requested_status': 'plantowatch',
+                    'state': 'uncertain',
+                    'can_verify': true,
+                    'can_retry': false,
+                    'retry_at': null,
+                  },
+              },
+            );
+          case ('POST', '/api/v1/watchlist/operations'):
+            expect(request.data, {
+              'operation_id': savedId,
+              'action': checked ? 'retry' : 'verify',
+              'type': 'movie',
+              'id': '55',
+              'status': 'plantowatch',
+            });
+            if (!checked) {
+              checked = true;
+              return (
+                200,
+                {
+                  'operation_id': savedId,
+                  'state': 'retryable',
+                  'status': null,
+                  'can_verify': false,
+                  'can_retry': true,
+                  'retry_at': null,
+                },
+              );
+            }
+            verified = true;
+            return (
+              200,
+              {
+                'operation_id': savedId,
+                'state': 'already_set',
+                'status': 'plantowatch',
+                'can_verify': false,
+                'can_retry': false,
+                'retry_at': null,
+              },
+            );
+          default:
+            throw StateError('Unexpected path ${request.path}');
+        }
+      });
+      final router = ProviderScope.containerOf(
+        tester.element(find.byType(MiloApp)),
+      ).read(routerProvider);
+      router.go('/library/title/movie/55');
+      await tester.pumpAndSettle();
+      expect(find.text('Requested status: Plan to watch'), findsOneWidget);
+      expect(
+        find.text(
+          'Milo could not verify the change. Check the status before trying again.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Retry status change'), findsNothing);
+      expect(requests.where((request) => request.method == 'POST'), isEmpty);
+      await tester.tap(find.text('Check SIMKL status'));
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('the requested status is absent'),
+        findsOneWidget,
+      );
+      expect(find.text('SIMKL status: Plan to watch'), findsNothing);
+      expect(
+        requests.where((request) => request.method == 'POST').single.path,
+        '/api/v1/watchlist/operations',
+      );
+      await tester.tap(find.text('Retry status change'));
+      await tester.pumpAndSettle();
+      expect(find.text('SIMKL verified this status.'), findsOneWidget);
+      expect(find.text('SIMKL status: Plan to watch'), findsOneWidget);
+      expect(
+        requests
+            .where((request) => request.method == 'POST')
+            .map((request) => request.path),
+        [
+          '/api/v1/watchlist/operations',
+          '/api/v1/watchlist/operations',
+          '/api/v1/library/refresh',
+        ],
+      );
+      await tester.tap(find.text('Done'));
+      await tester.pumpAndSettle();
+      final selected = tester.widget<OutlinedButton>(
+        find.widgetWithText(OutlinedButton, 'Plan to watch'),
+      );
+      expect(selected.onPressed, isNull);
+      expect(find.text('Watching'), findsNothing);
+    },
+  );
+
+  testWidgets('Watchlist confirmation submits the exact status once', (
+    tester,
+  ) async {
+    await TokenStorage().save((
+      instance: Uri.parse('https://milo.example'),
+      token: 'watchlist-session',
+    ));
+    final requests = <RequestOptions>[];
+    final write = Completer<(int, Object?)>();
+    await _open(tester, requests, [], (request) {
+      return switch ((request.method, request.path)) {
+        ('GET', '/api/v1/session') => (200, {'role': 'member'}),
+        ('GET', '/api/v1/library') => (200, _libraryData()),
+        ('GET', '/api/v1/titles/movie/55') => (
+          200,
+          _catalogTitle('movie', '55', status: 'completed'),
+        ),
+        ('POST', '/api/v1/watchlist/operations') => write.future,
+        _ => throw StateError('Unexpected path ${request.path}'),
+      };
+    });
+    ProviderScope.containerOf(tester.element(find.byType(MiloApp)))
+        .read(routerProvider)
+        .go('/library/title/movie/55');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Plan to watch'));
+    await tester.pumpAndSettle();
+    final confirmation = find.text('Confirm status change');
+    expect(confirmation, findsOneWidget);
+    expect(requests.where((request) => request.method == 'POST'), isEmpty);
+    final buttonPosition = tester.getCenter(confirmation);
+    await tester.tap(confirmation);
+    await tester.tapAt(buttonPosition);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    final submitted = requests.singleWhere(
+      (request) => request.method == 'POST',
+    );
+    final body = submitted.data as Map;
+    final operationId = body['operation_id'];
+    expect(operationId, matches(r'^[0-9a-f-]{36}$'));
+    expect(body, {
+      'operation_id': operationId,
+      'action': 'submit',
+      'type': 'movie',
+      'id': '55',
+      'status': 'plantowatch',
+      'expected_status': 'completed',
+    });
+    write.complete((
+      200,
+      {
+        'operation_id': operationId,
+        'state': 'rejected',
+        'status': null,
+        'can_verify': false,
+        'can_retry': false,
+        'retry_at': null,
+      },
+    ));
+    await tester.pumpAndSettle();
+    expect(
+      find.textContaining('The status change was rejected.'),
+      findsOneWidget,
+    );
+    expect(find.text('SIMKL status: Plan to watch'), findsNothing);
+    expect(find.text('Retry status change'), findsNothing);
+    expect(requests.where((request) => request.method == 'POST'), [submitted]);
+  });
+
   testWidgets('Milo opens instance entry at large text scale', (tester) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(320, 540);
@@ -768,6 +1042,7 @@ void main() {
     await tester.pumpAndSettle();
     final show = find.text('TV show · Watching');
     await tester.ensureVisible(show);
+    await tester.pumpAndSettle();
     await tester.tap(show);
     await tester.pumpAndSettle();
     expect(
@@ -780,6 +1055,7 @@ void main() {
     await tester.pumpAndSettle();
     final anime = find.text('Anime · Watching');
     await tester.ensureVisible(anime);
+    await tester.pumpAndSettle();
     await tester.tap(anime);
     await tester.pumpAndSettle();
     expect(find.text('Could not load Next Up.'), findsOneWidget);
@@ -1616,3 +1892,18 @@ Future<void> _open(
   );
   await tester.pumpAndSettle();
 }
+
+Map<String, Object?> _catalogTitle(
+  String type,
+  String id, {
+  String title = 'Same Title',
+  String? status,
+}) => {
+  'type': type,
+  'id': id,
+  'title': title,
+  'year': 2025,
+  'poster': null,
+  'url': null,
+  'status': status,
+};
