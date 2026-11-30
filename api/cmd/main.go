@@ -75,6 +75,10 @@ func main() {
 		RedirectURL:     env.GetString("SIMKL_REDIRECT_URL", ""),
 		TokenEncryptKey: env.GetString("SIMKL_TOKEN_ENCRYPTION_KEY", ""),
 		SetupCredential: env.GetString("SIMKL_SETUP_CREDENTIAL", ""),
+		SpeechProvider:  env.GetString("SPEECH_PROVIDER", "disabled"),
+		SpeechAPIKey:    env.GetString("SPEECH_API_KEY", ""),
+		SpeechEndpoint:  env.GetString("SPEECH_ENDPOINT", ""),
+		SpeechModel:     env.GetString("SPEECH_MODEL", ""),
 	}
 	var adminExists bool
 	if err := db.QueryRowContext(context.Background(), `SELECT EXISTS (SELECT 1 FROM public.simkl_admin WHERE singleton)`).Scan(&adminExists); err != nil {
@@ -95,8 +99,8 @@ func main() {
 	server := &http.Server{
 		Addr:         ":" + port,
 		Handler:      api.Router(),
-		ReadTimeout:  15 * time.Second,
-		WriteTimeout: 15 * time.Second,
+		ReadTimeout:  20 * time.Second,
+		WriteTimeout: 45 * time.Second,
 		IdleTimeout:  60 * time.Second,
 	}
 

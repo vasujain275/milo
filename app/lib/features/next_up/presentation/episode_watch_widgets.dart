@@ -179,7 +179,7 @@ class WatchConfirmation extends StatelessWidget {
     required this.onCancel,
   });
 
-  final VoidCallback onConfirm;
+  final VoidCallback? onConfirm;
   final VoidCallback onCancel;
 
   @override

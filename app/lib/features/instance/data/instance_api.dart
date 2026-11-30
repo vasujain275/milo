@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -33,6 +36,19 @@ typedef AdminSettings = ({
   List<AdminMember> members,
 });
 
+enum SpeechProvider { disabled, openai, groq, custom }
+
+enum TranscriptionFailure implements Exception {
+  disabled,
+  invalidAudio,
+  tooLarge,
+  busy,
+  rateLimited,
+  unavailable,
+}
+
+const maximumSpeechWavBytes = 480044;
+
 Uri? parseInstanceUrl(String input) {
   final uri = Uri.tryParse(input.trim());
   if (uri == null ||
@@ -66,6 +82,53 @@ class InstanceApi {
       return required;
     }
     throw InstanceFailure.unexpectedResponse;
+  }
+
+  Future<SpeechProvider> speechProvider() async {
+    final response = await _request('GET', '/api/v1/instance');
+    if (response.statusCode != 200) throw InstanceFailure.unexpectedResponse;
+    return switch (response.data) {
+      {'speech': 'openai'} => SpeechProvider.openai,
+      {'speech': 'groq'} => SpeechProvider.groq,
+      {'speech': 'custom'} => SpeechProvider.custom,
+      _ => SpeechProvider.disabled,
+    };
+  }
+
+  Future<String> transcribe(
+    String token,
+    Uint8List wav,
+    CancelToken cancel,
+  ) async {
+    if (wav.length <= 44) throw TranscriptionFailure.invalidAudio;
+    if (wav.length > maximumSpeechWavBytes) throw TranscriptionFailure.tooLarge;
+    final response = await _request(
+      'POST',
+      '/api/v1/commands/transcribe',
+      token: token,
+      data: wav,
+      contentType: 'audio/wav',
+      cancel: cancel,
+      allowUnavailable: true,
+    );
+    if (response.statusCode == 401) throw InstanceFailure.reauthenticate;
+    if (response case Response(
+      statusCode: 200,
+      data: {'text': final String text},
+    )) {
+      final transcript = text.trim();
+      if (transcript.isNotEmpty && utf8.encode(transcript).length <= 512) {
+        return transcript;
+      }
+    }
+    throw switch (response.data) {
+      {'error': 'speech_disabled'} => TranscriptionFailure.disabled,
+      {'error': 'invalid_audio'} => TranscriptionFailure.invalidAudio,
+      {'error': 'audio_too_large'} => TranscriptionFailure.tooLarge,
+      {'error': 'speech_busy'} => TranscriptionFailure.busy,
+      {'error': 'speech_rate_limited'} => TranscriptionFailure.rateLimited,
+      _ => TranscriptionFailure.unavailable,
+    };
   }
 
   Future<SignInAttempt> start({
@@ -404,9 +467,11 @@ class InstanceApi {
   Future<Response<dynamic>> _request(
     String method,
     String path, {
-    Map<String, Object?>? data,
+    Object? data,
     Map<String, String>? query,
     String? token,
+    String? contentType,
+    CancelToken? cancel,
     bool allowUnavailable = false,
   }) async {
     try {
@@ -414,8 +479,10 @@ class InstanceApi {
         path,
         data: data,
         queryParameters: query,
+        cancelToken: cancel,
         options: Options(
           method: method,
+          contentType: contentType,
           followRedirects: false,
           validateStatus: (status) => status != null,
           headers: {if (token != null) 'Authorization': 'Bearer $token'},

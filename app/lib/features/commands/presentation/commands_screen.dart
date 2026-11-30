@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:dio/dio.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -11,6 +13,7 @@ import '../../next_up/data/episode_watched.dart';
 import '../../next_up/data/next_up_repository.dart';
 import '../../next_up/presentation/episode_watch_widgets.dart';
 import '../data/command_repository.dart';
+import '../data/voice_input.dart';
 
 class CommandsScreen extends ConsumerWidget {
   const CommandsScreen({super.key, this.source});
@@ -58,12 +61,206 @@ class _CommandEntryState extends ConsumerState<_CommandEntry> {
   CommandPrompt? _prompt;
   List<DisplayedEpisode> _choices = [];
   DisplayedEpisode? _resolvedEpisode;
+  late final VoiceInput _voice;
+  late final AppLifecycleListener _lifecycle;
+  Future<void>? _capture;
+  Timer? _recordingLimit;
+  int _recordingGeneration = 0;
+  CancelToken? _transcription;
+  bool _askingPermission = false;
+  bool _held = false;
+  bool _foreground = true;
+  bool _choiceVoiced = false;
+  String? _heard;
+  String? _voiceMessage;
+
+  bool get _voiceBusy =>
+      _capture != null || _transcription != null || _askingPermission;
+
+  @override
+  void initState() {
+    super.initState();
+    _voice = ref.read(voiceInputProvider);
+    _lifecycle = AppLifecycleListener(
+      onResume: () => _foreground = true,
+      onInactive: () {
+        _foreground = false;
+        if (_askingPermission) return;
+        _interruptVoice('Recording or transcription interrupted.');
+      },
+    );
+  }
 
   @override
   void dispose() {
+    _lifecycle.dispose();
+    _discardVoice();
     _expiry?.cancel();
     _input.dispose();
     super.dispose();
+  }
+
+  void _discardVoice() {
+    _recordingGeneration++;
+    _recordingLimit?.cancel();
+    if (_capture != null || _transcription != null) {
+      unawaited(_ignoreVoiceError(_voice.discard));
+    }
+    _capture = null;
+    _transcription?.cancel();
+    _transcription = null;
+    _held = false;
+    if (_voice.supported) unawaited(_ignoreVoiceError(_voice.stopSpeaking));
+  }
+
+  Future<void> _ignoreVoiceError(Future<void> Function() task) async {
+    try {
+      await task();
+    } on Exception {
+      // The platform may already have stopped recording or speech.
+    }
+  }
+
+  void _interruptVoice(String message) {
+    final wasBusy = _capture != null || _transcription != null;
+    _discardVoice();
+    if (wasBusy && mounted) setState(() => _voiceMessage = message);
+  }
+
+  Future<void> _startVoice() async {
+    if (!_activeRoute ||
+        !_foreground ||
+        _voiceBusy ||
+        _resolving ||
+        _confirming) {
+      return;
+    }
+    final capture = _beginCapture(++_recordingGeneration);
+    setState(() {
+      _capture = capture;
+      _heard = null;
+      _voiceMessage = null;
+    });
+    try {
+      await capture;
+    } on Exception {
+      if (!_activeRoute || _capture != capture) return;
+      _interruptVoice('Could not start the microphone. Try again.');
+    }
+  }
+
+  Future<void> _beginCapture(int generation) async {
+    await _voice.stopSpeaking();
+    if (!_activeRoute || generation != _recordingGeneration) return;
+    final capture = _capture;
+    final allowed = await _voice.hasPermission();
+    if (!_activeRoute || _capture != capture) return;
+    if (allowed) {
+      await _voice.start();
+      if (!_activeRoute || _capture != capture || _transcription != null) {
+        return;
+      }
+      _recordingLimit = Timer(const Duration(seconds: 15), () {
+        if (_activeRoute && _capture == capture) {
+          setState(
+            () => _voiceMessage =
+                'Recording limit reached. Release or stop to send.',
+          );
+        }
+      });
+      return;
+    }
+    setState(() {
+      _capture = null;
+      _transcription?.cancel();
+      _transcription = null;
+      _held = false;
+      _askingPermission = true;
+    });
+    var granted = false;
+    try {
+      granted = await _voice.requestPermission();
+    } finally {
+      if (mounted) {
+        setState(() {
+          _askingPermission = false;
+          _voiceMessage = granted
+              ? 'Microphone ready. Press to talk.'
+              : 'Microphone access is off. You can still type a command.';
+        });
+      }
+    }
+  }
+
+  Future<void> _finishVoice() async {
+    final capture = _capture;
+    if (capture == null || _transcription != null || !_activeRoute) return;
+    final promptAtStart = _prompt;
+    final cancel = CancelToken();
+    _recordingLimit?.cancel();
+    setState(() {
+      _transcription = cancel;
+      _held = false;
+    });
+    try {
+      await capture;
+      if (!_activeRoute || _transcription != cancel) return;
+      final wav = await _voice.finish();
+      if (!_activeRoute || _transcription != cancel) return;
+      final text = await ref
+          .read(instanceControllerProvider.notifier)
+          .withVerifiedSession(
+            widget.session,
+            (api, token) => api.transcribe(token, wav, cancel),
+          );
+      if (!_activeRoute || _transcription != cancel) return;
+      setState(() {
+        _capture = null;
+        _transcription = null;
+        _heard = text;
+      });
+      _processText(text, voiced: true, voicePrompt: promptAtStart);
+    } on Exception catch (error) {
+      if (!_activeRoute || _transcription != cancel) return;
+      _interruptVoice(switch (error) {
+        PlatformException(code: 'recording_interrupted') =>
+          'Recording interrupted. Press to talk to try again.',
+        TranscriptionFailure.disabled =>
+          'Voice commands are disabled on this instance.',
+        TranscriptionFailure.invalidAudio =>
+          'No usable audio was recorded. Try again.',
+        TranscriptionFailure.tooLarge =>
+          'Recording is too long. Try a shorter command.',
+        TranscriptionFailure.busy || TranscriptionFailure.rateLimited =>
+          'Voice transcription is busy. Try again shortly.',
+        _ => 'Could not transcribe the recording. Try again or type a command.',
+      });
+      if (error == TranscriptionFailure.disabled) {
+        ref.invalidate(speechProvider(widget.session));
+      }
+    }
+  }
+
+  Future<void> _readPrompt(CommandPrompt prompt) async {
+    if (!_foreground) return;
+    final displayed = prompt.episode;
+    try {
+      await _voice.speak(
+        [
+          'Mark watched: ${displayed.series.title}',
+          ?displayed.episode.title,
+          episodeCoordinateLabel(displayed.episode.target),
+          'Press to talk and say yes, or select Confirm watched.',
+        ].join('. '),
+      );
+    } on Exception {
+      if (_activeRoute && _prompt == prompt) {
+        setState(
+          () => _voiceMessage =
+              'Spoken playback is unavailable. Read the episode below.',
+        );
+      }
+    }
   }
 
   DisplayedEpisode? _currentEpisode({required bool watch}) {
@@ -90,6 +287,7 @@ class _CommandEntryState extends ConsumerState<_CommandEntry> {
     _prompt = null;
     _choices = [];
     _choiceText = null;
+    _choiceVoiced = false;
     _resolvedEpisode = null;
     _message = null;
   }
@@ -97,6 +295,7 @@ class _CommandEntryState extends ConsumerState<_CommandEntry> {
   void _cancelPrompt() {
     final prompt = _prompt;
     if (prompt == null) return;
+    if (_voice.supported) unawaited(_ignoreVoiceError(_voice.stopSpeaking));
     final controller = ref.read(instanceControllerProvider.notifier);
     final session = widget.session;
     unawaited(_cancelConfirmation(controller, session, prompt.id));
@@ -121,7 +320,13 @@ class _CommandEntryState extends ConsumerState<_CommandEntry> {
 
   void _submit() {
     final text = _input.text.trim();
-    if (text.isEmpty || _resolving || _confirming || !_activeRoute) return;
+    if (_voiceBusy ||
+        text.isEmpty ||
+        _resolving ||
+        _confirming ||
+        !_activeRoute) {
+      return;
+    }
     if (utf8.encode(text).length > 512) {
       setState(
         () => _message = 'This command is too long. Shorten it and try again.',
@@ -130,19 +335,32 @@ class _CommandEntryState extends ConsumerState<_CommandEntry> {
     }
     FocusScope.of(context).unfocus();
     _input.clear();
+    setState(() => _heard = null);
+    _processText(text);
+  }
+
+  void _processText(
+    String text, {
+    bool voiced = false,
+    CommandPrompt? voicePrompt,
+  }) {
     if (RegExp(r'^yes[.!?]*$', caseSensitive: false).hasMatch(text)) {
       final prompt = _prompt;
-      if (prompt == null) {
+      if (prompt == null || (voiced && prompt != voicePrompt)) {
         setState(() => _message = 'There is no episode to confirm.');
       } else {
         unawaited(_confirm(prompt));
       }
       return;
     }
-    unawaited(_resolve(text));
+    unawaited(_resolve(text, voiced: voiced));
   }
 
-  Future<void> _resolve(String text, {NextUpTarget? selection}) async {
+  Future<void> _resolve(
+    String text, {
+    NextUpTarget? selection,
+    bool voiced = false,
+  }) async {
     if (_resolving || !_activeRoute) return;
     final contextEpisode = _currentEpisode(watch: false);
     _cancelPrompt();
@@ -170,6 +388,10 @@ class _CommandEntryState extends ConsumerState<_CommandEntry> {
     }
     if (!mounted || !_activeRoute) return;
     if (result.state == CommandState.nextUp) {
+      if (voiced) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('Heard: $text')));
+      }
       context.goNamed(
         'next-up',
         queryParameters: nextUpSelectionParameters(widget.source?.selection),
@@ -182,6 +404,7 @@ class _CommandEntryState extends ConsumerState<_CommandEntry> {
       switch (result.state) {
         case CommandState.choose:
           _choiceText = text;
+          _choiceVoiced = voiced;
           _choices = result.choices;
         case CommandState.confirm:
           if (prompt != null && prompt.expiresAt.isAfter(DateTime.now())) {
@@ -213,12 +436,14 @@ class _CommandEntryState extends ConsumerState<_CommandEntry> {
           break;
       }
     });
+    if (_prompt case final exact? when voiced) unawaited(_readPrompt(exact));
   }
 
   static const _staleMessage =
       'This confirmation is no longer available. Enter the command again.';
 
   void _expire() {
+    if (_voice.supported) unawaited(_ignoreVoiceError(_voice.stopSpeaking));
     setState(() {
       _prompt = null;
       _message = _staleMessage;
@@ -226,11 +451,12 @@ class _CommandEntryState extends ConsumerState<_CommandEntry> {
   }
 
   Future<void> _confirm(CommandPrompt prompt) async {
-    if (!_activeRoute || _prompt != prompt) return;
+    if (!_activeRoute || _voiceBusy || _prompt != prompt) return;
     if (!prompt.expiresAt.isAfter(DateTime.now())) {
       _expire();
       return;
     }
+    if (_voice.supported) unawaited(_ignoreVoiceError(_voice.stopSpeaking));
     setState(() {
       _clearInteraction();
       _confirming = true;
@@ -266,7 +492,10 @@ class _CommandEntryState extends ConsumerState<_CommandEntry> {
         _resolving || _confirming || (resolved != null && watched == null);
     return PopScope(
       onPopInvokedWithResult: (didPop, _) {
-        if (didPop) _cancelPrompt();
+        if (didPop) {
+          _discardVoice();
+          _cancelPrompt();
+        }
       },
       child: SafeArea(
         child: Align(
@@ -278,7 +507,7 @@ class _CommandEntryState extends ConsumerState<_CommandEntry> {
               children: [
                 TextField(
                   controller: _input,
-                  enabled: !busy,
+                  enabled: !busy && !_voiceBusy,
                   textInputAction: TextInputAction.send,
                   onSubmitted: (_) => _submit(),
                   decoration: const InputDecoration(labelText: 'Command'),
@@ -286,7 +515,7 @@ class _CommandEntryState extends ConsumerState<_CommandEntry> {
                 Align(
                   alignment: AlignmentDirectional.centerStart,
                   child: FilledButton(
-                    onPressed: busy ? null : _submit,
+                    onPressed: busy || _voiceBusy ? null : _submit,
                     child: const Text('Send command'),
                   ),
                 ),
@@ -302,6 +531,7 @@ class _CommandEntryState extends ConsumerState<_CommandEntry> {
                   ),
                 if (_message case final message?)
                   Semantics(liveRegion: true, child: Text(message)),
+                if (_voice.supported) ..._voiceControls(busy),
                 if (_resolving)
                   const LinearProgressIndicator(
                     semanticsLabel: 'Resolving command',
@@ -312,10 +542,13 @@ class _CommandEntryState extends ConsumerState<_CommandEntry> {
                     _card(
                       choice,
                       OutlinedButton(
-                        onPressed: () => _resolve(
-                          choiceText,
-                          selection: choice.episode.target,
-                        ),
+                        onPressed: _voiceBusy
+                            ? null
+                            : () => _resolve(
+                                choiceText,
+                                selection: choice.episode.target,
+                                voiced: _choiceVoiced,
+                              ),
                         child: Text(
                           'Choose',
                           semanticsLabel:
@@ -327,7 +560,9 @@ class _CommandEntryState extends ConsumerState<_CommandEntry> {
                   Align(
                     alignment: AlignmentDirectional.centerStart,
                     child: TextButton(
-                      onPressed: () => setState(_clearInteraction),
+                      onPressed: _voiceBusy
+                          ? null
+                          : () => setState(_clearInteraction),
                       child: const Text('Cancel'),
                     ),
                   ),
@@ -336,8 +571,9 @@ class _CommandEntryState extends ConsumerState<_CommandEntry> {
                   _card(
                     prompt.episode,
                     WatchConfirmation(
-                      onConfirm: () => _confirm(prompt),
+                      onConfirm: _voiceBusy ? null : () => _confirm(prompt),
                       onCancel: () {
+                        _discardVoice();
                         _cancelPrompt();
                         setState(_clearInteraction);
                       },
@@ -359,12 +595,85 @@ class _CommandEntryState extends ConsumerState<_CommandEntry> {
                             onConfirm: null,
                           ),
                   ),
+                if (_heard case final heard?)
+                  Semantics(liveRegion: true, child: Text('Heard: $heard')),
+                if (_voiceMessage case final message?)
+                  Semantics(liveRegion: true, child: Text(message)),
               ],
             ),
           ),
         ),
       ),
     );
+  }
+
+  List<Widget> _voiceControls(bool busy) {
+    final provider = ref.watch(speechProvider(widget.session));
+    final disclosure = switch (provider.valueOrNull) {
+      SpeechProvider.openai =>
+        'Audio goes through your Milo instance to OpenAI for transcription.',
+      SpeechProvider.groq =>
+        'Audio goes through your Milo instance to Groq for transcription.',
+      SpeechProvider.custom => 'Audio goes through your Milo instance to the transcription service configured by your admin.',
+      _ => null,
+    };
+    if (disclosure == null) {
+      return [
+        if (provider.hasError)
+          TextButton(
+            onPressed: () => ref.invalidate(speechProvider(widget.session)),
+            child: const Text('Could not check voice settings. Try again'),
+          )
+        else if (!provider.isLoading)
+          const Text('Voice commands are disabled on this instance.'),
+      ];
+    }
+    final recording = _capture != null && _transcription == null;
+    final enabled =
+        !busy &&
+        _transcription == null &&
+        !_askingPermission &&
+        !provider.isLoading;
+    return [
+      Text(disclosure),
+      const Text('Hold to talk, or tap to start and stop. Up to 15 seconds.'),
+      Align(
+        alignment: AlignmentDirectional.centerStart,
+        child: Listener(
+          onPointerCancel: (_) {
+            if (_held) _interruptVoice('Recording canceled.');
+          },
+          child: GestureDetector(
+            onLongPressStart: enabled && !recording
+                ? (_) {
+                    _held = true;
+                    unawaited(_startVoice());
+                  }
+                : null,
+            onLongPressEnd: (_) {
+              if (_held) unawaited(_finishVoice());
+            },
+            child: FilledButton.tonalIcon(
+              onPressed: enabled
+                  ? (recording ? _finishVoice : _startVoice)
+                  : null,
+              icon: Icon(recording ? Icons.stop : Icons.mic_none),
+              label: Text(recording ? 'Stop recording' : 'Press to talk'),
+            ),
+          ),
+        ),
+      ),
+      if (_transcription != null)
+        const LinearProgressIndicator(semanticsLabel: 'Transcribing recording'),
+      if (recording || _transcription != null)
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: TextButton(
+            onPressed: () => _interruptVoice('Recording canceled.'),
+            child: const Text('Cancel recording'),
+          ),
+        ),
+    ];
   }
 
   void _watch(DisplayedEpisode displayed, WatchAction action) => unawaited(

@@ -9,6 +9,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"strconv"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -39,10 +40,34 @@ func main() {
 		RedirectURL:     os.Getenv("SIMKL_REDIRECT_URL"),
 		TokenEncryptKey: os.Getenv("SIMKL_TOKEN_ENCRYPTION_KEY"),
 		SetupCredential: os.Getenv("SIMKL_SETUP_CREDENTIAL"),
+		SpeechProvider:  os.Getenv("SPEECH_PROVIDER"),
+		SpeechAPIKey:    os.Getenv("SPEECH_API_KEY"),
+		SpeechEndpoint:  os.Getenv("SPEECH_ENDPOINT"),
+		SpeechModel:     os.Getenv("SPEECH_MODEL"),
 	}
 	h, err := auth.NewHandlerForTest(db, config, os.Getenv("MILO_TEST_SIMKL_ORIGIN"), os.Getenv("MILO_TEST_SIMKL_BROWSER_ORIGIN"), os.Getenv("MILO_TEST_TLS_CA"))
 	if err != nil {
 		log.Fatal("test API auth initialization failed")
+	}
+	if os.Getenv("MILO_TEST_SPEECH_FIXTURE") == "1" {
+		script := os.Getenv("MILO_TEST_SPEECH_TRANSCRIPTS")
+		if script == "" {
+			script = "Mark this episode watched|yes"
+		}
+		transcripts, err := auth.ParseSpeechFixtureTranscriptsForTest(script)
+		if err != nil {
+			log.Fatal("test speech fixture configuration invalid")
+		}
+		failureStatus, err := strconv.Atoi(os.Getenv("MILO_TEST_SPEECH_STATUS"))
+		if err != nil && os.Getenv("MILO_TEST_SPEECH_STATUS") != "" {
+			log.Fatal("test speech fixture configuration invalid")
+		}
+		closeSpeech, err := auth.ConfigureSpeechFixtureForTest(h, transcripts, failureStatus)
+		if err != nil {
+			log.Fatal("test speech fixture initialization failed")
+		}
+		defer closeSpeech()
+		log.Print("integration speech fixture enabled")
 	}
 	r := chi.NewRouter()
 	r.Get("/health", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
@@ -76,13 +101,14 @@ func main() {
 		r.Post("/commands/resolve", h.ResolveCommand)
 		r.Post("/commands/confirm", h.ConfirmCommand)
 		r.Post("/commands/cancel", h.CancelCommand)
+		r.Post("/commands/transcribe", h.Transcribe)
 		r.Post("/episodes/watched", h.WatchEpisode)
 	})
 	addr := os.Getenv("MILO_TEST_LISTEN")
 	if addr == "" {
 		addr = "0.0.0.0:18443"
 	}
-	server := &http.Server{Addr: addr, Handler: r, ReadHeaderTimeout: 5 * time.Second}
+	server := &http.Server{Addr: addr, Handler: r, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 20 * time.Second, WriteTimeout: 45 * time.Second}
 	log.Printf("integration API listening on %s", addr)
 	if err := server.ListenAndServeTLS(os.Getenv("MILO_TEST_TLS_CERT"), os.Getenv("MILO_TEST_TLS_KEY")); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		log.Fatal("test API listener failed")

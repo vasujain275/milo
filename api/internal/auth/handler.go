@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -26,11 +27,14 @@ const sessionLifetime = 30 * 24 * time.Hour
 const inviteLifetime = 24 * time.Hour
 
 type Handler struct {
-	db       *sql.DB
-	config   Config
-	crypt    *crypto.TokenEncryptor
-	provider provider
-	now      func() time.Time
+	db              *sql.DB
+	config          Config
+	crypt           *crypto.TokenEncryptor
+	provider        provider
+	speech          speechClient
+	speechMu        sync.Mutex
+	speechByAccount map[int64]*speechAccountLimit
+	now             func() time.Time
 }
 
 func NewHandler(db *sql.DB, config Config) (*Handler, error) {
@@ -44,9 +48,11 @@ func NewHandler(db *sql.DB, config Config) (*Handler, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Handler{db: db, config: config, crypt: enc, provider: provider{
+	h := &Handler{db: db, config: config, crypt: enc, provider: provider{
 		clientID: config.ClientID, secret: config.ClientSecret, redirect: config.RedirectURL, endpoints: officialEndpoints,
-	}, now: time.Now}, nil
+	}, now: time.Now, speechByAccount: make(map[int64]*speechAccountLimit)}
+	h.speech = newSpeechClient(config)
+	return h, nil
 }
 
 type errorBody struct {
@@ -71,7 +77,7 @@ func (h *Handler) Instance(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusServiceUnavailable, "auth_unavailable")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]bool{"setup_required": !exists})
+	writeJSON(w, http.StatusOK, map[string]any{"setup_required": !exists, "speech": h.speech.mode})
 }
 
 type createAttemptRequest struct {

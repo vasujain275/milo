@@ -12,9 +12,12 @@ import 'package:milo/app/app.dart';
 import 'package:milo/app/router.dart';
 import 'package:milo/app/theme/colors.dart';
 import 'package:milo/core/auth/token_storage.dart';
+import 'package:milo/features/commands/data/voice_input.dart';
 import 'package:milo/features/instance/controller/instance_controller.dart';
 import 'package:milo/features/instance/data/instance_api.dart';
 import 'package:milo/features/next_up/data/next_up_repository.dart';
+
+import 'support/fixture_voice_input.dart';
 
 void main() {
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
@@ -1314,6 +1317,198 @@ void main() {
       expect(find.text('This episode is watched on SIMKL.'), findsOneWidget);
     },
   );
+
+  for (final provider in ['disabled', 'groq']) {
+    testWidgets(
+      'Voice commands disclose $provider and protect exact confirmation',
+      (tester) async {
+        await TokenStorage().save((
+          instance: Uri.parse('https://milo.example'),
+          token: 'voice-session',
+        ));
+        final voice = FixtureVoiceInput(permission: false);
+        final requests = <RequestOptions>[];
+        final replies = <(int, Object?)>[
+          (429, {'error': 'speech_rate_limited'}),
+          (200, {'text': 99}),
+          (200, {'text': 'yes'}),
+          (200, {'text': 'Mark this episode watched'}),
+          (429, {'error': 'speech_rate_limited'}),
+          (200, {'text': 'yes'}),
+        ];
+        await _open(
+          tester,
+          requests,
+          [],
+          (request) => switch ((request.method, request.path)) {
+            ('GET', '/api/v1/instance') => (
+              200,
+              {'setup_required': false, 'speech': provider},
+            ),
+            ('GET', '/api/v1/session') => (200, {'role': 'member'}),
+            ('GET', '/api/v1/library') => (200, _libraryData()),
+            ('GET', '/api/v1/next-up') => (
+              200,
+              _nextUpData(episode: _nextUpEpisode('Season finale')),
+            ),
+            ('POST', '/api/v1/commands/transcribe') => replies.removeAt(0),
+            ('POST', '/api/v1/commands/resolve') => (
+              200,
+              {
+                'state': 'confirm',
+                'target': {
+                  'type': 'show',
+                  'id': '91',
+                  'title': 'Fixture Show',
+                  'numbering': 'season',
+                  'season': 2,
+                  'number': 4,
+                },
+                'confirmation_id': 'voice-prompt',
+                'expires_at': DateTime.now()
+                    .add(const Duration(minutes: 2))
+                    .toIso8601String(),
+              },
+            ),
+            ('POST', '/api/v1/commands/confirm') => (
+              200,
+              _watchOutcome('accepted', canVerify: true),
+            ),
+            _ => throw StateError('Unexpected request'),
+          },
+          voice: voice,
+        );
+        final router = ProviderScope.containerOf(
+          tester.element(find.byType(MiloApp)),
+        ).read(routerProvider);
+        router.go('/library/next-up?type=show&id=91');
+        await tester.pumpAndSettle();
+        await tester.tap(find.byTooltip('Commands'));
+        await tester.pumpAndSettle();
+        expect(find.byType(TextField), findsOneWidget);
+        if (provider == 'disabled') {
+          expect(find.text('Press to talk'), findsNothing);
+          expect(
+            find.text('Voice commands are disabled on this instance.'),
+            findsOneWidget,
+          );
+          expect(voice.calls, isEmpty);
+          return;
+        }
+        Future<void> tap(String label) async {
+          final item = find.text(label);
+          await tester.ensureVisible(item);
+          await tester.tap(item);
+          await tester.pumpAndSettle();
+        }
+
+        Future<void> record() async {
+          await tap('Press to talk');
+          await tap('Stop recording');
+        }
+
+        Iterable<RequestOptions> calls(String action) =>
+            requests.where((r) => r.path == '/api/v1/commands/$action');
+        expect(
+          find.text(
+            'Audio goes through your Milo instance to Groq for transcription.',
+          ),
+          findsOneWidget,
+        );
+        await tap('Press to talk');
+        expect(voice.calls, ['stopSpeaking', 'permission']);
+        expect(
+          find.text('Microphone access is off. You can still type a command.'),
+          findsOneWidget,
+        );
+        expect(calls('transcribe'), isEmpty);
+        voice.permission = true;
+        await tap('Press to talk');
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.inactive,
+        );
+        await tester.pumpAndSettle();
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+        expect(voice.calls, contains('discard'));
+        expect(
+          find.text('Recording or transcription interrupted.'),
+          findsOneWidget,
+        );
+        expect(calls('transcribe'), isEmpty);
+
+        final validAudio = voice.audio;
+        voice.audio = Uint8List(0);
+        await record();
+        expect(
+          find.text('No usable audio was recorded. Try again.'),
+          findsOneWidget,
+        );
+        voice.audio = Uint8List(maximumSpeechWavBytes + 1);
+        await record();
+        expect(
+          find.text('Recording is too long. Try a shorter command.'),
+          findsOneWidget,
+        );
+        expect(calls('transcribe'), isEmpty);
+        voice.audio = validAudio;
+        final gesture = await tester.startGesture(
+          tester.getCenter(find.text('Press to talk')),
+        );
+        await tester.pump(const Duration(milliseconds: 700));
+        expect(find.text('Stop recording'), findsOneWidget);
+        await gesture.up();
+        await tester.pumpAndSettle();
+        expect(
+          find.text('Voice transcription is busy. Try again shortly.'),
+          findsOneWidget,
+        );
+        await record();
+        expect(
+          find.text(
+            'Could not transcribe the recording. Try again or type a command.',
+          ),
+          findsOneWidget,
+        );
+        await record();
+        expect(find.text('There is no episode to confirm.'), findsOneWidget);
+        expect(calls('resolve'), isEmpty);
+        expect(calls('confirm'), isEmpty);
+        await record();
+        expect(find.text('Confirm watched'), findsOneWidget);
+        final spoken = voice.calls.last;
+        expect(spoken, startsWith('speak:Mark watched:'));
+        expect(spoken, contains('Season finale. Season 2, Episode 4.'));
+        expect(calls('confirm'), isEmpty);
+        await record();
+        expect(
+          find.text('Voice transcription is busy. Try again shortly.'),
+          findsOneWidget,
+        );
+        final confirmation = find.widgetWithText(
+          FilledButton,
+          'Confirm watched',
+        );
+        expect(tester.widget<FilledButton>(confirmation).onPressed, isNotNull);
+        expect(find.text('Season 2, Episode 4'), findsOneWidget);
+        expect(calls('confirm'), isEmpty);
+        await record();
+        expect(voice.calls.sublist(voice.calls.indexOf(spoken) + 1).take(3), [
+          'stopSpeaking',
+          'start',
+          'finish',
+        ]);
+        expect(calls('confirm').single.data, {
+          'confirmation_id': 'voice-prompt',
+        });
+        expect(calls('transcribe').last.contentType, 'audio/wav');
+        expect(calls('transcribe').last.data, validAudio);
+        expect(find.text('Heard: yes'), findsOneWidget);
+        expect(find.text('SIMKL accepted the watched update.'), findsOneWidget);
+      },
+    );
+  }
 }
 
 Map<String, Object?> _watchOutcome(
@@ -1383,11 +1578,15 @@ Future<void> _open(
   WidgetTester tester,
   List<RequestOptions> requests,
   List<Uri> opened,
-  FutureOr<(int, Object?)> Function(RequestOptions) response,
-) async {
+  FutureOr<(int, Object?)> Function(RequestOptions) response, {
+  FixtureVoiceInput? voice,
+}) async {
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
+        voiceInputProvider.overrideWithValue(
+          voice ?? FixtureVoiceInput(supported: false),
+        ),
         instanceApiProvider.overrideWithValue((instance) {
           final dio = Dio(BaseOptions(baseUrl: instance.origin));
           dio.interceptors.add(

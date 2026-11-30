@@ -1,6 +1,6 @@
 # Authentication — SIMKL OAuth and Milo sessions
 
-> `internal/auth` implements SIMKL OAuth login, initial Instance Admin claim, invited member enrollment, admin-managed memberships, and operator recovery. It is registered by `cmd`; SIMKL access and refresh credentials remain in the API database, while the app receives only a Milo session token ([`cmd/api.go:40-61`](../cmd/api.go:40), [`handler.go:376-514`](../internal/auth/handler.go:376), [`members.go:82-251`](../internal/auth/members.go:82)).
+> `internal/auth` implements SIMKL OAuth login, initial Instance Admin claim, invited member enrollment, admin-managed memberships, operator recovery, and the public speech-mode setting used by the transcription client. It is registered by `cmd`; SIMKL access and refresh credentials remain in the API database, while the app receives only a Milo session token ([`cmd/api.go:40-65`](../cmd/api.go:40), [`handler.go:376-514`](../internal/auth/handler.go:376), [`members.go:82-251`](../internal/auth/members.go:82), [`handler.go:77-80`](../internal/auth/handler.go:77)). Speech upload details are in [speech.md](speech.md).
 > Status note: PostgreSQL 16 flow coverage and the Android fixture journey have passed. They use a local SIMKL simulator; live SIMKL provider behavior remains unverified. See [Tests](#8-tests).
 
 ## 1. Overview
@@ -17,7 +17,8 @@ The provider endpoints and scope are constants for the official SIMKL service. T
 
 | File | Purpose |
 |---|---|
-| `internal/auth/config.go` | Validates server OAuth settings and conditional setup credential. |
+| `internal/auth/config.go` | Validates server OAuth and conditional setup credential, plus optional speech provider settings ([`config.go:39-76`](../internal/auth/config.go:39)). |
+| `internal/auth/speech.go` | Authenticated raw WAV transcription, provider HTTP client, WAV validation, and per-account throttling; see [speech.md](speech.md). |
 | `internal/auth/provider.go` | Builds official SIMKL authorization requests and performs token, identity, and revocation requests. |
 | `internal/auth/handler.go` | HTTP handlers, attempt state transitions, session issuance/validation, and admin transfer. |
 | `internal/auth/test_provider.go` | Test-only provider transport seam. |
@@ -30,7 +31,7 @@ The provider endpoints and scope are constants for the official SIMKL service. T
 
 | Method and path | Purpose |
 |---|---|
-| `GET /api/v1/instance` | Returns whether initial setup is required. |
+| `GET /api/v1/instance` | Returns whether initial setup is required and the configured `speech` mode (`disabled`, `openai`, `groq`, or `custom`) ([`handler.go:77-80`](../internal/auth/handler.go:77)). |
 | `POST /api/v1/auth/attempts` | Starts login/bootstrap/invited enrollment using a device challenge and optional credential. |
 | `GET /api/v1/auth/simkl/callback` | Receives the registered SIMKL server callback. |
 | `POST /api/v1/auth/attempts/{id}/complete` | Completes a browser attempt after matching the client-held verifier. |
@@ -95,8 +96,8 @@ Attempt creation and recovery also run bounded cleanup: up to 100 expired open a
 
 | Type | Purpose |
 |---|---|
-| `Config` | OAuth client ID/secret, exact callback URL, encryption key, and optional setup credential ([`config.go:10-16`](../internal/auth/config.go:10)). |
-| `Handler` | Holds the SQL database, validated config, token encryptor, official provider client, and clock ([`handler.go:26-32`](../internal/auth/handler.go:26)). |
+| `Config` | OAuth client ID/secret, exact callback URL, encryption key, optional setup credential, and optional speech provider/key/endpoint/model settings ([`config.go:10-20`](../internal/auth/config.go:10)). |
+| `Handler` | Holds the SQL database, validated config, token encryptor, official provider client, speech client/account limits, and clock ([`handler.go:27-37`](../internal/auth/handler.go:27)). |
 | `provider` | Owns SIMKL OAuth requests and official endpoint constants ([`provider.go:14-25`](../internal/auth/provider.go:14)). |
 | `createAttemptRequest` | App request with device challenge and optional setup credential or invite code ([`handler.go:77-81`](../internal/auth/handler.go:77)). |
 | `createAttemptResponse` | Attempt identifier and browser authorization URL; it contains no provider token ([`handler.go:83-86`](../internal/auth/handler.go:83)). |
@@ -109,8 +110,9 @@ Attempts expire after ten minutes; Milo sessions expire after thirty days ([`han
 | Function | Signature | What it does | Errors / HTTP behavior | Called by |
 |---|---|---|---|---|
 | `Config.Validate` | `func (c Config) Validate(requireSetup bool) error` | Requires client ID/secret, a valid exact HTTPS callback suffix, a 32-byte-minimum encryption key, and optionally a 32-byte-minimum setup credential ([`config.go:18-33`](../internal/auth/config.go:18)). | Returns config errors without secret values. | `main`, `NewHandler` |
+| `Config.ValidateBase` | `func (c Config) ValidateBase() error` | Adds speech configuration validation to base SIMKL config validation ([`config.go:39-47`](../internal/auth/config.go:39)). | Returns a configuration error for unsupported provider combinations or malformed custom HTTPS endpoint ([`config.go:49-76`](../internal/auth/config.go:49)). | `NewHandler`, startup |
 | `NewHandler` | `func NewHandler(db *sql.DB, config Config) (*Handler, error)` | Validates base config and builds encryptor/provider ([`handler.go:34-48`](../internal/auth/handler.go:34)). | Rejects nil DB or invalid config. | `cmd/main.go`, `cmd/recovery.go` |
-| `Instance` | `func (h *Handler) Instance(w http.ResponseWriter, r *http.Request)` | Reports whether setup is still required ([`handler.go:66-73`](../internal/auth/handler.go:66)). | 503 on query failure. | `GET /api/v1/instance` |
+| `Instance` | `func (h *Handler) Instance(w http.ResponseWriter, r *http.Request)` | Reports setup status and public speech mode without exposing credentials ([`handler.go:77-80`](../internal/auth/handler.go:77)). | 503 on query failure. | `GET /api/v1/instance` |
 | `CreateAttempt` | `func (h *Handler) CreateAttempt(w http.ResponseWriter, r *http.Request)` | Validates challenge and setup credential or invite code, applies invite attempt throttle, chooses login/setup/invite mode, and persists the pending attempt ([`handler.go:88-164`](../internal/auth/handler.go:88)). | 400 malformed input; 403 invalid setup or invite code; 409 invite required after OAuth for an unknown identity; 429 invite rate limit; 503 storage failure. | `POST /api/v1/auth/attempts` |
 | `Callback` | `func (h *Handler) Callback(w http.ResponseWriter, r *http.Request)` | Validates issuer/state and records encrypted code, or completes recovery mode ([`handler.go:129-221`](../internal/auth/handler.go:133)). | Returns generic no-store browser result page. | SIMKL callback route |
 | `BeginRecovery` | `func (h *Handler) BeginRecovery(ctx context.Context) (string, error)` | Expires old recovery attempts and stores a new one with encrypted verifier, then returns authorization URL ([`handler.go:223-247`](../internal/auth/handler.go:223)). | Error if an unexpired recovery conflicts or storage/crypto fails. | `runAdminRecovery` |
@@ -139,6 +141,7 @@ Attempts expire after ten minutes; Milo sessions expire after thirty days ([`han
 
 - `SIMKL_REDIRECT_URL` must be configured explicitly as the public HTTPS callback and registered byte-for-byte with the SIMKL server app. It must end in `/api/v1/auth/simkl/callback`; the API does not infer public scheme or host from proxy headers ([`config.go:18-33`](../internal/auth/config.go:18)).
 - Startup requires client ID, secret, callback and encryption key. The setup credential is required only until the database has an admin; the key must be at least 32 bytes and is SHA-256-derived by the encryptor ([`main.go:72-92`](../cmd/main.go:72), [`config.go:18-39`](../internal/auth/config.go:18), [`encryptor.go:17-39`](../internal/crypto/encryptor.go:17)).
+- Speech settings are optional and disabled by default; see [speech.md](speech.md) for provider modes, request limits, user disclosure, and data handling. The API key is only used by the server's transcription client ([`config.go:49-76`](../internal/auth/config.go:49), [`speech.go:137-162`](../internal/auth/speech.go:137)).
 - Initial claim races are resolved by the durable singleton admin row and transaction. Normal login is limited to the current admin or an active member; a revoked identity must redeem a newly issued invite ([`handler.go:543-648`](../internal/auth/handler.go:543)).
 - Session validation checks the matching admin or member identity and refreshes that account's credentials while holding database locks; failed provider identity checks invalidate member membership and sessions ([`handler.go:721-903`](../internal/auth/handler.go:721)).
 - The app persists only the Milo token using platform secure storage; SIMKL tokens are encrypted on the server ([`token_storage.dart:5-39`](../../app/lib/core/auth/token_storage.dart:5), [`handler.go:524-648`](../internal/auth/handler.go:524)).

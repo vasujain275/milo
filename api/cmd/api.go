@@ -61,6 +61,7 @@ func NewAPI(db databaseReadiness, authHandler *auth.Handler, authReady bool) *AP
 			r.Post("/commands/resolve", authHandler.ResolveCommand)
 			r.Post("/commands/confirm", authHandler.ConfirmCommand)
 			r.Post("/commands/cancel", authHandler.CancelCommand)
+			r.Post("/commands/transcribe", authHandler.Transcribe)
 			r.Post("/episodes/watched", authHandler.WatchEpisode)
 		})
 	}

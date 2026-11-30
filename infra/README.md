@@ -20,6 +20,12 @@ Generate both `SIMKL_TOKEN_ENCRYPTION_KEY` and `SIMKL_SETUP_CREDENTIAL` with `op
 
 The API requires `SIMKL_CLIENT_ID`, `SIMKL_CLIENT_SECRET`, `SIMKL_REDIRECT_URL`, and `SIMKL_TOKEN_ENCRYPTION_KEY` at startup. The encryption key must be at least 32 bytes. While no admin has claimed the instance, it also requires the setup credential; after the first claim, it may be removed. Missing required settings stop startup. `/ready` checks PostgreSQL and auth-config readiness, so Compose marks the API healthy only after both are ready.
 
+## Optional speech transcription
+
+Transcription is disabled by default. To enable it, set `SPEECH_PROVIDER` to `openai`, `groq`, or `custom` and supply `SPEECH_API_KEY` in the private `infra/.env` file. OpenAI uses `gpt-transcribe` at `https://api.openai.com/v1/audio/transcriptions`. Groq uses `whisper-large-v3-turbo` at `https://api.groq.com/openai/v1/audio/transcriptions`. These built-in choices use their fixed endpoint and model.
+
+Choose `custom` only when you explicitly intend to send audio to a host you control. Set `SPEECH_ENDPOINT` to that host's HTTPS transcription endpoint and `SPEECH_MODEL` to its model alias. Do not set custom endpoint or model values for the built-in providers. The app identifies whether transcription is disabled, hosted, or custom before recording. Review your provider's privacy terms before enabling speech. Audio is sent only when the user records a command, and the configured API key remains server-side.
+
 ## Start
 
 ```bash

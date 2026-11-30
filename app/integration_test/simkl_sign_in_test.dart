@@ -12,8 +12,11 @@ import 'package:milo/app/app.dart';
 import 'package:milo/app/router.dart';
 import 'package:milo/core/api/api_client.dart';
 import 'package:milo/core/auth/token_storage.dart';
+import 'package:milo/features/commands/data/voice_input.dart';
 import 'package:milo/features/instance/controller/instance_controller.dart';
 import 'package:milo/features/instance/data/instance_api.dart';
+
+import '../test/support/fixture_voice_input.dart';
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
@@ -29,6 +32,8 @@ void main() {
     const setupCredential = String.fromEnvironment(
       'MILO_TEST_SETUP_CREDENTIAL',
     );
+    const voiceJourney = bool.fromEnvironment('MILO_TEST_VOICE');
+    final voice = FixtureVoiceInput();
     final instance = parseInstanceUrl(instanceUrl);
     final oauth = parseInstanceUrl(oauthOrigin);
     if (instance == null ||
@@ -174,6 +179,7 @@ void main() {
           ProviderScope(
             key: ValueKey(accountId),
             overrides: [
+              if (voiceJourney) voiceInputProvider.overrideWithValue(voice),
               tokenStorageProvider.overrideWithValue(storage),
               instanceApiProvider.overrideWithValue((selected) {
                 expectSync(selected, instance);
@@ -419,12 +425,43 @@ void main() {
     await sendCommand('Mark $memberTitle E403 watched');
     await _tap(tester, 'Cancel');
     expect(find.text('Confirm watched'), findsNothing);
-    await sendCommand('Mark this episode watched');
+    if (voiceJourney) {
+      await _visible(
+        tester,
+        'Audio goes through your Milo instance to the transcription service configured by your admin.',
+      );
+      await _tap(tester, 'Press to talk');
+      await _tap(tester, 'Stop recording');
+      await _visible(tester, 'Heard: Mark this episode watched');
+    } else {
+      await sendCommand('Mark this episode watched');
+    }
     await _visible(tester, 'Confirm watched');
     expect(find.text(memberTitle), findsOneWidget);
     expect(find.text('Episode 403 (absolute numbering)'), findsOneWidget);
     expect(await syncRequests(memberId), memberSync);
-    await sendCommand('yes');
+    if (voiceJourney) {
+      final playback =
+          'speak:Mark watched: $memberTitle. $animeEpisode. Episode 403 (absolute numbering). Press to talk and say yes, or select Confirm watched.';
+      expect(voice.calls.where((call) => call.startsWith('speak:')), [
+        playback,
+      ]);
+      // Synthetic capture and playback finish instantly. Allow the server's
+      // two-second per-account transcription interval to elapse.
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 2200)),
+      );
+      await _tap(tester, 'Press to talk');
+      await _tap(tester, 'Stop recording');
+      await _visible(tester, 'Heard: yes');
+      expect(voice.calls.sublist(voice.calls.indexOf(playback) + 1).take(3), [
+        'stopSpeaking',
+        'start',
+        'finish',
+      ]);
+    } else {
+      await sendCommand('yes');
+    }
     await _visible(
       tester,
       'Could not verify whether this episode was marked watched.',

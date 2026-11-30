@@ -6,10 +6,16 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"database/sql"
+	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
+	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -48,4 +54,65 @@ func NewHandlerForTest(db *sql.DB, config Config, origin, browserOrigin, caFile 
 		Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12}},
 	}
 	return h, nil
+}
+
+// ConfigureSpeechFixtureForTest replaces the provider only in integration-tag
+// builds. Its local server returns scripted synthetic responses and records no
+// audio or transcript data.
+func ConfigureSpeechFixtureForTest(h *Handler, transcripts []string, failureStatus int) (func(), error) {
+	if h == nil || len(transcripts) == 0 || (failureStatus != 0 && (failureStatus < 400 || failureStatus > 599)) {
+		return nil, errors.New("invalid speech fixture configuration")
+	}
+	var calls atomic.Uint64
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/v1/audio/transcriptions" || r.Header.Get("Authorization") != "Bearer synthetic-speech-fixture-key" {
+			http.Error(w, "fixture request rejected", http.StatusBadRequest)
+			return
+		}
+		if err := r.ParseMultipartForm(maxSpeechAudioBytes + (64 << 10)); err != nil {
+			http.Error(w, "fixture request rejected", http.StatusBadRequest)
+			return
+		}
+		defer r.MultipartForm.RemoveAll()
+		file, _, err := r.FormFile("file")
+		if err != nil {
+			http.Error(w, "fixture request rejected", http.StatusBadRequest)
+			return
+		}
+		_, copyErr := io.Copy(io.Discard, file)
+		_ = file.Close()
+		if copyErr != nil || r.FormValue("model") == "" || r.FormValue("response_format") != "json" {
+			http.Error(w, "fixture request rejected", http.StatusBadRequest)
+			return
+		}
+		call := calls.Add(1)
+		if failureStatus != 0 {
+			http.Error(w, "synthetic provider failure", failureStatus)
+			return
+		}
+		index := int(call) - 1
+		if index >= len(transcripts) {
+			index = len(transcripts) - 1
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		_ = json.NewEncoder(w).Encode(map[string]string{"text": transcripts[index]})
+	}))
+	h.speech = speechClient{
+		mode: "custom", endpoint: server.URL + "/v1/audio/transcriptions", model: "synthetic-transcription",
+		apiKey: "synthetic-speech-fixture-key", client: speechHTTPClient(20 * time.Second),
+	}
+	return server.Close, nil
+}
+
+// ParseSpeechFixtureTranscriptsForTest reads a test-only pipe-delimited script.
+func ParseSpeechFixtureTranscriptsForTest(value string) ([]string, error) {
+	parts := strings.Split(value, "|")
+	for i := range parts {
+		parts[i] = strings.TrimSpace(parts[i])
+		if parts[i] == "" || len(parts[i]) > maxSpeechTextBytes {
+			return nil, fmt.Errorf("invalid scripted speech transcript")
+		}
+	}
+	return parts, nil
 }
