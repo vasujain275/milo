@@ -65,7 +65,21 @@ The command prompts for confirmation, starts a one-time SIMKL identity transfer,
 
 The SIMKL project stores PostgreSQL data in a project-derived `simkl_<project>_postgres_data` volume. The previous `milo` Compose project and its `milo_postgres_data` and `milo_redis_data` volumes remain separate. The SIMKL project starts with a fresh database and does not import legacy data.
 
-The former VERSION release workflow is removed from this branch. It remains available from the archived source. The SIMKL image release flow will be established with the fresh-install acceptance work.
+The API image uses pinned Go 1.25.5 and Debian Bookworm slim base image digests; PostgreSQL uses `pgvector/pgvector:pg16` pinned by digest. The former VERSION release workflow is removed from this branch. It remains available from the archived source.
+
+## Clean-install acceptance
+
+Run the unattended acceptance flow from the repository root:
+
+```bash
+infra/acceptance.sh --android-serial emulator-5564
+```
+
+It requires Docker Compose 5.6.1, Go 1.25.x, Flutter 3.50.1, Android SDK build tools, and a dedicated Android emulator. The run builds the pinned production API image from a filtered API-only context, starts it with disposable PostgreSQL, verifies container health/readiness and restart, runs the documented Free/PRO/VIP quota-profile integration test, then checks the TLS integration API, restart, and refusal of a synthetic legacy schema without changing its archive row. The Android core journey uses only local TLS SIMKL/speech fixtures and asserts the exact member anime/show history mutations and zero admin writes. It creates a one-run signing key, installs the signed x86_64 release APK, and launches it. The selected emulator's Milo app is uninstalled during the run; use a disposable emulator with no user data.
+
+Artifacts are written to `/var/tmp/milo-acceptance-<run-id>` by default, or to `--artifact-dir PATH`. The runner removes its temporary config, keys, Compose projects/volumes, API image, processes, and adb reverse rules on exit. `--infra-only` skips Flutter/emulator gates. No external SIMKL or speech service is contacted.
+
+Rollback remains a deployment/operator action: select the explicit previously released image tag with `./deploy.sh <tag>`. The legacy Compose project and its volumes stay separate and untouched; do not point the new deployment at them or restore legacy data into the SIMKL volume. TLS for the public callback remains configured at the external HTTPS proxy, with the exact callback URL preserved.
 
 ## Back up PostgreSQL
 

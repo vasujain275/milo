@@ -1,0 +1,24 @@
+Milo project code
+
+The MIT License in LICENSE applies to project-authored code and documentation
+that vasujain275 is entitled to license. It does not change the terms that
+apply to separately licensed third-party materials.
+
+Bundled typefaces
+
+Inter and Manrope are distributed under the SIL Open Font License, Version
+1.1. Their license texts are included at app/assets/fonts/Inter-OFL.txt and
+app/assets/fonts/Manrope-OFL.txt. The font files are app/assets/fonts/Inter.ttf
+and app/assets/fonts/Manrope.ttf.
+
+SIMKL
+
+SIMKL and related marks belong to their respective owners. Their use in this
+project identifies the supported service and does not imply affiliation or
+endorsement.
+
+Milo artwork
+
+The original Milo launcher artwork is sourced from
+app/assets/images/milo_appicon.svg. Platform icon files are generated from
+that artwork with the Flutter launcher icon tooling.

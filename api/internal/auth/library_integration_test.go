@@ -166,6 +166,79 @@ func TestLibraryMaxItemsFallbackPostgres(t *testing.T) {
 	}
 }
 
+func TestLibraryDocumentedQuotaProfilesPostgres(t *testing.T) {
+	if testing.Short() || testingDatabaseURL() == "" {
+		t.Skip("set MILO_TEST_DATABASE_URL to a disposable PostgreSQL cluster")
+	}
+	profiles := readLibraryQuotaProfiles(t)
+	db := flowDatabase(t)
+	fixture := newLibraryFixture(t)
+	h, tokens := libraryTestHandler(t, db, fixture, 805, 806, 807)
+	userIDs := map[string]int64{"free": 805, "pro": 806, "vip": 807}
+	now := time.Now().UTC()
+	h.now = func() time.Time { return now }
+
+	for tier, userID := range userIDs {
+		limit, ok := profiles[tier]
+		if !ok {
+			t.Fatalf("fixture has no documented quota for %s", tier)
+		}
+		// A complete initial refresh makes four sync requests (activities plus the
+		// three media lists). Seed exactly that remaining budget without generating
+		// hundreds or thousands of requests in the test.
+		fixture.setQuotaBudget(userID, limit, limit-4)
+		response := libraryRequest(h, http.MethodPost, "/api/v1/library/refresh", tokens[userID])
+		if response.Code != http.StatusOK {
+			t.Fatalf("%s below-cap refresh = %d %s", tier, response.Code, response.Body.String())
+		}
+		if got := fixture.quotaUsed(userID); got != limit {
+			t.Fatalf("%s fixture budget after valid refresh=%d, want cap %d", tier, got, limit)
+		}
+
+		// Change the upstream view after the successful snapshot. At the cap, the
+		// fixture returns a provider 429; the API must preserve the old projection.
+		fixture.updateAccount(userID, "2026-01-02T00:00:00Z", userID*100+2)
+		limited := libraryRequest(h, http.MethodPost, "/api/v1/library/refresh", tokens[userID])
+		var cached librarySnapshot
+		if limited.Code != http.StatusTooManyRequests || limited.Header().Get("Retry-After") != "2" || json.Unmarshal(limited.Body.Bytes(), &cached) != nil {
+			t.Fatalf("%s at-cap refresh = %d %#v %s", tier, limited.Code, limited.Header(), limited.Body.String())
+		}
+		if len(cached.Items) != 1 || cached.Items[0].ID != strconv.FormatInt(userID*100+1, 10) || cached.RetryAt == nil {
+			t.Fatalf("%s at-cap response changed cached snapshot: %#v", tier, cached)
+		}
+
+		requestsAtCap := fixture.counts(userID)["activities"]
+		suppressed := libraryRequest(h, http.MethodPost, "/api/v1/library/refresh", tokens[userID])
+		if suppressed.Code != http.StatusTooManyRequests || suppressed.Header().Get("Retry-After") == "" {
+			t.Fatalf("%s repeat sync was not cooldown-suppressed: %d %#v %s", tier, suppressed.Code, suppressed.Header(), suppressed.Body.String())
+		}
+		if got := fixture.counts(userID)["activities"]; got != requestsAtCap {
+			t.Fatalf("%s cooldown suppression called provider: before=%d after=%d", tier, requestsAtCap, got)
+		}
+		read := libraryRequest(h, http.MethodGet, "/api/v1/library", tokens[userID])
+		if read.Code != http.StatusOK || !strings.Contains(read.Body.String(), `"id":"`+strconv.FormatInt(userID*100+1, 10)+`"`) || strings.Contains(read.Body.String(), `"id":"`+strconv.FormatInt(userID*100+2, 10)+`"`) {
+			t.Fatalf("%s cached read changed after quota denial: %d %s", tier, read.Code, read.Body.String())
+		}
+	}
+}
+
+func readLibraryQuotaProfiles(t *testing.T) map[string]int {
+	t.Helper()
+	data, err := os.ReadFile("../../../docs/fixtures/simkl/sync.json")
+	if err != nil {
+		t.Fatalf("read SIMKL sync fixture metadata: %v", err)
+	}
+	var fixture struct {
+		Quota struct {
+			Limits map[string]int `json:"documented_daily_limits"`
+		} `json:"quota"`
+	}
+	if err := json.Unmarshal(data, &fixture); err != nil {
+		t.Fatalf("decode SIMKL sync fixture metadata: %v", err)
+	}
+	return fixture.Quota.Limits
+}
+
 func testingDatabaseURL() string { return strings.TrimSpace(os.Getenv("MILO_TEST_DATABASE_URL")) }
 
 func libraryTestHandler(t *testing.T, db *sql.DB, fixture *libraryFixture, ids ...int64) (*Handler, map[int64]string) {
@@ -237,11 +310,17 @@ type libraryFixture struct {
 	delay                map[string]time.Duration
 	historyApplyThenFail map[int64]int
 	splitOnMax           map[int64]bool
+	quotaBudgets         map[int64]libraryQuotaBudget
+}
+
+type libraryQuotaBudget struct {
+	limit int
+	used  int
 }
 
 func newLibraryFixture(t *testing.T) *libraryFixture {
 	t.Helper()
-	f := &libraryFixture{accounts: map[int64]libraryAccount{}, tokens: map[string]int64{}, countsByAccount: map[int64]map[string]int{}, fail: map[string]int{}, delay: map[string]time.Duration{}, historyApplyThenFail: map[int64]int{}, splitOnMax: map[int64]bool{}}
+	f := &libraryFixture{accounts: map[int64]libraryAccount{}, tokens: map[string]int64{}, countsByAccount: map[int64]map[string]int{}, fail: map[string]int{}, delay: map[string]time.Duration{}, historyApplyThenFail: map[int64]int{}, splitOnMax: map[int64]bool{}, quotaBudgets: map[int64]libraryQuotaBudget{}}
 	f.server = httptest.NewTLSServer(http.HandlerFunc(f.serve))
 	t.Cleanup(f.server.Close)
 	return f
@@ -258,6 +337,16 @@ func (f *libraryFixture) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		f.countsByAccount[userID] = ensureCounts(f.countsByAccount[userID])
 		f.countsByAccount[userID][key]++
+		if budget, ok := f.quotaBudgets[userID]; ok {
+			if budget.used >= budget.limit {
+				f.mu.Unlock()
+				w.Header().Set("Retry-After", "2")
+				writeFlowJSON(w, http.StatusTooManyRequests, map[string]string{"error": "rate_limited"})
+				return
+			}
+			budget.used++
+			f.quotaBudgets[userID] = budget
+		}
 		if status := f.fail[strconv.FormatInt(userID, 10)+":"+key]; status != 0 {
 			delete(f.fail, strconv.FormatInt(userID, 10)+":"+key)
 			f.mu.Unlock()
@@ -388,6 +477,18 @@ func (f *libraryFixture) delayNext(key string, id int64, delay time.Duration) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.delay[strconv.FormatInt(id, 10)+":"+key] = delay
+}
+
+func (f *libraryFixture) setQuotaBudget(id int64, limit, used int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.quotaBudgets[id] = libraryQuotaBudget{limit: limit, used: used}
+}
+
+func (f *libraryFixture) quotaUsed(id int64) int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.quotaBudgets[id].used
 }
 
 func (f *libraryFixture) updateAccount(id int64, activity string, itemID int64) {

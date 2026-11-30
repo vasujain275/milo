@@ -15,7 +15,7 @@ This index describes the integrated API runtime during the SIMKL pivot. Old feat
 | [plumbing.md](plumbing.md) | `api/internal/{env,logging,crypto,utils}/` | Configuration access, logging, encryption primitive, HTTP helpers |
 | [schema.md](schema.md) | `api/internal/adapters/postgres/` | Schema guard, embedded Goose migration, SQLC artifacts |
 
-Current runtime dependency map: `cmd` imports `env`, `logging`, `utils`, the PostgreSQL adapter, and `auth`; `auth` imports the retained AES-GCM encryptor and calls the official SIMKL OAuth, settings, and token-revocation endpoints. PostgreSQL imports its embedded migrations and Goose. No legacy catalog, chat, watch, discovery, or Redis service is registered.
+Current runtime dependency map: `cmd` imports `env`, `logging`, `utils`, the PostgreSQL adapter, and `auth`; `auth` imports the retained AES-GCM encryptor and calls the official SIMKL OAuth, settings, and token-revocation endpoints plus the configured speech transcription provider when enabled. PostgreSQL imports its embedded migrations and Goose. No legacy catalog, chat, watch, discovery, or Redis service is registered.
 
 ## Required maintenance
 
@@ -24,6 +24,8 @@ Changes to Go, SQL migrations, or SQL queries under `api/` must update the match
 ## Validation commands
 
 From `api/`: `task sqlc:generate` (should produce no diff), `task test`, and `task lint`. PostgreSQL schema-guard integration checks run only when `MILO_TEST_DATABASE_URL` points to a disposable PostgreSQL test server; the tests create and drop uniquely named databases. See [schema.md](schema.md).
+
+The repository-level `infra/acceptance.sh` builds the pinned production API image and runs it against a disposable PostgreSQL project, then runs the tagged `TestLibraryDocumentedQuotaProfilesPostgres` test and the `api/test/instance` integration entrypoint against isolated PostgreSQL projects and synthetic SIMKL/speech fixtures. The quota test models documented Free/PRO/VIP boundaries and retry suppression; it is not evidence of live SIMKL quota enforcement. The full runner also exercises restart/readiness, synthetic old-schema refusal with row preservation, Android fixture sign-in and account-isolated history, and signed x86_64 APK installation/launch. The full run passed on 2026-11-30 at `/var/tmp/milo-acceptance-full09b`; it does not verify live SIMKL/provider behavior or physical microphone/speaker hardware. See [the local Android candidate guide](../../docs/ANDROID_RELEASE.md) for runner requirements and limits.
 
 ## Top-level references
 

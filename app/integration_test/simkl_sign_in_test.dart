@@ -499,6 +499,36 @@ void main() {
     await _visible(tester, 'No eligible next episode for this series.');
     await tester.pageBack();
     await _visible(tester, 'Library');
+
+    await _tap(tester, sharedSeries);
+    await _tap(tester, 'Mark watched');
+    await _visible(tester, 'Confirm watched');
+    expect(find.text(memberEpisode), findsOneWidget);
+    expect(find.text('Season 1, Episode 9'), findsOneWidget);
+    await _tap(tester, 'Confirm watched');
+    await _visible(tester, 'SIMKL accepted the watched update.');
+    await _tap(tester, 'Check result');
+    await _visible(tester, 'This episode is watched on SIMKL.');
+    final memberTouch = await fixtureStats(memberId);
+    expect(memberTouch['requests'], containsPair('history', 2));
+    final memberHistory = memberTouch['history'] as List<Object?>;
+    expect(memberHistory, hasLength(2));
+    expect(memberHistory, containsAll(history));
+    expect(
+      memberHistory,
+      contains(
+        allOf(
+          containsPair('media_type', 'shows'),
+          containsPair('simkl_id', 9105),
+          containsPair('season', 1),
+          containsPair('episode', 9),
+        ),
+      ),
+    );
+    expect((await fixtureStats(adminId))['history'], isEmpty);
+    await _tap(tester, 'Done');
+    await tester.pageBack();
+    await _visible(tester, 'Library');
     await tester.pageBack();
     await _visible(tester, 'Instance Member');
 

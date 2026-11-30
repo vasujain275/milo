@@ -29,15 +29,19 @@ See [`infra/README.md`](../infra/README.md). The Compose stack requires an expli
 
 ## Flutter app
 
-The app opens to the instance-entry screen at `/`, connects to the selected HTTPS instance, and supports SIMKL sign-in/session, the personal library and Next Up projection, typed episode commands, and confirmed watched-episode writes. Android also supports push-to-talk transcription when enabled by the instance; typed commands remain available when speech is disabled or unavailable. Other Flutter platform runners have not been verified for the pivot, and physical Android microphone/speaker behavior has not been verified.
+The app opens to the instance-entry screen at `/`, connects to the selected HTTPS instance, and supports SIMKL sign-in/session, personal library and Next Up, typed commands, and confirmed watched-episode writes. Android also supports push-to-talk when the instance enables speech; typed commands remain available otherwise. Before recording, the app names the configured provider destination. The server keeps the provider key and does not persist audio or transcript text; the chosen provider's own processing and retention terms still apply. See [`api/docs/speech.md`](../api/docs/speech.md) and [`infra/README.md`](../infra/README.md).
 
-The Android debug build was verified with Flutter 3.50.1, Dart 3.14.0, JBR 25.0.4, Gradle 9.6.0, Android Gradle Plugin 9.5.0, and Kotlin Gradle Plugin 2.4.20. Install the Android SDK and configure Flutter to find it. From `app/`:
+Android development uses Flutter 3.50.1, Dart 3.14.0, Gradle 9.6.0, Android Gradle Plugin 9.5.0, Kotlin Gradle Plugin 2.4.20, and an installed Android SDK. Install the JDK supported by the local Flutter/Android toolchain and configure Flutter to find the SDK. From `app/`:
 
 ```sh
 flutter pub get
+flutter analyze
+flutter test
 flutter build apk --debug
 ```
 
-The APK is written to `build/app/outputs/flutter-apk/app-debug.apk`. Run `flutter analyze` and `flutter test` when checking app changes.
+The debug APK is written to `build/app/outputs/flutter-apk/app-debug.apk`. These commands are development checks; a clean-install result, signed candidate, or release readiness must be taken from the acceptance artifacts, not inferred from a successful local debug build. The documented emulator fixture journey is in [`app/README.md`](../app/README.md).
 
-See [`app/README.md`](../app/README.md) for the current app status and [`PIVOT_PLAN.md`](../PIVOT_PLAN.md) for the implementation sequence.
+Run `infra/acceptance.sh` for the integrated disposable-fixture flow; see [`docs/ANDROID_RELEASE.md`](ANDROID_RELEASE.md) for its options, requirements, and evidence limits. The 2026-11-30 full run passed at `/var/tmp/milo-acceptance-full09b`, including synthetic API/quota checks, the Android fixture journey, and signed x86_64 APK install/launch. These checks do not establish live SIMKL, hosted speech, or physical microphone/speaker behavior. A separate signed x86_64 app smoke is recorded under `/var/tmp/milo-app10-artifacts`.
+
+See [`app/README.md`](../app/README.md) for app flows, [`docs/AUTH.md`](AUTH.md) for auth distinctions, [`infra/README.md`](../infra/README.md) for operator setup, invitation management, backup and rollback boundaries, and [`PIVOT_PLAN.md`](../PIVOT_PLAN.md) for acceptance criteria.
