@@ -10,7 +10,7 @@
 
 ## Project status
 
-The active branch implements a SIMKL-backed Go API and Flutter Android client. The app supports instance setup, SIMKL sign-in, invite-only member access, a personal cached library, Next Up, typed and touch episode commands, and optional push-to-talk transcription. Speech is disabled by default and typed commands remain available. A watched update still requires confirmation of the exact episode; uncertain writes use verification before retry.
+The active branch implements a SIMKL-backed Go API and Flutter Android client. The app supports instance setup, SIMKL sign-in, invite-only member access, a personal cached library, Next Up, SIMKL's shared Trending charts, typed and touch episode commands, and optional push-to-talk transcription. Discovery shows the same public charts to every account; it is not personalized suggestions. Speech is disabled by default and typed commands remain available. A watched update still requires confirmation of the exact episode; uncertain writes use verification before retry.
 
 This repository is preparing a local Android release candidate. It is not a public release or hosted service, and no public publishing workflow is active. The full `infra/acceptance.sh` run passed on 2026-11-30 using synthetic local fixtures; this does not establish live SIMKL or hosted provider compatibility. Start with [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md), [`infra/README.md`](infra/README.md), and [`docs/ANDROID_RELEASE.md`](docs/ANDROID_RELEASE.md) for local setup and evidence scope.
 
@@ -18,7 +18,7 @@ The API uses a fresh SIMKL schema. Legacy Milo accounts and data are not migrate
 
 ## Product direction
 
-The current milestone is an Android-first SIMKL client for personal library review and explicitly confirmed episode tracking. Future conversational discovery, recommendations, Watchlist management, and model-proposed actions are not part of the active runtime. See [`PIVOT_PLAN.md`](PIVOT_PLAN.md) for implementation status and acceptance criteria.
+The current milestone is an Android-first SIMKL client for personal library review, public SIMKL Trending charts, and explicitly confirmed episode tracking. Discovery opens titles through the existing details and Watchlist path. Personalized recommendations, conversational discovery, and model-proposed actions are not part of the active runtime. See [`PIVOT_PLAN.md`](PIVOT_PLAN.md) for implementation status and acceptance criteria.
 
 ## Repository
 

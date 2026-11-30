@@ -151,6 +151,18 @@ the airing TV seed at ID `9112` models the provider returning `watching` when
 `rate_limit_key` plus `rate_limit_count` (for example `search/movie`),
 `add_to_list_ambiguous_next`, and `add_to_list_lost_response_next`.
 
+Slice 12 models the public `GET /discover/trending/today_100.json` feed with
+100 ordered rows each under `tv`, `anime`, and `movies`. The feed's first row
+in each section is the existing SIMKL ID `9111` catalog collision, with
+relative item URLs and no poster fields so local app journeys use fallback art
+without CDN requests. Its deterministic `Last-Modified` is
+`Mon, 30 Nov 2026 00:00:00 GMT`; a matching `If-Modified-Since` returns an
+empty `304`. Loopback controls accept `trending_unavailable_next` (one-shot
+503), `trending_malformed_next`, and `trending_oversize_next` for bounded
+upstream-response checks. The feed self-check covers the three sections,
+missing art, conditional caching, unavailable recovery, malformed data, and an
+oversized response.
+
 Run the focused local HTTPS self-check with:
 
 ```sh

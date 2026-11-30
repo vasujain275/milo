@@ -49,6 +49,11 @@ func main() {
 	if err != nil {
 		log.Fatal("test API auth initialization failed")
 	}
+	if origin := os.Getenv("MILO_TEST_DISCOVERY_ORIGIN"); origin != "" {
+		if err := auth.ConfigureDiscoveryForTest(h, origin); err != nil {
+			log.Fatal("test API discovery fixture initialization failed")
+		}
+	}
 	if os.Getenv("MILO_TEST_SPEECH_FIXTURE") == "1" {
 		script := os.Getenv("MILO_TEST_SPEECH_TRANSCRIPTS")
 		if script == "" {
@@ -106,6 +111,7 @@ func main() {
 		r.Get("/search", h.SearchTitles)
 		r.Get("/titles/{type}/{id}", h.TitleDetails)
 		r.Post("/watchlist/operations", h.WatchlistOperation)
+		r.Get("/discovery", h.Discovery)
 	})
 	addr := os.Getenv("MILO_TEST_LISTEN")
 	if addr == "" {

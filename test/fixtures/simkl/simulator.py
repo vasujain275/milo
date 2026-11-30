@@ -38,6 +38,29 @@ CATALOG = [
     {"title": "Fixture Catalog Collision", "year": 2022, "endpoint_type": "anime", "poster": "https://simkl.test/poster/9111", "url": "https://simkl.test/anime/9111", "ids": {"simkl_id": 9111, "slug": "fixture-catalog-collision-anime"}, "details": {"ids": {"simkl": 9111, "slug": "fixture-catalog-collision-anime"}}},
     {"title": "Fixture Airing Coercion", "year": 2025, "endpoint_type": "tv", "poster": "https://simkl.test/poster/9112", "url": "https://simkl.test/tv/9112", "ids": {"simkl_id": 9112, "slug": "fixture-airing-coercion"}, "details": {"ids": {"simkl": 9112, "slug": "fixture-airing-coercion"}}},
 ]
+TRENDING_LAST_MODIFIED = "Mon, 30 Nov 2026 00:00:00 GMT"
+
+
+def _trending_feed() -> dict:
+    sections = {"tv": [], "anime": [], "movies": []}
+    for section, endpoint, catalog_kind in (("tv", "tv", "tv"), ("anime", "anime", "anime"), ("movies", "movies", "movies")):
+        title_kind = "Movie" if section == "movies" else ("Anime" if section == "anime" else "TV")
+        target = next(row for row in CATALOG if row["endpoint_type"] == catalog_kind and row["ids"]["simkl_id"] == 9111)
+        sections[section].append({
+            "title": target["title"], "year": target["year"],
+            "url": f"/{endpoint}/9111/{target['ids']['slug']}", "ids": {"simkl_id": 9111},
+        })
+        for index in range(1, 100):
+            simkl_id = 12000 + (0 if section == "movies" else 100 if section == "tv" else 200) + index
+            sections[section].append({
+                "title": f"Fixture Trending {title_kind} {index}", "year": 2020 + index % 7,
+                "url": f"/{endpoint}/{simkl_id}/fixture-trending-{index}",
+                "ids": {"simkl_id": simkl_id},
+            })
+    return sections
+
+
+TRENDING_FEED = _trending_feed()
 
 
 def _default_activities() -> dict:
@@ -131,6 +154,9 @@ class FixtureState:
         self.catalog_rate_limit_next: dict[tuple[int, str], int] = {}
         self.add_to_list_ambiguous_next: dict[int, int] = {}
         self.add_to_list_lost_response_next: dict[int, int] = {}
+        self.trending_unavailable_next = 0
+        self.trending_malformed_next = 0
+        self.trending_oversize_next = 0
         self.rate_limit_next: dict[int, int] = {}
         self.fail_next: dict[tuple[int, str], int] = {}
         self.delay_next_ms: dict[tuple[int, str], int] = {}
@@ -209,6 +235,9 @@ def make_handler(state: FixtureState):
                 return
             if parsed.path == "/__control/stats":
                 self._stats(parse_qs(parsed.query))
+                return
+            if parsed.path == "/discover/trending/today_100.json":
+                self._trending()
                 return
             if parsed.path == "/sync/activities":
                 self._sync("activities", "", parse_qs(parsed.query))
@@ -460,6 +489,44 @@ def make_handler(state: FixtureState):
             detail = {key: item[key] for key in ("title", "year", "poster", "url")}
             detail["ids"] = item["details"]["ids"]
             self._json(200, detail)
+
+        def _trending(self) -> None:
+            with state.lock:
+                counts = state.request_counts.setdefault(state.account_id, {})
+                key = "discover/trending/today_100"
+                counts[key] = counts.get(key, 0) + 1
+                unavailable = state.trending_unavailable_next
+                malformed = state.trending_malformed_next
+                oversize = state.trending_oversize_next
+                if unavailable:
+                    state.trending_unavailable_next -= 1
+                elif malformed:
+                    state.trending_malformed_next -= 1
+                elif oversize:
+                    state.trending_oversize_next -= 1
+            if unavailable:
+                self._json(503, {"error": "temporarily_unavailable"})
+                return
+            if self.headers.get("If-Modified-Since") == TRENDING_LAST_MODIFIED:
+                self.send_response(304)
+                self.send_header("Last-Modified", TRENDING_LAST_MODIFIED)
+                self.send_header("Cache-Control", "public, max-age=0, must-revalidate")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            if malformed:
+                body = b'{"tv":'
+            elif oversize:
+                body = b'{"padding":"' + b"x" * (2 * 1024 * 1024) + b'"}'
+            else:
+                body = json.dumps(TRENDING_FEED, separators=(",", ":")).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Cache-Control", "public, max-age=0, must-revalidate")
+            self.send_header("Last-Modified", TRENDING_LAST_MODIFIED)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
 
         def _sync(self, endpoint: str, media_type: str, query: dict[str, list[str]]) -> None:
             authorization = self.headers.get("Authorization", "")
@@ -807,6 +874,9 @@ def make_handler(state: FixtureState):
                 rate_limit_count = body.get("rate_limit_count", 1)
                 add_to_list_ambiguous_next = body.get("add_to_list_ambiguous_next")
                 add_to_list_lost_response_next = body.get("add_to_list_lost_response_next")
+                trending_unavailable_next = body.get("trending_unavailable_next")
+                trending_malformed_next = body.get("trending_malformed_next")
+                trending_oversize_next = body.get("trending_oversize_next")
                 race_after = body.get("race_after")
                 race_change = body.get("race_change")
                 remove = body.get("remove")
@@ -859,6 +929,16 @@ def make_handler(state: FixtureState):
                         if not 0 <= count <= 10:
                             raise ValueError("lost write count out of bounds")
                         state.add_to_list_lost_response_next[target_account_id] = count
+                    for control_value, field_name in (
+                        (trending_unavailable_next, "trending_unavailable_next"),
+                        (trending_malformed_next, "trending_malformed_next"),
+                        (trending_oversize_next, "trending_oversize_next"),
+                    ):
+                        if control_value is not None:
+                            count = int(control_value)
+                            if not 0 <= count <= 10:
+                                raise ValueError("trending control count out of bounds")
+                            setattr(state, field_name, count)
                     if fail_key is not None:
                         count = int(fail_count)
                         if not isinstance(fail_key, str) or not 0 <= count <= 10:

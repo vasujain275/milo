@@ -36,6 +36,8 @@ type Handler struct {
 	speechByAccount map[int64]*speechAccountLimit
 	catalogMu       sync.Mutex
 	catalogCache    map[string]catalogCacheEntry
+	discoveryMu     sync.Mutex
+	discovery       discoveryState
 	now             func() time.Time
 }
 
@@ -52,7 +54,7 @@ func NewHandler(db *sql.DB, config Config) (*Handler, error) {
 	}
 	h := &Handler{db: db, config: config, crypt: enc, provider: provider{
 		clientID: config.ClientID, secret: config.ClientSecret, redirect: config.RedirectURL, endpoints: officialEndpoints,
-	}, now: time.Now, speechByAccount: make(map[int64]*speechAccountLimit), catalogCache: make(map[string]catalogCacheEntry)}
+	}, now: time.Now, speechByAccount: make(map[int64]*speechAccountLimit), catalogCache: make(map[string]catalogCacheEntry), discovery: newDiscoveryState()}
 	h.speech = newSpeechClient(config)
 	return h, nil
 }

@@ -19,13 +19,16 @@ typedef CatalogTitle = ({
 
 CatalogKey? parseCatalogKey(String? type, String? id) {
   if (id == null || !RegExp(r'^[1-9][0-9]*$').hasMatch(id)) return null;
-  return switch (type) {
-    'movie' => (type: CatalogMedia.movie, id: id),
-    'show' => (type: CatalogMedia.show, id: id),
-    'anime' => (type: CatalogMedia.anime, id: id),
-    _ => null,
-  };
+  final media = parseCatalogMedia(type);
+  return media == null ? null : (type: media, id: id);
 }
+
+CatalogMedia? parseCatalogMedia(String? type) => switch (type) {
+  'movie' => CatalogMedia.movie,
+  'show' => CatalogMedia.show,
+  'anime' => CatalogMedia.anime,
+  _ => null,
+};
 
 String catalogTitleIdentity(CatalogTitle item) => [
   switch (item.key.type) {

@@ -21,6 +21,136 @@ import 'support/fixture_voice_input.dart';
 
 void main() {
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
+  testWidgets(
+    'Discovery recovers, labels stale charts and opens the exact typed title',
+    (tester) async {
+      tester.view.physicalSize = const Size(320, 640);
+      tester.view.devicePixelRatio = 1;
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await TokenStorage().save((
+        instance: Uri.parse('https://milo.example'),
+        token: 'discovery-session',
+      ));
+      final requests = <RequestOptions>[];
+      var reads = 0;
+      await _open(tester, requests, [], (request) {
+        switch (request.path) {
+          case '/api/v1/session':
+            return (200, {'role': 'member'});
+          case '/api/v1/library':
+            return (200, _libraryData());
+          case '/api/v1/discovery':
+            expect(
+              request.headers['Authorization'],
+              'Bearer discovery-session',
+            );
+            if (++reads == 1) return (503, {'error': 'discovery_unavailable'});
+            return (
+              200,
+              {
+                'source': 'SIMKL',
+                'updated_at': '2026-01-05T12:00:00Z',
+                'stale': true,
+                'sections': [
+                  for (final type in ['movie', 'show', 'anime'])
+                    {
+                      'type': type,
+                      'items': [
+                        _catalogTitle(
+                            type,
+                            '55',
+                            title: 'A long shared title from the SIMKL charts',
+                          )
+                          ..remove('status')
+                          ..['poster'] = switch (type) {
+                            'movie' =>
+                              'https://simkl.in/posters/18/abc123_m.jpg',
+                            'show' =>
+                              'https://other.example/posters/18/abc123_m.jpg',
+                            _ => null,
+                          },
+                      ],
+                    },
+                ],
+              },
+            );
+          case '/api/v1/titles/anime/55':
+            return (200, _catalogTitle('anime', '55'));
+          default:
+            throw StateError('Unexpected path ${request.path}');
+        }
+      });
+      await tester.ensureVisible(find.text('Library'));
+      await tester.tap(find.text('Library'));
+      await tester.pumpAndSettle();
+      expect(reads, 0);
+      await tester.tap(find.byTooltip('Discovery'));
+      await tester.pumpAndSettle();
+      expect(find.text('SIMKL discovery is unavailable.'), findsOneWidget);
+      await tester.tap(find.text('Try again'));
+      await tester.pumpAndSettle();
+      expect(reads, 2);
+      expect(find.text('Trending on SIMKL'), findsOneWidget);
+      expect(find.text('The same public charts for everyone.'), findsOneWidget);
+      expect(
+        find.textContaining('Source updated Monday, January 5, 2026'),
+        findsOneWidget,
+      );
+      final staleMessage = find.text(
+        'Showing the last available SIMKL charts.',
+      );
+      await tester.scrollUntilVisible(staleMessage, 150);
+      await tester.pumpAndSettle();
+      final semantics = tester.ensureSemantics();
+      try {
+        await tester.pump();
+        expect(
+          find.bySemanticsLabel('Showing the last available SIMKL charts.'),
+          findsOneWidget,
+        );
+      } finally {
+        semantics.dispose();
+      }
+      final movie = find.text('Movie · 2025 · SIMKL ID 55');
+      await tester.scrollUntilVisible(movie, 100);
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(
+          of: find.ancestor(of: movie, matching: find.byType(ListTile)),
+          matching: find.byType(Image),
+        ),
+        findsOneWidget,
+      );
+      final show = find.text('TV show · 2025 · SIMKL ID 55');
+      await tester.scrollUntilVisible(show, 100);
+      await tester.pumpAndSettle();
+      final showTile = find.ancestor(of: show, matching: find.byType(ListTile));
+      expect(
+        find.descendant(of: showTile, matching: find.byType(Image)),
+        findsNothing,
+      );
+      expect(
+        find.descendant(of: showTile, matching: find.byIcon(Icons.tv_outlined)),
+        findsOneWidget,
+      );
+      final result = find.text('Anime · 2025 · SIMKL ID 55');
+      await tester.scrollUntilVisible(result, 250);
+      await tester.pumpAndSettle();
+      await tester.tap(result);
+      await tester.pumpAndSettle();
+      expect(find.text('Title details'), findsOneWidget);
+      await tester.scrollUntilVisible(find.text('Plan to watch'), 150);
+      expect(find.text('Plan to watch'), findsOneWidget);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(find.text('Discovery'), findsOneWidget);
+      expect(reads, 2);
+    },
+  );
+
   testWidgets('search cancels superseded work and opens exact SIMKL identity', (
     tester,
   ) async {

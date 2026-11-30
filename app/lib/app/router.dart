@@ -6,6 +6,7 @@ import '../features/catalog/presentation/title_details_screen.dart';
 import '../features/catalog/presentation/title_search_screen.dart';
 import '../features/commands/data/command_repository.dart';
 import '../features/commands/presentation/commands_screen.dart';
+import '../features/discovery/presentation/discovery_screen.dart';
 import '../features/instance/controller/instance_controller.dart';
 import '../features/instance/presentation/instance_entry_screen.dart';
 import '../features/library/presentation/library_screen.dart';
@@ -31,6 +32,10 @@ final routerProvider = Provider<GoRouter>((ref) {
               GoRoute(
                 path: 'search',
                 builder: (context, state) => const TitleSearchScreen(),
+              ),
+              GoRoute(
+                path: 'discovery',
+                builder: (context, state) => const DiscoveryScreen(),
               ),
               GoRoute(
                 path: 'title/:type/:id',

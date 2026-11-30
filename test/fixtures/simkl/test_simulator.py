@@ -63,6 +63,9 @@ class SimulatorSelfCheck(unittest.TestCase):
             self.state.catalog_rate_limit_next.clear()
             self.state.add_to_list_ambiguous_next.clear()
             self.state.add_to_list_lost_response_next.clear()
+            self.state.trending_unavailable_next = 0
+            self.state.trending_malformed_next = 0
+            self.state.trending_oversize_next = 0
             self.state.rate_limit_next.clear()
             self.state.fail_next.clear()
             self.state.delay_next_ms.clear()
@@ -443,6 +446,35 @@ class SimulatorSelfCheck(unittest.TestCase):
         self.assertEqual(status, 429)
         self.assertEqual(headers["Retry-After"], "2")
         self.assertEqual(self._catalog_call("/search/movie?q=Fixture", admin)[0], 200)
+
+    def test_today_trending_feed_cache_headers_unavailable_and_bounds(self):
+        status, headers, body = self.call("/discover/trending/today_100.json")
+        feed = json.loads(body)
+        self.assertEqual(status, 200)
+        self.assertEqual(headers["Last-Modified"], simulator.TRENDING_LAST_MODIFIED)
+        self.assertEqual({key: len(feed[key]) for key in ("tv", "anime", "movies")}, {"tv": 100, "anime": 100, "movies": 100})
+        featured_movie = feed["movies"][0]
+        self.assertEqual(featured_movie["ids"]["simkl_id"], 9111)
+        self.assertEqual(featured_movie["title"], "Fixture Catalog Collision")
+        self.assertNotIn("poster", featured_movie, "the featured Discovery title exercises missing-art rendering")
+        self.assertEqual(feed["tv"][0]["ids"]["simkl_id"], 9111)
+        self.assertEqual(feed["anime"][0]["ids"]["simkl_id"], 9111)
+        self.assertTrue(all("poster" not in row for rows in feed.values() for row in rows))
+
+        status, headers, body = self.call("/discover/trending/today_100.json", headers={
+            "If-Modified-Since": simulator.TRENDING_LAST_MODIFIED,
+        })
+        self.assertEqual(status, 304)
+        self.assertEqual(headers["Last-Modified"], simulator.TRENDING_LAST_MODIFIED)
+        self.assertEqual(body, b"")
+
+        self._json_call("/__control", {"trending_unavailable_next": 1})
+        self.assertEqual(self.call("/discover/trending/today_100.json")[0], 503)
+        self.assertEqual(self.call("/discover/trending/today_100.json")[0], 200)
+        self._json_call("/__control", {"trending_malformed_next": 1})
+        self.assertEqual(self.call("/discover/trending/today_100.json")[2], b'{"tv":')
+        self._json_call("/__control", {"trending_oversize_next": 1})
+        self.assertGreater(len(self.call("/discover/trending/today_100.json")[2]), 1024 * 1024)
 
     def _authorize_as(self, account_id, account_type):
         verifier = "persona-verifier-that-is-long-enough-for-pkce"

@@ -56,6 +56,23 @@ func NewHandlerForTest(db *sql.DB, config Config, origin, browserOrigin, caFile 
 	return h, nil
 }
 
+// ConfigureDiscoveryForTest changes only the discovery origin in integration builds.
+func ConfigureDiscoveryForTest(h *Handler, origin string) error {
+	if h == nil {
+		return errors.New("test discovery handler is required")
+	}
+	u, err := url.Parse(origin)
+	if err != nil || u.Scheme != "https" || u.Host == "" || u.Path != "" || u.RawQuery != "" || u.Fragment != "" {
+		return errors.New("test discovery origin must be a bare HTTPS origin")
+	}
+	if h.provider.client == nil {
+		return errors.New("test provider TLS client is required")
+	}
+	h.discovery.feedURL = origin + "/discover/trending/today_100.json"
+	h.discovery.client = h.provider.client
+	return nil
+}
+
 // ConfigureSpeechFixtureForTest replaces the provider only in integration-tag
 // builds. Its local server returns scripted synthetic responses and records no
 // audio or transcript data.

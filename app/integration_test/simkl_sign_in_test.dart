@@ -34,6 +34,7 @@ void main() {
     );
     const voiceJourney = bool.fromEnvironment('MILO_TEST_VOICE');
     const catalogJourney = bool.fromEnvironment('MILO_TEST_CATALOG');
+    const discoveryJourney = bool.fromEnvironment('MILO_TEST_DISCOVERY');
     final voice = FixtureVoiceInput();
     final instance = parseInstanceUrl(instanceUrl);
     final oauth = parseInstanceUrl(oauthOrigin);
@@ -555,8 +556,8 @@ void main() {
     await _tap(tester, 'Done');
     await tester.pageBack();
     await _visible(tester, 'Library');
-    if (catalogJourney) {
-      await _verifyCatalogJourney(tester);
+    if (catalogJourney || discoveryJourney) {
+      await _verifyCatalogJourney(tester, discovery: discoveryJourney);
       final memberCatalog = await fixtureStats(memberId);
       expect(memberCatalog['requests'], containsPair('add-to-list', 1));
       expect(memberCatalog['status_writes'], [
@@ -565,6 +566,14 @@ void main() {
       final adminCatalog = await fixtureStats(adminId);
       expect(adminCatalog['status_writes'], isEmpty);
       expect(adminCatalog['requests'], isNot(contains('add-to-list')));
+      const discoveryRead = 'discover/trending/today_100';
+      expect(adminCatalog['requests'], isNot(contains(discoveryRead)));
+      expect(
+        memberCatalog['requests'],
+        discoveryJourney
+            ? containsPair(discoveryRead, 1)
+            : isNot(contains(discoveryRead)),
+      );
     }
     await tester.pageBack();
     await _visible(tester, 'Instance Member');
@@ -631,7 +640,10 @@ const _collisionMovie = 'Movie · 2024 · SIMKL ID 9111';
 const _collisionShow = 'TV show · 2023 · SIMKL ID 9111';
 const _collisionAnime = 'Anime · 2022 · SIMKL ID 9111';
 
-Future<void> _verifyCatalogJourney(WidgetTester tester) async {
+Future<void> _verifyCatalogJourney(
+  WidgetTester tester, {
+  required bool discovery,
+}) async {
   await tester.tap(find.byTooltip('Search SIMKL'));
   await _visible(tester, 'Search SIMKL');
   final query = find.byType(TextField);
@@ -641,6 +653,15 @@ Future<void> _verifyCatalogJourney(WidgetTester tester) async {
   await _visible(tester, _collisionMovie);
   expect(find.text(_collisionShow), findsOneWidget);
   expect(find.text(_collisionAnime), findsOneWidget);
+  if (discovery) {
+    await tester.pageBack();
+    await _visible(tester, 'Library');
+    await tester.tap(find.byTooltip('Discovery'));
+    await _visible(tester, 'Trending on SIMKL');
+    await _visible(tester, 'The same public charts for everyone.');
+    expect(find.textContaining('Source updated '), findsOneWidget);
+    await _visible(tester, 'Movies');
+  }
   await _tap(tester, _collisionMovie);
   await _visible(tester, 'Title details');
   await _visible(tester, _collisionTitle);
@@ -665,7 +686,7 @@ Future<void> _verifyCatalogJourney(WidgetTester tester) async {
   expect(find.text('SIMKL status: Plan to watch'), findsOneWidget);
   await _tap(tester, 'Done');
   await tester.pageBack();
-  await _visible(tester, 'Search SIMKL');
+  await _visible(tester, discovery ? 'Discovery' : 'Search SIMKL');
   await tester.pageBack();
   await _visible(tester, 'Library');
   await _tap(tester, 'Watchlist');
