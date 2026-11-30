@@ -21,7 +21,17 @@ class LibraryScreen extends ConsumerWidget {
     final state = provider == null ? null : ref.watch(provider);
     final controller = provider == null ? null : ref.read(provider.notifier);
     return Scaffold(
-      appBar: AppBar(title: const Text('Library')),
+      appBar: AppBar(
+        title: const Text('Library'),
+        actions: [
+          if (phase == InstancePhase.signedIn && session != null)
+            IconButton(
+              tooltip: 'Commands',
+              icon: const Icon(Icons.keyboard_outlined),
+              onPressed: () => context.push('/library/commands'),
+            ),
+        ],
+      ),
       body: SafeArea(
         child:
             state == null ||
@@ -106,7 +116,7 @@ class LibraryScreen extends ConsumerWidget {
                   ),
                 const SizedBox(height: 8),
                 OutlinedButton(
-                  onPressed: () => context.go('/library/next-up'),
+                  onPressed: () => context.goNamed('next-up'),
                   child: const Text('Next Up'),
                 ),
                 if (snapshot != null)
@@ -161,11 +171,9 @@ class LibraryScreen extends ConsumerWidget {
               button: true,
               hint: 'Open Next Up for this series',
               child: InkWell(
-                onTap: () => context.go(
-                  Uri(
-                    path: '/library/next-up',
-                    queryParameters: {'type': item.type, 'id': item.id},
-                  ).toString(),
+                onTap: () => context.goNamed(
+                  'next-up',
+                  queryParameters: nextUpSelectionParameters(selection),
                 ),
                 child: body,
               ),

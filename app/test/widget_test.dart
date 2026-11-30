@@ -1119,6 +1119,201 @@ void main() {
       );
     },
   );
+  testWidgets(
+    'Commands scope selection and confirmation to the visible episode',
+    (tester) async {
+      await TokenStorage().save((
+        instance: Uri.parse('https://milo.example'),
+        token: 'commands-session',
+      ));
+      const show = {
+        'type': 'show',
+        'id': '91',
+        'numbering': 'season',
+        'season': 2,
+        'number': 4,
+      };
+      const anime = {
+        'type': 'anime',
+        'id': '91',
+        'numbering': 'absolute',
+        'season': null,
+        'number': 403,
+      };
+      const named = 'Mark TV with the same title watched';
+      const contextual = 'Mark this episode watched';
+      final verification = Completer<(int, Object?)>();
+      Map<String, Object?> prompt(Map<String, Object?> coordinates) => {
+        'state': 'confirm',
+        'target': {...coordinates, 'title': 'TV with the same title'},
+        'confirmation_id': 'exact-prompt',
+        'expires_at': DateTime.now()
+            .add(const Duration(minutes: 2))
+            .toIso8601String(),
+      };
+      final requests = <RequestOptions>[];
+      await _open(tester, requests, [], (request) {
+        switch ((request.method, request.path)) {
+          case ('GET', '/api/v1/session'):
+            return (200, {'role': 'member'});
+          case ('GET', '/api/v1/library'):
+          case ('POST', '/api/v1/library/refresh'):
+            return (200, _libraryData());
+          case ('GET', '/api/v1/next-up'):
+            return (200, _nextUpData(episode: _nextUpEpisode('Season finale')));
+          case ('POST', '/api/v1/commands/resolve'):
+            final data = request.data as Map<String, Object?>;
+            return switch (data['text']) {
+              "What's next?" => (200, {'state': 'next_up'}),
+              named when data.containsKey('selection') => (
+                200,
+                prompt(data['selection'] as Map<String, Object?>),
+              ),
+              named => (
+                200,
+                {
+                  'state': 'choose',
+                  'choices': [
+                    {...show, 'title': 'TV with the same title'},
+                    {...anime, 'title': 'TV with the same title'},
+                  ],
+                },
+              ),
+              contextual => (200, prompt(show)),
+              'cancel' => (200, {'state': 'canceled'}),
+              _ => (200, {'state': 'unsupported'}),
+            };
+          case ('POST', '/api/v1/commands/confirm'):
+            return (
+              200,
+              requests.where((r) => r.path == request.path).length == 1
+                  ? _watchOutcome('accepted', canVerify: true)
+                  : {'state': 'stale'},
+            );
+          case ('POST', '/api/v1/commands/cancel'):
+            return (200, {'state': 'canceled'});
+          case ('POST', '/api/v1/episodes/watched'):
+            return verification.future;
+        }
+        throw StateError('Unexpected request');
+      });
+      final router = ProviderScope.containerOf(
+        tester.element(find.byType(MiloApp)),
+      ).read(routerProvider);
+      Future<void> openCommands() async {
+        await tester.tap(find.byTooltip('Commands'));
+        await tester.pumpAndSettle();
+      }
+
+      Future<void> send(String text) async {
+        await tester.enterText(find.byType(TextField), text);
+        await tester.tap(find.text('Send command'));
+        await tester.pumpAndSettle();
+      }
+
+      Iterable<RequestOptions> commands(String action) =>
+          requests.where((r) => r.path == '/api/v1/commands/$action');
+
+      router.go('/library');
+      await tester.pumpAndSettle();
+      await openCommands();
+      await send('yes');
+      expect(find.text('There is no episode to confirm.'), findsOneWidget);
+      expect(commands('resolve'), isEmpty);
+      await send('Do not mark anything watched');
+      expect(find.text('Confirm watched'), findsNothing);
+      await send(named);
+      expect(commands('resolve').last.data, {'text': named});
+      final choice = find.bySemanticsLabel(
+        'Choose TV with the same title. Episode 403 (absolute numbering)',
+      );
+      await tester.ensureVisible(choice);
+      await tester.tap(choice);
+      await tester.pumpAndSettle();
+      expect(commands('resolve').last.data, {
+        'text': named,
+        'selection': anime,
+      });
+      expect(find.text('Episode 403 (absolute numbering)'), findsOneWidget);
+      await send('cancel');
+      expect(find.text('Command canceled.'), findsOneWidget);
+      expect(commands('confirm'), isEmpty);
+      expect(commands('cancel'), hasLength(1));
+      expect(commands('cancel').single.data, {
+        'confirmation_id': 'exact-prompt',
+      });
+
+      await send("What's next?");
+      expect(find.text('Season finale'), findsOneWidget);
+      await openCommands();
+      await send(contextual);
+      expect(commands('resolve').last.data, {
+        'text': contextual,
+        'context': show,
+      });
+      expect(find.text('Season 2, Episode 4'), findsOneWidget);
+      router.pop();
+      await tester.pumpAndSettle();
+      expect(commands('cancel'), hasLength(2));
+      await openCommands();
+      await send('yes');
+      expect(commands('confirm'), isEmpty);
+      await send(contextual);
+      final confirm = find.text('Confirm watched');
+      await tester.ensureVisible(confirm);
+      await tester.tap(confirm);
+      await tester.tap(confirm);
+      await tester.pumpAndSettle();
+      expect(commands('confirm'), hasLength(1));
+      expect(commands('confirm').single.data, {
+        'confirmation_id': 'exact-prompt',
+      });
+      expect(find.text('SIMKL accepted the watched update.'), findsOneWidget);
+      expect(
+        requests.where((r) => r.path == '/api/v1/library/refresh'),
+        isEmpty,
+      );
+      router.pop();
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Check result'));
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(
+        requests.singleWhere((r) => r.path == '/api/v1/episodes/watched').data,
+        {...show, 'action': 'verify'},
+      );
+      await openCommands();
+      await send(contextual);
+      await tester.enterText(find.byType(TextField), 'yes');
+      await tester.tap(find.text('Send command'));
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(commands('confirm'), hasLength(1));
+      verification.complete((200, _watchOutcome('already_watched')));
+      await tester.pumpAndSettle();
+      expect(
+        requests.where((r) => r.path == '/api/v1/library/refresh'),
+        hasLength(1),
+      );
+      expect(commands('confirm'), hasLength(2));
+      expect(
+        find.textContaining('confirmation is no longer available'),
+        findsOneWidget,
+      );
+      router.pop();
+      await tester.pumpAndSettle();
+      expect(find.text('This episode is watched on SIMKL.'), findsOneWidget);
+      await openCommands();
+      await send(contextual);
+      await send('yes');
+      expect(commands('confirm'), hasLength(3));
+      expect(
+        find.textContaining('confirmation is no longer available'),
+        findsOneWidget,
+      );
+      router.pop();
+      await tester.pumpAndSettle();
+      expect(find.text('This episode is watched on SIMKL.'), findsOneWidget);
+    },
+  );
 }
 
 Map<String, Object?> _watchOutcome(

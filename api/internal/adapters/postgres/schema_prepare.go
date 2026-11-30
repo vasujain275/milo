@@ -148,7 +148,7 @@ func inspectSchema(ctx context.Context, conn *sql.Conn) (schemaState, error) {
 	     AND t.typtype IN ('e', 'd', 'r') AND t.typrelid = 0),
 		  (SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
 		   WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p', 'v', 'm', 'f', 'S', 'c')
-		    AND c.relname NOT IN ('milo_schema', 'goose_db_version', 'simkl_admin', 'auth_attempts', 'auth_attempts_expiry_idx', 'milo_sessions', 'simkl_invites', 'simkl_invites_expiry_idx', 'simkl_members', 'auth_attempts_invite_expiry_idx', 'simkl_library_sync', 'simkl_library_sync_pkey', 'simkl_library_items', 'simkl_library_items_pkey', 'simkl_library_items_user_type_status_idx', 'simkl_episode_operations', 'simkl_episode_operations_pkey', 'simkl_episode_operations_target_idx')
+		    AND c.relname NOT IN ('milo_schema', 'goose_db_version', 'simkl_admin', 'auth_attempts', 'auth_attempts_expiry_idx', 'milo_sessions', 'simkl_invites', 'simkl_invites_expiry_idx', 'simkl_members', 'auth_attempts_invite_expiry_idx', 'simkl_library_sync', 'simkl_library_sync_pkey', 'simkl_library_items', 'simkl_library_items_pkey', 'simkl_library_items_user_type_status_idx', 'simkl_episode_operations', 'simkl_episode_operations_pkey', 'simkl_episode_operations_target_idx', 'simkl_command_confirmations', 'simkl_command_confirmations_pkey', 'simkl_command_confirmations_expiry_idx')
 	     AND NOT (c.relname = 'goose_db_version_id_seq' AND c.relkind = 'S' AND EXISTS (
 	       SELECT 1 FROM pg_depend d
 	       JOIN pg_class parent ON parent.oid = d.refobjid
@@ -287,7 +287,7 @@ func verifyPivotMarker(ctx context.Context, conn *sql.Conn) error {
 	if err := conn.QueryRowContext(ctx, `SELECT schema_version FROM public.milo_schema WHERE singleton`).Scan(&version); err != nil {
 		return schemaFailure(schemaErrorConnectivity, "prepare schema: read Milo schema version", err)
 	}
-	if version != 1 && version != 2 && version != 3 && version != 4 && version != 5 && version != 6 {
+	if version != 1 && version != 2 && version != 3 && version != 4 && version != 5 && version != 6 && version != 7 {
 		return schemaFailure(schemaErrorUnknown, "prepare schema: Milo schema marker has an unsupported version", nil)
 	}
 	wantConstraints := map[string]bool{
@@ -305,7 +305,7 @@ func verifyPivotMarker(ctx context.Context, conn *sql.Conn) error {
 		}
 	}
 	var rowsFound int
-	if err := conn.QueryRowContext(ctx, `SELECT count(*) FROM public.milo_schema WHERE singleton AND schema_name = 'simkl' AND schema_version IN (1, 2, 3, 4, 5, 6)`).Scan(&rowsFound); err != nil {
+	if err := conn.QueryRowContext(ctx, `SELECT count(*) FROM public.milo_schema WHERE singleton AND schema_name = 'simkl' AND schema_version IN (1, 2, 3, 4, 5, 6, 7)`).Scan(&rowsFound); err != nil {
 		return schemaFailure(schemaErrorConnectivity, "prepare schema: read Milo schema marker", err)
 	}
 	if rowsFound != 1 {
@@ -339,6 +339,9 @@ func verifyGooseHistory(ctx context.Context, conn *sql.Conn) error {
 	}
 	if schemaVersion == 6 {
 		expected = append(expected, [2]int64{2, 1}, [2]int64{3, 1}, [2]int64{4, 1}, [2]int64{5, 1}, [2]int64{6, 1})
+	}
+	if schemaVersion == 7 {
+		expected = append(expected, [2]int64{2, 1}, [2]int64{3, 1}, [2]int64{4, 1}, [2]int64{5, 1}, [2]int64{6, 1}, [2]int64{7, 1})
 	}
 	for _, want := range expected {
 		if !rows.Next() {
@@ -375,7 +378,7 @@ func verifyAuthSchema(ctx context.Context, conn *sql.Conn) error {
 	if err := conn.QueryRowContext(ctx, `SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind IN ('r','p') AND c.relname IN ('simkl_admin','auth_attempts','milo_sessions','simkl_invites','simkl_members')`).Scan(&authTables); err != nil {
 		return schemaFailure(schemaErrorConnectivity, "prepare schema: inspect auth tables", err)
 	}
-	if (version == 1 && authTables != 0) || (version == 2 && authTables != 3) || ((version >= 3 && version <= 6) && authTables != 5) {
+	if (version == 1 && authTables != 0) || (version == 2 && authTables != 3) || (version >= 3 && authTables != 5) {
 		return schemaFailure(schemaErrorUnknown, "prepare schema: auth tables do not match the Milo schema version", nil)
 	}
 	if version == 1 {
@@ -753,7 +756,22 @@ func verifyLibrarySchema(ctx context.Context, conn *sql.Conn, version int) error
 		return schemaFailure(schemaErrorUnknown, "prepare schema: library indexes are incomplete", nil)
 	}
 	if version >= 6 {
-		return verifyEpisodeOperationSchema(ctx, conn)
+		if err := verifyEpisodeOperationSchema(ctx, conn); err != nil {
+			return err
+		}
+	}
+	if version >= 7 {
+		return verifyCommandConfirmationSchema(ctx, conn)
+	}
+	var commandTables int
+	if err := conn.QueryRowContext(ctx, `SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind IN ('r','p') AND c.relname='simkl_command_confirmations'`).Scan(&commandTables); err != nil {
+		return schemaFailure(schemaErrorConnectivity, "prepare schema: inspect command confirmation table", err)
+	}
+	if commandTables != 0 {
+		return schemaFailure(schemaErrorUnknown, "prepare schema: command confirmation table is unexpected for this schema version", nil)
+	}
+	if version >= 6 {
+		return nil
 	}
 	var operationTables int
 	if err := conn.QueryRowContext(ctx, `SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind IN ('r','p') AND c.relname='simkl_episode_operations'`).Scan(&operationTables); err != nil {
@@ -854,6 +872,95 @@ func verifyEpisodeOperationSchema(ctx context.Context, conn *sql.Conn) error {
 	}
 	if normalizeSchemaExpression(targetIndex) != "createuniqueindexsimkl_episode_operations_target_idxonpublic.simkl_episode_operationsusingbtreesimkl_user_id,media_type,simkl_item_id,numbering,coalesceseason,0,episode_number" {
 		return schemaFailure(schemaErrorUnknown, "prepare schema: episode operation target index is unexpected", nil)
+	}
+	return nil
+}
+
+func verifyCommandConfirmationSchema(ctx context.Context, conn *sql.Conn) error {
+	type column struct{ name, typ, nullable string }
+	wantColumns := []column{
+		{"id", "uuid", "NO"}, {"session_token_hash", "bytea", "NO"}, {"simkl_user_id", "int8", "NO"},
+		{"media_type", "text", "NO"}, {"simkl_item_id", "int8", "NO"}, {"numbering", "text", "NO"},
+		{"season", "int4", "YES"}, {"episode_number", "int4", "NO"}, {"series_title", "text", "NO"},
+		{"status", "text", "NO"}, {"operation_id", "uuid", "YES"}, {"expires_at", "timestamptz", "NO"},
+		{"created_at", "timestamptz", "NO"},
+	}
+	rows, err := conn.QueryContext(ctx, `SELECT column_name,udt_name,is_nullable FROM information_schema.columns WHERE table_schema='public' AND table_name='simkl_command_confirmations' ORDER BY ordinal_position`)
+	if err != nil {
+		return schemaFailure(schemaErrorConnectivity, "prepare schema: inspect command confirmation columns", err)
+	}
+	seen := 0
+	for rows.Next() {
+		var got column
+		if err := rows.Scan(&got.name, &got.typ, &got.nullable); err != nil {
+			rows.Close()
+			return schemaFailure(schemaErrorConnectivity, "prepare schema: read command confirmation columns", err)
+		}
+		if seen >= len(wantColumns) || got != wantColumns[seen] {
+			rows.Close()
+			return schemaFailure(schemaErrorUnknown, "prepare schema: command confirmation columns do not match the supported schema", nil)
+		}
+		seen++
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return schemaFailure(schemaErrorConnectivity, "prepare schema: read command confirmation columns", err)
+	}
+	rows.Close()
+	if seen != len(wantColumns) {
+		return schemaFailure(schemaErrorUnknown, "prepare schema: command confirmation columns are incomplete", nil)
+	}
+	wantConstraints := map[string]string{
+		"simkl_command_confirmations_pkey":                    "p:primarykeyid",
+		"simkl_command_confirmations_session_token_hash_fkey": "f:foreignkeysession_token_hashreferencesmilo_sessionstoken_hashondeletecascade",
+		"simkl_command_confirmations_simkl_user_id_check":     "c:checksimkl_user_id>0",
+		"simkl_command_confirmations_media_type_check":        "c:checkmedia_type=anyarray['show'::text,'anime'::text]",
+		"simkl_command_confirmations_simkl_item_id_check":     "c:checksimkl_item_id>0",
+		"simkl_command_confirmations_numbering_check":         "c:checknumbering=anyarray['season'::text,'absolute'::text]",
+		"simkl_command_confirmations_episode_number_check":    "c:checkepisode_number>0",
+		"simkl_command_confirmations_status_check":            "c:checkstatus=anyarray['pending'::text,'claimed'::text,'canceled'::text]",
+		"simkl_command_confirmations_operation_id_fkey":       "f:foreignkeyoperation_idreferencessimkl_episode_operationsid",
+		"simkl_command_confirmations_target_check":            "c:checkmedia_type='show'::textandnumbering='season'::textandseasonisnotnullandseason>0ormedia_type='anime'::textandnumbering='absolute'::textandseasonisnull",
+		"simkl_command_confirmations_claim_check":             "c:checkstatus=anyarray['pending'::text,'canceled'::text]andoperation_idisnullorstatus='claimed'::textandoperation_idisnotnull",
+	}
+	constraintRows, err := conn.QueryContext(ctx, `SELECT conname,contype,pg_get_constraintdef(oid) FROM pg_constraint WHERE connamespace='public'::regnamespace AND conrelid='public.simkl_command_confirmations'::regclass AND contype <> 'n'`)
+	if err != nil {
+		return schemaFailure(schemaErrorConnectivity, "prepare schema: inspect command confirmation constraints", err)
+	}
+	seenConstraints := 0
+	for constraintRows.Next() {
+		var name, kind, definition string
+		if err := constraintRows.Scan(&name, &kind, &definition); err != nil {
+			constraintRows.Close()
+			return schemaFailure(schemaErrorConnectivity, "prepare schema: read command confirmation constraints", err)
+		}
+		if want, ok := wantConstraints[name]; !ok || want != kind+":"+normalizeSchemaExpression(definition) {
+			constraintRows.Close()
+			return schemaFailure(schemaErrorUnknown, "prepare schema: command confirmation constraints do not match the supported schema", nil)
+		}
+		seenConstraints++
+	}
+	if err := constraintRows.Err(); err != nil {
+		constraintRows.Close()
+		return schemaFailure(schemaErrorConnectivity, "prepare schema: read command confirmation constraints", err)
+	}
+	constraintRows.Close()
+	if seenConstraints != len(wantConstraints) {
+		return schemaFailure(schemaErrorUnknown, "prepare schema: command confirmation constraints are incomplete", nil)
+	}
+	var indexes int
+	if err := conn.QueryRowContext(ctx, `SELECT count(*) FROM pg_index i JOIN pg_class t ON t.oid=i.indrelid JOIN pg_namespace n ON n.oid=t.relnamespace WHERE n.nspname='public' AND t.relname='simkl_command_confirmations'`).Scan(&indexes); err != nil {
+		return schemaFailure(schemaErrorConnectivity, "prepare schema: inspect command confirmation indexes", err)
+	}
+	if indexes != 2 {
+		return schemaFailure(schemaErrorUnknown, "prepare schema: command confirmation indexes are incomplete", nil)
+	}
+	var expiryIndex string
+	if err := conn.QueryRowContext(ctx, `SELECT pg_get_indexdef(i.indexrelid) FROM pg_index i JOIN pg_class idx ON idx.oid=i.indexrelid WHERE idx.relname='simkl_command_confirmations_expiry_idx' AND i.indisvalid AND i.indisready`).Scan(&expiryIndex); err != nil {
+		return schemaFailure(schemaErrorUnknown, "prepare schema: command confirmation expiry index is invalid", err)
+	}
+	if normalizeSchemaExpression(expiryIndex) != "createindexsimkl_command_confirmations_expiry_idxonpublic.simkl_command_confirmationsusingbtreeexpires_at" {
+		return schemaFailure(schemaErrorUnknown, "prepare schema: command confirmation expiry index is unexpected", nil)
 	}
 	return nil
 }

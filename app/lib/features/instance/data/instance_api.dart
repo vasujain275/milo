@@ -258,6 +258,38 @@ class InstanceApi {
     throw InstanceFailure.unexpectedResponse;
   }
 
+  Future<Map<String, Object?>> resolveCommand(
+    String token,
+    Map<String, Object?> data,
+  ) => _requestCommand(token, 'resolve', data);
+
+  Future<Map<String, Object?>> confirmCommand(String token, String id) =>
+      _requestCommand(token, 'confirm', {'confirmation_id': id});
+
+  Future<Map<String, Object?>> cancelCommand(String token, String id) =>
+      _requestCommand(token, 'cancel', {'confirmation_id': id});
+
+  Future<Map<String, Object?>> _requestCommand(
+    String token,
+    String action,
+    Map<String, Object?> data,
+  ) async {
+    final response = await _request(
+      'POST',
+      '/api/v1/commands/$action',
+      token: token,
+      data: data,
+    );
+    if (response.statusCode == 401) throw InstanceFailure.reauthenticate;
+    if (response case Response(
+      statusCode: 200,
+      data: final Map<String, Object?> data,
+    )) {
+      return data;
+    }
+    throw InstanceFailure.unexpectedResponse;
+  }
+
   Future<AdminSettings> adminSettings(String token) async {
     final [invites, members] = await Future.wait([
       _adminRequest('GET', '/api/v1/admin/invites', token, 200),

@@ -45,6 +45,22 @@ type SimklAdmin struct {
 	UpdatedAt              pgtype.Timestamptz `json:"updated_at"`
 }
 
+type SimklCommandConfirmation struct {
+	ID               pgtype.UUID        `json:"id"`
+	SessionTokenHash []byte             `json:"session_token_hash"`
+	SimklUserID      int64              `json:"simkl_user_id"`
+	MediaType        string             `json:"media_type"`
+	SimklItemID      int64              `json:"simkl_item_id"`
+	Numbering        string             `json:"numbering"`
+	Season           pgtype.Int4        `json:"season"`
+	EpisodeNumber    int32              `json:"episode_number"`
+	SeriesTitle      string             `json:"series_title"`
+	Status           string             `json:"status"`
+	OperationID      pgtype.UUID        `json:"operation_id"`
+	ExpiresAt        pgtype.Timestamptz `json:"expires_at"`
+	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+}
+
 type SimklEpisodeOperation struct {
 	ID                  pgtype.UUID        `json:"id"`
 	SimklUserID         int64              `json:"simkl_user_id"`

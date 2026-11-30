@@ -80,7 +80,7 @@ func (h *Handler) WatchEpisode(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusServiceUnavailable, "episode_write_unavailable")
 		return
 	}
-	response, statusCode, err := h.processEpisodeOperation(ctx, userID, itemID, req, access)
+	response, statusCode, err := h.processEpisodeOperation(ctx, userID, itemID, req, access, false)
 	if err != nil {
 		writeEpisodeOperationError(w, statusCode, err)
 		return
@@ -125,7 +125,7 @@ func sameSeason(stored sql.NullInt64, requested *int) bool {
 	return stored.Valid && stored.Int64 == int64(*requested)
 }
 
-func (h *Handler) processEpisodeOperation(ctx context.Context, userID, itemID int64, req watchedEpisodeRequest, access string) (watchedEpisodeResponse, int, error) {
+func (h *Handler) processEpisodeOperation(ctx context.Context, userID, itemID int64, req watchedEpisodeRequest, access string, forceWrite bool) (watchedEpisodeResponse, int, error) {
 	var season any
 	if req.Season != nil {
 		season = *req.Season
@@ -179,7 +179,7 @@ func (h *Handler) processEpisodeOperation(ctx context.Context, userID, itemID in
 		op.state = "temporarily_unavailable"
 		return episodeResponse(op, h.now()), http.StatusOK, nil
 	}
-	write := req.Action == "retry" || isNew
+	write := req.Action == "retry" || isNew || forceWrite
 	// Commit the durable in-flight intent before any provider request. The
 	// account lock held by accountTx serializes requests and fences revocation.
 	if _, err := tx.ExecContext(ctx, `UPDATE public.simkl_episode_operations SET state='uncertain',verified_unwatched_at=NULL,retry_at=NULL,updated_at=$2 WHERE id=$1`, op.id, h.now().UTC()); err != nil {

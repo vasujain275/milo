@@ -1,6 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../features/commands/data/command_repository.dart';
+import '../features/commands/presentation/commands_screen.dart';
 import '../features/instance/controller/instance_controller.dart';
 import '../features/instance/presentation/instance_entry_screen.dart';
 import '../features/library/presentation/library_screen.dart';
@@ -24,7 +26,16 @@ final routerProvider = Provider<GoRouter>((ref) {
             builder: (context, state) => const LibraryScreen(),
             routes: [
               GoRoute(
+                path: 'commands',
+                builder: (context, state) => CommandsScreen(
+                  source: state.extra is CommandContext
+                      ? state.extra as CommandContext
+                      : null,
+                ),
+              ),
+              GoRoute(
                 path: 'next-up',
+                name: 'next-up',
                 redirect: (context, state) {
                   final query = state.uri.queryParametersAll;
                   if (query.isEmpty) return null;

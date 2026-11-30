@@ -31,55 +31,95 @@ final episodeWatchedProvider =
 
 class EpisodeWatched extends Notifier<Map<NextUpTarget, WatchOutcome?>> {
   bool _disposed = false;
+  final _running = <NextUpTarget, Future<bool>>{};
 
   @override
   Map<NextUpTarget, WatchOutcome?> build() {
     ref.onDispose(() => _disposed = true);
     ref.listen(
       instanceControllerProvider.select((state) => state.verifiedSession),
-      (_, _) => state = {},
+      (_, _) {
+        _running.clear();
+        state = {};
+      },
     );
     return {};
   }
 
-  Future<void> perform(
+  Future<bool> perform(
     Object session,
     NextUpTarget target,
-    WatchAction action,
-  ) async {
+    WatchAction action, {
+    String? confirmationId,
+  }) async {
+    assert(confirmationId == null || action == WatchAction.submit);
+    if (confirmationId != null) {
+      var running = _running[target];
+      while (running != null) {
+        await running;
+        if (_disposed ||
+            ref.read(instanceControllerProvider).verifiedSession != session) {
+          return true;
+        }
+        running = _running[target];
+      }
+    }
     final instance = ref.read(instanceControllerProvider);
     if (instance.verifiedSession != session ||
         instance.phase != InstancePhase.signedIn) {
-      return;
+      return true;
     }
     final previous = state[target];
-    if (previous?.retryAt?.isAfter(DateTime.now()) == true) return;
-    final allowed = switch (action) {
-      WatchAction.submit =>
-        !state.containsKey(target) ||
-            previous?.state == WatchState.operationNotFound,
-      WatchAction.verify => previous?.canVerify == true,
-      WatchAction.retry => previous?.canRetry == true,
-    };
-    if (!allowed) return;
+    final allowed =
+        confirmationId != null ||
+        switch (action) {
+          WatchAction.submit =>
+            !state.containsKey(target) ||
+                previous?.state == WatchState.operationNotFound,
+          WatchAction.verify => previous?.canVerify == true,
+          WatchAction.retry => previous?.canRetry == true,
+        };
+    if (!allowed ||
+        (confirmationId == null &&
+            (_running.containsKey(target) ||
+                previous?.retryAt?.isAfter(DateTime.now()) == true))) {
+      return true;
+    }
 
+    final running = _send(session, target, action, confirmationId, previous);
+    _running[target] = running;
+    try {
+      return await running;
+    } finally {
+      if (_running[target] == running) _running.remove(target);
+    }
+  }
+
+  Future<bool> _send(
+    Object session,
+    NextUpTarget target,
+    WatchAction action,
+    String? confirmationId,
+    WatchOutcome? previous,
+  ) async {
     state = {...state, target: null};
-    WatchOutcome outcome;
+    WatchOutcome? outcome;
     try {
       outcome = await ref
           .read(instanceControllerProvider.notifier)
           .withVerifiedSession(session, (api, token) async {
-            final data = await api.requestEpisodeWatched(
-              token,
-              data: {
-                'type': target.series.type.name,
-                'id': target.series.id,
-                'numbering': target.numbering.name,
-                'season': target.season,
-                'number': target.number,
-                'action': action.name,
-              },
-            );
+            final data = confirmationId == null
+                ? await api.requestEpisodeWatched(
+                    token,
+                    data: {
+                      ...episodeCoordinates(target),
+                      'action': action.name,
+                    },
+                  )
+                : await api.confirmCommand(token, confirmationId);
+            if (confirmationId != null && data?['state'] == 'stale') {
+              return null;
+            }
             return _parseOutcome(data, action);
           });
     } on InstanceFailure {
@@ -93,7 +133,13 @@ class EpisodeWatched extends Notifier<Map<NextUpTarget, WatchOutcome?>> {
     }
     if (_disposed ||
         ref.read(instanceControllerProvider).verifiedSession != session) {
-      return;
+      return true;
+    }
+    if (outcome == null) {
+      state = previous == null
+          ? ({...state}..remove(target))
+          : {...state, target: previous};
+      return false;
     }
     state = {...state, target: outcome};
     if (outcome.state == WatchState.alreadyWatched) {
@@ -113,6 +159,7 @@ class EpisodeWatched extends Notifier<Map<NextUpTarget, WatchOutcome?>> {
         ref.invalidate(nextUpProvider);
       }
     }
+    return true;
   }
 }
 

@@ -156,6 +156,18 @@ void main() {
       await _visible(tester, 'Library');
     }
 
+    Future<void> openCommands() async {
+      final button = find.byTooltip('Commands');
+      await tester.ensureVisible(button);
+      await tester.tap(button);
+      await _visible(tester, 'Commands');
+    }
+
+    Future<void> sendCommand(String text) async {
+      await tester.enterText(find.widgetWithText(TextField, 'Command'), text);
+      await _tap(tester, 'Send command');
+    }
+
     var completedCallbacks = 0;
     Future<void> openAccount(String accountId, TokenStorage storage) =>
         tester.pumpWidget(
@@ -266,12 +278,13 @@ void main() {
     expect(find.text(memberTitle), findsNothing);
     final adminSync = await syncRequests(adminId);
     expect(adminSync, isNot(equals(adminBefore)));
-    await verifyNextUp(
-      source: 'Next Up',
-      episode: adminEpisode,
-      coordinates: 'Season 2, Episode 4',
-      otherEpisode: memberEpisode,
-    );
+    await openCommands();
+    await sendCommand("What's next?");
+    await _visible(tester, adminEpisode);
+    expect(find.text('Season 2, Episode 4'), findsOneWidget);
+    expect(find.text(memberEpisode), findsNothing);
+    await tester.pageBack();
+    await _visible(tester, 'Library');
     await verifyNextUp(
       source: sharedSeries,
       episode: adminEpisode,
@@ -394,8 +407,24 @@ void main() {
     expect(find.text('Episode 403 (absolute numbering)'), findsOneWidget);
     await _tap(tester, 'Cancel');
     expect(await syncRequests(memberId), memberSync);
-    await _tap(tester, 'Mark watched');
-    await _tap(tester, 'Confirm watched');
+    await openCommands();
+    await sendCommand('yes');
+    await _visible(tester, 'There is no episode to confirm.');
+    await sendCommand('Mark $memberTitle E402 watched');
+    await _visible(
+      tester,
+      'Milo could not match that command to an episode or Next Up.',
+    );
+    expect(find.text('Confirm watched'), findsNothing);
+    await sendCommand('Mark $memberTitle E403 watched');
+    await _tap(tester, 'Cancel');
+    expect(find.text('Confirm watched'), findsNothing);
+    await sendCommand('Mark this episode watched');
+    await _visible(tester, 'Confirm watched');
+    expect(find.text(memberTitle), findsOneWidget);
+    expect(find.text('Episode 403 (absolute numbering)'), findsOneWidget);
+    expect(await syncRequests(memberId), memberSync);
+    await sendCommand('yes');
     await _visible(
       tester,
       'Could not verify whether this episode was marked watched.',
@@ -429,6 +458,7 @@ void main() {
     expect(adminWatched['history'], isEmpty);
     expect(adminWatched['requests'], adminSync);
     await _tap(tester, 'Done');
+    await tester.pageBack();
     await _visible(tester, 'No eligible next episode for this series.');
     await tester.pageBack();
     await _visible(tester, 'Library');

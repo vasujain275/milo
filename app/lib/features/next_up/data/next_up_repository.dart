@@ -22,6 +22,18 @@ typedef NextUpEpisode = ({
   String? title,
   DateTime? airDate,
 });
+typedef DisplayedEpisode = ({NextUpSeries series, NextUpEpisode episode});
+
+Map<String, String> nextUpSelectionParameters(NextUpSelection? selection) => {
+  if (selection != null) ...{'type': selection.type.name, 'id': selection.id},
+};
+
+Map<String, Object?> episodeCoordinates(NextUpTarget target) => {
+  ...nextUpSelectionParameters(target.series),
+  'numbering': target.numbering.name,
+  'season': target.season,
+  'number': target.number,
+};
 typedef NextUpSnapshot = ({
   NextUpState state,
   NextUpSeries? series,
@@ -48,9 +60,7 @@ final nextUpProvider = FutureProvider.autoDispose
             final selection = key.selection;
             final data = await api.requestNextUp(
               token,
-              query: selection == null
-                  ? null
-                  : {'type': selection.type.name, 'id': selection.id},
+              query: nextUpSelectionParameters(selection),
             );
             return _snapshot(data, selection);
           }),

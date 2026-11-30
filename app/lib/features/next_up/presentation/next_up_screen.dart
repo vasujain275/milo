@@ -4,9 +4,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../commands/data/command_repository.dart';
 import '../../instance/controller/instance_controller.dart';
 import '../data/episode_watched.dart';
 import '../data/next_up_repository.dart';
+import 'episode_watch_widgets.dart';
 
 class NextUpScreen extends ConsumerWidget {
   const NextUpScreen({super.key, this.selection});
@@ -31,8 +33,6 @@ class NextUpScreen extends ConsumerWidget {
   }
 }
 
-typedef _VisibleEpisode = ({NextUpSeries series, NextUpEpisode episode});
-
 class _NextUpPage extends ConsumerStatefulWidget {
   const _NextUpPage({
     super.key,
@@ -48,7 +48,7 @@ class _NextUpPage extends ConsumerStatefulWidget {
 }
 
 class _NextUpPageState extends ConsumerState<_NextUpPage> {
-  _VisibleEpisode? _confirmedEpisode;
+  DisplayedEpisode? _confirmedEpisode;
   bool _confirming = false;
 
   @override
@@ -78,7 +78,28 @@ class _NextUpPageState extends ConsumerState<_NextUpPage> {
         (retryAt != null && retryAt.isAfter(DateTime.now()));
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Next Up')),
+      appBar: AppBar(
+        title: const Text('Next Up'),
+        actions: [
+          IconButton(
+            tooltip: 'Commands',
+            icon: const Icon(Icons.keyboard_outlined),
+            onPressed: () {
+              final CommandContext source = (
+                session: widget.session,
+                selection: selection,
+                episode:
+                    !loading &&
+                        !failed &&
+                        visibleEpisode?.episode.target == snapshotEpisode?.target
+                    ? visibleEpisode
+                    : null,
+              );
+              context.push('/library/commands', extra: source);
+            },
+          ),
+        ],
+      ),
       body: SafeArea(
         child: Align(
           alignment: Alignment.topCenter,
@@ -115,10 +136,10 @@ class _NextUpPageState extends ConsumerState<_NextUpPage> {
                       ),
                     ),
                   if (lastSync != null)
-                    Text('Library last synced ${_syncDate(context, lastSync)}'),
+                    Text('Library last synced ${watchDate(context, lastSync)}'),
                   if (retryAt != null && retryAt.isAfter(DateTime.now()))
                     Text(
-                      'Try refreshing after ${_syncDate(context, retryAt)}.',
+                      'Try refreshing after ${watchDate(context, retryAt)}.',
                     ),
                   const SizedBox(height: 12),
                   if (visibleEpisode == null)
@@ -136,7 +157,7 @@ class _NextUpPageState extends ConsumerState<_NextUpPage> {
                     }),
                 ],
                 if (visibleEpisode != null)
-                  _EpisodeCard(
+                  EpisodeCard(
                     series: visibleEpisode.series,
                     episode: visibleEpisode.episode,
                     actions: _actions(
@@ -160,7 +181,7 @@ class _NextUpPageState extends ConsumerState<_NextUpPage> {
     );
   }
 
-  Widget _actions(_VisibleEpisode visible, {required bool canStart}) {
+  Widget _actions(DisplayedEpisode visible, {required bool canStart}) {
     final target = visible.episode.target;
     final attempts = ref.watch(episodeWatchedProvider);
     final result = attempts[target];
@@ -177,24 +198,9 @@ class _NextUpPageState extends ConsumerState<_NextUpPage> {
     }
 
     if (_confirming) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Text('Mark this episode watched on SIMKL?'),
-          Wrap(
-            spacing: 8,
-            children: [
-              FilledButton(
-                onPressed: () => perform(WatchAction.submit),
-                child: const Text('Confirm watched'),
-              ),
-              TextButton(
-                onPressed: _dismissEpisode,
-                child: const Text('Cancel'),
-              ),
-            ],
-          ),
-        ],
+      return WatchConfirmation(
+        onConfirm: () => perform(WatchAction.submit),
+        onCancel: _dismissEpisode,
       );
     }
     if (attempts.containsKey(target) && result == null) {
@@ -203,7 +209,7 @@ class _NextUpPageState extends ConsumerState<_NextUpPage> {
       );
     }
     if (result != null) {
-      return _WatchResult(
+      return WatchResult(
         outcome: result,
         onVerify: () => perform(WatchAction.verify),
         onRetry: () => perform(WatchAction.retry),
@@ -217,7 +223,7 @@ class _NextUpPageState extends ConsumerState<_NextUpPage> {
     );
   }
 
-  void _confirm(_VisibleEpisode episode) => setState(() {
+  void _confirm(DisplayedEpisode episode) => setState(() {
     _confirmedEpisode = episode;
     _confirming = true;
   });
@@ -226,176 +232,4 @@ class _NextUpPageState extends ConsumerState<_NextUpPage> {
     _confirmedEpisode = null;
     _confirming = false;
   });
-
-  static String _syncDate(BuildContext context, DateTime date) {
-    final local = date.toLocal();
-    final strings = MaterialLocalizations.of(context);
-    return '${strings.formatMediumDate(local)} ${strings.formatTimeOfDay(TimeOfDay.fromDateTime(local))}';
-  }
-}
-
-class _EpisodeCard extends StatelessWidget {
-  const _EpisodeCard({
-    required this.series,
-    required this.episode,
-    required this.actions,
-  });
-
-  final NextUpSeries series;
-  final NextUpEpisode episode;
-  final Widget actions;
-
-  @override
-  Widget build(BuildContext context) {
-    final target = episode.target;
-    final coordinates = switch (target.numbering) {
-      EpisodeNumbering.season =>
-        'Season ${target.season}, Episode ${target.number}',
-      EpisodeNumbering.absolute =>
-        'Episode ${target.number} (absolute numbering)',
-    };
-    final airDate = episode.airDate;
-    final date = airDate == null
-        ? null
-        : 'Aired ${MaterialLocalizations.of(context).formatMediumDate(airDate)}';
-    final theme = Theme.of(context);
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Semantics(
-              container: true,
-              excludeSemantics: true,
-              label: [
-                series.title,
-                ?episode.title,
-                coordinates,
-                ?date,
-              ].join('. '),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(series.title, style: theme.textTheme.titleMedium),
-                  if (episode.title case final title?)
-                    Text(title, style: theme.textTheme.headlineSmall),
-                  Text(
-                    coordinates,
-                    style: episode.title == null
-                        ? theme.textTheme.headlineSmall
-                        : null,
-                  ),
-                  if (date != null) Text(date),
-                ],
-              ),
-            ),
-            const SizedBox(height: 12),
-            actions,
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _WatchResult extends StatefulWidget {
-  const _WatchResult({
-    required this.outcome,
-    required this.onVerify,
-    required this.onRetry,
-    required this.onDone,
-    required this.onConfirm,
-  });
-
-  final WatchOutcome outcome;
-  final VoidCallback onVerify;
-  final VoidCallback onRetry;
-  final VoidCallback? onDone;
-  final VoidCallback? onConfirm;
-
-  @override
-  State<_WatchResult> createState() => _WatchResultState();
-}
-
-class _WatchResultState extends State<_WatchResult> {
-  Timer? _timer;
-
-  @override
-  void initState() {
-    super.initState();
-    _scheduleRetry();
-  }
-
-  @override
-  void didUpdateWidget(covariant _WatchResult oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.outcome.retryAt != widget.outcome.retryAt) _scheduleRetry();
-  }
-
-  void _scheduleRetry() {
-    _timer?.cancel();
-    final remaining = widget.outcome.retryAt?.difference(DateTime.now());
-    if (remaining != null && remaining > Duration.zero) {
-      _timer = Timer(remaining, () => setState(() {}));
-    }
-  }
-
-  @override
-  void dispose() {
-    _timer?.cancel();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final outcome = widget.outcome;
-    final retryAt = outcome.retryAt;
-    final blocked = retryAt != null && retryAt.isAfter(DateTime.now());
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Semantics(
-          liveRegion: true,
-          child: Text(switch (outcome.state) {
-            WatchState.accepted => 'SIMKL accepted the watched update.',
-            WatchState.alreadyWatched => 'This episode is watched on SIMKL.',
-            WatchState.rejected => 'This episode could not be marked watched.',
-            WatchState.temporarilyUnavailable =>
-              'Mark watched is temporarily unavailable.',
-            WatchState.uncertain =>
-              'Could not verify whether this episode was marked watched.',
-            WatchState.operationNotFound => 'Milo found no saved attempt for this episode. You can confirm again.',
-          }),
-        ),
-        if (blocked)
-          Text(
-            'Try again after ${_NextUpPageState._syncDate(context, retryAt)}.',
-          ),
-        Wrap(
-          spacing: 8,
-          children: [
-            if (outcome.canVerify)
-              FilledButton.tonal(
-                onPressed: blocked ? null : widget.onVerify,
-                child: const Text('Check result'),
-              ),
-            if (outcome.canRetry)
-              FilledButton.tonal(
-                onPressed: blocked ? null : widget.onRetry,
-                child: const Text('Retry mark watched'),
-              ),
-            if (outcome.state == WatchState.operationNotFound &&
-                widget.onConfirm != null)
-              FilledButton.tonal(
-                onPressed: widget.onConfirm,
-                child: const Text('Mark watched'),
-              ),
-            if (widget.onDone != null)
-              TextButton(onPressed: widget.onDone, child: const Text('Done')),
-          ],
-        ),
-      ],
-    );
-  }
 }
