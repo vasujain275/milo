@@ -2,6 +2,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../app/shell/milo_bottom_nav.dart';
+import '../../../app/shell/milo_top_bar.dart';
+import '../../../app/theme/colors.dart';
 import '../../instance/controller/instance_controller.dart';
 import '../../next_up/data/next_up_repository.dart';
 import '../controller/library_controller.dart';
@@ -32,21 +35,13 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     final state = provider == null ? null : ref.watch(provider);
     final controller = provider == null ? null : ref.read(provider.notifier);
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Library'),
+      extendBody: true,
+      bottomNavigationBar: phase == InstancePhase.signedIn && session != null
+          ? const MiloBottomNav(currentIndex: 2)
+          : null,
+      appBar: MiloTopBar(
+        connected: phase == InstancePhase.signedIn,
         actions: [
-          if (phase == InstancePhase.signedIn && session != null)
-            IconButton(
-              tooltip: 'Conversations',
-              icon: const Icon(Icons.forum_outlined),
-              onPressed: () => context.push('/library/conversation'),
-            ),
-          if (phase == InstancePhase.signedIn && session != null)
-            IconButton(
-              tooltip: 'Discovery',
-              icon: const Icon(Icons.explore_outlined),
-              onPressed: () => context.push('/library/discovery'),
-            ),
           if (phase == InstancePhase.signedIn && session != null)
             IconButton(
               tooltip: 'Search SIMKL',
@@ -96,7 +91,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 720),
         child: ListView.builder(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
           itemCount: items.length + 1,
           itemBuilder: (context, index) {
             if (index > 0) {
@@ -105,6 +100,11 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
             return Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                Text(
+                  'Library',
+                  style: Theme.of(context).textTheme.headlineMedium,
+                ),
+                const SizedBox(height: 16),
                 if (state.loading)
                   LinearProgressIndicator(
                     semanticsLabel: snapshot == null
@@ -149,32 +149,94 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                         : 'Your SIMKL library is empty.',
                   ),
                 const SizedBox(height: 8),
-                OutlinedButton(
-                  onPressed: () => context.goNamed('next-up'),
-                  child: const Text('Next Up'),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  children: [
+                    OutlinedButton(
+                      onPressed: () => context.goNamed('next-up'),
+                      child: const Text('Next Up'),
+                    ),
+                    if (snapshot != null)
+                      FilledButton.tonal(
+                        onPressed: state.loading || state.retryBlocked
+                            ? null
+                            : () => controller.load(refresh: true),
+                        child: const Text('Refresh library'),
+                      )
+                    else if (state.failure != null)
+                      FilledButton.tonal(
+                        onPressed: controller.load,
+                        child: const Text('Try again'),
+                      ),
+                  ],
                 ),
-                if (snapshot != null)
-                  FilledButton.tonal(
-                    onPressed: state.loading || state.retryBlocked
-                        ? null
-                        : () => controller.load(refresh: true),
-                    child: const Text('Refresh library'),
-                  )
-                else if (state.failure != null)
-                  FilledButton.tonal(
-                    onPressed: controller.load,
-                    child: const Text('Try again'),
+                const SizedBox(height: 12),
+                Container(
+                  decoration: BoxDecoration(
+                    color: MiloColors.surfaceContainerLow,
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(
+                      color: MiloColors.outlineVariant.withValues(alpha: 0.18),
+                    ),
                   ),
-                FilterChip(
-                  label: const Text('Watchlist'),
-                  selected: _watchlistOnly,
-                  onSelected: (selected) =>
-                      setState(() => _watchlistOnly = selected),
+                  padding: const EdgeInsets.all(4),
+                  child: Row(
+                    children: [
+                      _filter('All titles', !_watchlistOnly, () {
+                        setState(() => _watchlistOnly = false);
+                      }),
+                      const SizedBox(width: 4),
+                      _filter('Watchlist', _watchlistOnly, () {
+                        setState(() => _watchlistOnly = !_watchlistOnly);
+                      }),
+                    ],
+                  ),
                 ),
                 const SizedBox(height: 12),
               ],
             );
           },
+        ),
+      ),
+    );
+  }
+
+  Widget _filter(String label, bool selected, VoidCallback onTap) {
+    return Expanded(
+      child: Semantics(
+        selected: selected,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(14),
+          child: AnimatedContainer(
+            duration: MediaQuery.disableAnimationsOf(context)
+                ? Duration.zero
+                : const Duration(milliseconds: 160),
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(14),
+              color: selected
+                  ? MiloColors.primary.withValues(alpha: 0.16)
+                  : null,
+              border: Border.all(
+                color: selected
+                    ? MiloColors.primary.withValues(alpha: 0.35)
+                    : Colors.transparent,
+              ),
+            ),
+            child: Text(
+              label,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontFamily: 'Inter',
+                fontWeight: FontWeight.w700,
+                color: selected
+                    ? MiloColors.onSurface
+                    : MiloColors.onSurfaceVariant,
+              ),
+            ),
+          ),
         ),
       ),
     );
@@ -204,6 +266,8 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
       ),
     );
     return Card(
+      color: MiloColors.surfaceContainerLow,
+      margin: const EdgeInsets.only(bottom: 8),
       clipBehavior: Clip.antiAlias,
       child: selection == null
           ? body

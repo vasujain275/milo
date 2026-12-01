@@ -20,5 +20,5 @@ endorsement.
 Milo artwork
 
 The original Milo launcher artwork is sourced from
-app/assets/images/milo_appicon.svg. Platform icon files are generated from
+app/assets/images/milo_appicon.png. Platform icon files are generated from
 that artwork with the Flutter launcher icon tooling.

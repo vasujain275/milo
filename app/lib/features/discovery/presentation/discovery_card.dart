@@ -10,12 +10,16 @@ class DiscoveryCard extends StatelessWidget {
     required this.item,
     this.reason,
     this.featured = false,
+    this.hero = false,
+    this.posterTile = false,
     this.onOpen,
   });
 
   final DiscoveryItem item;
   final String? reason;
   final bool featured;
+  final bool hero;
+  final bool posterTile;
   final VoidCallback? onOpen;
 
   @override
@@ -71,6 +75,111 @@ class DiscoveryCard extends StatelessWidget {
         ),
       );
     }
+    if (hero || posterTile) {
+      return Card(
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(hero ? 28 : 10),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: open,
+          child: hero
+              ? Stack(
+                  children: [
+                    Positioned.fill(
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                            colors: [
+                              Theme.of(context)
+                                  .colorScheme
+                                  .surfaceContainerHigh,
+                              Theme.of(context).colorScheme.surfaceContainerLow,
+                              Theme.of(context).colorScheme.surface,
+                            ],
+                          ),
+                        ),
+                        child: item.poster == null
+                            ? null
+                            : Image.network(
+                                item.poster!,
+                                excludeFromSemantics: true,
+                                fit: BoxFit.cover,
+                                alignment: Alignment.topCenter,
+                                errorBuilder: (_, _, _) =>
+                                    const SizedBox.shrink(),
+                              ),
+                      ),
+                    ),
+                    const Positioned.fill(
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.centerLeft,
+                            end: Alignment.centerRight,
+                            colors: [
+                              Color(0xD90E0E0E),
+                              Color(0x8A0E0E0E),
+                              Color(0x330E0E0E),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                    const Positioned.fill(
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.bottomCenter,
+                            end: Alignment.topCenter,
+                            colors: [Color(0xCC0E0E0E), Color(0x110E0E0E)],
+                            stops: [0, .78],
+                          ),
+                        ),
+                      ),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.all(18),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          Expanded(
+                            child: _caption(context, identity, explanation),
+                          ),
+                          const SizedBox(width: 18),
+                          _DiscoveryPoster(
+                            type: item.title.key.type,
+                            url: item.poster,
+                            width: 112,
+                            height: 168,
+                            radius: 18,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                )
+              : Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Expanded(
+                      child: _DiscoveryPoster(
+                        type: item.title.key.type,
+                        url: item.poster,
+                        width: 138,
+                      ),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.all(10),
+                      child: _caption(context, identity, explanation),
+                    ),
+                  ],
+                ),
+        ),
+      );
+    }
     return Card(
       margin: const EdgeInsets.only(bottom: 8),
       clipBehavior: Clip.antiAlias,
@@ -90,6 +199,39 @@ class DiscoveryCard extends StatelessWidget {
       ),
     );
   }
+
+  Widget _caption(BuildContext context, String identity, String? explanation) {
+    final theme = Theme.of(context);
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          item.title.title,
+          maxLines: hero ? 3 : 2,
+          overflow: TextOverflow.ellipsis,
+          style: hero
+              ? const TextStyle(
+                  fontFamily: 'Manrope',
+                  fontWeight: FontWeight.w700,
+                  fontSize: 28,
+                  letterSpacing: 1,
+                )
+              : theme.textTheme.titleSmall,
+        ),
+        const SizedBox(height: 5),
+        Text(
+          identity,
+          maxLines: posterTile ? 1 : null,
+          overflow: posterTile ? TextOverflow.ellipsis : null,
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+        ),
+        if (explanation != null) Text(explanation),
+      ],
+    );
+  }
 }
 
 class _DiscoveryPoster extends StatelessWidget {
@@ -97,11 +239,15 @@ class _DiscoveryPoster extends StatelessWidget {
     required this.type,
     required this.url,
     this.width = 36,
+    this.height,
+    this.radius = 4,
   });
 
   final CatalogMedia type;
   final String? url;
   final double width;
+  final double? height;
+  final double radius;
 
   @override
   Widget build(BuildContext context) {
@@ -114,10 +260,10 @@ class _DiscoveryPoster extends StatelessWidget {
     );
     return ExcludeSemantics(
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(4),
+        borderRadius: BorderRadius.circular(radius),
         child: SizedBox(
           width: width,
-          height: width * 4 / 3,
+          height: height ?? width * 4 / 3,
           child: ColoredBox(
             color: Theme.of(context).colorScheme.surfaceContainerHighest,
             child: url == null

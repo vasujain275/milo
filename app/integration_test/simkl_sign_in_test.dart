@@ -289,6 +289,17 @@ void main() {
         );
 
     await openAccount(adminId, adminStorage);
+    if (_visuals && Platform.isAndroid) {
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 950));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 300)),
+      );
+      debugPrintSynchronously('MILO_VISUAL_DEVICE 00-splash');
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(seconds: 1)),
+      );
+    }
     await _visible(tester, 'Instance URL');
     await _capture(tester, '01-connect');
     await tester.enterText(find.byType(TextField), instanceUrl);
@@ -305,7 +316,9 @@ void main() {
     );
     await _visible(tester, 'Continue with SIMKL');
     await tester.tap(find.text('Continue with SIMKL'));
-    await _visible(tester, 'Instance Admin');
+    await _visible(tester, 'Discovery');
+    await _capture(tester, '03a-discovery-home');
+    await _openProfile(tester, 'Instance Admin');
     await _capture(tester, '03-admin-session');
     expect(completedCallbacks, 1);
     final first = await adminStorage.read();
@@ -319,7 +332,8 @@ void main() {
     expect((await adminStorage.read())?.token, isNull);
 
     await tester.tap(find.text('Continue with SIMKL'));
-    await _visible(tester, 'Instance Admin');
+    await _visible(tester, 'Discovery');
+    await _openProfile(tester, 'Instance Admin');
     expect(completedCallbacks, 2);
     final second = await adminStorage.read();
     expect(second?.instance, instance);
@@ -378,7 +392,7 @@ void main() {
     );
     expect(await syncRequests(adminId), adminSync);
     await tester.pageBack();
-    await _visible(tester, 'Instance Admin');
+    await _openProfile(tester, 'Instance Admin');
 
     await _tap(tester, 'Settings');
     await _visible(tester, 'Generate invite');
@@ -416,7 +430,7 @@ void main() {
     await _capture(tester, '12-invite-enrollment');
     await tester.enterText(find.byType(TextField), inviteCode);
     await _tap(tester, 'Continue with SIMKL');
-    await _visible(tester, 'Instance Member');
+    await _openProfile(tester, 'Instance Member');
     await _capture(tester, '13-member-session');
     expect(completedCallbacks, 3);
     expect(find.text('Settings'), findsNothing);
@@ -468,13 +482,13 @@ void main() {
     );
     expect(await syncRequests(memberId), memberSync);
     await tester.pageBack();
-    await _visible(tester, 'Instance Member');
+    await _openProfile(tester, 'Instance Member');
 
     await _tap(tester, 'Sign out');
     await _visible(tester, 'Signed out of Milo.');
     expect((await memberStorage.read())?.token, isNull);
     await _tap(tester, 'Continue with SIMKL');
-    await _visible(tester, 'Instance Member');
+    await _openProfile(tester, 'Instance Member');
     expect(completedCallbacks, 4);
     final memberSecond = await memberStorage.read();
     expect(
@@ -641,6 +655,7 @@ void main() {
       await _visible(tester, 'Plan to watch');
       expect(find.text(_collisionAnime), findsOneWidget);
       expect(find.text(_collisionMovie), findsNothing);
+      await tester.pumpAndSettle();
       await tester.pageBack();
       await _visible(tester, 'Discovery');
       expect(
@@ -767,10 +782,10 @@ void main() {
       }
     }
     await tester.pageBack();
-    await _visible(tester, 'Instance Member');
+    await _openProfile(tester, 'Instance Member');
 
     await openAccount(adminId, adminStorage);
-    await _visible(tester, 'Instance Admin');
+    await _openProfile(tester, 'Instance Admin');
     await _tap(tester, 'Library');
     await _visible(tester, adminTitle);
     expect(find.text(memberTitle), findsNothing);
@@ -803,7 +818,7 @@ void main() {
     );
     expect(await syncRequests(adminId), limitedSync);
     await tester.pageBack();
-    await _visible(tester, 'Instance Admin');
+    await _openProfile(tester, 'Instance Admin');
     await _tap(tester, 'Settings');
     await _visible(tester, 'Used');
     await _tap(tester, 'Revoke member');
@@ -923,9 +938,11 @@ Future<void> _verifyConversation(
   await tester.ensureVisible(card);
   await tester.tap(card);
   await _visible(tester, 'Title details');
+  await tester.pumpAndSettle();
   await _visible(tester, _collisionShow);
   expect(find.text(_collisionMovie), findsNothing);
   await tester.pageBack();
+  await tester.pumpAndSettle();
   await _visible(tester, 'Conversation');
   if (actions) {
     await tapTooltip('Conversation options');
@@ -1008,7 +1025,7 @@ Future<void> _verifyConversation(
   await tester.pumpWidget(const SizedBox.shrink());
   await tester.pumpAndSettle();
   await reopen();
-  await _tap(tester, 'Library');
+  await _tapFinder(tester, find.byTooltip('Library'));
   await tapTooltip('Conversations');
   await _tap(tester, turnCount);
   await _visible(tester, secondReply);
@@ -1082,6 +1099,7 @@ Future<void> _verifyCatalogJourney(
     await _tap(tester, _collisionMovie);
   }
   await _visible(tester, 'Title details');
+  await tester.pumpAndSettle();
   await _visible(tester, _collisionTitle);
   expect(find.text(_collisionMovie), findsOneWidget);
   expect(find.text(_collisionShow), findsNothing);
@@ -1106,8 +1124,10 @@ Future<void> _verifyCatalogJourney(
   expect(find.text('SIMKL status: Plan to watch'), findsOneWidget);
   await _tap(tester, 'Done');
   await tester.pageBack();
+  await tester.pumpAndSettle();
   await _visible(tester, discovery ? 'Discovery' : 'Search SIMKL');
   await tester.pageBack();
+  await tester.pumpAndSettle();
   await _visible(tester, 'Library');
   await _tap(tester, 'Watchlist');
   await _visible(tester, _collisionTitle);
@@ -1116,10 +1136,26 @@ Future<void> _verifyCatalogJourney(
   await _tap(tester, 'Watchlist');
 }
 
+Future<void> _openProfile(WidgetTester tester, String role) async {
+  final roleLabel = find.text(role);
+  final profile = find.byTooltip('Profile');
+  await _waitUntil(
+    tester,
+    () =>
+        roleLabel.hitTestable().evaluate().isNotEmpty ||
+        profile.hitTestable().evaluate().isNotEmpty,
+  );
+  await tester.pumpAndSettle();
+  if (roleLabel.evaluate().isEmpty) {
+    await _tapFinder(tester, profile);
+    await tester.pumpAndSettle();
+  }
+  await _visible(tester, role);
+}
+
 Future<void> _tap(WidgetTester tester, String text) async {
   await _visible(tester, text);
-  await tester.tap(find.text(text));
-  await tester.pump();
+  await _tapFinder(tester, find.text(text));
 }
 
 Finder _collisionCard(String type) => find.byWidgetPredicate(
@@ -1133,7 +1169,9 @@ Future<void> _tapFinder(WidgetTester tester, Finder finder) async {
   await _waitUntil(tester, () => finder.evaluate().isNotEmpty);
   expect(finder, findsOneWidget);
   await tester.ensureVisible(finder);
-  await tester.tap(finder);
+  final target = finder.hitTestable();
+  await _waitUntil(tester, () => target.evaluate().isNotEmpty);
+  await tester.tap(target);
   await tester.pump();
 }
 

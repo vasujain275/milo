@@ -18,9 +18,29 @@ import '../features/next_up/data/next_up_repository.dart';
 import '../features/next_up/presentation/next_up_screen.dart';
 import '../features/settings/presentation/admin_settings_screen.dart';
 
+import 'shell/milo_page.dart';
+
 final routerProvider = Provider<GoRouter>((ref) {
   final router = GoRouter(
+    redirect: (context, state) {
+      final session = ref.read(instanceControllerProvider).verifiedSession;
+      if (state.uri.path == '/' && session != null) return '/discover';
+      return null;
+    },
     routes: [
+      GoRoute(
+        path: '/discover',
+        redirect: (context, state) =>
+            ref.read(instanceControllerProvider).verifiedSession == null
+            ? '/'
+            : null,
+        pageBuilder: (context, state) =>
+            miloPage(context, state, const DiscoveryScreen()),
+      ),
+      GoRoute(
+        path: '/profile',
+        builder: (context, state) => const InstanceEntryScreen(),
+      ),
       GoRoute(
         path: '/',
         builder: (context, state) => const InstanceEntryScreen(),
@@ -39,7 +59,8 @@ final routerProvider = Provider<GoRouter>((ref) {
               ),
               GoRoute(
                 path: 'discovery',
-                builder: (context, state) => const DiscoveryScreen(),
+                pageBuilder: (context, state) =>
+                    miloPage(context, state, const DiscoveryScreen()),
               ),
               GoRoute(
                 path: 'conversation',
@@ -88,11 +109,15 @@ final routerProvider = Provider<GoRouter>((ref) {
                         null
                     ? '/library/search'
                     : null,
-                builder: (context, state) => TitleDetailsScreen(
-                  titleKey: parseCatalogKey(
-                    state.pathParameters['type'],
-                    state.pathParameters['id'],
-                  )!,
+                pageBuilder: (context, state) => miloPage(
+                  context,
+                  state,
+                  TitleDetailsScreen(
+                    titleKey: parseCatalogKey(
+                      state.pathParameters['type'],
+                      state.pathParameters['id'],
+                    )!,
+                  ),
                 ),
               ),
               GoRoute(
@@ -147,7 +172,15 @@ final routerProvider = Provider<GoRouter>((ref) {
     instanceControllerProvider.select(
       (state) => (state.role, state.verifiedSession),
     ),
-    (_, _) => router.refresh(),
+    (previous, next) {
+      if (previous?.$2 == null &&
+          next.$2 != null &&
+          router.routeInformationProvider.value.uri.path == '/profile') {
+        router.go('/discover');
+      } else {
+        router.refresh();
+      }
+    },
   );
   ref.onDispose(router.dispose);
   return router;

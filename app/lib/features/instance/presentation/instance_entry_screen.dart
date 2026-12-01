@@ -2,7 +2,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../app/shell/milo_bottom_nav.dart';
+import '../../../app/shell/milo_top_bar.dart';
+import '../../../app/theme/colors.dart';
 import '../controller/instance_controller.dart';
+import 'sign_in_posters.dart';
 
 class InstanceEntryScreen extends ConsumerStatefulWidget {
   const InstanceEntryScreen({super.key});
@@ -52,6 +56,80 @@ class _InstanceEntryScreenState extends ConsumerState<InstanceEntryScreen>
       }
     });
 
+    final isProfile =
+        state.phase == InstancePhase.signedIn ||
+        state.phase == InstancePhase.signingOut;
+    if (isProfile) {
+      return Scaffold(
+        appBar: const MiloTopBar(),
+        bottomNavigationBar: const MiloBottomNav(currentIndex: 3),
+        body: SafeArea(
+          top: false,
+          child: Align(
+            alignment: Alignment.topCenter,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 640),
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(20, 20, 20, 24),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text('Profile', style: theme.textTheme.headlineMedium),
+                    const SizedBox(height: 20),
+                    Card(
+                      color: MiloColors.surfaceContainerLow,
+                      child: Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: Row(
+                          children: [
+                            CircleAvatar(
+                              radius: 24,
+                              backgroundColor: MiloColors.primary.withValues(
+                                alpha: 0.16,
+                              ),
+                              child: const Icon(
+                                Icons.person_outline,
+                                color: MiloColors.onSurface,
+                              ),
+                            ),
+                            const SizedBox(width: 14),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'Connected to Milo',
+                                    style: theme.textTheme.titleMedium,
+                                  ),
+                                  if (state.instance case final instance?)
+                                    Text(
+                                      instance.origin,
+                                      style: theme.textTheme.bodySmall,
+                                    ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    if (state.message case final message?) ...[
+                      const SizedBox(height: 12),
+                      Semantics(liveRegion: true, child: Text(message)),
+                    ],
+                    const SizedBox(height: 24),
+                    Text('ACCOUNT', style: theme.textTheme.labelMedium),
+                    const SizedBox(height: 10),
+                    ..._controls(state, controller),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
     final (heading, detail) = switch (state.phase) {
       InstancePhase.restoring ||
       InstancePhase.restoreFailed => ('Your Milo instance', null),
@@ -79,54 +157,90 @@ class _InstanceEntryScreenState extends ConsumerState<InstanceEntryScreen>
     };
 
     return Scaffold(
-      body: SafeArea(
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 480),
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Align(
-                    alignment: AlignmentDirectional.centerStart,
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(14),
-                      child: Image.asset(
-                        'assets/images/milo_appicon.png',
-                        width: 56,
-                        height: 56,
-                        excludeFromSemantics: true,
+      resizeToAvoidBottomInset: false,
+      body: Stack(
+        fit: StackFit.expand,
+        children: [
+          const SignInPosters(),
+          SafeArea(
+            child: Padding(
+              padding: EdgeInsets.only(
+                bottom: MediaQuery.viewInsetsOf(context).bottom,
+              ),
+              child: LayoutBuilder(
+                builder: (context, constraints) => SingleChildScrollView(
+                  padding: const EdgeInsets.symmetric(horizontal: 24),
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(
+                        minHeight: constraints.maxHeight,
+                        maxWidth: 432,
+                      ),
+                      child: IntrinsicHeight(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            const Spacer(flex: 3),
+                            const SizedBox(height: 24),
+                            const Text(
+                              'milo',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                fontFamily: 'Manrope',
+                                fontSize: 56,
+                                fontWeight: FontWeight.w700,
+                                color: MiloColors.onSurface,
+                                letterSpacing: 4,
+                                height: 1,
+                              ),
+                            ),
+                            const SizedBox(height: 12),
+                            const Text(
+                              'YOUR CINEMATIC COMPANION',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                fontFamily: 'Inter',
+                                fontSize: 10,
+                                fontWeight: FontWeight.w500,
+                                color: MiloColors.onSurfaceVariant,
+                                letterSpacing: 2,
+                              ),
+                            ),
+                            const SizedBox(height: 36),
+                            const Spacer(flex: 2),
+                            Semantics(
+                              header: true,
+                              child: Text(
+                                heading,
+                                style: theme.textTheme.headlineSmall,
+                              ),
+                            ),
+                            if (detail != null) ...[
+                              const SizedBox(height: 8),
+                              Text(
+                                detail,
+                                style: theme.textTheme.bodyMedium?.copyWith(
+                                  color: theme.colorScheme.onSurfaceVariant,
+                                ),
+                              ),
+                            ],
+                            if (state.message case final message?) ...[
+                              const SizedBox(height: 12),
+                              Semantics(liveRegion: true, child: Text(message)),
+                            ],
+                            const SizedBox(height: 16),
+                            ..._controls(state, controller),
+                            const SizedBox(height: 56),
+                          ],
+                        ),
                       ),
                     ),
                   ),
-                  const SizedBox(height: 12),
-                  Text('milo', style: theme.textTheme.displaySmall),
-                  const SizedBox(height: 32),
-                  Semantics(
-                    header: true,
-                    child: Text(heading, style: theme.textTheme.headlineSmall),
-                  ),
-                  if (detail != null) ...[
-                    const SizedBox(height: 8),
-                    Text(
-                      detail,
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
-                  if (state.message case final message?) ...[
-                    const SizedBox(height: 12),
-                    Semantics(liveRegion: true, child: Text(message)),
-                  ],
-                  const SizedBox(height: 16),
-                  ..._controls(state, controller),
-                ],
+                ),
               ),
             ),
           ),
-        ),
+        ],
       ),
     );
   }
@@ -211,6 +325,11 @@ class _InstanceEntryScreenState extends ConsumerState<InstanceEntryScreen>
           const SizedBox(height: 12),
           FilledButton(
             onPressed: signIn,
+            style: FilledButton.styleFrom(
+              backgroundColor: MiloColors.onSurface,
+              foregroundColor: MiloColors.surface,
+              minimumSize: const Size.fromHeight(54),
+            ),
             child: const Text('Continue with SIMKL'),
           ),
           TextButton(

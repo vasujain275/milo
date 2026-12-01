@@ -32,9 +32,17 @@ flutter:
   uses-material-design: true
   assets:
     - assets/images/milo_appicon.png
+    - assets/images/sign_in_posters.webp
     - assets/fonts/Manrope-OFL.txt
     - assets/fonts/Inter-OFL.txt
+    - assets/fonts/Phosphor-MIT.txt
   fonts:
+    - family: Phosphor-Regular
+      fonts:
+        - asset: assets/fonts/Phosphor-Regular.ttf
+    - family: Phosphor-Duotone
+      fonts:
+        - asset: assets/fonts/Phosphor-Duotone.ttf
     - family: Manrope
       fonts:
         - asset: assets/fonts/Manrope.ttf

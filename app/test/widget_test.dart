@@ -12,6 +12,7 @@ import 'package:milo/app/app.dart';
 import 'package:milo/app/router.dart';
 import 'package:milo/app/theme/colors.dart';
 import 'package:milo/core/auth/token_storage.dart';
+import 'package:milo/features/discovery/presentation/discovery_card.dart';
 import 'package:milo/features/commands/data/voice_input.dart';
 import 'package:milo/features/instance/controller/instance_controller.dart';
 import 'package:milo/features/instance/data/instance_api.dart';
@@ -476,14 +477,21 @@ void main() {
       expect(reads, 2);
       expect(find.text('Trending on SIMKL'), findsOneWidget);
       expect(find.text('The same public charts for everyone.'), findsOneWidget);
-      expect(
-        find.textContaining('Source updated Monday, January 5, 2026'),
-        findsOneWidget,
+      final feed = find
+          .descendant(
+            of: find.byKey(const ValueKey('trending-feed')),
+            matching: find.byType(Scrollable),
+          )
+          .first;
+      final updated = find.textContaining(
+        'Source updated Monday, January 5, 2026',
       );
+      await tester.scrollUntilVisible(updated, 100, scrollable: feed);
+      expect(updated, findsOneWidget);
       final staleMessage = find.text(
         'Showing the last available SIMKL charts.',
       );
-      await tester.scrollUntilVisible(staleMessage, 150);
+      await tester.scrollUntilVisible(staleMessage, 150, scrollable: feed);
       await tester.pumpAndSettle();
       final semantics = tester.ensureSemantics();
       try {
@@ -496,19 +504,22 @@ void main() {
         semantics.dispose();
       }
       final movie = find.text('Movie · 2025');
-      await tester.scrollUntilVisible(movie, 100);
+      await tester.scrollUntilVisible(movie, 100, scrollable: feed);
       await tester.pumpAndSettle();
       expect(
         find.descendant(
-          of: find.ancestor(of: movie, matching: find.byType(ListTile)),
+          of: find.ancestor(of: movie, matching: find.byType(DiscoveryCard)),
           matching: find.byType(Image),
         ),
-        findsOneWidget,
+        findsWidgets,
       );
       final show = find.text('TV show · 2025');
-      await tester.scrollUntilVisible(show, 100);
+      await tester.scrollUntilVisible(show, 100, scrollable: feed);
       await tester.pumpAndSettle();
-      final showTile = find.ancestor(of: show, matching: find.byType(ListTile));
+      final showTile = find.ancestor(
+        of: show,
+        matching: find.byType(DiscoveryCard),
+      );
       expect(
         find.descendant(of: showTile, matching: find.byType(Image)),
         findsNothing,
@@ -518,7 +529,7 @@ void main() {
         findsOneWidget,
       );
       final result = find.text('Anime · 2025');
-      await tester.scrollUntilVisible(result, 250);
+      await tester.scrollUntilVisible(result, 250, scrollable: feed);
       await tester.pumpAndSettle();
       await tester.tap(result);
       await tester.pumpAndSettle();
@@ -970,6 +981,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(opened, [Uri.parse(_attempt['authorization_url']!)]);
+    expect(find.text('Discovery'), findsOneWidget);
+    await _openProfile(tester);
     expect(find.text('Instance Admin'), findsOneWidget);
     final start = requests[1].data as Map;
     final complete = requests[2].data as Map;
@@ -1266,13 +1279,15 @@ void main() {
     ).read(routerProvider);
     router.go('/settings');
     await tester.pumpAndSettle();
-    expect(find.text('Instance Member'), findsOneWidget);
+    expect(find.text('Discovery'), findsOneWidget);
     expect(find.text('Settings'), findsNothing);
+    await _openProfile(tester);
 
     await tester.tap(find.text('Sign out'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Continue with SIMKL'));
     await tester.pumpAndSettle();
+    await _openProfile(tester);
     expect(find.text('Instance Member'), findsOneWidget);
     expect(
       requests.where((request) => request.path.contains('/admin/')),
@@ -1517,7 +1532,7 @@ void main() {
       });
 
       Future<void> openLibrary() async {
-        await tester.tap(find.text('Library'));
+        await tester.tap(find.byTooltip('Library'));
         await tester.pumpAndSettle();
       }
 
@@ -1650,7 +1665,7 @@ void main() {
     await tester.pageBack();
     await tester.pumpAndSettle();
     final show = find.text('TV show · Watching');
-    await tester.ensureVisible(show);
+    await tester.scrollUntilVisible(show, 100);
     await tester.pumpAndSettle();
     await tester.tap(show);
     await tester.pumpAndSettle();
@@ -1663,7 +1678,7 @@ void main() {
     await tester.pageBack();
     await tester.pumpAndSettle();
     final anime = find.text('Anime · Watching');
-    await tester.ensureVisible(anime);
+    await tester.scrollUntilVisible(anime, 100);
     await tester.pumpAndSettle();
     await tester.tap(anime);
     await tester.pumpAndSettle();
@@ -1987,7 +2002,7 @@ void main() {
         requests.where((r) => r.path == '/api/v1/episodes/watched'),
         hasLength(2),
       );
-      router.go('/');
+      router.go('/profile');
       await tester.pumpAndSettle();
       await tester.tap(find.text('Sign out'));
       await tester.pumpAndSettle();
@@ -2459,6 +2474,11 @@ Future<void> _connect(WidgetTester tester, String url) async {
   await tester.pumpAndSettle();
 }
 
+Future<void> _openProfile(WidgetTester tester) async {
+  await tester.tap(find.byTooltip('Profile'));
+  await tester.pumpAndSettle();
+}
+
 Future<void> _open(
   WidgetTester tester,
   List<RequestOptions> requests,
@@ -2477,8 +2497,21 @@ Future<void> _open(
           dio.interceptors.add(
             InterceptorsWrapper(
               onRequest: (options, handler) async {
-                requests.add(options);
-                final (status, data) = await response(options);
+                final onDiscoveryHome =
+                    options.path == '/api/v1/discovery' &&
+                    ProviderScope.containerOf(
+                              find.byType(MiloApp).evaluate().single,
+                            )
+                            .read(routerProvider)
+                            .routeInformationProvider
+                            .value
+                            .uri
+                            .path ==
+                        '/discover';
+                if (!onDiscoveryHome) requests.add(options);
+                final (status, data) = onDiscoveryHome
+                    ? (503, {'error': 'fixture home feed unavailable'})
+                    : await response(options);
                 handler.resolve(
                   Response(
                     requestOptions: options,
@@ -2500,6 +2533,9 @@ Future<void> _open(
     ),
   );
   await tester.pumpAndSettle();
+  if (find.text('Discovery').evaluate().isNotEmpty) {
+    await _openProfile(tester);
+  }
 }
 
 Map<String, Object?> _catalogTitle(

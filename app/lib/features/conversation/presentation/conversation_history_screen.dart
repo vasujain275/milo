@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../app/shell/milo_bottom_nav.dart';
+import '../../../app/shell/milo_top_bar.dart';
 import '../../instance/data/instance_api.dart';
 import '../data/conversation_repository.dart';
 
@@ -111,7 +113,9 @@ class _ConversationHistoryScreenState
     final modelProvider = conversationModelProvider(widget.session);
     final model = ref.watch(modelProvider);
     return Scaffold(
-      appBar: AppBar(title: const Text('Conversations')),
+      extendBody: true,
+      appBar: const MiloTopBar(),
+      bottomNavigationBar: const MiloBottomNav(currentIndex: 1),
       body: SafeArea(
         child: Align(
           alignment: Alignment.topCenter,
@@ -120,6 +124,11 @@ class _ConversationHistoryScreenState
             child: ListView(
               padding: const EdgeInsets.all(16),
               children: [
+                Text(
+                  'Conversations',
+                  style: Theme.of(context).textTheme.headlineMedium,
+                ),
+                const SizedBox(height: 16),
                 Row(
                   children: [
                     Flexible(

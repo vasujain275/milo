@@ -1,6 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../app/shell/milo_bottom_nav.dart';
+import '../../../app/shell/milo_top_bar.dart';
 import '../../catalog/data/catalog_repository.dart';
 import '../../instance/controller/instance_controller.dart';
 import '../data/discovery_repository.dart';
@@ -22,7 +24,9 @@ class _DiscoveryScreenState extends ConsumerState<DiscoveryScreen> {
       instanceControllerProvider.select((state) => state.verifiedSession),
     );
     return Scaffold(
-      appBar: AppBar(title: const Text('Discovery')),
+      extendBody: true,
+      appBar: const MiloTopBar(),
+      bottomNavigationBar: const MiloBottomNav(currentIndex: 0),
       body: SafeArea(
         child: Align(
           alignment: Alignment.topCenter,
@@ -30,6 +34,16 @@ class _DiscoveryScreenState extends ConsumerState<DiscoveryScreen> {
             constraints: const BoxConstraints(maxWidth: 720),
             child: Column(
               children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      'Discovery',
+                      style: Theme.of(context).textTheme.headlineMedium,
+                    ),
+                  ),
+                ),
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 16),
                   child: Wrap(
@@ -112,7 +126,10 @@ class _DiscoveryList extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final sections = feed.sections.where((section) => section.items.isNotEmpty);
+    final featured = sections.firstOrNull?.items.first;
+    final railHeight = 268.0 + MediaQuery.textScalerOf(context).scale(36) - 36;
     return ListView(
+      key: const ValueKey('trending-feed'),
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
       children: [
         Text('Trending on SIMKL', style: theme.textTheme.titleLarge),
@@ -141,7 +158,28 @@ class _DiscoveryList extends StatelessWidget {
               }, style: theme.textTheme.titleMedium),
             ),
           ),
-          for (final entry in section.items) DiscoveryCard(item: entry),
+          if (identical(section.items.first, featured)) ...[
+            const SizedBox(height: 8),
+            DiscoveryCard(item: featured!, hero: true),
+          ],
+          if (section.items.any((entry) => !identical(entry, featured)))
+            SizedBox(
+              height: railHeight,
+              child: ListView(
+                scrollDirection: Axis.horizontal,
+                children: [
+                  for (final item in section.items)
+                    if (!identical(item, featured))
+                      Padding(
+                        padding: const EdgeInsets.only(right: 12),
+                        child: SizedBox(
+                          width: 138,
+                          child: DiscoveryCard(item: item, posterTile: true),
+                        ),
+                      ),
+                ],
+              ),
+            ),
         ],
       ],
     );
