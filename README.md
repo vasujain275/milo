@@ -8,6 +8,12 @@
 
 ---
 
+## Start here
+
+- [Host the backend, install Milo, and test it on Android](docs/manual-testing-scenarios.md)
+- [Backend hosting, HTTPS, and SIMKL operator setup](infra/README.md)
+- [Development toolchain and test commands](docs/DEVELOPMENT.md)
+
 ## Project status
 
 The active branch implements a SIMKL-backed Go API and Flutter Android client. The app supports instance setup, SIMKL sign-in, invite-only member access, a personal cached library, Next Up, SIMKL's shared Trending charts, account-aware chart recommendations, typed and touch episode commands, optional push-to-talk transcription, and saved model-assisted conversations with exact, confirmed Watchlist and episode proposals. Trending shows the same public charts to every account; Recommendations rank those bounded candidates using the signed-in account's completed and currently watching title counts, with a visible reason and cold-start fallback. Speech and conversation are disabled by default on an instance; typing and ordinary tracking remain available. A watched update still requires confirmation of the exact episode; uncertain writes use verification before retry.

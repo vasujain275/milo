@@ -2,21 +2,39 @@
 
 This Compose project runs the SIMKL API and PostgreSQL. Its default project is `milo-simkl`. Each project gets a separate volume named `simkl_<project>_postgres_data`, which keeps the SIMKL data isolated from the legacy `milo_postgres_data` volume.
 
+## What you need
+
+Use a Linux host with Docker and Compose, a hostname you control (such as `milo.example.com`), and an HTTPS reverse proxy. Point the hostname at the proxy and configure a trusted TLS certificate. If the proxy runs on the same host, forward requests to `http://127.0.0.1:7008`, preserving request paths. Android and SIMKL both need to reach the HTTPS hostname. Use the HTTPS origin in the app, without a path.
+
+There is no published candidate image required for this setup. Build from the checkout on the host, or use the tagged-image workflow below if you already have an image.
+
 ## Configure
 
 ```bash
 cd infra
-cp .env.example .env
+cp -n .env.example .env
+chmod 600 .env
 $EDITOR .env
 ```
 
-Set `MILO_VERSION` to an explicit candidate image tag, choose a strong `POSTGRES_PASSWORD`, and set `DATABASE_URL` to use the same password. The example tag is a placeholder. `AUTO_MIGRATE=true` applies the guarded initial schema on startup. The API listens on container port `8080` and is published on host port `7008` by default.
+For a source build, set these values in `infra/.env`:
+
+```dotenv
+MILO_IMAGE=milo-local
+MILO_VERSION=manual-test
+API_HOST_PORT=127.0.0.1:7008
+POSTGRES_PASSWORD=REPLACE_WITH_GENERATED_HEX
+DATABASE_URL=postgres://milo:REPLACE_WITH_GENERATED_HEX@simkl-postgres:5432/milo?sslmode=disable
+SIMKL_REDIRECT_URL=https://milo.example.com/api/v1/auth/simkl/callback
+```
+
+Generate the database password with `openssl rand -hex 32` and put the same value in both fields. Replace the example hostname with yours. The loopback port binding assumes the proxy runs on the Docker host. If your proxy lives elsewhere, arrange private connectivity to the API upstream. PostgreSQL is reachable inside Compose and needs no host port. `AUTO_MIGRATE=true` applies the guarded initial schema on startup.
 
 ## SIMKL operator setup
 
 Register an AUTH V2 **Server apps & services** application with SIMKL. Set its callback to the exact public HTTPS `SIMKL_REDIRECT_URL` for this instance, ending in `/api/v1/auth/simkl/callback`. Configure TLS at the public proxy and forward that callback path unchanged; the API does not infer its callback from proxy headers. Copy the registered client ID and secret into `SIMKL_CLIENT_ID` and `SIMKL_CLIENT_SECRET`. The app requests `media:read media:write`.
 
-Generate both `SIMKL_TOKEN_ENCRYPTION_KEY` and `SIMKL_SETUP_CREDENTIAL` with `openssl rand -base64 32`. Keep the encryption key stable while encrypted SIMKL credentials exist. Set the setup credential before the first Instance Admin claim. The app sends it in the first bootstrap request; a successful claim consumes it, after which it can be removed from `.env`. Keep `.env` private and out of source control. The placeholders in `.env.example` are not usable credentials.
+Generate both `SIMKL_TOKEN_ENCRYPTION_KEY` and `SIMKL_SETUP_CREDENTIAL` with `openssl rand -base64 32`. Keep the encryption key stable while encrypted SIMKL credentials exist. Set the setup credential before the first Instance Admin claim. The app sends it in the first bootstrap request; a successful claim consumes it, after which it can be removed from `.env` and the API recreated with `docker compose up -d --force-recreate --wait simkl-api`. Keep `.env` private and out of source control. The placeholders in `.env.example` are not usable credentials.
 
 The API requires `SIMKL_CLIENT_ID`, `SIMKL_CLIENT_SECRET`, `SIMKL_REDIRECT_URL`, and `SIMKL_TOKEN_ENCRYPTION_KEY` at startup. The encryption key must be at least 32 bytes. While no admin has claimed the instance, it also requires the setup credential; after the first claim, it may be removed. Missing required settings stop startup. `/ready` checks PostgreSQL and auth-config readiness, so Compose marks the API healthy only after both are ready.
 
@@ -26,15 +44,32 @@ Transcription is disabled by default. To enable it, set `SPEECH_PROVIDER` to `op
 
 Choose `custom` only when you explicitly intend to send audio to a host you control. Set `SPEECH_ENDPOINT` to that host's HTTPS transcription endpoint and `SPEECH_MODEL` to its model alias. Do not set custom endpoint or model values for the built-in providers. The app identifies whether transcription is disabled, hosted, or custom before recording. Review your provider's privacy terms before enabling speech. Audio is sent only when the user records a command, and the configured API key remains server-side.
 
-## Start
+## Optional model-assisted conversations
+
+Keep chat disabled for the first login and tracking smoke test. To enable it afterward, set `CONVERSATION_PROVIDER=openai` with `CONVERSATION_API_KEY` and `CONVERSATION_MODEL`, or set `CONVERSATION_PROVIDER=compatible` with those variables plus `CONVERSATION_ENDPOINT` pointing to a trusted HTTPS chat-completions endpoint. Run `docker compose up -d --force-recreate --wait simkl-api` after changing provider settings. The model and speech provider are configured independently. See [model configuration and data boundaries](../api/docs/conversation.md#6-model-configuration-and-data-boundary).
+
+## Start from source
+
+From the repository root, build the same production Dockerfile used by acceptance. The streamed build context includes only the source the image needs.
 
 ```bash
-docker compose pull
-docker compose up -d
+(
+  set -e
+  set -o pipefail
+  tar -cf - infra/api/Dockerfile api/go.mod api/go.sum api/cmd api/internal |
+    docker build -f infra/api/Dockerfile -t milo-local:manual-test -
+)
+cd infra
+docker compose up -d --wait
 docker compose ps
-curl http://localhost:7008/health
-curl http://localhost:7008/ready
+curl -fsS http://127.0.0.1:7008/health
+curl -fsS http://127.0.0.1:7008/ready
+curl -fsS https://milo.example.com/ready
 ```
+
+Run the final command against your actual hostname before opening the app. If local readiness fails, check `docker compose logs --tail=100 simkl-api simkl-postgres`. If local readiness works and HTTPS fails, check the proxy upstream, DNS, and certificate. When rebuilding under the same local tag, rerun the build and then `docker compose up -d --wait`.
+
+## Start from a tagged image
 
 `/health` reports that the API process is running. `/ready` reports readiness after the API can reach PostgreSQL and has valid auth configuration. Compose uses `/ready` for the API container health check.
 

@@ -1,63 +1,54 @@
-# Milo Manual Testing Scenarios
+# Getting started and testing Milo on Android
 
-## Purpose
+Milo needs a backend you control. For a real phone test, you'll need a reachable HTTPS hostname, a SIMKL server-app registration, an Android device or emulator, and a test SIMKL account. A second SIMKL account lets you test invites and account isolation. Start with speech and conversation disabled. You can enable them after the core tracking flow passes.
 
-This document is a submission-ready manual validation script for professor DoD review.
-It focuses on the main graded flow:
+## 1. Host the backend
 
-**Onboarding → Discover → title actions**
+Follow [Deploy from source](../infra/README.md) to build the Go API, start PostgreSQL and the API with Compose, register the SIMKL callback, and wire up HTTPS. Open `https://YOUR-HOST/ready` from the phone before continuing. Keep the first-admin setup credential handy and leave SIMKL client secrets and any provider keys on the server.
 
-It also covers the supporting surfaces that are already implemented and worth demoing: Library, Profile, and the current offline snapshot fallback behavior.
+## 2. Install the Android app
 
-## Android test environment / assumptions
+On your development machine, install the Flutter and Android toolchain in the [app README](../app/README.md). Enable USB debugging and approve the computer on the device, or start an Android emulator. From the repository root:
 
-- Test on Android first: emulator or physical device.
-- Use a clean app install for the main flow.
-- Sign in with a test account that can complete onboarding.
-- Expect a network-connected run for happy-path validation.
-- For offline checks, use Android airplane mode or disable network after a first successful load so cached snapshots can be exercised.
-- Current offline behavior is **snapshot-based only**. It is not full offline sync/persistence.
-- Do **not** claim integration-test coverage from this document; this is a manual execution script only.
-- Chat is **non-core / partial** and out of scope for grading-critical validation.
+```bash
+adb devices
+cd app
+flutter pub get
+flutter run -d DEVICE_ID
+```
 
-## Core manual test matrix
+Replace `DEVICE_ID` with the device shown by `adb devices`. For an APK you can install manually, run `flutter build apk --debug` from `app/` and use `build/app/outputs/flutter-apk/app-debug.apk`. See [Android release builds](ANDROID_RELEASE.md) for signing.
 
-| ID | Area | Preconditions | Steps | Expected result |
-|---|---|---|---|---|
-| MT-01 | Onboarding happy path | Fresh install; network on; valid test account | 1. Launch app. 2. Complete sign-in. 3. Complete onboarding quiz. 4. Finish any provider gating that appears. | User reaches the home shell and lands on the graded flow entry point for Discover without dead ends. |
-| MT-02 | Onboarding quiz failure + retry | Fresh install; network can be toggled off for the quiz request | 1. Start onboarding. 2. Trigger quiz load with network unavailable. 3. Observe the failure state. 4. Tap retry after restoring network. | Quiz load failure is shown as a recoverable error. Retry succeeds and onboarding continues normally. |
-| MT-03 | Network failure is not auth failure | Signed-in test account; force a temporary backend/network failure while loading protected content | 1. Sign in. 2. Break network before the next protected fetch. 3. Observe the app state. 4. Restore network and retry if offered. | The app shows a network/data failure state, not an auth/sign-out failure. Existing sign-in is preserved. |
-| MT-04 | Discover initial load / loading state | Onboarding complete; network on | 1. Open Discover. 2. Observe initial load. 3. Wait for content. | Discover shows a stable loading state, then renders a finite set of sections/cards. No infinite feed behavior appears. |
-| MT-05 | Discover empty state | Onboarding complete; use a test user with no useful recommendations or a backend state that returns no Discover content | 1. Open Discover. 2. Observe the empty/weak-content state. | Discover explains the surface is still learning and offers a natural path forward, usually toward Chat or another next step, without a blank generic placeholder. |
-| MT-06 | Discover title actions | Onboarding complete; Discover content is available | 1. Open Discover. 2. Tap a title card. 3. Open the title popup/detail surface. 4. Use an available title action. 5. Observe pending and final state feedback. | Title popup/detail opens correctly. The action path is usable, shows clear in-progress feedback, and ends in a visible success or failure state without leaving the user in a dead end. |
-| MT-07 | Discover offline cached fallback | Discover has been loaded once successfully; then device goes offline | 1. Load Discover while online. 2. Switch device to airplane mode. 3. Re-open or refresh Discover. | Cached snapshot content is shown instead of a hard failure. The user still sees a usable Discover experience when offline. |
-| MT-08 | Library baseline and filter/no-match path | Onboarding complete; Library contains some tracked titles | 1. Open Library. 2. Apply domain and/or status filters until no items match. 3. Observe the empty state. 4. Clear or change the filters. | Library shows the filtered-empty state clearly. No-match is handled gracefully and changing filters restores the list. |
-| MT-09 | Library offline cached fallback | Library has been loaded once successfully; then device goes offline | 1. Load Library while online. 2. Switch device to airplane mode. 3. Re-open or refresh Library. | Cached snapshot content is shown. Library remains usable in offline snapshot mode. |
-| MT-10 | Profile baseline + stale snapshot | Profile has been loaded once successfully; then backend data is stale or device is offline | 1. Open Profile while online. 2. Record the current provider/taste state. 3. Go offline or simulate stale data. 4. Re-open Profile. | Profile shows a stale-but-usable snapshot instead of a blank failure. The user can still review account/provider state and taste summary. |
-| MT-11 | Profile taste mix visualization | Profile is available for the signed-in user | 1. Open Profile. 2. Inspect the taste summary / mix visualization area. 3. Compare it with the current account state. | Profile exposes a meaningful taste mix visualization that is legible and consistent with the user’s current profile data. |
-| MT-12 | Profile offline cached fallback | Profile has been loaded once successfully; then device goes offline | 1. Load Profile while online. 2. Switch device to airplane mode. 3. Re-open or refresh Profile. | Cached snapshot content is shown. Profile remains readable and does not collapse into an auth error. |
+## 3. Run the core checklist
 
-## Execution notes for graders
+Use a disposable SIMKL account with a movie on its plan-to-watch list and a TV show or anime in progress. Pick a series with an aired unwatched episode so Next Up has a verifiable target. Confirming actions below changes the selected test account on SIMKL.
 
-- Start with MT-01 through MT-06 to validate the main graded flow.
-- Use MT-07, MT-09, and MT-12 to demonstrate the current offline snapshot fallbacks.
-- Use MT-02 and MT-03 to show recoverable failure handling.
-- Use MT-08 and MT-11 to demonstrate supporting-surface completeness.
-- Do not spend grading time on Chat beyond confirming it is present but partial; it is not a grading-critical flow.
+| Area | Do this | Expect |
+| --- | --- | --- |
+| Instance setup | Launch Milo, choose **Connect to Milo**, and enter your HTTPS origin. Complete first-time setup with the setup credential and sign in through SIMKL. | Milo opens the signed-in app. Profile shows **Instance Admin**. |
+| Discover | Browse **Trending**, open a title, and switch to **Recommendations** before and after a library refresh. | Trending shows public charts. Recommendations show a reason or a cold-start result. Titles open the correct detail page. |
+| Library and Watchlist | Open **Library**, tap **Refresh library**, then switch between **All titles** and **Watchlist**. | Imported titles match the SIMKL account. Watchlist shows titles set to plan to watch. |
+| Search and title details | Search for a title, open the right media type, then choose **Plan to watch**. Cancel once, then confirm. | Cancel leaves the account unchanged. After confirmation, verify the selected title in the SIMKL account and in Milo after refreshing. |
+| Next Up and Commands | Open **Next Up** to inspect the next episode. In **Commands**, try `What is next?` and `Mark [series title] watched`. Cancel once, then confirm an exact episode. | The confirmation names the series and episode. SIMKL shows the exact episode as watched. If the result is uncertain, use **Check result** before retrying. |
+| Conversation fallback | Open **Conversations** with the model and speech disabled. | The app explains availability and Library, Next Up, and typed tracking commands still work. |
+| Invites and account isolation | In admin **Settings**, generate an invite. On a second installation, connect to the same instance, use the invite, and sign in with the second SIMKL account. Refresh the member's library. | Profile shows **Instance Member**, Settings is restricted to the admin, and the member sees their own titles. Revoking the member in Settings ends their session on their next protected request. |
+| Layout and reconnect | Open the Android keyboard in search and chat, increase Android font size, and reopen key dialogs. Briefly disconnect the phone, then reconnect and retry. | Inputs and confirmation buttons remain reachable, a network failure keeps the existing sign-in, and the failed request can be retried after reconnection. |
 
-## Pass criteria
+## 4. Enable chat and voice separately
 
-Manual validation is in good submission shape if:
+Configure [the conversation model and optional speech provider](../infra/README.md) on the backend. In this order:
 
-- the main flow **Onboarding → Discover → title actions** completes without dead ends
-- onboarding failure/retry behavior is visible and recoverable
-- Discover, Library, and Profile remain usable after a prior successful load when the device goes offline
-- network failure does **not** incorrectly sign the user out
-- Profile shows the taste mix visualization and supporting account state clearly
-- supporting surfaces behave consistently enough for a guided demo on Android
+1. Start a new conversation with a typed request for a movie or show. Check the waiting state and the response. When a result card appears, open its slide-up title preview and dismiss it. Check that the conversation remains in place.
+2. Ask to add a specific title to the Watchlist or mark an exact available episode watched. When Milo offers a confirmation card, check the title and episode number, cancel once, then confirm a fresh proposal. Verify the actual SIMKL account. Model wording and whether it supplies a card can vary by request and provider.
+3. Close and reopen the app. Reopen the thread in **Conversations**, then check that deleting a disposable thread removes it from the history.
+4. With speech enabled, press the microphone, grant Android permission, record a short command, and check the transcript. Try read-aloud and **Stop** with the phone speaker. Repeat once with microphone permission denied and check that typing remains available.
 
-## Current limits to state honestly
+## Repeatable check without live accounts
 
-- Offline behavior is snapshot-based only.
-- These scenarios do not claim automated integration-test coverage.
-- Chat is intentionally not treated as core validation for professor DoD grading.
+From the repository root, run the [fixture acceptance suite](ANDROID_RELEASE.md) on a dedicated emulator:
+
+```bash
+bash infra/acceptance.sh --android-serial emulator-5554
+```
+
+Use the actual serial from `adb devices`. The suite uninstalls Milo from that emulator during the run. It uses local fixtures for SIMKL and providers, so use the live checklist above to check real sign-in, poster artwork, provider responses, and device audio.
