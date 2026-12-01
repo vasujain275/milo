@@ -5,7 +5,7 @@ import 'colors.dart';
 import 'typography.dart';
 
 /// Milo App Theme: Cinematic Noir
-/// Dark-first design with no borders, tonal layering, and glassmorphism
+/// Dark surfaces, soft corners, and white primary actions.
 class MiloTheme {
   static ThemeData get dark => ThemeData(
     useMaterial3: true,
@@ -39,6 +39,7 @@ class MiloTheme {
 
     // AppBar - transparent, no elevation
     appBarTheme: const AppBarTheme(
+      centerTitle: true,
       backgroundColor: Colors.transparent,
       elevation: 0,
       scrolledUnderElevation: 0,
@@ -54,12 +55,24 @@ class MiloTheme {
 
     // Cards - no borders, tonal layering
     cardTheme: CardThemeData(
-      color: MiloColors.surfaceContainerHigh,
+      color: MiloColors.surfaceContainerLow,
       elevation: 0,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(4), // 0.25rem
+        borderRadius: BorderRadius.circular(20),
+        side: const BorderSide(color: MiloColors.outlineVariant),
       ),
       margin: EdgeInsets.zero,
+    ),
+
+    filledButtonTheme: FilledButtonThemeData(
+      style: FilledButton.styleFrom(
+        backgroundColor: MiloColors.onSurface,
+        foregroundColor: MiloColors.onPrimary,
+        textStyle: const TextStyle(
+          fontFamily: 'Manrope',
+          fontWeight: FontWeight.w800,
+        ),
+      ),
     ),
 
     // Elevated buttons - primary with glow
@@ -84,9 +97,7 @@ class MiloTheme {
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(
         foregroundColor: MiloColors.onSurface,
-        side: BorderSide(
-          color: MiloColors.outlineVariant.withValues(alpha: 0.2),
-        ),
+        side: BorderSide(color: MiloColors.outlineVariant),
         padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(100)),
       ),
@@ -100,22 +111,24 @@ class MiloTheme {
           fontFamily: 'Inter',
           fontSize: 14,
           fontWeight: FontWeight.w500,
-          letterSpacing: 1.4, // +10%
         ),
       ),
     ),
 
-    // Input decoration - minimalist with bottom border
     inputDecorationTheme: InputDecorationTheme(
-      filled: false,
-      border: UnderlineInputBorder(
-        borderSide: BorderSide(color: MiloColors.outlineVariant, width: 0.5),
+      filled: true,
+      fillColor: MiloColors.surfaceContainerLow,
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(18),
+        borderSide: const BorderSide(color: MiloColors.outlineVariant),
       ),
-      enabledBorder: UnderlineInputBorder(
-        borderSide: BorderSide(color: MiloColors.outlineVariant, width: 0.5),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(18),
+        borderSide: const BorderSide(color: MiloColors.outlineVariant),
       ),
-      focusedBorder: const UnderlineInputBorder(
-        borderSide: BorderSide(color: MiloColors.primary, width: 1),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(18),
+        borderSide: const BorderSide(color: MiloColors.primary),
       ),
       labelStyle: const TextStyle(color: MiloColors.onSurfaceVariant),
       hintStyle: const TextStyle(color: MiloColors.onSurfaceVariant),
@@ -136,9 +149,9 @@ class MiloTheme {
 
     // Dialog
     dialogTheme: DialogThemeData(
-      backgroundColor: MiloColors.surfaceContainerHighest,
+      backgroundColor: MiloColors.surfaceContainer,
       elevation: 0,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(26)),
     ),
 
     // Bottom sheet
@@ -146,7 +159,7 @@ class MiloTheme {
       backgroundColor: MiloColors.surfaceContainerHigh,
       elevation: 0,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
       ),
     ),
 

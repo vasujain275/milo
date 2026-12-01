@@ -186,8 +186,14 @@ void main() {
       await tester.pumpAndSettle();
       await tester.pageBack();
       await tester.pumpAndSettle();
-      expect(find.text('1 turn'), findsOneWidget);
-      await tester.tap(find.text('1 turn'));
+      final savedThread = find.text('1 turn');
+      expect(savedThread, findsOneWidget);
+      await Scrollable.ensureVisible(
+        tester.element(savedThread),
+        alignment: .5,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(savedThread);
       await tester.pumpAndSettle();
       expect(find.text('Try the lighter TV pick.'), findsOneWidget);
       await tester.pageBack();
@@ -1478,7 +1484,7 @@ void main() {
       );
       expect(refreshes, 0);
 
-      final refresh = find.widgetWithText(FilledButton, 'Refresh library');
+      final refresh = find.widgetWithText(OutlinedButton, 'Refresh library');
       await tester.tap(refresh);
       await tester.pumpAndSettle();
       expect(find.text('Movie · Completed'), findsOneWidget);
@@ -1492,9 +1498,9 @@ void main() {
       expect(find.textContaining('SIMKL limited refreshes.'), findsOneWidget);
       expect(find.text('Showing the last synced library.'), findsOneWidget);
       expect(find.text('Library movie'), findsOneWidget);
-      expect(tester.widget<FilledButton>(refresh).onPressed, isNull);
+      expect(tester.widget<OutlinedButton>(refresh).onPressed, isNull);
       await tester.pump(const Duration(seconds: 3));
-      expect(tester.widget<FilledButton>(refresh).onPressed, isNotNull);
+      expect(tester.widget<OutlinedButton>(refresh).onPressed, isNotNull);
       expect(refreshes, 2);
 
       final attempt = find.textContaining('Last attempted ');
@@ -2165,7 +2171,8 @@ void main() {
       final choice = find.bySemanticsLabel(
         'Choose TV with the same title. Episode 403 (absolute numbering)',
       );
-      await tester.ensureVisible(choice);
+      await Scrollable.ensureVisible(tester.element(choice), alignment: .5);
+      await tester.pumpAndSettle();
       await tester.tap(choice);
       await tester.pumpAndSettle();
       expect(commands('resolve').last.data, {

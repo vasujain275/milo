@@ -122,30 +122,27 @@ class _ConversationHistoryScreenState
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 720),
             child: ListView(
-              padding: const EdgeInsets.all(16),
+              padding: const EdgeInsets.fromLTRB(20, 20, 20, 24),
               children: [
                 Text(
                   'Conversations',
+                  textAlign: TextAlign.center,
                   style: Theme.of(context).textTheme.headlineMedium,
                 ),
                 const SizedBox(height: 16),
-                Row(
-                  children: [
-                    Flexible(
-                      child: FilledButton.tonalIcon(
-                        onPressed:
-                            _mutation == null &&
-                                model.valueOrNull != null &&
-                                model.valueOrNull !=
-                                    ConversationProvider.disabled
-                            ? _newThread
-                            : null,
-                        icon: const Icon(Icons.add),
-                        label: const Text('New conversation'),
-                      ),
-                    ),
-                  ],
+                Center(
+                  child: FilledButton.icon(
+                    onPressed:
+                        _mutation == null &&
+                            model.valueOrNull != null &&
+                            model.valueOrNull != ConversationProvider.disabled
+                        ? _newThread
+                        : null,
+                    icon: const Icon(Icons.add),
+                    label: const Text('New conversation'),
+                  ),
                 ),
+                const SizedBox(height: 16),
                 if (model.valueOrNull == ConversationProvider.disabled)
                   const Text(
                     'Conversation model is disabled on this instance. You can still read saved conversations.',
@@ -166,6 +163,7 @@ class _ConversationHistoryScreenState
                   'Saved conversations',
                   style: Theme.of(context).textTheme.titleLarge,
                 ),
+                const SizedBox(height: 10),
                 ...threads.when(
                   skipLoadingOnRefresh: false,
                   loading: () => [
@@ -206,7 +204,10 @@ class _ConversationHistoryScreenState
         '${local.formatFullDate(date)}, '
         '${local.formatTimeOfDay(TimeOfDay.fromDateTime(date))}';
     return Card(
+      margin: const EdgeInsets.only(bottom: 8),
+      clipBehavior: Clip.antiAlias,
       child: ListTile(
+        leading: const Icon(Icons.chat_bubble_outline_rounded),
         title: Text(stamp),
         subtitle: Text('${item.turns} ${item.turns == 1 ? 'turn' : 'turns'}'),
         onTap: _mutation == null ? () => _open(item.id) : null,

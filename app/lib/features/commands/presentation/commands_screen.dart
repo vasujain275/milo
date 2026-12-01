@@ -503,7 +503,7 @@ class _CommandEntryState extends ConsumerState<_CommandEntry> {
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 720),
             child: ListView(
-              padding: const EdgeInsets.all(16),
+              padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
               children: [
                 TextField(
                   controller: _input,
@@ -512,13 +512,16 @@ class _CommandEntryState extends ConsumerState<_CommandEntry> {
                   onSubmitted: (_) => _submit(),
                   decoration: const InputDecoration(labelText: 'Command'),
                 ),
+                const SizedBox(height: 12),
                 Align(
                   alignment: AlignmentDirectional.centerStart,
-                  child: FilledButton(
+                  child: FilledButton.icon(
                     onPressed: busy || _voiceBusy ? null : _submit,
-                    child: const Text('Send command'),
+                    icon: const Icon(Icons.arrow_upward_rounded),
+                    label: const Text('Send command'),
                   ),
                 ),
+                const SizedBox(height: 12),
                 if (_message == null &&
                     prompt == null &&
                     choiceText == null &&

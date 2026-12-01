@@ -35,7 +35,7 @@ class EpisodeCard extends StatelessWidget {
     final theme = Theme.of(context);
     return Card(
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(20),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -51,14 +51,19 @@ class EpisodeCard extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  const Icon(Icons.play_circle_outline_rounded),
+                  const SizedBox(height: 12),
                   Text(series.title, style: theme.textTheme.titleMedium),
+                  const SizedBox(height: 4),
                   if (episode.title case final title?)
                     Text(title, style: theme.textTheme.headlineSmall),
                   Text(
                     coordinates,
                     style: episode.title == null
                         ? theme.textTheme.headlineSmall
-                        : null,
+                        : theme.textTheme.titleSmall?.copyWith(
+                            color: theme.colorScheme.primary,
+                          ),
                   ),
                   if (date != null) Text(date),
                 ],

@@ -74,7 +74,11 @@ class _InstanceEntryScreenState extends ConsumerState<InstanceEntryScreen>
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Text('Profile', style: theme.textTheme.headlineMedium),
+                    Text(
+                      'Profile',
+                      textAlign: TextAlign.center,
+                      style: theme.textTheme.headlineMedium,
+                    ),
                     const SizedBox(height: 20),
                     Card(
                       color: MiloColors.surfaceContainerLow,
@@ -118,8 +122,6 @@ class _InstanceEntryScreenState extends ConsumerState<InstanceEntryScreen>
                       Semantics(liveRegion: true, child: Text(message)),
                     ],
                     const SizedBox(height: 24),
-                    Text('ACCOUNT', style: theme.textTheme.labelMedium),
-                    const SizedBox(height: 10),
                     ..._controls(state, controller),
                   ],
                 ),
@@ -514,21 +516,26 @@ class _InstanceEntryScreenState extends ConsumerState<InstanceEntryScreen>
       case InstancePhase.signingOut:
         final busy = state.phase == InstancePhase.signingOut;
         return [
-          Text(state.role == 'admin' ? 'Instance Admin' : 'Instance Member'),
-          const SizedBox(height: 12),
-          FilledButton.tonal(
+          Text(
+            state.role == 'admin' ? 'Instance Admin' : 'Instance Member',
+            textAlign: TextAlign.center,
+          ),
+          const SizedBox(height: 16),
+          FilledButton.icon(
             onPressed: busy ? null : () => context.go('/library'),
-            child: const Text('Library'),
+            icon: const Icon(Icons.local_movies_outlined),
+            label: const Text('Library'),
           ),
           const SizedBox(height: 8),
           if (state.role == 'admin') ...[
-            FilledButton.tonal(
+            OutlinedButton.icon(
               onPressed: busy ? null : () => context.push('/settings'),
-              child: const Text('Settings'),
+              icon: const Icon(Icons.settings_outlined),
+              label: const Text('Settings'),
             ),
             const SizedBox(height: 8),
           ],
-          OutlinedButton(
+          TextButton(
             onPressed: busy ? null : controller.signOut,
             child: Text(busy ? 'Signing out…' : 'Sign out'),
           ),

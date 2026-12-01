@@ -100,9 +100,11 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
             return Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  'Library',
-                  style: Theme.of(context).textTheme.headlineMedium,
+                Center(
+                  child: Text(
+                    'Library',
+                    style: Theme.of(context).textTheme.headlineMedium,
+                  ),
                 ),
                 const SizedBox(height: 16),
                 if (state.loading)
@@ -153,16 +155,18 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                   spacing: 8,
                   runSpacing: 4,
                   children: [
-                    OutlinedButton(
+                    FilledButton.icon(
                       onPressed: () => context.goNamed('next-up'),
-                      child: const Text('Next Up'),
+                      icon: const Icon(Icons.play_arrow_rounded),
+                      label: const Text('Next Up'),
                     ),
                     if (snapshot != null)
-                      FilledButton.tonal(
+                      OutlinedButton.icon(
+                        icon: const Icon(Icons.refresh_rounded),
                         onPressed: state.loading || state.retryBlocked
                             ? null
                             : () => controller.load(refresh: true),
-                        child: const Text('Refresh library'),
+                        label: const Text('Refresh library'),
                       )
                     else if (state.failure != null)
                       FilledButton.tonal(
@@ -216,23 +220,16 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(14),
-              color: selected
-                  ? MiloColors.primary.withValues(alpha: 0.16)
-                  : null,
-              border: Border.all(
-                color: selected
-                    ? MiloColors.primary.withValues(alpha: 0.35)
-                    : Colors.transparent,
-              ),
+              color: selected ? MiloColors.onSurface : null,
             ),
             child: Text(
               label,
               textAlign: TextAlign.center,
               style: TextStyle(
-                fontFamily: 'Inter',
+                fontFamily: 'Manrope',
                 fontWeight: FontWeight.w700,
                 color: selected
-                    ? MiloColors.onSurface
+                    ? MiloColors.onPrimary
                     : MiloColors.onSurfaceVariant,
               ),
             ),
@@ -248,6 +245,12 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
       padding: const EdgeInsets.all(16),
       child: Row(
         children: [
+          Icon(switch (item.type) {
+            'movie' => Icons.movie_outlined,
+            'anime' => Icons.animation_outlined,
+            _ => Icons.tv_outlined,
+          }),
+          const SizedBox(width: 14),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,

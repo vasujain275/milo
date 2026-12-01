@@ -179,7 +179,7 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 560),
             child: ListView(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+              padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
               children: [
                 if (_error case final message?)
                   Semantics(liveRegion: true, child: Text(message)),
@@ -205,14 +205,15 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
                     _section('Invites'),
                     Align(
                       alignment: AlignmentDirectional.centerStart,
-                      child: FilledButton(
+                      child: FilledButton.icon(
+                        icon: const Icon(Icons.person_add_alt_1_outlined),
                         onPressed: _busy
                             ? null
                             : () => _mutate(
                                 (api, token) => api.issueInvite(token),
                                 onSuccess: _showInvite,
                               ),
-                        child: const Text('Generate invite'),
+                        label: const Text('Generate invite'),
                       ),
                     ),
                     const SizedBox(height: 8),

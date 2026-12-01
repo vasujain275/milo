@@ -73,7 +73,7 @@ class _TitleSearchState extends ConsumerState<_TitleSearch> {
           child: Column(
             children: [
               Padding(
-                padding: const EdgeInsets.all(16),
+                padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
                 child: TextField(
                   textInputAction: TextInputAction.search,
                   onChanged: (value) {
@@ -140,6 +140,12 @@ class _TitleSearchState extends ConsumerState<_TitleSearch> {
                                   return Card(
                                     clipBehavior: Clip.antiAlias,
                                     child: ListTile(
+                                      leading: Icon(switch (item.key.type) {
+                                        CatalogMedia.movie =>
+                                          Icons.movie_outlined,
+                                        CatalogMedia.show => Icons.tv_outlined,
+                                        CatalogMedia.anime => Icons.animation,
+                                      }),
                                       title: Text(item.title),
                                       subtitle: Text(
                                         catalogTitleIdentity(item),

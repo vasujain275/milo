@@ -30,11 +30,16 @@ class TitleDetailsScreen extends ConsumerWidget {
     if (inSheet) {
       return Column(
         children: [
-          const Row(
-            children: [
-              Expanded(child: Text('Title details')),
-              CloseButton(),
-            ],
+          const Padding(
+            padding: EdgeInsets.only(left: 48),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text('Title details', textAlign: TextAlign.center),
+                ),
+                CloseButton(),
+              ],
+            ),
           ),
           Expanded(child: body ?? const SizedBox.shrink()),
         ],
@@ -111,12 +116,12 @@ class _DetailsState extends ConsumerState<_Details> {
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 720),
           child: ListView(
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
             children: [
               if (title != null) ...[
                 Text(
                   title.title,
-                  style: Theme.of(context).textTheme.headlineSmall,
+                  style: Theme.of(context).textTheme.headlineMedium,
                 ),
                 const SizedBox(height: 4),
                 Text(catalogTitleIdentity(title)),
