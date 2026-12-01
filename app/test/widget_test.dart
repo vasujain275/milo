@@ -181,7 +181,8 @@ void main() {
       await tester.tap(identity);
       await tester.pumpAndSettle();
       expect(find.text('Title details'), findsOneWidget);
-      await tester.pageBack();
+      expect(find.byType(BottomSheet), findsOneWidget);
+      await tester.tap(find.byType(CloseButton));
       await tester.pumpAndSettle();
       await tester.pageBack();
       await tester.pumpAndSettle();

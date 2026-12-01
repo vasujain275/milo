@@ -561,6 +561,7 @@ class _ConversationThreadScreenState
     ]);
     return Scaffold(
       appBar: AppBar(
+        centerTitle: true,
         title: const Text('Conversation'),
         actions: [
           IconButton(
@@ -582,7 +583,7 @@ class _ConversationThreadScreenState
                 Expanded(
                   child: ListView(
                     controller: _scroll,
-                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
+                    padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
                     keyboardDismissBehavior:
                         ScrollViewKeyboardDismissBehavior.onDrag,
                     children: [
@@ -619,9 +620,9 @@ class _ConversationThreadScreenState
                               const Padding(
                                 padding: EdgeInsets.only(right: 12),
                                 child: SizedBox.square(
-                                  dimension: 20,
+                                  dimension: 15,
                                   child: CircularProgressIndicator(
-                                    strokeWidth: 2.5,
+                                    strokeWidth: 2,
                                   ),
                                 ),
                               ),
@@ -631,7 +632,7 @@ class _ConversationThreadScreenState
                                 child: Text(
                                   _request == null
                                       ? 'Waiting for the turn status'
-                                      : 'Waiting for Milo…',
+                                      : 'Milo is thinking…',
                                 ),
                               ),
                             ),
@@ -705,7 +706,7 @@ class _ConversationThreadScreenState
   Widget _composer() {
     final interacting = _actionRequest == null && !_busy;
     return Material(
-      color: Theme.of(context).colorScheme.surfaceContainer,
+      color: Colors.transparent,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(12, 6, 12, 8),
         child: Column(
@@ -732,48 +733,66 @@ class _ConversationThreadScreenState
                   ),
                 ),
               ),
-            Row(
-              children: [
-                if (_voice.supported)
-                  IconButton(
-                    isSelected: _voiceOpen,
-                    tooltip: _voiceOpen ? 'Close voice input' : 'Voice input',
-                    icon: Icon(
-                      _voiceOpen ? Icons.keyboard_outlined : Icons.mic_none,
+            Material(
+              color: Theme.of(context).colorScheme.surfaceContainer,
+              borderRadius: BorderRadius.circular(26),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 5),
+                child: Row(
+                  children: [
+                    if (_voice.supported)
+                      IconButton(
+                        isSelected: _voiceOpen,
+                        tooltip: _voiceOpen
+                            ? 'Close voice input'
+                            : 'Voice input',
+                        icon: Icon(
+                          _voiceOpen ? Icons.keyboard_outlined : Icons.mic_none,
+                        ),
+                        onPressed: !interacting
+                            ? null
+                            : () {
+                                _stopPlayback();
+                                FocusScope.of(context).unfocus();
+                                setState(() {
+                                  if (_voiceOpen) _armed = null;
+                                  _voiceOpen = !_voiceOpen;
+                                });
+                              },
+                      ),
+                    Expanded(
+                      child: TextField(
+                        controller: _input,
+                        decoration: const InputDecoration(
+                          hintText: 'Message Milo',
+                          isDense: true,
+                          filled: false,
+                          border: InputBorder.none,
+                          enabledBorder: InputBorder.none,
+                          focusedBorder: InputBorder.none,
+                          disabledBorder: InputBorder.none,
+                        ),
+                        minLines: 1,
+                        maxLines: 2,
+                        enabled: interacting && !_voiceOpen,
+                        textInputAction: TextInputAction.send,
+                        onSubmitted: interacting ? _submit : null,
+                      ),
                     ),
-                    onPressed: !interacting
-                        ? null
-                        : () {
-                            _stopPlayback();
-                            FocusScope.of(context).unfocus();
-                            setState(() {
-                              if (_voiceOpen) _armed = null;
-                              _voiceOpen = !_voiceOpen;
-                            });
-                          },
-                  ),
-                Expanded(
-                  child: TextField(
-                    controller: _input,
-                    decoration: const InputDecoration(
-                      hintText: 'Message Milo',
-                      isDense: true,
+                    IconButton(
+                      tooltip: 'Send message',
+                      icon: const Icon(Icons.arrow_upward_rounded),
+                      style: IconButton.styleFrom(
+                        backgroundColor: Colors.white,
+                        foregroundColor: Colors.black,
+                      ),
+                      onPressed: !interacting || _voiceOpen
+                          ? null
+                          : () => _submit(_input.text),
                     ),
-                    minLines: 1,
-                    maxLines: 2,
-                    enabled: interacting && !_voiceOpen,
-                    textInputAction: TextInputAction.send,
-                    onSubmitted: interacting ? _submit : null,
-                  ),
+                  ],
                 ),
-                IconButton(
-                  tooltip: 'Send message',
-                  icon: const Icon(Icons.send),
-                  onPressed: !interacting || _voiceOpen
-                      ? null
-                      : () => _submit(_input.text),
-                ),
-              ],
+              ),
             ),
           ],
         ),
@@ -785,16 +804,19 @@ class _ConversationThreadScreenState
     alignment: Alignment.centerRight,
     child: ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 560),
-      child: Card(
-        color: Theme.of(context).colorScheme.secondaryContainer,
-        child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: Text(
-            text,
-            style: TextStyle(
-              color: Theme.of(context).colorScheme.onSecondaryContainer,
-            ),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: Theme.of(context).colorScheme.surfaceContainerHigh,
+          borderRadius: const BorderRadius.only(
+            topLeft: Radius.circular(22),
+            topRight: Radius.circular(22),
+            bottomLeft: Radius.circular(22),
+            bottomRight: Radius.circular(7),
           ),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          child: Text(text),
         ),
       ),
     ),
@@ -811,7 +833,8 @@ class _ConversationThreadScreenState
       _ => 'Milo could not finish this turn.',
     };
     return Padding(
-      padding: const EdgeInsets.only(bottom: 16),
+      key: ValueKey(result.id),
+      padding: const EdgeInsets.only(bottom: 26),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -825,7 +848,18 @@ class _ConversationThreadScreenState
                   padding: const EdgeInsets.symmetric(vertical: 10),
                   child: Semantics(
                     liveRegion: _lastResult?.result.id == result.id,
-                    child: SelectableText(message),
+                    child: TweenAnimationBuilder<double>(
+                      tween: Tween(begin: 0, end: 1),
+                      duration:
+                          _lastResult?.result.id == result.id &&
+                              !MediaQuery.disableAnimationsOf(context)
+                          ? const Duration(milliseconds: 240)
+                          : Duration.zero,
+                      curve: Curves.easeOut,
+                      builder: (context, opacity, child) =>
+                          Opacity(opacity: opacity, child: child),
+                      child: SelectableText(message),
+                    ),
                   ),
                 ),
               ),
@@ -885,7 +919,7 @@ class _ConversationThreadScreenState
                         child: DiscoveryCard(
                           item: entry.item,
                           reason: entry.reason,
-                          featured: columns > 1,
+                          conversationPreview: true,
                           onOpen: () {
                             _armed = null;
                             _stopPlayback();

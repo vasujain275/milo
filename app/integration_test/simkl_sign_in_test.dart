@@ -965,9 +965,11 @@ Future<void> _verifyConversation(
   await tester.tap(card);
   await _visible(tester, 'Title details');
   await tester.pumpAndSettle();
+  expect(find.byType(BottomSheet), findsOneWidget);
   await _visible(tester, _collisionShow);
   expect(find.text(_collisionMovie), findsNothing);
-  await tester.pageBack();
+  await _capture(tester, '28b-conversation-title-preview');
+  await _tapFinder(tester, find.byType(CloseButton));
   await tester.pumpAndSettle();
   await _visible(tester, 'Conversation');
   if (actions) {

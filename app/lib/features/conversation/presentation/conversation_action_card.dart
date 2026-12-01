@@ -73,8 +73,13 @@ class ConversationActionCard extends StatelessWidget {
       alignment: Alignment.centerLeft,
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 580),
-        child: Card.outlined(
-          margin: const EdgeInsets.only(top: 10, bottom: 10),
+        child: Card(
+          color: theme.colorScheme.surfaceContainerLow,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(24),
+            side: BorderSide(color: theme.colorScheme.outlineVariant),
+          ),
+          margin: const EdgeInsets.symmetric(vertical: 10),
           child: Padding(
             padding: const EdgeInsets.all(16),
             child: Column(
@@ -104,7 +109,9 @@ class ConversationActionCard extends StatelessWidget {
                 if (proposal.target.episodeTitle case final title?) Text(title),
                 Text(
                   proposalChange(proposal),
-                  style: theme.textTheme.titleSmall,
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    color: theme.colorScheme.primary,
+                  ),
                 ),
                 if (proposal.action == ProposalAction.watchlist)
                   if (proposal.currentStatus case final current?)

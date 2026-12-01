@@ -2,6 +2,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../catalog/data/catalog_repository.dart';
+import '../../catalog/presentation/title_details_screen.dart';
 import '../data/discovery_repository.dart';
 
 class DiscoveryCard extends StatelessWidget {
@@ -13,6 +14,7 @@ class DiscoveryCard extends StatelessWidget {
     this.hero = false,
     this.posterTile = false,
     this.onOpen,
+    this.conversationPreview = false,
   });
 
   final DiscoveryItem item;
@@ -21,6 +23,7 @@ class DiscoveryCard extends StatelessWidget {
   final bool hero;
   final bool posterTile;
   final VoidCallback? onOpen;
+  final bool conversationPreview;
 
   @override
   Widget build(BuildContext context) {
@@ -28,6 +31,22 @@ class DiscoveryCard extends StatelessWidget {
     final explanation = reason;
     void open() {
       onOpen?.call();
+      if (conversationPreview) {
+        showModalBottomSheet<void>(
+          context: context,
+          useSafeArea: true,
+          isScrollControlled: true,
+          showDragHandle: true,
+          sheetAnimationStyle: MediaQuery.disableAnimationsOf(context)
+              ? AnimationStyle.noAnimation
+              : null,
+          builder: (_) => FractionallySizedBox(
+            heightFactor: .82,
+            child: TitleDetailsScreen(titleKey: item.title.key, inSheet: true),
+          ),
+        );
+        return;
+      }
       context.pushNamed(
         'title-details',
         pathParameters: {
@@ -37,6 +56,38 @@ class DiscoveryCard extends StatelessWidget {
       );
     }
 
+    if (conversationPreview) {
+      final theme = Theme.of(context);
+      return Material(
+        color: theme.colorScheme.surfaceContainerLow,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(20),
+          side: BorderSide(color: theme.colorScheme.outlineVariant),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: open,
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Row(
+              children: [
+                _DiscoveryPoster(
+                  type: item.title.key.type,
+                  url: item.poster,
+                  width: 48,
+                  height: 68,
+                  radius: 10,
+                ),
+                const SizedBox(width: 12),
+                Expanded(child: _caption(context, identity, explanation)),
+                const SizedBox(width: 4),
+                const Icon(Icons.expand_less_rounded, size: 18),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
     if (featured) {
       return Card(
         margin: EdgeInsets.zero,

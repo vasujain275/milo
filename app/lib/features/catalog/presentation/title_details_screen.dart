@@ -7,23 +7,42 @@ import '../data/watchlist_operations.dart';
 import 'catalog_retry_button.dart';
 
 class TitleDetailsScreen extends ConsumerWidget {
-  const TitleDetailsScreen({super.key, required this.titleKey});
+  const TitleDetailsScreen({
+    super.key,
+    required this.titleKey,
+    this.inSheet = false,
+  });
 
   final CatalogKey titleKey;
+  final bool inSheet;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final session = ref.watch(
       instanceControllerProvider.select((state) => state.verifiedSession),
     );
+    final body = session == null
+        ? null
+        : _Details(
+            key: ValueKey((session, titleKey)),
+            detailKey: (session: session, title: titleKey),
+          );
+    if (inSheet) {
+      return Column(
+        children: [
+          const Row(
+            children: [
+              Expanded(child: Text('Title details')),
+              CloseButton(),
+            ],
+          ),
+          Expanded(child: body ?? const SizedBox.shrink()),
+        ],
+      );
+    }
     return Scaffold(
       appBar: AppBar(title: const Text('Title details')),
-      body: session == null
-          ? null
-          : _Details(
-              key: ValueKey((session, titleKey)),
-              detailKey: (session: session, title: titleKey),
-            ),
+      body: body,
     );
   }
 }
