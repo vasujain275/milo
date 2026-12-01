@@ -155,11 +155,6 @@ class InstanceController extends Notifier<InstanceState> {
     }
   }
 
-  void changeInstance() {
-    if (_disposed || state.phase != InstancePhase.signIn) return;
-    _show(InstancePhase.entry, setupRequired: false);
-  }
-
   Future<void> signIn({String? setupCredential, String? inviteCode}) async {
     if (_disposed || state.phase != InstancePhase.signIn) return;
     if (state.setupRequired && (setupCredential?.isEmpty ?? true)) {

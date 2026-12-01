@@ -475,8 +475,6 @@ void main() {
       await tester.tap(find.text('Try again'));
       await tester.pumpAndSettle();
       expect(reads, 2);
-      expect(find.text('Trending on SIMKL'), findsOneWidget);
-      expect(find.text('The same public charts for everyone.'), findsOneWidget);
       final feed = find
           .descendant(
             of: find.byKey(const ValueKey('trending-feed')),
@@ -486,12 +484,20 @@ void main() {
       final updated = find.textContaining(
         'Source updated Monday, January 5, 2026',
       );
-      await tester.scrollUntilVisible(updated, 100, scrollable: feed);
+      await tester.scrollUntilVisible(
+        find.text('SIMKL charts'),
+        120,
+        scrollable: feed,
+      );
+      await tester.tap(find.text('SIMKL charts'));
+      await tester.pumpAndSettle();
       expect(updated, findsOneWidget);
+      await tester.tap(find.text('Done'));
+      await tester.pumpAndSettle();
       final staleMessage = find.text(
         'Showing the last available SIMKL charts.',
       );
-      await tester.scrollUntilVisible(staleMessage, 150, scrollable: feed);
+      await tester.scrollUntilVisible(staleMessage, -150, scrollable: feed);
       await tester.pumpAndSettle();
       final semantics = tester.ensureSemantics();
       try {
@@ -538,7 +544,7 @@ void main() {
       expect(find.text('Plan to watch'), findsOneWidget);
       await tester.pageBack();
       await tester.pumpAndSettle();
-      expect(find.text('Discovery'), findsOneWidget);
+      expect(find.text('Trending'), findsOneWidget);
       expect(reads, 2);
     },
   );
@@ -609,7 +615,9 @@ void main() {
     expect(find.text('SIMKL recommendations are unavailable.'), findsOneWidget);
     await tester.tap(find.text('Try again'));
     await tester.pumpAndSettle();
-    final coldStart = find.textContaining('not enough viewing history');
+    final coldStart = find.textContaining(
+      'until you have enough viewing history',
+    );
     expect(coldStart, findsOneWidget);
     expect(
       find.text('There are no recommendations to show right now.'),
@@ -618,16 +626,20 @@ void main() {
     expect(find.textContaining('Library synced'), findsNothing);
     await tester.tap(find.text('Trending'));
     await tester.pumpAndSettle();
-    expect(find.text('Trending on SIMKL'), findsOneWidget);
+    expect(find.text('SIMKL charts'), findsOneWidget);
     await tester.tap(recommendations);
     await tester.pumpAndSettle();
     expect(coldStart, findsNothing);
     expect(find.text('Using the last available SIMKL charts.'), findsOneWidget);
     expect(find.text('Using your last synced SIMKL library.'), findsOneWidget);
+    await tester.tap(find.text('Based on SIMKL charts'));
+    await tester.pumpAndSettle();
     expect(
       find.textContaining('Library synced Tuesday, January 6, 2026'),
       findsOneWidget,
     );
+    await tester.tap(find.text('Done'));
+    await tester.pumpAndSettle();
     final explanation = find.text(reason);
     await tester.scrollUntilVisible(explanation, 160);
     await tester.tap(explanation);
@@ -637,7 +649,7 @@ void main() {
     expect(find.text('Plan to watch'), findsOneWidget);
     await tester.pageBack();
     await tester.pumpAndSettle();
-    expect(find.text('Recommendations from SIMKL charts'), findsOneWidget);
+    expect(find.text('Based on SIMKL charts'), findsOneWidget);
     expect(reads, 3);
   });
 
@@ -926,8 +938,10 @@ void main() {
     await tester.pumpWidget(const ProviderScope(child: MiloApp()));
     await tester.pumpAndSettle();
 
+    await tester.tap(find.text('Connect to Milo'));
+    await tester.pumpAndSettle();
     final input = find.byType(TextField);
-    expect(find.text('Your Milo instance'), findsOneWidget);
+    expect(find.text('Your Milo server'), findsOneWidget);
     expect(find.text('Instance URL'), findsOneWidget);
     expect(
       Theme.of(tester.element(input)).colorScheme.primary,
@@ -975,13 +989,16 @@ void main() {
     expect(requests, isEmpty);
 
     await _connect(tester, 'https://milo.example');
+    await tester.tap(find.text('Continue with SIMKL'));
+    await tester.pumpAndSettle();
     expect(find.text('Set up Milo'), findsOneWidget);
     await tester.enterText(find.byType(TextField), 'single-use-credential');
-    await tester.tap(find.text('Continue with SIMKL'));
+    await tester.pump();
+    await tester.tap(find.text('Open SIMKL'));
     await tester.pumpAndSettle();
 
     expect(opened, [Uri.parse(_attempt['authorization_url']!)]);
-    expect(find.text('Discovery'), findsOneWidget);
+    expect(find.text('Trending'), findsOneWidget);
     await _openProfile(tester);
     expect(find.text('Instance Admin'), findsOneWidget);
     final start = requests[1].data as Map;
@@ -1129,9 +1146,14 @@ void main() {
       );
       await _connect(tester, 'https://milo.example');
       if (!required) {
+        await tester.tap(find.text('Use invite code'));
+        await tester.pumpAndSettle();
         await tester.enterText(find.byType(TextField), '  fake-invite  ');
+        await tester.pump();
       }
-      await tester.tap(find.text('Continue with SIMKL'));
+      await tester.tap(
+        find.text(required ? 'Continue with SIMKL' : 'Open SIMKL'),
+      );
       await tester.pumpAndSettle();
 
       final body = requests[1].data as Map;
@@ -1139,6 +1161,8 @@ void main() {
       expect(body.containsKey('invite_code'), !required);
       if (!required) expect(body['invite_code'], 'fake-invite');
       expect(find.text(expected), findsOneWidget);
+      await tester.tap(find.text('Use invite code'));
+      await tester.pumpAndSettle();
       expect(
         tester.widget<TextField>(find.byType(TextField)).controller?.text,
         isEmpty,
@@ -1279,7 +1303,7 @@ void main() {
     ).read(routerProvider);
     router.go('/settings');
     await tester.pumpAndSettle();
-    expect(find.text('Discovery'), findsOneWidget);
+    expect(find.text('Trending'), findsOneWidget);
     expect(find.text('Settings'), findsNothing);
     await _openProfile(tester);
 
@@ -1320,7 +1344,7 @@ void main() {
     online = true;
     await tester.tap(find.text('Connect'));
     await tester.pumpAndSettle();
-    expect(find.text('Sign in to Milo'), findsOneWidget);
+    expect(find.text('Continue with SIMKL'), findsOneWidget);
   });
 
   testWidgets('malformed saved sign-in can be cleared independently', (
@@ -1339,7 +1363,7 @@ void main() {
 
     await tester.tap(find.text('Clear saved sign-in'));
     await tester.pumpAndSettle();
-    expect(find.text('Instance URL'), findsOneWidget);
+    expect(find.text('Connect to Milo'), findsOneWidget);
     expect(await TokenStorage().read(), isNull);
     expect(
       await const FlutterSecureStorage().read(key: 'other-credential'),
@@ -1572,8 +1596,18 @@ void main() {
       ).read(routerProvider);
       router.go('/library');
       await tester.pumpAndSettle();
-      expect(find.text('Sign in to Milo'), findsOneWidget);
+      expect(find.text('Continue with SIMKL'), findsOneWidget);
 
+      await tester.tap(find.text('Change instance'));
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<TextField>(find.byType(TextField)).controller?.text,
+        'https://milo.example',
+      );
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(find.byType(TextField), findsNothing);
+      expect(find.text('Continue with SIMKL'), findsOneWidget);
       await tester.tap(find.text('Change instance'));
       await tester.pumpAndSettle();
       await _connect(tester, other);
@@ -1790,7 +1824,7 @@ void main() {
           .length;
       router.go('/library/next-up');
       await tester.pumpAndSettle();
-      expect(find.text('Sign in to Milo'), findsOneWidget);
+      expect(find.text('Continue with SIMKL'), findsOneWidget);
       expect(
         requests.where((request) => request.path == '/api/v1/next-up'),
         hasLength(nextUpRequests),
@@ -2469,6 +2503,10 @@ const _attempt = {
 };
 
 Future<void> _connect(WidgetTester tester, String url) async {
+  if (find.byType(TextField).evaluate().isEmpty) {
+    await tester.tap(find.text('Connect to Milo'));
+    await tester.pumpAndSettle();
+  }
   await tester.enterText(find.byType(TextField), url);
   await tester.tap(find.text('Connect'));
   await tester.pumpAndSettle();
@@ -2533,7 +2571,7 @@ Future<void> _open(
     ),
   );
   await tester.pumpAndSettle();
-  if (find.text('Discovery').evaluate().isNotEmpty) {
+  if (find.text('Trending').evaluate().isNotEmpty) {
     await _openProfile(tester);
   }
 }

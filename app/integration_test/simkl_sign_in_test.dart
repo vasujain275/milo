@@ -300,11 +300,19 @@ void main() {
         () => Future<void>.delayed(const Duration(seconds: 1)),
       );
     }
+    await _capture(tester, '00a-connect-landing');
+    await _tap(tester, 'Connect to Milo');
     await _visible(tester, 'Instance URL');
     await _capture(tester, '01-connect');
+    await _captureKeyboard(tester, '01a-connect-keyboard');
+    await tester.enterText(find.byType(TextField), 'http://invalid.example');
+    await _tap(tester, 'Connect');
+    await _visible(tester, 'Enter an HTTPS server address without a path.');
+    await _capture(tester, '01b-invalid-server');
     await tester.enterText(find.byType(TextField), instanceUrl);
     await _visible(tester, 'Connect');
     await tester.tap(find.text('Connect'));
+    await _tap(tester, 'Continue with SIMKL');
     await _visible(tester, 'Setup credential');
     await _capture(tester, '02-first-time-setup');
     await tester.enterText(find.byType(TextField), setupCredential);
@@ -314,9 +322,9 @@ void main() {
       isTrue,
       reason: 'The setup credential did not reach its input.',
     );
-    await _visible(tester, 'Continue with SIMKL');
-    await tester.tap(find.text('Continue with SIMKL'));
-    await _visible(tester, 'Discovery');
+    await tester.pump();
+    await _tap(tester, 'Open SIMKL');
+    await _visible(tester, 'Trending');
     await _capture(tester, '03a-discovery-home');
     await _openProfile(tester, 'Instance Admin');
     await _capture(tester, '03-admin-session');
@@ -329,10 +337,16 @@ void main() {
     await _visible(tester, 'Signed out of Milo.');
     expect(find.text('Setup credential'), findsNothing);
     await _capture(tester, '04-signed-out');
+    await _tap(tester, 'Change instance');
+    await _visible(tester, 'Your Milo server');
+    expect(find.text(instanceUrl), findsOneWidget);
+    await _capture(tester, '04a-change-instance');
+    await _tap(tester, 'Cancel');
+    await tester.pumpAndSettle();
     expect((await adminStorage.read())?.token, isNull);
 
     await tester.tap(find.text('Continue with SIMKL'));
-    await _visible(tester, 'Discovery');
+    await _visible(tester, 'Trending');
     await _openProfile(tester, 'Instance Admin');
     expect(completedCallbacks, 2);
     final second = await adminStorage.read();
@@ -357,7 +371,10 @@ void main() {
     expect(await syncRequests(adminId), adminBefore);
     if (recommendationsJourney) {
       await _openRecommendations(tester);
-      expect(find.textContaining('not enough viewing history'), findsOneWidget);
+      expect(
+        find.textContaining('until you have enough viewing history'),
+        findsOneWidget,
+      );
       await _waitUntil(
         tester,
         () => find
@@ -423,13 +440,16 @@ void main() {
     }
 
     await openAccount(memberId, memberStorage);
+    await _tap(tester, 'Connect to Milo');
     await _visible(tester, 'Instance URL');
     await tester.enterText(find.byType(TextField), instanceUrl);
     await _tap(tester, 'Connect');
-    await _visible(tester, 'Invite code (optional)');
+    await _tap(tester, 'Use invite code');
+    await _visible(tester, 'Join with an invite');
     await _capture(tester, '12-invite-enrollment');
     await tester.enterText(find.byType(TextField), inviteCode);
-    await _tap(tester, 'Continue with SIMKL');
+    await tester.pump();
+    await _tap(tester, 'Open SIMKL');
     await _openProfile(tester, 'Instance Member');
     await _capture(tester, '13-member-session');
     expect(completedCallbacks, 3);
@@ -640,8 +660,14 @@ void main() {
     await _visible(tester, 'Library');
     if (recommendationsJourney) {
       await _openRecommendations(tester);
-      expect(find.textContaining('not enough viewing history'), findsNothing);
+      expect(
+        find.textContaining('until you have enough viewing history'),
+        findsNothing,
+      );
+      await _tap(tester, 'Based on SIMKL charts');
+      await _visible(tester, 'Feed source');
       expect(find.textContaining('Library synced'), findsOneWidget);
+      await _tap(tester, 'Done');
       await _waitUntil(
         tester,
         () => find
@@ -657,7 +683,7 @@ void main() {
       expect(find.text(_collisionMovie), findsNothing);
       await tester.pumpAndSettle();
       await tester.pageBack();
-      await _visible(tester, 'Discovery');
+      await _visible(tester, 'Trending');
       expect(
         tester
             .widget<ChoiceChip>(
@@ -667,7 +693,7 @@ void main() {
         isTrue,
       );
       await _tap(tester, 'Trending');
-      await _visible(tester, 'The same public charts for everyone.');
+      await _visible(tester, 'SIMKL charts');
       await tester.pageBack();
       await _visible(tester, 'Library');
     }
@@ -845,7 +871,7 @@ void main() {
       tester.element(find.byType(MiloApp)),
     ).read(routerProvider);
     router.go('/settings');
-    await _visible(tester, 'Sign in to Milo');
+    await _visible(tester, 'Continue with SIMKL');
     expect(find.text('Settings'), findsNothing);
   });
 }
@@ -1061,7 +1087,7 @@ Future<void> _verifyConversation(
 Future<void> _openRecommendations(WidgetTester tester) async {
   await tester.tap(find.byTooltip('Discovery'));
   await _tap(tester, 'Recommendations');
-  await _visible(tester, 'Recommendations from SIMKL charts');
+  await _visible(tester, 'Based on SIMKL charts');
   await tester.pumpAndSettle();
   expect(find.byType(BackButton), findsOneWidget);
 }
@@ -1086,11 +1112,17 @@ Future<void> _verifyCatalogJourney(
     await tester.pageBack();
     await _visible(tester, 'Library');
     await tester.tap(find.byTooltip('Discovery'));
-    await _visible(tester, 'Trending on SIMKL');
-    await _visible(tester, 'The same public charts for everyone.');
+    await _tap(tester, 'SIMKL charts');
+    await _visible(tester, 'Feed source');
     expect(find.textContaining('Source updated '), findsOneWidget);
+    await _capture(tester, '22a-feed-source');
+    await _tap(tester, 'Done');
     await _visible(tester, 'Movies');
-    await _visible(tester, 'Trending on SIMKL');
+    await tester.drag(
+      find.byKey(const ValueKey('trending-feed')),
+      const Offset(0, 600),
+    );
+    await tester.pumpAndSettle();
     await _capture(tester, '22-discovery');
   }
   if (discovery) {
@@ -1125,7 +1157,7 @@ Future<void> _verifyCatalogJourney(
   await _tap(tester, 'Done');
   await tester.pageBack();
   await tester.pumpAndSettle();
-  await _visible(tester, discovery ? 'Discovery' : 'Search SIMKL');
+  await _visible(tester, discovery ? 'Trending' : 'Search SIMKL');
   await tester.pageBack();
   await tester.pumpAndSettle();
   await _visible(tester, 'Library');
@@ -1203,7 +1235,10 @@ Future<void> _waitUntil(
 
 const _visuals = bool.fromEnvironment('MILO_TEST_VISUALS');
 
-Future<void> _captureKeyboard(WidgetTester tester) async {
+Future<void> _captureKeyboard(
+  WidgetTester tester, [
+  String name = '26b-conversation-keyboard',
+]) async {
   if (!_visuals || !Platform.isAndroid) return;
   tester.testTextInput.unregister();
   try {
@@ -1217,7 +1252,7 @@ Future<void> _captureKeyboard(WidgetTester tester) async {
       debugPrint('MILO_VISUAL_NOTE Keyboard unavailable on this emulator');
       return;
     }
-    await _capture(tester, '26b-conversation-keyboard');
+    await _capture(tester, name);
   } finally {
     FocusManager.instance.primaryFocus?.unfocus();
     await SystemChannels.textInput.invokeMethod<void>('TextInput.hide');

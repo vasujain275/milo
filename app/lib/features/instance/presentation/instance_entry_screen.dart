@@ -130,30 +130,19 @@ class _InstanceEntryScreenState extends ConsumerState<InstanceEntryScreen>
       );
     }
 
-    final (heading, detail) = switch (state.phase) {
-      InstancePhase.restoring ||
-      InstancePhase.restoreFailed => ('Your Milo instance', null),
-      InstancePhase.entry || InstancePhase.connecting => (
-        'Your Milo instance',
-        'Enter the HTTPS address of your self-hosted Milo server.',
-      ),
-      InstancePhase.signIn => (
-        state.setupRequired ? 'Set up Milo' : 'Sign in to Milo',
-        state.instance?.origin,
-      ),
-      InstancePhase.startingSignIn => ('Opening SIMKL', state.instance?.origin),
-      InstancePhase.waitingForBrowser => (
-        'Waiting for SIMKL',
+    final ready = state.phase == InstancePhase.signIn;
+    final needsInstance =
+        state.phase == InstancePhase.entry ||
+        state.phase == InstancePhase.connecting;
+    final status = switch (state.phase) {
+      InstancePhase.startingSignIn => 'Opening SIMKL…',
+      InstancePhase.waitingForBrowser =>
         'Finish signing in in your browser, then return to Milo.',
-      ),
+      InstancePhase.sessionUnavailable => 'Could not check your session',
+      InstancePhase.restoring ||
       InstancePhase.savingSession ||
-      InstancePhase.checkingSession ||
-      InstancePhase.sessionUnavailable => (
-        'Checking your Milo session',
-        state.instance?.origin,
-      ),
-      InstancePhase.signedIn ||
-      InstancePhase.signingOut => ('Connected to Milo', state.instance?.origin),
+      InstancePhase.checkingSession => 'Checking your Milo session…',
+      _ => null,
     };
 
     return Scaffold(
@@ -163,76 +152,113 @@ class _InstanceEntryScreenState extends ConsumerState<InstanceEntryScreen>
         children: [
           const SignInPosters(),
           SafeArea(
-            child: Padding(
-              padding: EdgeInsets.only(
-                bottom: MediaQuery.viewInsetsOf(context).bottom,
-              ),
-              child: LayoutBuilder(
-                builder: (context, constraints) => SingleChildScrollView(
-                  padding: const EdgeInsets.symmetric(horizontal: 24),
-                  child: Center(
-                    child: ConstrainedBox(
-                      constraints: BoxConstraints(
-                        minHeight: constraints.maxHeight,
-                        maxWidth: 432,
-                      ),
-                      child: IntrinsicHeight(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            const Spacer(flex: 3),
-                            const SizedBox(height: 24),
-                            const Text(
-                              'milo',
-                              textAlign: TextAlign.center,
-                              style: TextStyle(
-                                fontFamily: 'Manrope',
-                                fontSize: 56,
-                                fontWeight: FontWeight.w700,
-                                color: MiloColors.onSurface,
-                                letterSpacing: 4,
-                                height: 1,
-                              ),
+            maintainBottomViewPadding: true,
+            child: LayoutBuilder(
+              builder: (context, constraints) => SingleChildScrollView(
+                padding: const EdgeInsets.symmetric(horizontal: 24),
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(
+                      minHeight: constraints.maxHeight,
+                      maxWidth: 432,
+                    ),
+                    child: IntrinsicHeight(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          const Spacer(flex: 3),
+                          const SizedBox(height: 24),
+                          const Text(
+                            'milo',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontFamily: 'Manrope',
+                              fontSize: 56,
+                              fontWeight: FontWeight.w700,
+                              color: MiloColors.onSurface,
+                              letterSpacing: 4,
+                              height: 1,
                             ),
-                            const SizedBox(height: 12),
-                            const Text(
-                              'YOUR CINEMATIC COMPANION',
-                              textAlign: TextAlign.center,
-                              style: TextStyle(
-                                fontFamily: 'Inter',
-                                fontSize: 10,
-                                fontWeight: FontWeight.w500,
-                                color: MiloColors.onSurfaceVariant,
-                                letterSpacing: 2,
-                              ),
+                          ),
+                          const SizedBox(height: 12),
+                          const Text(
+                            'YOUR CINEMATIC COMPANION',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontFamily: 'Inter',
+                              fontSize: 10,
+                              fontWeight: FontWeight.w500,
+                              color: MiloColors.onSurfaceVariant,
+                              letterSpacing: 2,
                             ),
-                            const SizedBox(height: 36),
-                            const Spacer(flex: 2),
-                            Semantics(
-                              header: true,
-                              child: Text(
-                                heading,
-                                style: theme.textTheme.headlineSmall,
-                              ),
+                          ),
+                          const SizedBox(height: 36),
+                          const Spacer(flex: 2),
+                          AnimatedSwitcher(
+                            duration: _motion(context),
+                            switchInCurve: Curves.easeOutCubic,
+                            child: Column(
+                              key: ValueKey((ready, needsInstance, status)),
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                if (status != null)
+                                  Text(status, textAlign: TextAlign.center),
+                                if (state.message case final message?
+                                    when !needsInstance)
+                                  Padding(
+                                    padding: const EdgeInsets.only(bottom: 12),
+                                    child: Semantics(
+                                      liveRegion: true,
+                                      child: Text(
+                                        message,
+                                        textAlign: TextAlign.center,
+                                        style: theme.textTheme.bodySmall,
+                                      ),
+                                    ),
+                                  ),
+                                if (needsInstance)
+                                  _primary(
+                                    'Connect to Milo',
+                                    () => _openAccessDialog(controller),
+                                    glow: true,
+                                  )
+                                else if (ready) ...[
+                                  _primary(
+                                    'Continue with SIMKL',
+                                    state.setupRequired
+                                        ? () => _openAccessDialog(
+                                            controller,
+                                            credential: true,
+                                          )
+                                        : () => controller.signIn(),
+                                    glow: true,
+                                  ),
+                                  const SizedBox(height: 8),
+                                  Wrap(
+                                    alignment: WrapAlignment.center,
+                                    spacing: 8,
+                                    children: [
+                                      if (!state.setupRequired)
+                                        _secondary(
+                                          'Use invite code',
+                                          () => _openAccessDialog(
+                                            controller,
+                                            credential: true,
+                                          ),
+                                        ),
+                                      _secondary('Change instance', () {
+                                        _instance.text = state.instance!.origin;
+                                        _openAccessDialog(controller);
+                                      }),
+                                    ],
+                                  ),
+                                ] else
+                                  ..._controls(state, controller),
+                              ],
                             ),
-                            if (detail != null) ...[
-                              const SizedBox(height: 8),
-                              Text(
-                                detail,
-                                style: theme.textTheme.bodyMedium?.copyWith(
-                                  color: theme.colorScheme.onSurfaceVariant,
-                                ),
-                              ),
-                            ],
-                            if (state.message case final message?) ...[
-                              const SizedBox(height: 12),
-                              Semantics(liveRegion: true, child: Text(message)),
-                            ],
-                            const SizedBox(height: 16),
-                            ..._controls(state, controller),
-                            const SizedBox(height: 56),
-                          ],
-                        ),
+                          ),
+                          const SizedBox(height: 56),
+                        ],
                       ),
                     ),
                   ),
@@ -245,24 +271,205 @@ class _InstanceEntryScreenState extends ConsumerState<InstanceEntryScreen>
     );
   }
 
-  List<Widget> _controls(InstanceState state, InstanceController controller) {
-    void connect() {
-      FocusScope.of(context).unfocus();
-      controller.connect(_instance.text);
-    }
+  Duration _motion(BuildContext context) =>
+      MediaQuery.disableAnimationsOf(context)
+      ? Duration.zero
+      : const Duration(milliseconds: 220);
 
-    void signIn() {
-      FocusScope.of(context).unfocus();
-      final credential = state.setupRequired ? _setup.text : null;
-      final inviteCode = _invite.text.trim();
-      _setup.clear();
-      _invite.clear();
-      controller.signIn(
-        setupCredential: credential,
-        inviteCode: inviteCode.isEmpty ? null : inviteCode,
+  Widget _primary(String label, VoidCallback? onPressed, {bool glow = false}) =>
+      DecoratedBox(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(32),
+          boxShadow: [
+            if (glow) const BoxShadow(color: Color(0x360070EA), blurRadius: 20),
+          ],
+        ),
+        child: FilledButton(
+          onPressed: onPressed,
+          style: FilledButton.styleFrom(
+            backgroundColor: MiloColors.onSurface,
+            foregroundColor: MiloColors.surface,
+            minimumSize: const Size.fromHeight(54),
+            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
+            shape: const StadiumBorder(),
+            textStyle: const TextStyle(
+              fontFamily: 'Manrope',
+              fontWeight: FontWeight.w800,
+              fontSize: 15,
+            ),
+          ),
+          child: Text(label, textAlign: TextAlign.center),
+        ),
       );
-    }
 
+  Widget _secondary(String label, VoidCallback? onPressed) => TextButton(
+    onPressed: onPressed,
+    style: TextButton.styleFrom(
+      foregroundColor: MiloColors.onSurfaceVariant,
+      minimumSize: const Size(48, 48),
+    ),
+    child: Text(label, textAlign: TextAlign.center),
+  );
+
+  Future<void> _openAccessDialog(
+    InstanceController controller, {
+    bool credential = false,
+  }) async {
+    final setup =
+        credential && ref.read(instanceControllerProvider).setupRequired;
+    final input = credential ? (setup ? _setup : _invite) : _instance;
+    await showGeneralDialog<void>(
+      context: context,
+      barrierColor: MiloColors.scrim,
+      transitionDuration: _motion(context),
+      transitionBuilder: (_, animation, _, child) {
+        final curve = animation.drive(CurveTween(curve: Curves.easeOutCubic));
+        return FadeTransition(
+          opacity: curve,
+          child: ScaleTransition(
+            scale: Tween(begin: 0.96, end: 1.0).animate(curve),
+            child: child,
+          ),
+        );
+      },
+      pageBuilder: (_, _, _) => Consumer(
+        builder: (context, ref, _) {
+          final state = ref.watch(instanceControllerProvider);
+          final busy = state.phase == InstancePhase.connecting;
+          final theme = Theme.of(context);
+          final navigator = Navigator.of(context);
+          Future<void> submit() async {
+            if (busy) return;
+            if (credential && input.text.trim().isEmpty) return;
+            FocusScope.of(context).unfocus();
+            if (credential) {
+              final value = setup ? input.text : input.text.trim();
+              navigator.pop();
+              await controller.signIn(
+                setupCredential: setup ? value : null,
+                inviteCode: setup ? null : value,
+              );
+            } else {
+              await controller.connect(input.text);
+              if (context.mounted &&
+                  ref.read(instanceControllerProvider).phase ==
+                      InstancePhase.signIn) {
+                navigator.pop();
+              }
+            }
+          }
+
+          final fieldBorder = OutlineInputBorder(
+            borderRadius: BorderRadius.circular(16),
+            borderSide: const BorderSide(color: MiloColors.outlineVariant),
+          );
+
+          return PopScope(
+            canPop: !busy,
+            child: Dialog(
+              backgroundColor: MiloColors.surfaceContainer,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(28),
+                side: const BorderSide(color: MiloColors.outlineVariant),
+              ),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 400),
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text(
+                        credential
+                            ? (setup ? 'Set up Milo' : 'Join with an invite')
+                            : 'Your Milo server',
+                        textAlign: TextAlign.center,
+                        style: theme.textTheme.headlineSmall,
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        credential
+                            ? (setup
+                                  ? 'Enter the credential from your server setup.'
+                                  : 'Enter the code shared by your Milo admin.')
+                            : 'Enter the HTTPS address of your Milo server.',
+                        textAlign: TextAlign.center,
+                        style: theme.textTheme.bodySmall,
+                      ),
+                      const SizedBox(height: 20),
+                      TextField(
+                        controller: input,
+                        enabled: !busy,
+                        decoration: InputDecoration(
+                          labelText: credential
+                              ? (setup ? 'Setup credential' : 'Invite code')
+                              : 'Instance URL',
+                          hintText: credential
+                              ? null
+                              : 'https://your-server.example',
+                          filled: true,
+                          fillColor: MiloColors.surface,
+                          enabledBorder: fieldBorder,
+                          disabledBorder: fieldBorder,
+                          focusedBorder: fieldBorder.copyWith(
+                            borderSide: const BorderSide(
+                              color: MiloColors.primary,
+                            ),
+                          ),
+                        ),
+                        keyboardType: credential
+                            ? TextInputType.text
+                            : TextInputType.url,
+                        obscureText: credential,
+                        autocorrect: false,
+                        enableSuggestions: false,
+                        textInputAction: TextInputAction.go,
+                        onSubmitted: (_) => submit(),
+                      ),
+                      if (!credential &&
+                          state.phase == InstancePhase.entry &&
+                          state.message != null) ...[
+                        const SizedBox(height: 12),
+                        Semantics(
+                          liveRegion: true,
+                          child: Text(
+                            state.message!,
+                            textAlign: TextAlign.center,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: MiloColors.error,
+                            ),
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: 16),
+                      ListenableBuilder(
+                        listenable: input,
+                        builder: (context, _) => _primary(
+                          credential
+                              ? 'Open SIMKL'
+                              : busy
+                              ? 'Connecting…'
+                              : 'Connect',
+                          busy || (credential && input.text.trim().isEmpty)
+                              ? null
+                              : submit,
+                        ),
+                      ),
+                      _secondary('Cancel', busy ? null : () => navigator.pop()),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+    if (mounted && credential) input.clear();
+  }
+
+  List<Widget> _controls(InstanceState state, InstanceController controller) {
     const progress = LinearProgressIndicator(semanticsLabel: 'Working');
     switch (state.phase) {
       case InstancePhase.restoreFailed:
@@ -285,63 +492,8 @@ class _InstanceEntryScreenState extends ConsumerState<InstanceEntryScreen>
         ];
       case InstancePhase.entry:
       case InstancePhase.connecting:
-        final busy = state.phase == InstancePhase.connecting;
-        return [
-          TextField(
-            controller: _instance,
-            enabled: !busy,
-            decoration: const InputDecoration(labelText: 'Instance URL'),
-            keyboardType: TextInputType.url,
-            textInputAction: TextInputAction.go,
-            autocorrect: false,
-            enableSuggestions: false,
-            onSubmitted: (_) => connect(),
-          ),
-          const SizedBox(height: 12),
-          FilledButton(
-            onPressed: busy ? null : connect,
-            child: Text(busy ? 'Connecting…' : 'Connect'),
-          ),
-        ];
       case InstancePhase.signIn:
-        return [
-          TextField(
-            controller: state.setupRequired ? _setup : _invite,
-            decoration: InputDecoration(
-              labelText: state.setupRequired
-                  ? 'Setup credential'
-                  : 'Invite code (optional)',
-              helperText: state.setupRequired
-                  ? null
-                  : 'Enter a code to join as a new member.',
-              helperMaxLines: 2,
-            ),
-            obscureText: true,
-            autocorrect: false,
-            enableSuggestions: false,
-            textInputAction: TextInputAction.go,
-            onSubmitted: (_) => signIn(),
-          ),
-          const SizedBox(height: 12),
-          FilledButton(
-            onPressed: signIn,
-            style: FilledButton.styleFrom(
-              backgroundColor: MiloColors.onSurface,
-              foregroundColor: MiloColors.surface,
-              minimumSize: const Size.fromHeight(54),
-            ),
-            child: const Text('Continue with SIMKL'),
-          ),
-          TextButton(
-            onPressed: () {
-              _setup.clear();
-              _invite.clear();
-              _instance.text = state.instance!.origin;
-              controller.changeInstance();
-            },
-            child: const Text('Change instance'),
-          ),
-        ];
+        return const [];
       case InstancePhase.waitingForBrowser:
         return [
           progress,

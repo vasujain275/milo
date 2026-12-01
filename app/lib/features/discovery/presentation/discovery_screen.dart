@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../app/shell/milo_bottom_nav.dart';
 import '../../../app/shell/milo_top_bar.dart';
+import '../../../app/theme/colors.dart';
 import '../../catalog/data/catalog_repository.dart';
 import '../../instance/controller/instance_controller.dart';
 import '../data/discovery_repository.dart';
@@ -35,32 +36,13 @@ class _DiscoveryScreenState extends ConsumerState<DiscoveryScreen> {
             child: Column(
               children: [
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
-                  child: Align(
-                    alignment: Alignment.centerLeft,
-                    child: Text(
-                      'Discovery',
-                      style: Theme.of(context).textTheme.headlineMedium,
-                    ),
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
                   child: Wrap(
-                    spacing: 8,
+                    alignment: WrapAlignment.center,
+                    spacing: 6,
                     children: [
-                      ChoiceChip(
-                        label: const Text('Trending'),
-                        selected: !_showRecommendations,
-                        onSelected: (_) =>
-                            setState(() => _showRecommendations = false),
-                      ),
-                      ChoiceChip(
-                        label: const Text('Recommendations'),
-                        selected: _showRecommendations,
-                        onSelected: (_) =>
-                            setState(() => _showRecommendations = true),
-                      ),
+                      _tab('Trending', false),
+                      _tab('Recommendations', true),
                     ],
                   ),
                 ),
@@ -85,6 +67,27 @@ class _DiscoveryScreenState extends ConsumerState<DiscoveryScreen> {
           ),
         ),
       ),
+    );
+  }
+
+  Widget _tab(String label, bool recommendations) {
+    final selected = _showRecommendations == recommendations;
+    return ChoiceChip(
+      label: Text(label),
+      selected: selected,
+      showCheckmark: false,
+      backgroundColor: Colors.transparent,
+      selectedColor: MiloColors.onSurface,
+      shape: const StadiumBorder(),
+      side: selected
+          ? BorderSide.none
+          : const BorderSide(color: MiloColors.outline),
+      labelStyle: TextStyle(
+        fontFamily: 'Manrope',
+        fontWeight: FontWeight.w700,
+        color: selected ? MiloColors.surface : MiloColors.onSurfaceVariant,
+      ),
+      onSelected: (_) => setState(() => _showRecommendations = recommendations),
     );
   }
 
@@ -132,21 +135,23 @@ class _DiscoveryList extends StatelessWidget {
       key: const ValueKey('trending-feed'),
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
       children: [
-        Text('Trending on SIMKL', style: theme.textTheme.titleLarge),
-        const Text('The same public charts for everyone.'),
-        const SizedBox(height: 8),
-        Text('Source updated ${_formatUpdatedAt(context, feed.updatedAt)}'),
         if (feed.stale)
-          Semantics(
-            liveRegion: true,
-            child: const Text('Showing the last available SIMKL charts.'),
-          ),
+          const _FeedStatus('Showing the last available SIMKL charts.'),
+        if (featured != null) DiscoveryCard(item: featured, hero: true),
+        _FeedSource(
+          label: 'SIMKL charts',
+          details: [
+            'Source updated ${_formatUpdatedAt(context, feed.updatedAt)}',
+          ],
+        ),
         if (sections.isEmpty)
           const Padding(
             padding: EdgeInsets.only(top: 16),
             child: Text('There are no titles in the SIMKL charts yet.'),
           ),
-        for (final section in sections) ...[
+        for (final section in sections.where(
+          (section) => section.items.any((item) => !identical(item, featured)),
+        )) ...[
           Padding(
             padding: const EdgeInsets.only(top: 20, bottom: 4),
             child: Semantics(
@@ -158,28 +163,23 @@ class _DiscoveryList extends StatelessWidget {
               }, style: theme.textTheme.titleMedium),
             ),
           ),
-          if (identical(section.items.first, featured)) ...[
-            const SizedBox(height: 8),
-            DiscoveryCard(item: featured!, hero: true),
-          ],
-          if (section.items.any((entry) => !identical(entry, featured)))
-            SizedBox(
-              height: railHeight,
-              child: ListView(
-                scrollDirection: Axis.horizontal,
-                children: [
-                  for (final item in section.items)
-                    if (!identical(item, featured))
-                      Padding(
-                        padding: const EdgeInsets.only(right: 12),
-                        child: SizedBox(
-                          width: 138,
-                          child: DiscoveryCard(item: item, posterTile: true),
-                        ),
+          SizedBox(
+            height: railHeight,
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              children: [
+                for (final item in section.items)
+                  if (!identical(item, featured))
+                    Padding(
+                      padding: const EdgeInsets.only(right: 12),
+                      child: SizedBox(
+                        width: 138,
+                        child: DiscoveryCard(item: item, posterTile: true),
                       ),
-                ],
-              ),
+                    ),
+              ],
             ),
+          ),
         ],
       ],
     );
@@ -197,34 +197,25 @@ class _RecommendationsList extends StatelessWidget {
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
       children: [
-        Text(
-          'Recommendations from SIMKL charts',
-          style: Theme.of(context).textTheme.titleLarge,
+        _FeedSource(
+          label: 'Based on SIMKL charts',
+          details: [
+            'Source updated ${_formatUpdatedAt(context, feed.updatedAt)}',
+            if (libraryUpdatedAt != null)
+              'Library synced ${_formatUpdatedAt(context, libraryUpdatedAt)}',
+          ],
         ),
         if (feed.coldStart)
-          const Text(
-            'There is not enough viewing history for personalized suggestions. '
-            'These suggestions come from the public SIMKL charts.',
+          const _FeedStatus(
+            'SIMKL picks until you have enough viewing history.',
           ),
-        Text('Source updated ${_formatUpdatedAt(context, feed.updatedAt)}'),
-        if (libraryUpdatedAt != null)
-          Text('Library synced ${_formatUpdatedAt(context, libraryUpdatedAt)}'),
-        if (feed.stale || feed.libraryStale)
-          Semantics(
-            liveRegion: true,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (feed.stale)
-                  const Text('Using the last available SIMKL charts.'),
-                if (feed.libraryStale)
-                  Text(
-                    libraryUpdatedAt == null
-                        ? 'Your SIMKL library has not been synced yet.'
-                        : 'Using your last synced SIMKL library.',
-                  ),
-              ],
-            ),
+        if (feed.stale)
+          const _FeedStatus('Using the last available SIMKL charts.'),
+        if (feed.libraryStale)
+          _FeedStatus(
+            libraryUpdatedAt == null
+                ? 'Your SIMKL library has not been synced yet.'
+                : 'Using your last synced SIMKL library.',
           ),
         const SizedBox(height: 16),
         if (feed.items.isEmpty)
@@ -236,8 +227,68 @@ class _RecommendationsList extends StatelessWidget {
   }
 }
 
+class _FeedSource extends StatelessWidget {
+  const _FeedSource({required this.label, required this.details});
+
+  final String label;
+  final List<String> details;
+
+  @override
+  Widget build(BuildContext context) => Align(
+    child: TextButton(
+      style: TextButton.styleFrom(foregroundColor: MiloColors.onSurfaceVariant),
+      onPressed: () => showDialog<void>(
+        context: context,
+        builder: (context) => AlertDialog(
+          scrollable: true,
+          backgroundColor: MiloColors.surfaceContainer,
+          title: const Text('Feed source', textAlign: TextAlign.center),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final detail in details)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  child: Text(detail, textAlign: TextAlign.center),
+                ),
+            ],
+          ),
+          actionsAlignment: MainAxisAlignment.center,
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('Done'),
+            ),
+          ],
+        ),
+      ),
+      child: Text(label, textAlign: TextAlign.center),
+    ),
+  );
+}
+
+class _FeedStatus extends StatelessWidget {
+  const _FeedStatus(this.message);
+
+  final String message;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 6),
+    child: Semantics(
+      liveRegion: true,
+      child: Text(
+        message,
+        textAlign: TextAlign.center,
+        style: Theme.of(context).textTheme.bodySmall,
+      ),
+    ),
+  );
+}
+
 String _formatUpdatedAt(BuildContext context, DateTime date) {
   final localizations = MaterialLocalizations.of(context);
+  date = date.toUtc();
   final day = localizations.formatFullDate(date);
   final time = localizations.formatTimeOfDay(
     TimeOfDay.fromDateTime(date),
