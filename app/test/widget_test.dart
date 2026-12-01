@@ -174,7 +174,7 @@ void main() {
       await tester.tap(find.text('Stop playback'));
       await tester.pumpAndSettle();
       expect(voice.calls.last, 'stopSpeaking');
-      final identity = find.text('TV show · 2025 · SIMKL ID 55');
+      final identity = find.text('TV show · 2025');
       await Scrollable.ensureVisible(tester.element(identity), alignment: .5);
       await tester.pump();
       await tester.tap(identity);
@@ -223,6 +223,181 @@ void main() {
         isNull,
       );
       semantics.dispose();
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'Inline actions require exact confirmation and recover by checking',
+    (tester) async {
+      tester.view.physicalSize = const Size(360, 720);
+      tester.view.devicePixelRatio = 1;
+      tester.platformDispatcher.textScaleFactorTestValue = 1.6;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await TokenStorage().save((
+        instance: Uri.parse('https://milo.example'),
+        token: 'proposal-session',
+      ));
+      const thread = 'ad5b403f-fa8a-4446-b39f-6c516260d228';
+      const proposal = 'fa136c40-1131-4762-9098-c8bc5633ceb5';
+      const turn = '19bac077-a5b7-43ca-a9dd-f90ab11f54f2';
+      const base = '/api/v1/conversation/threads/$thread';
+      const actionPath = '$base/proposals/$proposal';
+      final now = DateTime.now();
+      final voice = FixtureVoiceInput();
+      final requests = <RequestOptions>[];
+      final writes = <String>[];
+      final ordinary = <Map<String, Object?>>[];
+      var state = 'pending';
+      Map<String, Object?> proposalData() => {
+        'id': proposal,
+        'state': state,
+        'action': 'episode_watched',
+        'expires_at': now.add(const Duration(minutes: 2)).toIso8601String(),
+        'target': {
+          'type': 'anime',
+          'id': '55',
+          'title': 'The Orbital Station',
+          'episode_title': 'A Very Long Morning',
+          'numbering': 'absolute',
+          'number': 403,
+        },
+      };
+      Map<String, Object?> outcome(String state, bool canVerify) => {
+        'state': state,
+        'can_verify': canVerify,
+        'can_retry': false,
+      };
+      await _open(tester, requests, [], (request) {
+        switch (request.path) {
+          case '/api/v1/session':
+            return (200, {'role': 'member'});
+          case '/api/v1/instance':
+            return (
+              200,
+              {
+                'setup_required': false,
+                'speech': 'custom',
+                'conversation': 'compatible',
+              },
+            );
+          case '/api/v1/library':
+          case '/api/v1/library/refresh':
+            return (200, _libraryData());
+          case '/api/v1/commands/transcribe':
+            return (200, {'text': 'yes'});
+          case '/api/v1/conversation/threads':
+            return (
+              200,
+              {
+                'threads': [
+                  {
+                    'thread_id': thread,
+                    'updated_at': now.toIso8601String(),
+                    'turn_count': 1,
+                  },
+                ],
+              },
+            );
+          case base:
+            return (
+              200,
+              {
+                'thread_id': thread,
+                'turns': [
+                  {
+                    'turn_id': turn,
+                    'text': 'Mark this episode watched',
+                    'state': 'completed',
+                    'reply': 'Review the episode first.',
+                    'proposal': proposalData(),
+                  },
+                  ...ordinary,
+                ],
+              },
+            );
+          case '$base/turns':
+            final body = request.data as Map;
+            final saved = <String, Object?>{
+              'turn_id': body['turn_id'],
+              'state': 'completed',
+              'reply': 'That was a chat message.',
+              'text': body['text'],
+            };
+            ordinary.add(saved);
+            return (200, saved);
+          case '$actionPath/confirm':
+            expect(request.data, isEmpty);
+            writes.add('confirm');
+            state = 'confirmed';
+            return (503, {'error': 'conversation_unavailable'});
+          case actionPath:
+            return (
+              200,
+              {
+                'proposal': proposalData(),
+                'outcome': outcome('accepted', true),
+              },
+            );
+          case '$actionPath/verify':
+            writes.add('verify');
+            return (
+              200,
+              {
+                'proposal': proposalData(),
+                'outcome': outcome('already_watched', false),
+              },
+            );
+        }
+        throw StateError('Unexpected request ${request.path}');
+      }, voice: voice);
+
+      Future<void> tap(Finder finder) async {
+        await Scrollable.ensureVisible(tester.element(finder), alignment: .5);
+        await tester.pump();
+        await tester.tap(finder);
+        await tester.pumpAndSettle();
+      }
+
+      await tap(find.text('Library'));
+      await tap(find.byTooltip('Conversations'));
+      await tap(find.text('1 turn'));
+      expect(find.text('Episode 403 (absolute numbering)'), findsOneWidget);
+      expect(find.text('Cancel'), findsOneWidget);
+      expect(writes, isEmpty);
+
+      await tester.enterText(find.byType(TextField), 'yes');
+      await tap(find.byTooltip('Send message'));
+      expect(ordinary.single['text'], 'yes');
+      expect(writes, isEmpty);
+
+      await tap(find.byTooltip('Voice input'));
+      await tap(find.text('Press to talk'));
+      await tap(find.text('Stop recording'));
+      expect(ordinary.map((turn) => turn['text']), ['yes', 'yes']);
+      expect(writes, isEmpty);
+
+      await tap(find.text('Read action aloud'));
+      expect(
+        voice.calls.last,
+        contains(
+          'The Orbital Station. Anime. A Very Long Morning. Episode 403',
+        ),
+      );
+      await tap(find.byTooltip('Voice input'));
+      await tap(find.text('Press to talk'));
+      await tap(find.text('Stop recording'));
+      expect(writes, ['confirm']);
+      expect(ordinary, hasLength(2));
+      expect(find.text('Confirm'), findsNothing);
+      await tap(find.text('Check action'));
+      expect(writes, ['confirm']);
+      await tap(find.text('Verify on SIMKL'));
+      expect(writes, ['confirm', 'verify']);
+      expect(find.text('Verified on SIMKL.'), findsOneWidget);
+      expect(find.text('Episode 403 (absolute numbering)'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );
@@ -320,7 +495,7 @@ void main() {
       } finally {
         semantics.dispose();
       }
-      final movie = find.text('Movie · 2025 · SIMKL ID 55');
+      final movie = find.text('Movie · 2025');
       await tester.scrollUntilVisible(movie, 100);
       await tester.pumpAndSettle();
       expect(
@@ -330,7 +505,7 @@ void main() {
         ),
         findsOneWidget,
       );
-      final show = find.text('TV show · 2025 · SIMKL ID 55');
+      final show = find.text('TV show · 2025');
       await tester.scrollUntilVisible(show, 100);
       await tester.pumpAndSettle();
       final showTile = find.ancestor(of: show, matching: find.byType(ListTile));
@@ -342,7 +517,7 @@ void main() {
         find.descendant(of: showTile, matching: find.byIcon(Icons.tv_outlined)),
         findsOneWidget,
       );
-      final result = find.text('Anime · 2025 · SIMKL ID 55');
+      final result = find.text('Anime · 2025');
       await tester.scrollUntilVisible(result, 250);
       await tester.pumpAndSettle();
       await tester.tap(result);

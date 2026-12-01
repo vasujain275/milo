@@ -6,12 +6,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../discovery/data/discovery_repository.dart';
 import '../../instance/controller/instance_controller.dart';
 import '../../instance/data/instance_api.dart';
+import 'conversation_proposal.dart';
 
 typedef ConversationThread = ({String id, DateTime updatedAt, int turns});
 typedef ConversationResult = ({
   String id,
   String state,
   String reply,
+  ConversationProposal? proposal,
   List<({DiscoveryItem item, String reason})> cards,
 });
 typedef SavedTurn = ({String text, ConversationResult result});
@@ -194,6 +196,41 @@ class ConversationRepository {
     );
     return _turnResponse(response, turn);
   }
+
+  Future<ConversationProposal> proposal(
+    Object session,
+    String thread,
+    ConversationProposal expected,
+    ProposalRequest action,
+    CancelToken cancel,
+  ) async {
+    final base = 'threads/$thread/proposals/${expected.id}';
+    final check = action == ProposalRequest.check;
+    final response = await _request(
+      session,
+      check ? 'GET' : 'POST',
+      check ? base : '$base/${action.name}',
+      data: check ? null : const {},
+      cancel: cancel,
+    );
+    if (response.statusCode != 200 && response.statusCode != 202) {
+      throw InstanceFailure.unexpectedResponse;
+    }
+    final payload = response.data;
+    final proposal = switch (payload) {
+      {'proposal': final Object proposal} => parseConversationProposal(
+        proposal,
+        outcome: payload['outcome'],
+      ),
+      _ => parseConversationProposal(payload),
+    };
+    if (proposal.id != expected.id ||
+        proposal.action != expected.action ||
+        proposal.target != expected.target) {
+      throw InstanceFailure.unexpectedResponse;
+    }
+    return proposal;
+  }
 }
 
 ConversationResult _turnResponse(
@@ -256,9 +293,18 @@ ConversationResult _parseResult(Object? value) {
         }
       }
     }
+    ConversationProposal? proposal;
+    if (value['proposal'] case final Object raw) {
+      try {
+        proposal = parseConversationProposal(raw);
+      } on InstanceFailure {
+        // An invalid target never renders confirmation controls.
+      }
+    }
     return (
       id: id,
       state: state,
+      proposal: proposal,
       reply: reply is String ? reply : '',
       cards: cards,
     );

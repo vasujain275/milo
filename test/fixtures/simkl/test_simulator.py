@@ -412,6 +412,9 @@ class SimulatorSelfCheck(unittest.TestCase):
             self.assertNotIn(route, typed_details)
             self.assertEqual(typed_details["ids"]["simkl"], 9111)
             self.assertEqual(typed_details["year"], year)
+        show_details = json.loads(self._catalog_call("/tv/9160?extended=full", admin)[2])
+        self.assertEqual(show_details["title"], "Slice Sixteen Fixture Show")
+        self.assertEqual(show_details["ids"]["simkl"], 9160)
 
         self._json_call("/__control", {"account_id": 654321, "add_to_list_ambiguous_next": 1})
         write = {"movies": [{"ids": {"simkl": 9111}, "to": "plantowatch"}]}
@@ -461,6 +464,8 @@ class SimulatorSelfCheck(unittest.TestCase):
         self.assertEqual(featured_movie["title"], "Fixture Catalog Collision")
         self.assertNotIn("poster", featured_movie, "the featured Discovery title exercises missing-art rendering")
         self.assertEqual(feed["tv"][0]["ids"]["simkl_id"], 9111)
+        self.assertEqual(feed["tv"][1]["ids"]["simkl_id"], 9160)
+        self.assertNotIn("poster", feed["tv"][1])
         self.assertEqual(feed["anime"][0]["ids"]["simkl_id"], 9111)
         self.assertTrue(all("poster" not in row for rows in feed.values() for row in rows))
 
@@ -506,10 +511,31 @@ class SimulatorSelfCheck(unittest.TestCase):
         content = json.loads(json.loads(body)["choices"][0]["message"]["content"])
         self.assertEqual(content["reply"], "Try this lighter pick from the SIMKL chart.")
         self.assertEqual(content["recommendations"][0]["key"], "c1")
+        self.assertNotIn("proposal", content, "ordinary replies have no action offers")
+
+        messages[-1]["content"] = json.dumps({
+            "text": "Add Fixture Catalog Collision to my Watchlist",
+            "candidates": [{"key": "c9", "type": "show", "title": "Fixture Catalog Collision",
+                            "offer": {"action": "watchlist", "status": "plantowatch", "current_status": None}}],
+        })
+        status, _, body = self._model_call({"model": "fixture", "messages": messages, "stream": False})
+        self.assertEqual(status, 200)
+        content = json.loads(json.loads(body)["choices"][0]["message"]["content"])
+        self.assertEqual(content["proposal"], {"key": "c9"})
+
+        messages[-1]["content"] = json.dumps({
+            "text": "Mark Slice Sixteen Fixture Show S2E4 watched",
+            "candidates": [{"key": "c10", "type": "show", "title": "Slice Sixteen Fixture Show",
+                            "offer": {"action": "episode_watched", "numbering": "season", "season": 2, "number": 4}}],
+        })
+        status, _, body = self._model_call({"model": "fixture", "messages": messages, "stream": False})
+        self.assertEqual(status, 200)
+        content = json.loads(json.loads(body)["choices"][0]["message"]["content"])
+        self.assertEqual(content["proposal"], {"key": "c10"})
 
         status, _, body = self.call("/__control/stats?account_id=123456")
         stats = json.loads(body)
-        self.assertEqual(stats["model_requests"], 2)
+        self.assertEqual(stats["model_requests"], 4)
         self.assertNotIn("prompts", stats)
         self.assertNotIn("replies", stats)
 
@@ -523,7 +549,7 @@ class SimulatorSelfCheck(unittest.TestCase):
         status, _, body = self._model_call({"model": "fixture", "messages": messages, "stream": False})
         self.assertEqual(status, 200)
         stats = json.loads(self.call("/__control/stats?account_id=123456")[2])
-        self.assertEqual(stats["model_requests"], 4)
+        self.assertEqual(stats["model_requests"], 6)
 
     @classmethod
     def _model_call(cls, payload, token="fixture-model-key"):

@@ -185,6 +185,13 @@ retain its value. Loopback controls accept `model_delay_next_ms` (0–5000) and
 replies, model names, or authorization headers. This deterministic endpoint
 is a local test adapter, not a hosted model or provider-compatibility claim.
 
+When the API supplies a prevalidated `offer` on a candidate, the model fixture
+returns only that candidate's opaque key as `proposal.key`; supported fixture
+offers are `watchlist` and `episode_watched`. It never invents an offer or
+copies provider IDs into its response. The catalog also includes the no-poster
+TV title `Slice Sixteen Fixture Show` (SIMKL ID 9160) used by the action
+confirmation integration fixture.
+
 Run the focused local HTTPS self-check with:
 
 ```sh

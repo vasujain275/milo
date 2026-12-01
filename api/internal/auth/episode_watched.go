@@ -80,7 +80,7 @@ func (h *Handler) WatchEpisode(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusServiceUnavailable, "episode_write_unavailable")
 		return
 	}
-	response, statusCode, err := h.processEpisodeOperation(ctx, userID, itemID, req, access, false)
+	response, statusCode, err := h.processEpisodeOperation(ctx, userID, itemID, req, access, proposalReservedExecutionID(ctx) != "")
 	if err != nil {
 		writeEpisodeOperationError(w, statusCode, err)
 		return

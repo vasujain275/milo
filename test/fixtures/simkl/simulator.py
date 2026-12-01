@@ -37,6 +37,7 @@ CATALOG = [
     {"title": "Fixture Catalog Collision", "year": 2023, "endpoint_type": "tv", "poster": "https://simkl.test/poster/9111", "url": "https://simkl.test/tv/9111", "ids": {"simkl_id": 9111, "slug": "fixture-catalog-collision-tv"}, "details": {"ids": {"simkl": 9111, "slug": "fixture-catalog-collision-tv"}}},
     {"title": "Fixture Catalog Collision", "year": 2022, "endpoint_type": "anime", "poster": "https://simkl.test/poster/9111", "url": "https://simkl.test/anime/9111", "ids": {"simkl_id": 9111, "slug": "fixture-catalog-collision-anime"}, "details": {"ids": {"simkl": 9111, "slug": "fixture-catalog-collision-anime"}}},
     {"title": "Fixture Airing Coercion", "year": 2025, "endpoint_type": "tv", "poster": "https://simkl.test/poster/9112", "url": "https://simkl.test/tv/9112", "ids": {"simkl_id": 9112, "slug": "fixture-airing-coercion"}, "details": {"ids": {"simkl": 9112, "slug": "fixture-airing-coercion"}}},
+    {"title": "Slice Sixteen Fixture Show", "year": 2026, "endpoint_type": "tv", "poster": None, "url": "https://simkl.test/tv/9160/slice-sixteen-fixture-show", "ids": {"simkl_id": 9160, "slug": "slice-sixteen-fixture-show"}, "details": {"ids": {"simkl": 9160, "slug": "slice-sixteen-fixture-show"}}},
 ]
 TRENDING_LAST_MODIFIED = "Mon, 30 Nov 2026 00:00:00 GMT"
 
@@ -50,7 +51,13 @@ def _trending_feed() -> dict:
             "title": target["title"], "year": target["year"],
             "url": f"/{endpoint}/9111/{target['ids']['slug']}", "ids": {"simkl_id": 9111},
         })
-        for index in range(1, 100):
+        if section == "tv":
+            row = next(row for row in CATALOG if row["ids"]["simkl_id"] == 9160)
+            sections[section].append({
+                "title": row["title"], "year": row["year"],
+                "url": f"/tv/9160/{row['ids']['slug']}", "ids": {"simkl_id": 9160},
+            })
+        for index in range(1, 99 if section == "tv" else 100):
             simkl_id = 12000 + (0 if section == "movies" else 100 if section == "tv" else 200) + index
             sections[section].append({
                 "title": f"Fixture Trending {title_kind} {index}", "year": 2020 + index % 7,
@@ -389,16 +396,26 @@ def make_handler(state: FixtureState):
                 reply = "Here is a grounded fixture response."
                 reason = "This title is among the current SIMKL fixture candidates."
             key = ""
+            proposal = None
             candidates = prompt.get("candidates", [])
             if isinstance(candidates, list):
                 for candidate in candidates:
-                    if (isinstance(candidate, dict) and candidate.get("type") == "show"
+                    if not isinstance(candidate, dict):
+                        continue
+                    if (not key and candidate.get("type") == "show"
                             and candidate.get("title") == "Fixture Catalog Collision"
                             and isinstance(candidate.get("key"), str)):
                         key = candidate["key"]
-                        break
+                    offer = candidate.get("offer")
+                    if (proposal is None and isinstance(offer, dict)
+                            and offer.get("action") in {"watchlist", "episode_watched"}
+                            and isinstance(candidate.get("key"), str)):
+                        proposal = {"key": candidate["key"]}
             recommendations = [{"key": key, "reason": reason}] if key else []
-            content = json.dumps({"reply": reply, "recommendations": recommendations}, separators=(",", ":"))
+            result = {"reply": reply, "recommendations": recommendations}
+            if proposal is not None:
+                result["proposal"] = proposal
+            content = json.dumps(result, separators=(",", ":"))
             self._json(200, {
                 "id": "chatcmpl-fixture",
                 "object": "chat.completion",

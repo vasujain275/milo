@@ -19,7 +19,7 @@ type watchlistOperationRequest struct {
 	Type           string          `json:"type"`
 	ID             string          `json:"id"`
 	Status         string          `json:"status"`
-	ExpectedStatus json.RawMessage `json:"expected_status"`
+	ExpectedStatus json.RawMessage `json:"expected_status,omitempty"`
 }
 
 type watchlistOperationResponse struct {
@@ -82,7 +82,15 @@ func (h *Handler) WatchlistOperation(w http.ResponseWriter, r *http.Request) {
 	var op storedWatchlistOperation
 	created := false
 	if req.Action == "submit" {
-		op, created, err = h.createWatchlistOperation(ctx, userID, id, req, expected)
+		if proposalReservedExecution(ctx, req.OperationID) {
+			op, err = h.loadWatchlistOperation(ctx, userID, id)
+			if err == nil && (op.mediaType != req.Type || op.itemID != itemID || op.requested != req.Status || !nullableStringEqual(op.expected, expected)) {
+				err = errWatchlistConflict
+			}
+			created = err == nil
+		} else {
+			op, created, err = h.createWatchlistOperation(ctx, userID, id, req, expected)
+		}
 		if err == nil && op.userID != userID {
 			err = errWatchlistConflict
 		}
@@ -102,6 +110,10 @@ func (h *Handler) WatchlistOperation(w http.ResponseWriter, r *http.Request) {
 					return
 				}
 			}
+			writeJSON(w, http.StatusOK, watchlistResponse(op, h.now()))
+			return
+		}
+		if op.state == "accepted" || op.state == "already_set" || op.state == "rejected" {
 			writeJSON(w, http.StatusOK, watchlistResponse(op, h.now()))
 			return
 		}

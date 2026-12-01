@@ -31,6 +31,9 @@ class FixtureVoiceInput implements VoiceInput {
   Future<void> discard() async => calls.add('discard');
   @override
   Future<void> speak(String text) async => calls.add('speak:$text');
+
+  @override
+  Future<void> readAction(String text) => speak(text);
   @override
   Future<void> stopSpeaking() async => calls.add('stopSpeaking');
 }

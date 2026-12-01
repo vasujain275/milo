@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -106,6 +107,176 @@ func TestConversationThreadsPostgresScopeReplayCancelAndDelete(t *testing.T) {
 	}
 }
 
+func TestConversationProposalPostgresPersistScopeAndCancel(t *testing.T) {
+	if testing.Short() || testingDatabaseURL() == "" {
+		t.Skip("set MILO_TEST_DATABASE_URL to a disposable PostgreSQL cluster")
+	}
+	db := flowDatabase(t)
+	fixture := newLibraryFixture(t)
+	h, tokens := libraryTestHandler(t, db, fixture, 961, 962)
+	now := time.Now().UTC()
+	h.now = func() time.Time { return now }
+	h.discovery.hasSnapshot = true
+	h.discovery.fetchedAt = now
+	h.discovery.sections = []discoverySection{{Type: "movie", Items: []discoveryItem{}}, {Type: "show", Items: []discoveryItem{}}, {Type: "anime", Items: []discoveryItem{}}}
+	h.catalogCachePut("conversation:show:fixture catalog collision", []catalogTitle{{ID: "9111", Type: "show", Title: "Fixture Catalog Collision"}}, false, time.Hour)
+	h.conversation = conversation.New(&proposalConversationClient{content: `{"reply":"I can add it.","recommendations":[],"proposal":{"key":"c1"}}`})
+	h.conversationEnabled = true
+	threadID, turnID := uuid.NewString(), uuid.NewString()
+	if created := conversationThreadHTTP(h, http.MethodPost, "/api/v1/conversation/threads", tokens[961], `{"thread_id":"`+threadID+`"}`); created.Code != http.StatusCreated {
+		t.Fatalf("create thread = %d %s", created.Code, created.Body.String())
+	}
+	threadPath := "/api/v1/conversation/threads/" + threadID
+	body := `{"turn_id":"` + turnID + `","text":"Add show Fixture Catalog Collision to my watchlist","library_consent":true}`
+	turn := conversationThreadHTTP(h, http.MethodPost, threadPath+"/turns", tokens[961], body)
+	if turn.Code != http.StatusOK || !strings.Contains(turn.Body.String(), `"proposal":{"id"`) {
+		t.Fatalf("turn proposal = %d %s", turn.Code, turn.Body.String())
+	}
+	var created struct {
+		Proposal *conversationProposalDTO `json:"proposal"`
+	}
+	if err := json.Unmarshal(turn.Body.Bytes(), &created); err != nil || created.Proposal == nil || created.Proposal.Target.ID != "9111" || created.Proposal.State != "pending" {
+		t.Fatalf("proposal DTO = %#v err=%v", created, err)
+	}
+	proposalPath := threadPath + "/proposals/" + created.Proposal.ID
+	if foreign := conversationThreadHTTP(h, http.MethodGet, "/api/v1/conversation/threads/"+threadID+"/proposals/"+created.Proposal.ID, tokens[962], ""); foreign.Code != http.StatusNotFound {
+		t.Fatalf("foreign proposal = %d %s", foreign.Code, foreign.Body.String())
+	}
+	read := conversationThreadHTTP(h, http.MethodGet, proposalPath, tokens[961], "")
+	if read.Code != http.StatusOK || !strings.Contains(read.Body.String(), `"state":"pending"`) {
+		t.Fatalf("proposal read = %d %s", read.Code, read.Body.String())
+	}
+	detail := conversationThreadHTTP(h, http.MethodGet, threadPath, tokens[961], "")
+	if detail.Code != http.StatusOK || !strings.Contains(detail.Body.String(), `"proposal":{"id":"`+created.Proposal.ID+`"`) {
+		t.Fatalf("thread proposal restore = %d %s", detail.Code, detail.Body.String())
+	}
+	canceled := conversationThreadHTTP(h, http.MethodPost, proposalPath+"/cancel", tokens[961], "{}")
+	if canceled.Code != http.StatusOK || !strings.Contains(canceled.Body.String(), `"state":"canceled"`) {
+		t.Fatalf("proposal cancel = %d %s", canceled.Code, canceled.Body.String())
+	}
+	replay := conversationThreadHTTP(h, http.MethodPost, proposalPath+"/confirm", tokens[961], "{}")
+	if replay.Code != http.StatusOK || !strings.Contains(replay.Body.String(), `"state":"canceled"`) {
+		t.Fatalf("canceled proposal confirm = %d %s", replay.Code, replay.Body.String())
+	}
+}
+
+func TestConversationThreadEpisodeProposalLoadsPersistedNextUpPostgres(t *testing.T) {
+	if testing.Short() || testingDatabaseURL() == "" {
+		t.Skip("set MILO_TEST_DATABASE_URL to a disposable PostgreSQL cluster")
+	}
+	db := flowDatabase(t)
+	fixture := newLibraryFixture(t)
+	h, tokens := libraryTestHandler(t, db, fixture, 966)
+	if _, err := db.Exec(`INSERT INTO public.simkl_library_items(simkl_user_id,media_type,simkl_item_id,title,status,next_watch_marker,next_watch_state,next_watch_title,next_watch_season,next_watch_number,next_watch_numbering,next_watch_air_date) VALUES($1,'show',9160,'Slice Sixteen Fixture Show','watching','S02E04','ready','The Proposal Episode',2,4,'season','2026-01-05')`, 966); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	h.now = func() time.Time { return now }
+	h.discovery.hasSnapshot = true
+	h.discovery.fetchedAt = now
+	h.discovery.sections = []discoverySection{{Type: "movie", Items: []discoveryItem{}}, {Type: "show", Items: []discoveryItem{}}, {Type: "anime", Items: []discoveryItem{}}}
+	h.catalogCachePut("conversation:show:slice sixteen fixture show", []catalogTitle{{ID: "9160", Type: "show", Title: "Slice Sixteen Fixture Show"}}, false, time.Hour)
+	h.conversation = conversation.New(&proposalConversationClient{content: `{"reply":"I can mark The Proposal Episode watched.","recommendations":[],"proposal":{"key":"c1"}}`})
+	h.conversationEnabled = true
+	threadID, turnID := uuid.NewString(), uuid.NewString()
+	if created := conversationThreadHTTP(h, http.MethodPost, "/api/v1/conversation/threads", tokens[966], `{"thread_id":"`+threadID+`"}`); created.Code != http.StatusCreated {
+		t.Fatalf("create thread = %d %s", created.Code, created.Body.String())
+	}
+	path := "/api/v1/conversation/threads/" + threadID + "/turns"
+	body := `{"turn_id":"` + turnID + `","text":"Mark the show Slice Sixteen Fixture Show S2E4 watched","library_consent":true}`
+	response := conversationThreadHTTP(h, http.MethodPost, path, tokens[966], body)
+	var result struct {
+		Proposal *conversationProposalDTO `json:"proposal"`
+	}
+	if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &result) != nil || result.Proposal == nil {
+		t.Fatalf("episode proposal from saved Next Up = %d %s", response.Code, response.Body.String())
+	}
+	proposal := result.Proposal
+	if proposal.Action != "episode_watched" || proposal.Target.ID != "9160" || proposal.Target.Numbering != "season" || proposal.Target.Season == nil || *proposal.Target.Season != 2 || proposal.Target.Number != 4 || proposal.Target.EpisodeTitle != "The Proposal Episode" {
+		t.Fatalf("episode proposal target = %#v", proposal)
+	}
+	public := libraryRequest(h, http.MethodGet, "/api/v1/library", tokens[966])
+	if public.Code != http.StatusOK || strings.Contains(public.Body.String(), "next_watch_") || strings.Contains(public.Body.String(), "next_to_watch") {
+		t.Fatalf("internal next-up metadata leaked into public library DTO: %d %s", public.Code, public.Body.String())
+	}
+}
+
+func TestConversationProposalClaimCrashGapRecoversOperationPostgres(t *testing.T) {
+	if testing.Short() || testingDatabaseURL() == "" {
+		t.Skip("set MILO_TEST_DATABASE_URL to a disposable PostgreSQL cluster")
+	}
+	db := flowDatabase(t)
+	fixture := newLibraryFixture(t)
+	h, tokens := libraryTestHandler(t, db, fixture, 971)
+	fixture.updateAccount(971, "", 0)
+	now := time.Now().UTC()
+	h.now = func() time.Time { return now }
+	h.discovery.hasSnapshot = true
+	h.discovery.fetchedAt = now
+	h.discovery.sections = []discoverySection{{Type: "movie", Items: []discoveryItem{}}, {Type: "show", Items: []discoveryItem{}}, {Type: "anime", Items: []discoveryItem{}}}
+	h.catalogCachePut("conversation:show:fixture catalog collision", []catalogTitle{{ID: "9111", Type: "show", Title: "Fixture Catalog Collision"}}, false, time.Hour)
+	h.conversation = conversation.New(&proposalConversationClient{content: `{"reply":"I can add it.","recommendations":[],"proposal":{"key":"c1"}}`})
+	h.conversationEnabled = true
+	threadID, turnID := uuid.NewString(), uuid.NewString()
+	if created := conversationThreadHTTP(h, http.MethodPost, "/api/v1/conversation/threads", tokens[971], `{"thread_id":"`+threadID+`"}`); created.Code != http.StatusCreated {
+		t.Fatalf("create thread = %d %s", created.Code, created.Body.String())
+	}
+	threadPath := "/api/v1/conversation/threads/" + threadID
+	turn := conversationThreadHTTP(h, http.MethodPost, threadPath+"/turns", tokens[971], `{"turn_id":"`+turnID+`","text":"Add show Fixture Catalog Collision to my watchlist","library_consent":true}`)
+	var created struct {
+		Proposal *conversationProposalDTO `json:"proposal"`
+	}
+	if turn.Code != http.StatusOK || json.Unmarshal(turn.Body.Bytes(), &created) != nil || created.Proposal == nil {
+		t.Fatalf("create proposal = %d %s", turn.Code, turn.Body.String())
+	}
+	proposalID, operationID := uuid.MustParse(created.Proposal.ID), uuid.NewString()
+	tx, err := db.BeginTx(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reservedID, newlyReserved, err := reserveConversationProposalOperation(context.Background(), tx, 971, *created.Proposal, operationID)
+	if err != nil || !newlyReserved || reservedID.String() != operationID {
+		_ = tx.Rollback()
+		t.Fatalf("reserve before simulated crash = %s, new=%v, err=%v", reservedID, newlyReserved, err)
+	}
+	if _, err := tx.Exec(`UPDATE public.simkl_conversation_proposals SET state='claimed',operation_id=$1 WHERE simkl_user_id=971 AND thread_id=$2 AND id=$3 AND state='pending'`, operationID, threadID, proposalID); err != nil {
+		_ = tx.Rollback()
+		t.Fatal(err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	var opCount int
+	if err := db.QueryRow(`SELECT count(*) FROM public.simkl_watchlist_operations WHERE id=$1 AND simkl_user_id=971`, operationID).Scan(&opCount); err != nil || opCount != 1 {
+		t.Fatalf("durable operation reservation count=%d err=%v", opCount, err)
+	}
+	path := threadPath + "/proposals/" + proposalID.String() + "/confirm"
+	responses := make([]*httptest.ResponseRecorder, 2)
+	var wg sync.WaitGroup
+	for i := range responses {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			responses[i] = conversationThreadHTTP(h, http.MethodPost, path, tokens[971], "{}")
+		}(i)
+	}
+	wg.Wait()
+	for _, response := range responses {
+		if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"state":"uncertain"`) || !strings.Contains(response.Body.String(), `"operation_id":"`+operationID+`"`) {
+			t.Fatalf("post-crash concurrent proposal confirm should verify reserved operation: %d %s", response.Code, response.Body.String())
+		}
+	}
+	if got := fixture.counts(971); got["add-to-list"] != 0 || got["all-items/shows"] != 2 {
+		t.Fatalf("recovery replay should verify without repeating the write: %v", got)
+	}
+}
+
+type proposalConversationClient struct{ content string }
+
+func (c *proposalConversationClient) Complete(context.Context, []model.Message) (string, error) {
+	return c.content, nil
+}
+
 type blockingConversationClient struct {
 	started chan struct{}
 	calls   int
@@ -129,6 +300,9 @@ func conversationThreadHTTP(h *Handler, method, path, token, body string) *httpt
 		if len(parts) >= 7 && parts[5] == "turns" {
 			rctx.URLParams.Add("turnID", parts[6])
 		}
+		if len(parts) >= 7 && parts[5] == "proposals" {
+			rctx.URLParams.Add("proposalID", parts[6])
+		}
 	}
 	r = r.WithContext(context.WithValue(r.Context(), chi.RouteCtxKey, rctx))
 	r.Header.Set("Authorization", "Bearer "+token)
@@ -141,10 +315,20 @@ func conversationThreadHTTP(h *Handler, method, path, token, body string) *httpt
 		h.CreateConversationThread(w, r)
 	case method == http.MethodGet && path == "/api/v1/conversation/threads":
 		h.ListConversationThreads(w, r)
+	case strings.Contains(path, "/proposals/") && strings.HasSuffix(path, "/cancel"):
+		h.CancelConversationProposal(w, r)
 	case strings.HasSuffix(path, "/cancel"):
 		h.CancelConversationThreadTurn(w, r)
 	case strings.HasSuffix(path, "/turns"):
 		h.ConversationThreadTurn(w, r)
+	case strings.Contains(path, "/proposals/") && method == http.MethodGet:
+		h.GetConversationProposal(w, r)
+	case strings.HasSuffix(path, "/confirm"):
+		h.ConfirmConversationProposal(w, r)
+	case strings.HasSuffix(path, "/verify"):
+		h.VerifyConversationProposal(w, r)
+	case strings.HasSuffix(path, "/retry"):
+		h.RetryConversationProposal(w, r)
 	case method == http.MethodDelete:
 		h.DeleteConversationThread(w, r)
 	case method == http.MethodGet:

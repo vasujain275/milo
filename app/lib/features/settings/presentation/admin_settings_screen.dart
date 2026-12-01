@@ -47,8 +47,8 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
       if (mounted) setState(() => _busy = false);
     }
     if (!mounted) return;
-    ref.invalidate(_settingsProvider);
     await onSuccess?.call(result);
+    if (mounted) ref.invalidate(_settingsProvider);
   }
 
   Future<void> _showInvite(IssuedInvite invite) => showDialog<void>(

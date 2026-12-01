@@ -130,6 +130,13 @@ func main() {
 			r.Route("/{threadID}", func(r chi.Router) {
 				r.Get("/", h.GetConversationThread)
 				r.Delete("/", h.DeleteConversationThread)
+				r.Route("/proposals/{proposalID}", func(r chi.Router) {
+					r.Get("/", h.GetConversationProposal)
+					r.Post("/confirm", h.ConfirmConversationProposal)
+					r.Post("/cancel", h.CancelConversationProposal)
+					r.Post("/verify", h.VerifyConversationProposal)
+					r.Post("/retry", h.RetryConversationProposal)
+				})
 				r.Post("/turns", h.ConversationThreadTurn)
 				r.Post("/turns/{turnID}/cancel", h.CancelConversationThreadTurn)
 			})

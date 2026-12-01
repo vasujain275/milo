@@ -5,6 +5,8 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -82,6 +84,11 @@ func (h *Handler) ConversationTurn(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) runConversation(ctx context.Context, userID int64, accessToken string, req conversationTurnRequest, library []libraryItem, signals map[string]int) (conversation.Response, int, string) {
 	query := strings.TrimSpace(req.TitleQuery)
 	mediaType := req.TitleType
+	intent := parseConversationActionIntent(req.Text)
+	if query == "" && intent.title != "" {
+		query = intent.title
+		mediaType = intent.mediaType
+	}
 	if query != "" && mediaType == "" {
 		mediaType = "all"
 	}
@@ -125,6 +132,28 @@ func (h *Handler) runConversation(ctx context.Context, userID int64, accessToken
 			return
 		}
 		candidate.DiscussionOnly = watched
+		if req.LibraryConsent && intent.action == "watchlist" && intent.title != "" && normalizeActionTitle(candidate.Title) == normalizeActionTitle(intent.title) && (intent.mediaType == "" || candidate.Type == intent.mediaType) {
+			matches := 0
+			for _, existing := range candidates {
+				if existing.Offer != nil && existing.Offer.Action == "watchlist" {
+					matches++
+				}
+			}
+			if matches == 0 {
+				var current *string
+				for _, item := range library {
+					if item.Type == candidate.Type && item.ID == candidate.ID {
+						status := item.Status
+						current = &status
+						break
+					}
+				}
+				candidate.Offer = &conversation.ActionOffer{Action: "watchlist", Status: intent.status, CurrentStatus: current}
+			}
+		}
+		if candidate.Offer != nil {
+			candidate.DiscussionOnly = false
+		}
 		seen[key] = struct{}{}
 		candidates = append(candidates, candidate)
 	}
@@ -150,6 +179,19 @@ func (h *Handler) runConversation(ctx context.Context, userID int64, accessToken
 			page := safeConversationURL(item.URL)
 			appendCandidate(conversation.Candidate{ID: item.ID, Type: item.Type, Title: item.Title, Year: item.Year, Poster: poster, URL: page}, excludeQueriedWatched)
 		}
+		if intent.action == "watchlist" {
+			matches := 0
+			for i := range candidates {
+				if normalizeActionTitle(candidates[i].Title) == normalizeActionTitle(intent.title) && (intent.mediaType == "" || candidates[i].Type == intent.mediaType) {
+					matches++
+				}
+			}
+			if matches != 1 {
+				for i := range candidates {
+					candidates[i].Offer = nil
+				}
+			}
+		}
 	}
 	if discoveryErr != nil && !searchAvailable {
 		return conversation.Response{State: "unavailable", Recommendations: []conversation.Recommendation{}}, http.StatusServiceUnavailable, ""
@@ -159,6 +201,37 @@ func (h *Handler) runConversation(ctx context.Context, userID int64, accessToken
 		poster := safeConversationPoster(item.Poster)
 		page := safeConversationURL(&item.URL)
 		appendCandidate(conversation.Candidate{ID: item.ID, Type: item.Type, Title: item.Title, Year: item.Year, Poster: poster, URL: page}, req.LibraryConsent)
+	}
+	if req.LibraryConsent && intent.action == "episode_watched" {
+		matches := 0
+		for i := range candidates {
+			candidate := &candidates[i]
+			for _, item := range library {
+				if item.ID != candidate.ID || item.Type != candidate.Type || item.Status != "watching" || item.NextWatchState != "ready" || item.NextWatchNumber == nil || item.NextWatchNumbering == nil {
+					continue
+				}
+				if intent.title != "" && normalizeActionTitle(item.Title) != normalizeActionTitle(intent.title) {
+					continue
+				}
+				if intent.mediaType != "" && item.Type != intent.mediaType {
+					continue
+				}
+				if intent.number > 0 && (*item.NextWatchNumber != intent.number || !sameSeasonValue(item.NextWatchSeason, intent.season)) {
+					continue
+				}
+				candidate.Offer = &conversation.ActionOffer{Action: "episode_watched", Numbering: *item.NextWatchNumbering, Season: item.NextWatchSeason, Number: *item.NextWatchNumber}
+				candidate.DiscussionOnly = false
+				if item.NextWatchTitle != nil {
+					candidate.Offer.EpisodeTitle = *item.NextWatchTitle
+				}
+				matches++
+			}
+		}
+		if matches != 1 {
+			for i := range candidates {
+				candidates[i].Offer = nil
+			}
+		}
 	}
 
 	ctx, cancel := context.WithTimeout(ctx, 25*time.Second)
@@ -178,6 +251,61 @@ func (h *Handler) runConversation(ctx context.Context, userID int64, accessToken
 	default:
 		return response, http.StatusInternalServerError, ""
 	}
+}
+
+type conversationActionIntent struct {
+	action    string
+	title     string
+	mediaType string
+	status    string
+	number    int
+	season    *int
+}
+
+var (
+	watchlistActionPattern = regexp.MustCompile(`(?i)^add (?:the )?(?:(movie|show|anime) )?(.+?) to (?:my )?watchlist$`)
+	episodeActionPattern   = regexp.MustCompile(`(?i)^mark (?:the )?(?:(movie|show|anime) )?(.+?) s([0-9]{1,3})e([0-9]{1,4}) watched$`)
+	contextEpisodePattern  = regexp.MustCompile(`(?i)^mark (?:this|the next) episode watched$`)
+)
+
+func parseConversationActionIntent(text string) conversationActionIntent {
+	text = strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(text), "."))
+	if match := watchlistActionPattern.FindStringSubmatch(text); match != nil {
+		return conversationActionIntent{action: "watchlist", mediaType: canonicalConversationType(match[1]), title: strings.TrimSpace(match[2]), status: "plantowatch"}
+	}
+	if match := episodeActionPattern.FindStringSubmatch(text); match != nil {
+		season, _ := strconv.Atoi(match[3])
+		number, _ := strconv.Atoi(match[4])
+		return conversationActionIntent{action: "episode_watched", mediaType: canonicalConversationType(match[1]), title: strings.TrimSpace(match[2]), number: number, season: &season}
+	}
+	if contextEpisodePattern.MatchString(text) {
+		return conversationActionIntent{action: "episode_watched"}
+	}
+	return conversationActionIntent{}
+}
+
+func canonicalConversationType(value string) string {
+	switch strings.ToLower(value) {
+	case "movie":
+		return "movie"
+	case "show":
+		return "show"
+	case "anime":
+		return "anime"
+	default:
+		return ""
+	}
+}
+
+func normalizeActionTitle(value string) string {
+	return strings.ToLower(strings.Join(strings.Fields(value), " "))
+}
+
+func sameSeasonValue(actual, requested *int) bool {
+	if actual == nil || requested == nil {
+		return actual == nil && requested == nil
+	}
+	return *actual == *requested
 }
 
 const maxConversationCandidates = 12

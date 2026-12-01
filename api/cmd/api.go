@@ -75,6 +75,13 @@ func NewAPI(db databaseReadiness, authHandler *auth.Handler, authReady bool) *AP
 				r.Route("/{threadID}", func(r chi.Router) {
 					r.Get("/", authHandler.GetConversationThread)
 					r.Delete("/", authHandler.DeleteConversationThread)
+					r.Route("/proposals/{proposalID}", func(r chi.Router) {
+						r.Get("/", authHandler.GetConversationProposal)
+						r.Post("/confirm", authHandler.ConfirmConversationProposal)
+						r.Post("/cancel", authHandler.CancelConversationProposal)
+						r.Post("/verify", authHandler.VerifyConversationProposal)
+						r.Post("/retry", authHandler.RetryConversationProposal)
+					})
 					r.Post("/turns", authHandler.ConversationThreadTurn)
 					r.Post("/turns/{turnID}/cancel", authHandler.CancelConversationThreadTurn)
 				})

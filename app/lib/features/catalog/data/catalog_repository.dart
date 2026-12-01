@@ -30,14 +30,14 @@ CatalogMedia? parseCatalogMedia(String? type) => switch (type) {
   _ => null,
 };
 
-String catalogTitleIdentity(CatalogTitle item) => [
+String catalogTitleIdentity(CatalogTitle item, {bool includeId = true}) => [
   switch (item.key.type) {
     CatalogMedia.movie => 'Movie',
     CatalogMedia.show => 'TV show',
     CatalogMedia.anime => 'Anime',
   },
   if (item.year case final year?) '$year',
-  'SIMKL ID ${item.key.id}',
+  if (includeId) 'SIMKL ID ${item.key.id}',
 ].join(' · ');
 
 const catalogQueryHint = 'Enter a title to search SIMKL.';

@@ -24,6 +24,7 @@ abstract interface class VoiceInput {
   Future<Uint8List> finish();
   Future<void> discard();
   Future<void> speak(String text);
+  Future<void> readAction(String text);
   Future<void> stopSpeaking();
 }
 
@@ -50,6 +51,9 @@ class AndroidVoiceInput implements VoiceInput {
   Future<void> discard() => _channel.invokeMethod<void>('discard');
   @override
   Future<void> speak(String text) => _channel.invokeMethod<void>('speak', text);
+  @override
+  Future<void> readAction(String text) =>
+      _channel.invokeMethod<void>('readAction', text);
   @override
   Future<void> stopSpeaking() => _channel.invokeMethod<void>('stopSpeaking');
 }

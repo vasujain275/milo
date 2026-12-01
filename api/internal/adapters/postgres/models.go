@@ -61,6 +61,22 @@ type SimklCommandConfirmation struct {
 	CreatedAt        pgtype.Timestamptz `json:"created_at"`
 }
 
+type SimklConversationProposal struct {
+	SimklUserID int64              `json:"simkl_user_id"`
+	ThreadID    pgtype.UUID        `json:"thread_id"`
+	TurnID      pgtype.UUID        `json:"turn_id"`
+	ID          pgtype.UUID        `json:"id"`
+	SessionHash []byte             `json:"session_hash"`
+	Action      string             `json:"action"`
+	Target      []byte             `json:"target"`
+	State       string             `json:"state"`
+	OperationID pgtype.UUID        `json:"operation_id"`
+	Outcome     []byte             `json:"outcome"`
+	ExpiresAt   pgtype.Timestamptz `json:"expires_at"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
+}
+
 type SimklConversationThread struct {
 	ID          pgtype.UUID        `json:"id"`
 	SimklUserID int64              `json:"simkl_user_id"`

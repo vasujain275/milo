@@ -6,12 +6,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart' hide Color, Size;
 import 'package:milo/app/theme/app_theme.dart';
 import 'package:milo/features/commands/data/voice_input.dart';
+import 'package:milo/features/conversation/data/conversation_proposal.dart';
 import 'package:milo/features/conversation/data/conversation_repository.dart';
 import 'package:milo/features/conversation/presentation/conversation_thread_screen.dart';
 import 'package:milo/features/discovery/data/discovery_repository.dart';
 import 'package:milo/features/instance/data/instance_api.dart';
-import 'package:milo/features/next_up/data/next_up_repository.dart';
-import 'package:milo/features/next_up/presentation/episode_watch_widgets.dart';
 
 import 'support/fixture_voice_input.dart';
 
@@ -30,11 +29,13 @@ void main() {
   for (final (name, size) in [
     ('compact', const Size(390, 844)),
     ('wide', const Size(1024, 768)),
+    ('exact_action', const Size(390, 844)),
   ]) {
     testWidgets('conversation $name', (tester) async {
       const session = 'golden';
       const thread = '452755e1-6335-482e-b078-ff300e7200dd';
       final key = (session: session as Object, thread: thread);
+      final exact = name == 'exact_action';
       _viewport(tester, size);
       const poster = 'https://simkl.in/posters/12/fixture_m.jpg';
       await tester.runAsync(() => _cachePoster(poster));
@@ -46,34 +47,60 @@ void main() {
             savedConversationProvider(key).overrideWith(
               (ref) async => [
                 (
-                  text: 'Give me a short sci-fi show.',
+                  text: exact
+                      ? 'Mark Signal from Europa S2E4 watched.'
+                      : 'Give me a short sci-fi show.',
                   result: (
                     id: 'a81f6010-7691-4b0f-9f9c-efe1bac695a6',
                     state: 'completed',
-                    reply:
-                        'Start with Signal from Europa for a focused mystery. '
-                        'If you want a lighter tone, try Orbit Café.',
-                    cards: [
-                      (
-                        item: parseDiscoveryItem({
-                          'id': '9111',
-                          'type': 'show',
-                          'title': 'Signal from Europa',
-                          'year': 2024,
-                          'poster': poster,
-                        }),
-                        reason: 'A short season built around one mystery.',
-                      ),
-                      (
-                        item: parseDiscoveryItem({
-                          'id': '9112',
-                          'type': 'anime',
-                          'title': 'Orbit Café',
-                          'year': 2025,
-                        }),
-                        reason: 'A lighter take on first contact.',
-                      ),
-                    ],
+                    proposal: exact
+                        ? parseConversationProposal({
+                            'id': thread,
+                            'state': 'pending',
+                            'action': 'episode_watched',
+                            'expires_at': DateTime.now()
+                                .add(const Duration(minutes: 2))
+                                .toIso8601String(),
+                            'target': {
+                              'type': 'show',
+                              'id': '9111',
+                              'title': 'Signal from Europa',
+                              'year': 2024,
+                              'numbering': 'season',
+                              'season': 2,
+                              'number': 4,
+                              'episode_title': 'The Long Transmission',
+                            },
+                          })
+                        : null,
+                    reply: exact
+                        ? 'Review this episode before you confirm.'
+                        : 'Start with Signal from Europa for a focused mystery. '
+                              'If you want a lighter tone, try Orbit Café.',
+                    cards: exact
+                        ? []
+                        : [
+                            (
+                              item: parseDiscoveryItem({
+                                'id': '9111',
+                                'type': 'show',
+                                'title': 'Signal from Europa',
+                                'year': 2024,
+                                'poster': poster,
+                              }),
+                              reason:
+                                  'A short season built around one mystery.',
+                            ),
+                            (
+                              item: parseDiscoveryItem({
+                                'id': '9112',
+                                'type': 'anime',
+                                'title': 'Orbit Café',
+                                'year': 2025,
+                              }),
+                              reason: 'A lighter take on first contact.',
+                            ),
+                          ],
                   ),
                 ),
               ],
@@ -92,7 +119,13 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('Signal from Europa'), findsOneWidget);
-      expect(find.text('Orbit Café'), findsOneWidget);
+      if (exact) {
+        expect(find.text('Season 2, Episode 4'), findsOneWidget);
+        expect(find.text('Confirm'), findsOneWidget);
+        expect(find.text('Cancel'), findsOneWidget);
+      } else {
+        expect(find.text('Orbit Café'), findsOneWidget);
+      }
       expect(tester.takeException(), isNull);
       await expectLater(
         find.byType(MaterialApp),
@@ -100,52 +133,6 @@ void main() {
       );
     });
   }
-
-  testWidgets('exact action card', (tester) async {
-    _viewport(tester, const Size(390, 400));
-    const selection = (type: NextUpMedia.show, id: '9111');
-    await tester.pumpWidget(
-      MaterialApp(
-        debugShowCheckedModeBanner: false,
-        theme: MiloTheme.dark,
-        home: Scaffold(
-          appBar: AppBar(title: const Text('Confirm watched update')),
-          body: Padding(
-            padding: const EdgeInsets.all(12),
-            child: EpisodeCard(
-              series: (selection: selection, title: 'Signal from Europa'),
-              episode: (
-                target: (
-                  series: selection,
-                  numbering: EpisodeNumbering.season,
-                  season: 2,
-                  number: 4,
-                ),
-                title: 'The Long Transmission',
-                airDate: null,
-              ),
-              actions: Wrap(
-                spacing: 8,
-                children: [
-                  FilledButton(
-                    onPressed: () {},
-                    child: const Text('Confirm watched'),
-                  ),
-                  TextButton(onPressed: () {}, child: const Text('Cancel')),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-    expect(find.text('Season 2, Episode 4'), findsOneWidget);
-    await expectLater(
-      find.byType(MaterialApp),
-      matchesGoldenFile('goldens/conversation_exact_action.png'),
-    );
-  });
 }
 
 void _viewport(WidgetTester tester, Size size) {

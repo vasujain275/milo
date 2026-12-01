@@ -6,6 +6,8 @@ RUN="$(date -u +%Y%m%dT%H%M%SZ)-$$"
 ARTIFACTS="/var/tmp/milo-acceptance-$RUN"
 SERIAL=""
 INFRA_ONLY=0
+IME_SETTING_CHANGED=0
+IME_SETTING_ORIGINAL=""
 while (($#)); do
   case "$1" in
     --android-serial) SERIAL="${2:?missing serial}"; shift 2 ;;
@@ -25,6 +27,13 @@ cleanup() {
   local status=$?
   trap - EXIT INT TERM
   if [[ -n "${SERIAL:-}" && "$INFRA_ONLY" == 0 ]]; then
+    if ((IME_SETTING_CHANGED)); then
+      if [[ "$IME_SETTING_ORIGINAL" == 0 || "$IME_SETTING_ORIGINAL" == 1 ]]; then
+        adb -s "$SERIAL" shell settings put secure show_ime_with_hard_keyboard "$IME_SETTING_ORIGINAL" >/dev/null 2>&1 || true
+      else
+        adb -s "$SERIAL" shell settings delete secure show_ime_with_hard_keyboard >/dev/null 2>&1 || true
+      fi
+    fi
     [[ -z "${APIPORT:-}" ]] || adb -s "$SERIAL" reverse --remove "tcp:$APIPORT" >/dev/null 2>&1 || true
     [[ -z "${SIMPORT:-}" ]] || adb -s "$SERIAL" reverse --remove "tcp:$SIMPORT" >/dev/null 2>&1 || true
   fi
@@ -135,19 +144,31 @@ log "documented quota profile integration test passed"
 
 log "building production-compatible Go integration entrypoint"
 (cd "$ROOT/api" && go build -tags=integration -o "$WORK/milo-instance" ./test/instance) >"$ARTIFACTS/go-build.log" 2>&1
+log "checking hosted and compatible model transports with offline TLS fixtures"
+(cd "$ROOT/api" && go test ./internal/conversation/model -count=1) >"$ARTIFACTS/conversation-model.log" 2>&1 || { cat "$ARTIFACTS/conversation-model.log" >&2; fail "conversation model transport tests failed"; }
+log "conversation model transport tests passed"
 openssl req -x509 -newkey rsa:2048 -nodes -days 1 -keyout "$WORK/key.pem" -out "$WORK/ca.pem" \
   -subj '/CN=Milo acceptance fixture' -addext 'subjectAltName=DNS:localhost,IP:127.0.0.1,IP:10.0.2.2' \
   -addext 'basicConstraints=critical,CA:TRUE' -addext 'keyUsage=critical,digitalSignature,keyEncipherment,keyCertSign' >/dev/null 2>&1
 SIMREDIRECT="https://10.0.2.2:$APIPORT/api/v1/auth/simkl/callback"
-python3 "$ROOT/test/fixtures/simkl/simulator.py" --host 0.0.0.0 --port "$SIMPORT" --redirect-uri "$SIMREDIRECT" --cert "$WORK/ca.pem" --key "$WORK/key.pem" >"$ARTIFACTS/simkl-fixture.log" 2>&1 &
-SIM_PID=$!
-for _ in $(seq 1 30); do curl -ksf "https://127.0.0.1:$SIMPORT/__control/stats?account_id=123456" >/dev/null 2>&1 && break; sleep 1; done
-curl -ksf "https://127.0.0.1:$SIMPORT/__control/stats?account_id=123456" >/dev/null 2>&1 || fail "SIMKL fixture failed to start"
+start_simulator() {
+  python3 "$ROOT/test/fixtures/simkl/simulator.py" --host 0.0.0.0 --port "$SIMPORT" --redirect-uri "$SIMREDIRECT" --cert "$WORK/ca.pem" --key "$WORK/key.pem" >>"$ARTIFACTS/simkl-fixture.log" 2>&1 &
+  SIM_PID=$!
+  for _ in $(seq 1 30); do curl -ksf "https://127.0.0.1:$SIMPORT/__control/stats?account_id=123456" >/dev/null 2>&1 && return 0; sleep 1; done
+  return 1
+}
+start_simulator || fail "SIMKL fixture failed to start"
 start_api() {
   env DATABASE_URL="$1" SIMKL_CLIENT_ID=milo-fixture-client SIMKL_CLIENT_SECRET=milo-fixture-secret \
     SIMKL_REDIRECT_URL="https://10.0.2.2:$APIPORT/api/v1/auth/simkl/callback" SIMKL_TOKEN_ENCRYPTION_KEY="$TOKENKEY" \
     SIMKL_SETUP_CREDENTIAL="$SETUP" SPEECH_PROVIDER=custom SPEECH_API_KEY=synthetic-acceptance-key \
     SPEECH_ENDPOINT=https://speech.invalid/v1/audio/transcriptions SPEECH_MODEL=whisper-large-v3-turbo \
+    MILO_TEST_SPEECH_TRANSCRIPTS="${MILO_TEST_SPEECH_TRANSCRIPTS:-Mark this episode watched|yes}" \
+    MILO_TEST_DISCOVERY_ORIGIN="https://127.0.0.1:$SIMPORT" \
+    CONVERSATION_PROVIDER="${CONVERSATION_PROVIDER:-disabled}" \
+    CONVERSATION_API_KEY="${CONVERSATION_API_KEY:-}" \
+    CONVERSATION_ENDPOINT="${CONVERSATION_ENDPOINT:-}" \
+    CONVERSATION_MODEL="${CONVERSATION_MODEL:-}" SSL_CERT_FILE="$WORK/ca.pem" \
     MILO_TEST_SIMKL_ORIGIN="https://127.0.0.1:$SIMPORT" MILO_TEST_SIMKL_BROWSER_ORIGIN="https://10.0.2.2:$SIMPORT" \
     MILO_TEST_TLS_CA="$WORK/ca.pem" MILO_TEST_TLS_CERT="$WORK/ca.pem" MILO_TEST_TLS_KEY="$WORK/key.pem" \
     MILO_TEST_SPEECH_FIXTURE=1 MILO_TEST_LISTEN="0.0.0.0:$APIPORT" "$WORK/milo-instance" >"$2" 2>&1 &
@@ -194,13 +215,51 @@ ready "$ARTIFACTS/final-api.log" || fail "fresh API failed to restart after lega
 log "fresh API ready for Android journey"
 
 if ((INFRA_ONLY == 0)); then
+  IME_SETTING_ORIGINAL="$(adb -s "$SERIAL" shell settings get secure show_ime_with_hard_keyboard | tr -d '\r')"
+  adb -s "$SERIAL" shell settings put secure show_ime_with_hard_keyboard 1 >/dev/null
+  IME_SETTING_CHANGED=1
   adb -s "$SERIAL" reverse "tcp:$APIPORT" "tcp:$APIPORT" >/dev/null
   adb -s "$SERIAL" reverse "tcp:$SIMPORT" "tcp:$SIMPORT" >/dev/null
   CA64="$(base64 -w0 "$WORK/ca.pem")"
-  cat > "$WORK/defines.json" <<EOF
-{"MILO_TEST_INSTANCE_URL":"https://10.0.2.2:$APIPORT","MILO_TEST_OAUTH_ORIGIN":"https://10.0.2.2:$SIMPORT","MILO_TEST_CA_BASE64":"$CA64","MILO_TEST_SETUP_CREDENTIAL":"$SETUP","MILO_TEST_VOICE":"true"}
+  write_defines() {
+    local path="$1" conversation="$2" disabled="$3" speech_disabled="$4" actions="$5" catalog="$6" discovery="$7" recommendations="$8"
+    cat > "$path" <<EOF
+{"MILO_TEST_INSTANCE_URL":"https://10.0.2.2:$APIPORT","MILO_TEST_OAUTH_ORIGIN":"https://10.0.2.2:$SIMPORT","MILO_TEST_CA_BASE64":"$CA64","MILO_TEST_SETUP_CREDENTIAL":"$SETUP","MILO_TEST_VOICE":"true","MILO_TEST_CONVERSATION":"$conversation","MILO_TEST_CONVERSATION_DISABLED":"$disabled","MILO_TEST_CONVERSATION_SPEECH_DISABLED":"$speech_disabled","MILO_TEST_CONVERSATION_ACTIONS":"$actions","MILO_TEST_CATALOG":"$catalog","MILO_TEST_DISCOVERY":"$discovery","MILO_TEST_RECOMMENDATIONS":"$recommendations","MILO_TEST_VISUALS":"true"}
 EOF
-  chmod 600 "$WORK/defines.json"
+    chmod 600 "$path"
+  }
+  capture_visuals() {
+    local profile="$1" defines="$2"
+    local log_path="$ARTIFACTS/flutter-$profile.log"
+    local target line path label
+    target="$ARTIFACTS/visuals/$profile"
+    local -a pipeline_status=()
+    mkdir -p "$target"; chmod 700 "$ARTIFACTS/visuals" "$target"
+    adb -s "$SERIAL" uninstall me.vasujain.milo >/dev/null 2>&1 || true
+    set +e
+    (cd "$ROOT/app" && flutter test integration_test/simkl_sign_in_test.dart -d "$SERIAL" --dart-define-from-file="$defines") 2>&1 | tee "$log_path" | while IFS= read -r line; do
+      if [[ "$line" == *MILO_VISUAL\ * ]]; then
+        path="${line#*MILO_VISUAL }"
+        if [[ "$path" != /data/user/0/me.vasujain.milo/code_cache/milo-visual-*.png ]] || ! adb -s "$SERIAL" exec-out run-as me.vasujain.milo cat "$path" >"$target/${path##*/}"; then
+          echo "failed to retain screenshot: $path" >&2
+          exit 1
+        fi
+      elif [[ "$line" == *MILO_VISUAL_DEVICE\ * ]]; then
+        label="${line#*MILO_VISUAL_DEVICE }"
+        if [[ ! "$label" =~ ^[[:alnum:]_-]+$ ]] || ! adb -s "$SERIAL" exec-out screencap -p >"$target/milo-visual-device-$label.png"; then
+          echo "failed to retain device screenshot: $label" >&2
+          exit 1
+        fi
+      fi
+    done
+    pipeline_status=("${PIPESTATUS[@]}")
+    set -e
+    if ((pipeline_status[0] != 0 || pipeline_status[2] != 0)); then
+      tail -100 "$log_path"; fail "Android $profile journey or screenshot capture failed"
+    fi
+    compgen -G "$target/*.png" >/dev/null || fail "no $profile screenshots were captured"
+  }
+  write_defines "$WORK/defines-disabled.json" true true true false false false false
   KEYSTORE="$WORK/test-key.jks"
   keytool -genkeypair -noprompt -keystore "$KEYSTORE" -storepass acceptance-only -keypass acceptance-only -alias milo-acceptance -keyalg RSA -keysize 2048 -validity 1 -dname 'CN=Milo acceptance only' >/dev/null 2>&1
   log "building x86_64 release APK with disposable signing key"
@@ -211,19 +270,60 @@ EOF
   SIGNER="$(find "$SDK/build-tools" -name apksigner -type f | sort -V | tail -1)"
   [[ -x "$SIGNER" ]] || fail "apksigner unavailable"
   "$SIGNER" verify --print-certs "$RELEASE" >"$ARTIFACTS/signature.txt"
-  adb -s "$SERIAL" uninstall me.vasujain.milo >/dev/null 2>&1 || true
-  (cd "$ROOT/app" && flutter test integration_test/simkl_sign_in_test.dart -d "$SERIAL" --dart-define-from-file="$WORK/defines.json") >"$ARTIFACTS/flutter-integration.log" 2>&1 || { tail -100 "$ARTIFACTS/flutter-integration.log"; fail "Android core journey failed"; }
-  for account in 123456 654321; do curl -ksf "https://127.0.0.1:$SIMPORT/__control/stats?account_id=$account" >"$ARTIFACTS/stats-$account.json"; done
-  python3 - "$ARTIFACTS/stats-123456.json" "$ARTIFACTS/stats-654321.json" <<'PY'
+  log "running model-disabled and conversation speech-disabled Android profile"
+  capture_visuals disabled "$WORK/defines-disabled.json"
+  for account in 123456 654321; do curl -ksf "https://127.0.0.1:$SIMPORT/__control/stats?account_id=$account" >"$ARTIFACTS/disabled-stats-$account.json"; done
+  python3 - "$ARTIFACTS/disabled-stats-123456.json" "$ARTIFACTS/disabled-stats-654321.json" <<'PY'
 import json, sys
 stats = [json.load(open(p)) for p in sys.argv[1:]]
 admin, member = (x[0] if isinstance(x, list) else x for x in stats)
 assert admin.get("history", []) == [], admin
+assert admin.get("status_writes", []) == [], admin
+assert admin.get("model_requests", 0) == 0, admin
 rows = member.get("history", [])
 assert len(rows) == 2, rows
 assert any(r.get("media_type") == "anime" and r.get("simkl_id") == 9105 and r.get("episode") == 403 for r in rows), rows
 assert any(r.get("media_type") == "shows" and r.get("simkl_id") == 9105 and r.get("season") == 1 and r.get("episode") == 9 for r in rows), rows
-print("fixture state: member has anime E403 and TV S1E9; admin has no writes")
+assert member.get("status_writes", []) == [], member
+assert member.get("model_requests", 0) == 0, member
+print("disabled profile: member has anime E403 and TV S1E9; no model/status writes; admin has no writes")
+PY
+  log "creating independent PostgreSQL database for compatible-model profile"
+  kill "$API_PID"; wait "$API_PID" 2>/dev/null || true; API_PID=""
+  kill "$SIM_PID"; wait "$SIM_PID" 2>/dev/null || true; SIM_PID=""
+  docker exec "$FRESHCID" createdb -U milo milo_compatible
+  COMPATURL="postgres://milo:$DBPASS@127.0.0.1:$FRESHDB/milo_compatible?sslmode=disable"
+  start_simulator || fail "SIMKL fixture failed to restart for compatible profile"
+  MILO_TEST_SPEECH_TRANSCRIPTS='Mark this episode watched|yes|Something lighter|Mark the show Slice Sixteen Fixture Show S2E4 watched|yes' \
+    CONVERSATION_PROVIDER=compatible CONVERSATION_API_KEY=synthetic-acceptance-key \
+    CONVERSATION_ENDPOINT="https://127.0.0.1:$SIMPORT/v1/chat/completions" CONVERSATION_MODEL=fixture-model \
+    start_api "$COMPATURL" "$ARTIFACTS/compatible-api.log"
+  ready "$ARTIFACTS/compatible-api.log" || fail "compatible-model API startup/readiness failed"
+  write_defines "$WORK/defines-compatible.json" true false false true true true true
+  log "running compatible-model conversation proposal and confirmed-write Android profile"
+  capture_visuals compatible "$WORK/defines-compatible.json"
+  for account in 123456 654321; do curl -ksf "https://127.0.0.1:$SIMPORT/__control/stats?account_id=$account" >"$ARTIFACTS/compatible-stats-$account.json"; done
+  python3 - "$ARTIFACTS/compatible-stats-123456.json" "$ARTIFACTS/compatible-stats-654321.json" <<'PY'
+import json, sys
+stats = [json.load(open(p)) for p in sys.argv[1:]]
+admin, member = (x[0] if isinstance(x, list) else x for x in stats)
+assert admin.get("history", []) == [], admin
+assert admin.get("status_writes", []) == [], admin
+assert admin.get("model_requests") == 4, admin
+history = member.get("history", [])
+assert len(history) == 3, history
+assert any(r.get("media_type") == "anime" and r.get("simkl_id") == 9105 and r.get("episode") == 403 for r in history), history
+assert any(r.get("media_type") == "shows" and r.get("simkl_id") == 9105 and r.get("season") == 1 and r.get("episode") == 9 for r in history), history
+assert any(r.get("media_type") == "shows" and r.get("simkl_id") == 9160 and r.get("season") == 2 and r.get("episode") == 4 for r in history), history
+assert member.get("status_writes", []) == [
+    {"media_type": "movies", "simkl_id": 9111, "to": "plantowatch"},
+    {"media_type": "shows", "simkl_id": 9111, "to": "plantowatch"},
+], member
+assert member.get("model_requests") == 4, member
+assert (member.get("requests") or {}).get("history") == 3, member
+assert (member.get("requests") or {}).get("add-to-list") == 2, member
+assert sum((x.get("requests") or {}).get("discover/trending/today_100", 0) for x in (admin, member)) == 1, (admin, member)
+print("compatible profile: 4 model calls, catalog/discovery reads, two typed Watchlist writes and three exact episode records; admin has no writes")
 PY
   log "installing and launching signed release APK"
   adb -s "$SERIAL" uninstall me.vasujain.milo >/dev/null 2>&1 || true

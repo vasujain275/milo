@@ -20,7 +20,7 @@ class DiscoveryCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final identity = catalogTitleIdentity(item.title);
+    final identity = catalogTitleIdentity(item.title, includeId: false);
     final explanation = reason;
     void open() {
       onOpen?.call();

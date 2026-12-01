@@ -3,6 +3,8 @@ import 'dart:io';
 
 import 'package:dio/dio.dart';
 import 'package:dio/io.dart';
+import 'package:flutter/foundation.dart' show debugPrintSynchronously;
+import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -13,6 +15,9 @@ import 'package:milo/app/router.dart';
 import 'package:milo/core/api/api_client.dart';
 import 'package:milo/core/auth/token_storage.dart';
 import 'package:milo/features/commands/data/voice_input.dart';
+import 'package:milo/features/conversation/data/conversation_proposal.dart';
+import 'package:milo/features/conversation/presentation/conversation_action_card.dart';
+import 'package:milo/features/discovery/presentation/discovery_card.dart';
 import 'package:milo/features/instance/controller/instance_controller.dart';
 import 'package:milo/features/instance/data/instance_api.dart';
 
@@ -39,6 +44,9 @@ void main() {
       'MILO_TEST_RECOMMENDATIONS',
     );
     const conversationJourney = bool.fromEnvironment('MILO_TEST_CONVERSATION');
+    const conversationActions = bool.fromEnvironment(
+      'MILO_TEST_CONVERSATION_ACTIONS',
+    );
     const modelDisabled = bool.fromEnvironment(
       'MILO_TEST_CONVERSATION_DISABLED',
     );
@@ -201,6 +209,11 @@ void main() {
         find.text('Showing Next Up from the last successful sync.'),
         stale ? findsOneWidget : findsNothing,
       );
+      if (!stale && coordinates == 'Season 2, Episode 4') {
+        await _capture(tester, '08-selected-next-up');
+      } else if (!stale && source == 'Next Up') {
+        await _capture(tester, '09-global-next-up');
+      }
       await tester.pageBack();
       await _visible(tester, 'Library');
     }
@@ -277,10 +290,12 @@ void main() {
 
     await openAccount(adminId, adminStorage);
     await _visible(tester, 'Instance URL');
+    await _capture(tester, '01-connect');
     await tester.enterText(find.byType(TextField), instanceUrl);
     await _visible(tester, 'Connect');
     await tester.tap(find.text('Connect'));
     await _visible(tester, 'Setup credential');
+    await _capture(tester, '02-first-time-setup');
     await tester.enterText(find.byType(TextField), setupCredential);
     expect(
       tester.widget<TextField>(find.byType(TextField)).controller?.text ==
@@ -291,6 +306,7 @@ void main() {
     await _visible(tester, 'Continue with SIMKL');
     await tester.tap(find.text('Continue with SIMKL'));
     await _visible(tester, 'Instance Admin');
+    await _capture(tester, '03-admin-session');
     expect(completedCallbacks, 1);
     final first = await adminStorage.read();
     expect(first?.instance, instance);
@@ -299,6 +315,7 @@ void main() {
     await tester.tap(find.text('Sign out'));
     await _visible(tester, 'Signed out of Milo.');
     expect(find.text('Setup credential'), findsNothing);
+    await _capture(tester, '04-signed-out');
     expect((await adminStorage.read())?.token, isNull);
 
     await tester.tap(find.text('Continue with SIMKL'));
@@ -314,6 +331,7 @@ void main() {
     final adminBefore = await syncRequests(adminId);
     await _tap(tester, 'Library');
     await _visible(tester, 'Refresh to import your SIMKL library.');
+    await _capture(tester, '05-library-before-sync');
     expect(await syncRequests(adminId), adminBefore);
     await _tap(tester, 'Next Up');
     await _visible(
@@ -340,10 +358,12 @@ void main() {
     await _tap(tester, 'Refresh library');
     await _visible(tester, adminTitle);
     expect(find.text('Movie · Completed'), findsOneWidget);
+    await _capture(tester, '06-library-synced');
     expect(find.text(memberTitle), findsNothing);
     final adminSync = await syncRequests(adminId);
     expect(adminSync, isNot(equals(adminBefore)));
     await openCommands();
+    await _capture(tester, '07-commands');
     await sendCommand("What's next?");
     await _visible(tester, adminEpisode);
     expect(find.text('Season 2, Episode 4'), findsOneWidget);
@@ -361,8 +381,11 @@ void main() {
     await _visible(tester, 'Instance Admin');
 
     await _tap(tester, 'Settings');
+    await _visible(tester, 'Generate invite');
+    await _capture(tester, '10-admin-settings');
     await _tap(tester, 'Generate invite');
     await _visible(tester, 'Invite code');
+    await _capture(tester, '11-issued-fixture-invite');
     await _tap(tester, 'Done');
     await _tap(tester, 'Revoke invite');
     await _visible(tester, 'Revoked');
@@ -378,15 +401,23 @@ void main() {
     final codeDisplay = find.byType(SelectableText);
     await _waitUntil(tester, () => codeDisplay.evaluate().isEmpty);
     expect(codeDisplay, findsNothing);
+    if (_visuals) {
+      // Let the system clipboard preview leave the frame before enrolling.
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(seconds: 7)),
+      );
+    }
 
     await openAccount(memberId, memberStorage);
     await _visible(tester, 'Instance URL');
     await tester.enterText(find.byType(TextField), instanceUrl);
     await _tap(tester, 'Connect');
     await _visible(tester, 'Invite code (optional)');
+    await _capture(tester, '12-invite-enrollment');
     await tester.enterText(find.byType(TextField), inviteCode);
     await _tap(tester, 'Continue with SIMKL');
     await _visible(tester, 'Instance Member');
+    await _capture(tester, '13-member-session');
     expect(completedCallbacks, 3);
     expect(find.text('Settings'), findsNothing);
     final memberFirst = await memberStorage.read();
@@ -496,6 +527,7 @@ void main() {
       await sendCommand('Mark this episode watched');
     }
     await _visible(tester, 'Confirm watched');
+    await _capture(tester, '15-command-confirmation');
     expect(find.text(memberTitle), findsOneWidget);
     expect(find.text('Episode 403 (absolute numbering)'), findsOneWidget);
     expect(await syncRequests(memberId), memberSync);
@@ -541,6 +573,7 @@ void main() {
     expect(await syncRequests(memberId), containsPair('history', 1));
     await _tap(tester, 'Check result');
     await _visible(tester, 'This episode is watched on SIMKL.');
+    await _capture(tester, '16-command-watched-result');
     expect(find.text(animeEpisode), findsOneWidget);
     expect(find.text('Episode 403 (absolute numbering)'), findsOneWidget);
     final memberWatched = await fixtureStats(memberId);
@@ -562,6 +595,7 @@ void main() {
     await _tap(tester, sharedSeries);
     await _tap(tester, 'Mark watched');
     await _visible(tester, 'Confirm watched');
+    await _capture(tester, '17-next-up-watched-confirmation');
     expect(find.text(memberEpisode), findsOneWidget);
     expect(find.text('Season 1, Episode 9'), findsOneWidget);
     await _tap(tester, 'Confirm watched');
@@ -601,7 +635,8 @@ void main() {
             .evaluate()
             .isNotEmpty,
       );
-      await _tap(tester, _collisionAnime);
+      await _capture(tester, '20-recommendations');
+      await _tapFinder(tester, _collisionCard('anime'));
       await _visible(tester, 'Title details');
       await _visible(tester, 'Plan to watch');
       expect(find.text(_collisionAnime), findsOneWidget);
@@ -641,6 +676,57 @@ void main() {
       );
     }
     if (conversationJourney) {
+      if (conversationActions) {
+        final actionUpdatedAt = DateTime.timestamp()
+            .add(const Duration(seconds: 1))
+            .toIso8601String();
+        await browser.postUri<Object?>(
+          oauth.resolve('/__control'),
+          data: {
+            'account_id': int.parse(memberId),
+            'activities': {
+              'all': actionUpdatedAt,
+              'tv_shows': {'all': actionUpdatedAt, 'watching': actionUpdatedAt},
+            },
+            'media': {
+              if (catalogJourney || discoveryJourney || recommendationsJourney)
+                'movies': [
+                  {
+                    'movie': {
+                      'title': _collisionTitle,
+                      'ids': {'simkl': 9111},
+                    },
+                    'status': 'plantowatch',
+                  },
+                ],
+              'shows': [
+                {
+                  'show': {
+                    'title': _actionSeries,
+                    'ids': {'simkl': 9160},
+                  },
+                  'status': 'watching',
+                  '_updated_at': actionUpdatedAt,
+                  'last_watched_at': '2026-01-04T00:00:00Z',
+                  'next_to_watch': 'S02E04',
+                  'next_to_watch_info': {
+                    'title': _actionEpisode,
+                    'season': 2,
+                    'episode': 4,
+                    'date': '2026-01-05',
+                  },
+                },
+              ],
+            },
+          },
+        );
+        await _tap(tester, 'Refresh library');
+        await _tap(tester, _actionSeries);
+        await _visible(tester, _actionEpisode);
+        expect(find.text('Season 2, Episode 4'), findsOneWidget);
+        await tester.pageBack();
+        await _visible(tester, 'Library');
+      }
       final before = await fixtureStats(memberId);
       expect(before['model_requests'], 0);
       await _verifyConversation(
@@ -648,12 +734,37 @@ void main() {
         voice,
         modelDisabled: modelDisabled,
         speechDisabled: speechDisabled,
+        actions: conversationActions,
         reopen: () => openAccount(memberId, memberStorage),
       );
       final after = await fixtureStats(memberId);
-      expect(after['model_requests'], modelDisabled ? 0 : 2);
-      expect(after['history'], before['history']);
-      expect(after['status_writes'], before['status_writes']);
+      expect(
+        after['model_requests'],
+        modelDisabled
+            ? 0
+            : conversationActions
+            ? 4
+            : 2,
+      );
+      if (conversationActions) {
+        expect(after['history'], [
+          ...(before['history'] as List),
+          allOf(
+            containsPair('media_type', 'shows'),
+            containsPair('simkl_id', 9160),
+            containsPair('season', 2),
+            containsPair('episode', 4),
+          ),
+        ]);
+        expect(after['status_writes'], [
+          ...(before['status_writes'] as List),
+          {'media_type': 'shows', 'simkl_id': 9111, 'to': 'plantowatch'},
+        ]);
+        expect((after['requests'] as Map)['history'], 3);
+      } else {
+        expect(after['history'], before['history']);
+        expect(after['status_writes'], before['status_writes']);
+      }
     }
     await tester.pageBack();
     await _visible(tester, 'Instance Member');
@@ -697,7 +808,9 @@ void main() {
     await _visible(tester, 'Used');
     await _tap(tester, 'Revoke member');
     await _visible(tester, 'Revoke member access?');
+    await _capture(tester, '35-revoke-member-dialog');
     await _tap(tester, 'Cancel');
+    await tester.pumpAndSettle();
     await _tap(tester, 'Revoke member');
     await _tap(tester, 'Revoke access');
     final revoked = find.text('Revoked');
@@ -711,6 +824,7 @@ void main() {
 
     await openAccount(memberId, memberStorage);
     await _visible(tester, 'Your session ended. Sign in with SIMKL again.');
+    await _capture(tester, '36-revoked-member');
     expect((await memberStorage.read())?.token, isNull);
     final router = ProviderScope.containerOf(
       tester.element(find.byType(MiloApp)),
@@ -725,12 +839,15 @@ const _collisionTitle = 'Fixture Catalog Collision';
 const _collisionMovie = 'Movie · 2024 · SIMKL ID 9111';
 const _collisionShow = 'TV show · 2023 · SIMKL ID 9111';
 const _collisionAnime = 'Anime · 2022 · SIMKL ID 9111';
+const _actionSeries = 'Slice Sixteen Fixture Show';
+const _actionEpisode = 'The Proposal Episode';
 
 Future<void> _verifyConversation(
   WidgetTester tester,
   FixtureVoiceInput voice, {
   required bool modelDisabled,
   required bool speechDisabled,
+  required bool actions,
   required Future<void> Function() reopen,
 }) async {
   const typed = 'Give me a short sci-fi show';
@@ -747,6 +864,7 @@ Future<void> _verifyConversation(
 
   await tapTooltip('Conversations');
   await _visible(tester, 'No saved conversations yet.');
+  await _capture(tester, '25-conversation-history');
   if (modelDisabled) {
     final button = find.ancestor(
       of: find.text('New conversation'),
@@ -763,7 +881,11 @@ Future<void> _verifyConversation(
   await tester.enterText(find.byType(TextField), typed);
   await tapTooltip('Send message');
   await _visible(tester, firstReply);
+  await _capture(tester, '26-conversation-reply');
+  await _captureKeyboard(tester);
   await tapTooltip('Conversation options');
+  await _visible(tester, 'Use earlier messages');
+  await _capture(tester, '27-conversation-options');
   await _tap(tester, 'Use earlier messages');
   await _tap(tester, 'Done');
   await tapTooltip('Voice input');
@@ -795,7 +917,8 @@ Future<void> _verifyConversation(
     expect(voice.calls.last, 'stopSpeaking');
   }
   await _visible(tester, secondReply);
-  final card = find.text(_collisionShow).last;
+  await _capture(tester, '28-conversation-refinement');
+  final card = _collisionCard('show').last;
   await _waitUntil(tester, () => card.evaluate().isNotEmpty);
   await tester.ensureVisible(card);
   await tester.tap(card);
@@ -804,17 +927,106 @@ Future<void> _verifyConversation(
   expect(find.text(_collisionMovie), findsNothing);
   await tester.pageBack();
   await _visible(tester, 'Conversation');
+  if (actions) {
+    await tapTooltip('Conversation options');
+    await _tap(tester, 'Use my SIMKL library');
+    await _tap(tester, 'Done');
+    await tester.enterText(
+      find.byType(TextField),
+      'Add the show Fixture Catalog Collision to my Watchlist',
+    );
+    await tapTooltip('Send message');
+    await _visible(tester, 'Set to Plan to watch');
+    await _visible(tester, _collisionShow);
+    await _visible(tester, 'Confirm');
+    await _captureAction(tester, '29-conversation-watchlist-proposal');
+    await _tap(tester, 'Confirm');
+    await _tap(tester, 'Verify on SIMKL');
+    await _visible(tester, 'Verified on SIMKL.');
+    await _captureAction(tester, '30-conversation-watchlist-verified');
+    await tapTooltip('Voice input');
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 2200)),
+    );
+    voice.calls.clear();
+    await _tap(tester, 'Press to talk');
+    await _tap(tester, 'Stop recording');
+    await _visible(tester, _actionEpisode);
+    await _visible(tester, 'Season 2, Episode 4');
+    await _visible(tester, 'Confirm');
+    await _waitUntil(
+      tester,
+      () => voice.calls.any(
+        (call) =>
+            call.startsWith('speak:Mark episode watched. $_actionSeries.') &&
+            call.contains('$_actionEpisode. Season 2, Episode 4.'),
+      ),
+    );
+    final spokenProposal = voice.calls.singleWhere(
+      (call) => call.startsWith('speak:Mark episode watched. $_actionSeries.'),
+    );
+    expect(
+      spokenProposal,
+      startsWith('speak:Mark episode watched. $_actionSeries. TV show'),
+    );
+    expect(spokenProposal, contains('$_actionEpisode. Season 2, Episode 4.'));
+    expect(spokenProposal, contains('say yes in a new recording'));
+    await _captureAction(tester, '31-conversation-episode-proposal');
+    if (_visuals) {
+      tester.platformDispatcher.textScaleFactorTestValue = 1.55;
+      try {
+        await tester.pumpAndSettle();
+        await _visible(tester, 'Confirm');
+        await _captureAction(tester, '31b-conversation-episode-large-text');
+      } finally {
+        tester.platformDispatcher.clearTextScaleFactorTestValue();
+        await tester.pumpAndSettle();
+      }
+    }
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 2200)),
+    );
+    await tapTooltip('Voice input');
+    await _tap(tester, 'Press to talk');
+    await _tap(tester, 'Stop recording');
+    expect(
+      voice.calls.sublist(voice.calls.indexOf(spokenProposal) + 1),
+      containsAllInOrder(['stopSpeaking', 'start', 'finish']),
+    );
+    await _visible(tester, 'Verify on SIMKL');
+    await _captureAction(tester, '32-conversation-episode-unverified');
+    await _tap(tester, 'Verify on SIMKL');
+    final watched = _proposalProof(ProposalAction.episodeWatched);
+    await _waitUntil(tester, () => watched.evaluate().isNotEmpty);
+    expect(watched, findsOneWidget);
+    await _captureAction(tester, '33-conversation-episode-verified');
+  }
+  final turnCount = actions ? '4 turns' : '2 turns';
   await tester.pageBack();
-  await _visible(tester, '2 turns');
+  await _visible(tester, turnCount);
+  await _capture(tester, '33b-conversation-history-saved');
   await tester.pumpWidget(const SizedBox.shrink());
   await tester.pumpAndSettle();
   await reopen();
   await _tap(tester, 'Library');
   await tapTooltip('Conversations');
-  await _tap(tester, '2 turns');
+  await _tap(tester, turnCount);
   await _visible(tester, secondReply);
+  if (actions) {
+    final timeline = find
+        .descendant(
+          of: find.byType(ListView),
+          matching: find.byType(Scrollable),
+        )
+        .first;
+    for (final action in ProposalAction.values) {
+      final proof = _proposalProof(action);
+      await tester.scrollUntilVisible(proof, 280, scrollable: timeline);
+      expect(proof, findsOneWidget);
+    }
+  }
   await tester.pageBack();
-  await _visible(tester, '2 turns');
+  await _visible(tester, turnCount);
   final delete = find.byWidgetPredicate(
     (widget) =>
         widget is IconButton &&
@@ -822,6 +1034,7 @@ Future<void> _verifyConversation(
   );
   await tester.tap(delete);
   await _visible(tester, 'Delete conversation?');
+  await _capture(tester, '34-delete-conversation-dialog');
   await _tap(tester, 'Delete');
   await _visible(tester, 'No saved conversations yet.');
   await tester.pageBack();
@@ -832,6 +1045,8 @@ Future<void> _openRecommendations(WidgetTester tester) async {
   await tester.tap(find.byTooltip('Discovery'));
   await _tap(tester, 'Recommendations');
   await _visible(tester, 'Recommendations from SIMKL charts');
+  await tester.pumpAndSettle();
+  expect(find.byType(BackButton), findsOneWidget);
 }
 
 Future<void> _verifyCatalogJourney(
@@ -847,6 +1062,9 @@ Future<void> _verifyCatalogJourney(
   await _visible(tester, _collisionMovie);
   expect(find.text(_collisionShow), findsOneWidget);
   expect(find.text(_collisionAnime), findsOneWidget);
+  await tester.pumpAndSettle();
+  expect(find.byType(BackButton), findsOneWidget);
+  await _capture(tester, '21-search-results');
   if (discovery) {
     await tester.pageBack();
     await _visible(tester, 'Library');
@@ -855,14 +1073,22 @@ Future<void> _verifyCatalogJourney(
     await _visible(tester, 'The same public charts for everyone.');
     expect(find.textContaining('Source updated '), findsOneWidget);
     await _visible(tester, 'Movies');
+    await _visible(tester, 'Trending on SIMKL');
+    await _capture(tester, '22-discovery');
   }
-  await _tap(tester, _collisionMovie);
+  if (discovery) {
+    await _tapFinder(tester, _collisionCard('movie'));
+  } else {
+    await _tap(tester, _collisionMovie);
+  }
   await _visible(tester, 'Title details');
   await _visible(tester, _collisionTitle);
   expect(find.text(_collisionMovie), findsOneWidget);
   expect(find.text(_collisionShow), findsNothing);
+  await _capture(tester, '23-title-details');
   await _tap(tester, 'Plan to watch');
   await _visible(tester, 'Confirm SIMKL status change');
+  await _capture(tester, '24-title-status-confirmation');
   expect(
     find.text(
       '$_collisionTitle\n$_collisionMovie\n\nNew status: Plan to watch',
@@ -886,11 +1112,28 @@ Future<void> _verifyCatalogJourney(
   await _tap(tester, 'Watchlist');
   await _visible(tester, _collisionTitle);
   expect(find.text('Movie · Plan to watch'), findsOneWidget);
+  await _capture(tester, '24b-watchlist');
+  await _tap(tester, 'Watchlist');
 }
 
 Future<void> _tap(WidgetTester tester, String text) async {
   await _visible(tester, text);
   await tester.tap(find.text(text));
+  await tester.pump();
+}
+
+Finder _collisionCard(String type) => find.byWidgetPredicate(
+  (widget) =>
+      widget is DiscoveryCard &&
+      widget.item.title.key.type.name == type &&
+      widget.item.title.key.id == '9111',
+);
+
+Future<void> _tapFinder(WidgetTester tester, Finder finder) async {
+  await _waitUntil(tester, () => finder.evaluate().isNotEmpty);
+  expect(finder, findsOneWidget);
+  await tester.ensureVisible(finder);
+  await tester.tap(finder);
   await tester.pump();
 }
 
@@ -918,4 +1161,59 @@ Future<void> _waitUntil(
   while (!ready() && deadline.elapsed < timeout) {
     await tester.pump(const Duration(milliseconds: 100));
   }
+}
+
+const _visuals = bool.fromEnvironment('MILO_TEST_VISUALS');
+
+Future<void> _captureKeyboard(WidgetTester tester) async {
+  if (!_visuals || !Platform.isAndroid) return;
+  tester.testTextInput.unregister();
+  try {
+    await tester.tap(find.byType(TextField));
+    await _waitUntil(
+      tester,
+      () => tester.view.viewInsets.bottom > 0,
+      timeout: const Duration(seconds: 8),
+    );
+    if (tester.view.viewInsets.bottom <= 0) {
+      debugPrint('MILO_VISUAL_NOTE Keyboard unavailable on this emulator');
+      return;
+    }
+    await _capture(tester, '26b-conversation-keyboard');
+  } finally {
+    FocusManager.instance.primaryFocus?.unfocus();
+    await SystemChannels.textInput.invokeMethod<void>('TextInput.hide');
+    await _waitUntil(
+      tester,
+      () => tester.view.viewInsets.bottom == 0,
+      timeout: const Duration(seconds: 8),
+    );
+    tester.testTextInput.register();
+  }
+}
+
+Future<void> _captureAction(WidgetTester tester, String name) async {
+  if (!_visuals) return;
+  final actionCard = find.byType(ConversationActionCard).last;
+  await tester.ensureVisible(actionCard);
+  await _capture(tester, name);
+}
+
+Finder _proposalProof(ProposalAction action) => find.descendant(
+  of: find.byWidgetPredicate(
+    (widget) =>
+        widget is ConversationActionCard && widget.proposal.action == action,
+  ),
+  matching: find.text('Verified on SIMKL.'),
+);
+
+Future<void> _capture(WidgetTester tester, String name) async {
+  if (!_visuals || !Platform.isAndroid) return;
+  await tester.pumpAndSettle();
+  await tester.runAsync(
+    () => Future<void>.delayed(const Duration(milliseconds: 300)),
+  );
+  // The host captures the full Android frame, including dialogs and the IME.
+  debugPrintSynchronously('MILO_VISUAL_DEVICE $name');
+  await tester.runAsync(() => Future<void>.delayed(const Duration(seconds: 1)));
 }

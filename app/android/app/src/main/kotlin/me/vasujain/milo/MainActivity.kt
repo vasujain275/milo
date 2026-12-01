@@ -8,6 +8,7 @@ import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.os.SystemClock
 import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -60,6 +61,8 @@ private class VoiceChannel(private val activity: Activity, private val channel: 
     private var recording: Recording? = null
     private var permission: MethodChannel.Result? = null
     private var speechReady = false
+    private var speechSequence = 0
+    private var readback: Pair<String, MethodChannel.Result>? = null
     private var closed = false
     private val microphone = Executors.newSingleThreadExecutor()
     private val speech = TextToSpeech(activity) { status ->
@@ -67,6 +70,13 @@ private class VoiceChannel(private val activity: Activity, private val channel: 
     }
 
     init {
+        speech.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+            override fun onStart(utteranceId: String) = Unit
+            override fun onDone(utteranceId: String) = finishReadback(utteranceId, true)
+            @Deprecated("Required by UtteranceProgressListener")
+            override fun onError(utteranceId: String) = finishReadback(utteranceId, false)
+            override fun onStop(utteranceId: String, interrupted: Boolean) = finishReadback(utteranceId, false)
+        })
         channel.setMethodCallHandler { call, result ->
             when (call.method) {
                 "hasPermission" -> result.success(hasPermission())
@@ -81,11 +91,13 @@ private class VoiceChannel(private val activity: Activity, private val channel: 
                 "start" -> start(result)
                 "finish" -> finish(result)
                 "discard" -> { discard(); result.success(null) }
-                "stopSpeaking" -> { speech.stop(); result.success(null) }
-                "speak" -> {
+                "stopSpeaking" -> { stopSpeaking(); result.success(null) }
+                "speak", "readAction" -> {
                     val text = call.arguments as? String
-                    if (text != null && speak(text)) {
-                        result.success(null)
+                    val utterance = "milo-${++speechSequence}"
+                    if (text != null && speak(text, utterance)) {
+                        if (call.method == "readAction") readback = utterance to result
+                        else result.success(null)
                     } else {
                         result.error("speech_unavailable", null, null)
                     }
@@ -98,13 +110,30 @@ private class VoiceChannel(private val activity: Activity, private val channel: 
     private fun hasPermission(): Boolean =
         activity.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
-    private fun speak(text: String): Boolean {
+    private fun speak(text: String, utterance: String): Boolean {
         if (!speechReady || !activity.hasWindowFocus() || recording != null) return false
         val localVoice = speech.voices?.firstOrNull {
             it.locale.language == Locale.ENGLISH.language && !it.isNetworkConnectionRequired
         } ?: return false
+        stopSpeaking()
         return speech.setVoice(localVoice) == TextToSpeech.SUCCESS &&
-            speech.speak(text, TextToSpeech.QUEUE_FLUSH, null, "milo-confirmation") == TextToSpeech.SUCCESS
+            speech.speak(text, TextToSpeech.QUEUE_FLUSH, null, utterance) == TextToSpeech.SUCCESS
+    }
+
+    private fun finishReadback(utterance: String, played: Boolean) {
+        activity.runOnUiThread {
+            val pending = readback ?: return@runOnUiThread
+            if (pending.first != utterance) return@runOnUiThread
+            readback = null
+            if (played) pending.second.success(null)
+            else pending.second.error("speech_interrupted", null, null)
+        }
+    }
+
+    private fun stopSpeaking() {
+        readback?.second?.error("speech_interrupted", null, null)
+        readback = null
+        speech.stop()
     }
 
     fun permissionResult() {
@@ -117,7 +146,7 @@ private class VoiceChannel(private val activity: Activity, private val channel: 
             result.error("recording_unavailable", null, null)
             return
         }
-        speech.stop()
+        stopSpeaking()
         val sample = Recording()
         recording = sample
         microphone.execute { capture(sample) }
@@ -209,7 +238,7 @@ private class VoiceChannel(private val activity: Activity, private val channel: 
 
     fun interrupt() {
         discard()
-        speech.stop()
+        stopSpeaking()
     }
 
     fun close() {

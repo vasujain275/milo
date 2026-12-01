@@ -5,10 +5,16 @@ import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../catalog/data/watchlist_operations.dart';
 import '../../commands/data/voice_input.dart';
 import '../../discovery/presentation/discovery_card.dart';
+import '../../instance/controller/instance_controller.dart';
 import '../../instance/data/instance_api.dart';
+import '../../library/controller/library_controller.dart';
+import '../../next_up/data/next_up_repository.dart';
+import '../data/conversation_proposal.dart';
 import '../data/conversation_repository.dart';
+import 'conversation_action_card.dart';
 import 'conversation_voice.dart';
 
 class ConversationThreadScreen extends ConsumerStatefulWidget {
@@ -33,6 +39,13 @@ class _ConversationThreadScreenState
   late final _voice = ref.read(voiceInputProvider);
   late final AppLifecycleListener _lifecycle;
   CancelToken? _request;
+  CancelToken? _actionRequest;
+  ConversationProposal? _armed;
+  String? _recordingProposal;
+  String? _actionInFlight;
+  final _proposals = <String, ConversationProposal>{};
+  final _proposalChecks = <String>{};
+  Timer? _proposalClock;
   ConversationDraft? _draft;
   SavedTurn? _lastResult;
   String? _playing;
@@ -58,6 +71,8 @@ class _ConversationThreadScreenState
       onResume: () => _foreground = true,
       onInactive: () {
         _foreground = false;
+        if (_armed != null) setState(() => _armed = null);
+        _recordingProposal = null;
         _stopPlayback();
       },
     );
@@ -67,6 +82,8 @@ class _ConversationThreadScreenState
   void dispose() {
     _lifecycle.dispose();
     _request?.cancel();
+    _actionRequest?.cancel();
+    _proposalClock?.cancel();
     if (_playing != null) _voice.stopSpeaking().ignore();
     _input.dispose();
     _scroll.dispose();
@@ -91,7 +108,7 @@ class _ConversationThreadScreenState
   }
 
   Future<void> _submit(String value, {bool voiced = false}) async {
-    if (_busy || !_active) return;
+    if (_busy || !_active || _actionRequest != null) return;
     final text = value.trim();
     if (text.isEmpty) return;
     if (utf8.encode(text).length > 2000) {
@@ -105,6 +122,8 @@ class _ConversationThreadScreenState
       libraryConsent: _libraryConsent,
       spoilers: _spoilers,
     );
+    _armed = null;
+    _recordingProposal = null;
     _stopPlayback();
     FocusScope.of(context).unfocus();
     setState(() {
@@ -158,10 +177,12 @@ class _ConversationThreadScreenState
       });
       if (_needsTurnCheck) return;
       ref.invalidate(savedConversationProvider(_key));
-      if (_wasVoiced &&
-          result.state == 'completed' &&
-          result.reply.isNotEmpty) {
-        unawaited(_play(result));
+      if (_wasVoiced && result.state == 'completed') {
+        if (result.proposal case final proposal? when _live(proposal)) {
+          unawaited(_readAction(proposal));
+        } else if (result.reply.isNotEmpty) {
+          unawaited(_play(result));
+        }
       }
       _scrollToLatest();
     } on Exception catch (error) {
@@ -215,7 +236,255 @@ class _ConversationThreadScreenState
     }
   }
 
+  bool _live(ConversationProposal proposal) =>
+      proposal.state == 'pending' &&
+      proposal.expiresAt.isAfter(DateTime.now()) &&
+      !_proposalChecks.contains(proposal.id);
+
+  Future<void> _readAction(ConversationProposal proposal) async {
+    if (!_active ||
+        !_foreground ||
+        !_voice.supported ||
+        !_live(proposal) ||
+        _busy ||
+        _actionRequest != null) {
+      return;
+    }
+    _stopPlayback();
+    setState(() {
+      _armed = null;
+      _playing = proposal.id;
+    });
+    try {
+      final speech = await ref.read(speechProvider(widget.session).future);
+      if (!_active || !_foreground || _playing != proposal.id) return;
+      final spokenConfirmation = speech != SpeechProvider.disabled;
+      await _voice
+          .readAction(
+            proposalReadback(proposal, spokenConfirmation: spokenConfirmation),
+          )
+          .timeout(const Duration(seconds: 45));
+      if (!_active || !_foreground || _playing != proposal.id) {
+        return;
+      }
+      setState(() {
+        _playing = null;
+        if (spokenConfirmation && _live(_proposals[proposal.id] ?? proposal)) {
+          _armed = proposal;
+        }
+      });
+    } on Exception {
+      if (mounted && _playing == proposal.id) {
+        _stopPlayback();
+        setState(() {
+          _notice =
+              'Playback unavailable. You can read and confirm the action here.';
+        });
+      }
+    }
+  }
+
+  void _voiceTranscript(String text) {
+    final proposal = _armed;
+    final recording = _recordingProposal;
+    _recordingProposal = null;
+    if (proposal != null &&
+        recording == proposal.id &&
+        _active &&
+        _foreground &&
+        _live(_proposals[proposal.id] ?? proposal) &&
+        RegExp(r'^yes[.!?]?$', caseSensitive: false).hasMatch(text.trim())) {
+      _performAction(proposal, ProposalRequest.confirm);
+      return;
+    }
+    _submit(text, voiced: true);
+  }
+
+  Future<void> _performAction(
+    ConversationProposal proposal,
+    ProposalRequest action,
+  ) async {
+    if (!_active || !_foreground || _busy || _actionRequest != null) return;
+    final edits =
+        action == ProposalRequest.confirm || action == ProposalRequest.cancel;
+    if (edits && !_live(proposal)) return;
+
+    final token = CancelToken();
+    _stopPlayback();
+    setState(() {
+      _armed = null;
+      _recordingProposal = null;
+      _voiceOpen = false;
+      _actionRequest = token;
+      _actionInFlight = proposal.id;
+    });
+    try {
+      final result = await ref
+          .read(conversationRepositoryProvider)
+          .proposal(widget.session, widget.thread, proposal, action, token);
+      if (!mounted || _actionRequest != token) return;
+      setState(() {
+        _proposals[result.id] = result;
+        _proposalChecks.remove(result.id);
+      });
+      final outcome = result.outcome?.state;
+      if ((outcome == 'already_set' || outcome == 'already_watched') &&
+          proposal.outcome?.state != outcome) {
+        try {
+          await ref
+              .read(instanceControllerProvider.notifier)
+              .withVerifiedSession(
+                widget.session,
+                (api, token) => api.requestLibrary(token, refresh: true),
+              );
+        } on InstanceFailure {
+          // SIMKL verification stands even when the library cannot sync.
+        }
+        if (!mounted || _actionRequest != token) return;
+        ref.invalidate(libraryProvider(widget.session));
+        ref.invalidate(nextUpProvider);
+        ref.invalidate(catalogDetailsProvider);
+      }
+    } on Exception {
+      if (!mounted || _actionRequest != token) return;
+      setState(() => _proposalChecks.add(proposal.id));
+    } finally {
+      if (mounted && _actionRequest == token) {
+        setState(() {
+          _actionRequest = null;
+          _actionInFlight = null;
+        });
+      }
+    }
+  }
+
+  void _scheduleProposalClock(Iterable<ConversationProposal> proposals) {
+    _proposalClock?.cancel();
+    final now = DateTime.now();
+    final dates =
+        proposals
+            .expand(
+              (proposal) => [
+                if (proposal.state == 'pending') proposal.expiresAt,
+                ?proposal.outcome?.retryAt,
+              ],
+            )
+            .where((time) => time.isAfter(now))
+            .toList()
+          ..sort();
+    if (dates.isEmpty) return;
+    _proposalClock = Timer(dates.first.difference(now), () {
+      if (!mounted) return;
+      setState(() {
+        if (_armed case final proposal? when !_live(proposal)) {
+          _armed = null;
+        }
+      });
+    });
+  }
+
+  Widget _actionCard(ConversationProposal proposal) {
+    final working = _actionInFlight == proposal.id;
+    final enabled = _actionRequest == null && !_busy;
+    final needsCheck = _proposalChecks.contains(proposal.id);
+    final live = _live(proposal);
+    final outcome = proposal.outcome;
+    final waiting = outcome?.retryAt?.isAfter(DateTime.now()) ?? false;
+    final status = switch ((needsCheck, proposal.state, outcome?.state)) {
+      _ when working => 'Checking this action…',
+      (true, _, _) =>
+        'Could not confirm the action status. Check before trying again.',
+      (_, 'pending', _) when !live =>
+        'Confirmation expired. Ask for a new proposal to make this change.',
+      (_, 'pending', _) when _armed?.id == proposal.id => 'Ready for spoken confirmation. Say yes in a new recording, or tap Confirm.',
+      (_, 'pending', _) => 'Review this change before confirming.',
+      (_, 'canceled', _) => 'Action canceled.',
+      (_, 'expired', _) =>
+        'Confirmation expired. Ask for a new proposal to make this change.',
+      (_, 'stale' || 'unsupported', _) =>
+        'This action is no longer available for the displayed target.',
+      (_, 'claimed' || 'confirmed', 'already_set' || 'already_watched') =>
+        'Verified on SIMKL.',
+      (_, 'claimed' || 'confirmed', 'accepted') =>
+        'SIMKL acknowledged the update. Check to verify it.',
+      (_, 'claimed' || 'confirmed', 'rejected') =>
+        'SIMKL rejected this update.',
+      (_, 'claimed' || 'confirmed', 'retryable') =>
+        'SIMKL did not apply the update. You can retry if available.',
+      (_, 'claimed' || 'confirmed', 'temporarily_unavailable') =>
+        'SIMKL is temporarily unavailable.',
+      (_, 'claimed' || 'confirmed', _) =>
+        'The update has not been verified. Check its status.',
+      _ => 'Action unavailable.',
+    };
+    return ConversationActionCard(
+      proposal: proposal,
+      status: waiting && !working ? '$status Check again shortly.' : status,
+      working: working,
+      controls: [
+        if (live) ...[
+          FilledButton(
+            onPressed: enabled
+                ? () => _performAction(proposal, ProposalRequest.confirm)
+                : null,
+            child: const Text('Confirm'),
+          ),
+          OutlinedButton(
+            onPressed: enabled
+                ? () => _performAction(proposal, ProposalRequest.cancel)
+                : null,
+            child: const Text('Cancel'),
+          ),
+          if (_voice.supported && !_voiceOpen)
+            TextButton.icon(
+              onPressed: !enabled
+                  ? null
+                  : _playing == proposal.id
+                  ? () {
+                      _armed = null;
+                      _stopPlayback();
+                    }
+                  : () => _readAction(proposal),
+              icon: Icon(
+                _playing == proposal.id ? Icons.stop : Icons.volume_up_outlined,
+              ),
+              label: Text(
+                _playing == proposal.id
+                    ? 'Stop action playback'
+                    : 'Read action aloud',
+              ),
+            ),
+        ] else if (needsCheck ||
+            ((proposal.state == 'confirmed' || proposal.state == 'claimed') &&
+                outcome == null))
+          TextButton(
+            onPressed: enabled
+                ? () => _performAction(proposal, ProposalRequest.check)
+                : null,
+            child: const Text('Check action'),
+          )
+        else ...[
+          if (outcome?.canVerify == true)
+            TextButton(
+              onPressed: enabled && !waiting
+                  ? () => _performAction(proposal, ProposalRequest.verify)
+                  : null,
+              child: const Text('Verify on SIMKL'),
+            ),
+          if (outcome?.canRetry == true)
+            OutlinedButton(
+              onPressed: enabled && !waiting
+                  ? () => _performAction(proposal, ProposalRequest.retry)
+                  : null,
+              child: const Text('Retry update'),
+            ),
+        ],
+      ],
+    );
+  }
+
   Future<void> _options() async {
+    _armed = null;
     _stopPlayback();
     await showDialog<void>(
       context: context,
@@ -282,8 +551,14 @@ class _ConversationThreadScreenState
     final available =
         provider.valueOrNull != null &&
         provider.valueOrNull != ConversationProvider.disabled;
+    final interacting = _actionRequest == null && !_busy;
     final hasThread = turns.hasValue;
     final savedTurns = turns.valueOrNull ?? const <SavedTurn>[];
+    _scheduleProposalClock([
+      for (final entry in [...savedTurns, ?_lastResult])
+        if (entry.result.proposal case final proposal?)
+          _proposals[proposal.id] ?? proposal,
+    ]);
     return Scaffold(
       appBar: AppBar(
         title: const Text('Conversation'),
@@ -291,7 +566,9 @@ class _ConversationThreadScreenState
           IconButton(
             tooltip: 'Conversation options',
             icon: const Icon(Icons.tune),
-            onPressed: available && !_busy && !_voiceOpen ? _options : null,
+            onPressed: available && interacting && !_voiceOpen
+                ? _options
+                : null,
           ),
         ],
       ),
@@ -425,75 +702,84 @@ class _ConversationThreadScreenState
     );
   }
 
-  Widget _composer() => Material(
-    color: Theme.of(context).colorScheme.surfaceContainer,
-    child: Padding(
-      padding: const EdgeInsets.fromLTRB(12, 6, 12, 8),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (_voiceOpen)
-            ConstrainedBox(
-              constraints: BoxConstraints(
-                maxHeight:
-                    (MediaQuery.sizeOf(context).height -
-                        MediaQuery.viewInsetsOf(context).bottom) *
-                    .28,
-              ),
-              child: SingleChildScrollView(
-                child: ConversationVoice(
-                  session: widget.session,
-                  enabled: !_busy,
-                  onRecording: _stopPlayback,
-                  onTranscript: (text) => _submit(text, voiced: true),
+  Widget _composer() {
+    final interacting = _actionRequest == null && !_busy;
+    return Material(
+      color: Theme.of(context).colorScheme.surfaceContainer,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 6, 12, 8),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (_voiceOpen)
+              ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxHeight:
+                      (MediaQuery.sizeOf(context).height -
+                          MediaQuery.viewInsetsOf(context).bottom) *
+                      .28,
+                ),
+                child: SingleChildScrollView(
+                  child: ConversationVoice(
+                    session: widget.session,
+                    enabled: interacting,
+                    onRecording: () {
+                      _recordingProposal = _armed?.id;
+                      _stopPlayback();
+                    },
+                    onTranscript: _voiceTranscript,
+                  ),
                 ),
               ),
-            ),
-          Row(
-            children: [
-              if (_voice.supported)
+            Row(
+              children: [
+                if (_voice.supported)
+                  IconButton(
+                    isSelected: _voiceOpen,
+                    tooltip: _voiceOpen ? 'Close voice input' : 'Voice input',
+                    icon: Icon(
+                      _voiceOpen ? Icons.keyboard_outlined : Icons.mic_none,
+                    ),
+                    onPressed: !interacting
+                        ? null
+                        : () {
+                            _stopPlayback();
+                            FocusScope.of(context).unfocus();
+                            setState(() {
+                              if (_voiceOpen) _armed = null;
+                              _voiceOpen = !_voiceOpen;
+                            });
+                          },
+                  ),
+                Expanded(
+                  child: TextField(
+                    controller: _input,
+                    decoration: const InputDecoration(
+                      hintText: 'Message Milo',
+                      isDense: true,
+                    ),
+                    minLines: 1,
+                    maxLines: 2,
+                    enabled: interacting && !_voiceOpen,
+                    textInputAction: TextInputAction.send,
+                    onSubmitted: interacting ? _submit : null,
+                  ),
+                ),
                 IconButton(
-                  isSelected: _voiceOpen,
-                  tooltip: _voiceOpen ? 'Close voice input' : 'Voice input',
-                  icon: Icon(
-                    _voiceOpen ? Icons.keyboard_outlined : Icons.mic_none,
-                  ),
-                  onPressed: _busy
+                  tooltip: 'Send message',
+                  icon: const Icon(Icons.send),
+                  onPressed: !interacting || _voiceOpen
                       ? null
-                      : () {
-                          _stopPlayback();
-                          FocusScope.of(context).unfocus();
-                          setState(() => _voiceOpen = !_voiceOpen);
-                        },
+                      : () => _submit(_input.text),
                 ),
-              Expanded(
-                child: TextField(
-                  controller: _input,
-                  decoration: const InputDecoration(
-                    hintText: 'Message Milo',
-                    isDense: true,
-                  ),
-                  minLines: 1,
-                  maxLines: 2,
-                  enabled: !_voiceOpen,
-                  textInputAction: TextInputAction.send,
-                  onSubmitted: _busy ? null : _submit,
-                ),
-              ),
-              IconButton(
-                tooltip: 'Send message',
-                icon: const Icon(Icons.send),
-                onPressed: _busy || _voiceOpen
-                    ? null
-                    : () => _submit(_input.text),
-              ),
-            ],
-          ),
-        ],
+              ],
+            ),
+          ],
+        ),
       ),
-    ),
-  );
+    );
+  }
 
   Widget _question(String text) => Align(
     alignment: Alignment.centerRight,
@@ -552,7 +838,10 @@ class _ConversationThreadScreenState
                   ? null
                   : _playing == result.id
                   ? _stopPlayback
-                  : () => _play(result),
+                  : () {
+                      _armed = null;
+                      _play(result);
+                    },
               icon: Icon(
                 _playing == result.id ? Icons.stop : Icons.volume_up_outlined,
               ),
@@ -560,6 +849,8 @@ class _ConversationThreadScreenState
                 _playing == result.id ? 'Stop playback' : 'Read reply aloud',
               ),
             ),
+          if (result.proposal case final proposal?)
+            _actionCard(_proposals[proposal.id] ?? proposal),
           if (result.state == 'pending')
             TextButton(
               onPressed: () => ref.invalidate(savedConversationProvider(_key)),
@@ -595,7 +886,10 @@ class _ConversationThreadScreenState
                           item: entry.item,
                           reason: entry.reason,
                           featured: columns > 1,
-                          onOpen: _stopPlayback,
+                          onOpen: () {
+                            _armed = null;
+                            _stopPlayback();
+                          },
                         ),
                       ),
                   ],

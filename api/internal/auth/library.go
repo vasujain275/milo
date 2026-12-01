@@ -278,7 +278,7 @@ func readLibrarySnapshot(ctx context.Context, q interface {
 		t := retry.Time.UTC()
 		snapshot.RetryAt = &t
 	}
-	rows, err := q.QueryContext(ctx, `SELECT simkl_item_id,media_type,title,status FROM public.simkl_library_items WHERE simkl_user_id=$1 ORDER BY media_type,simkl_item_id`, userID)
+	rows, err := q.QueryContext(ctx, `SELECT simkl_item_id,media_type,title,status,last_watched_at,next_watch_marker,next_watch_state,next_watch_title,next_watch_season,next_watch_number,next_watch_numbering,next_watch_air_date FROM public.simkl_library_items WHERE simkl_user_id=$1 ORDER BY media_type,simkl_item_id`, userID)
 	if err != nil {
 		return snapshot, err
 	}
@@ -286,10 +286,32 @@ func readLibrarySnapshot(ctx context.Context, q interface {
 	for rows.Next() {
 		var id int64
 		var item libraryItem
-		if err := rows.Scan(&id, &item.Type, &item.Title, &item.Status); err != nil {
+		var marker, episodeTitle, numbering, airDate sql.NullString
+		var season, number sql.NullInt64
+		if err := rows.Scan(&id, &item.Type, &item.Title, &item.Status, &item.LastWatchedAt, &marker, &item.NextWatchState, &episodeTitle, &season, &number, &numbering, &airDate); err != nil {
 			return snapshot, err
 		}
 		item.ID = strconv.FormatInt(id, 10)
+		if marker.Valid {
+			item.NextWatchMarker = &marker.String
+		}
+		if episodeTitle.Valid {
+			item.NextWatchTitle = &episodeTitle.String
+		}
+		if season.Valid {
+			value := int(season.Int64)
+			item.NextWatchSeason = &value
+		}
+		if number.Valid {
+			value := int(number.Int64)
+			item.NextWatchNumber = &value
+		}
+		if numbering.Valid {
+			item.NextWatchNumbering = &numbering.String
+		}
+		if airDate.Valid {
+			item.NextWatchAirDate = &airDate.String
+		}
 		snapshot.Items = append(snapshot.Items, item)
 	}
 	return snapshot, rows.Err()

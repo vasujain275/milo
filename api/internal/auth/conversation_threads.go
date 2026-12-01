@@ -44,6 +44,7 @@ type savedConversationTurn struct {
 	Recommendations []conversation.Recommendation `json:"recommendations"`
 	CreatedAt       time.Time                     `json:"created_at"`
 	CompletedAt     *time.Time                    `json:"completed_at,omitempty"`
+	Proposal        *conversationProposalDTO      `json:"proposal,omitempty"`
 }
 
 type conversationThreadDetail struct {
@@ -257,6 +258,18 @@ func (h *Handler) GetConversationThread(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	rows.Close()
+	for i := range detail.Turns {
+		turnID, parseErr := uuid.Parse(detail.Turns[i].TurnID)
+		if parseErr != nil {
+			writeError(w, 503, "conversation_unavailable")
+			return
+		}
+		detail.Turns[i].Proposal, err = h.conversationProposalForTurn(r, tx, userID, id, turnID)
+		if err != nil {
+			writeError(w, 503, "conversation_unavailable")
+			return
+		}
+	}
 	if err := tx.Commit(); err != nil {
 		writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
 		return
@@ -456,6 +469,11 @@ func (h *Handler) ConversationThreadTurn(w http.ResponseWriter, r *http.Request)
 			if stored.Recommendations == nil {
 				stored.Recommendations = []conversation.Recommendation{}
 			}
+			stored.Proposal, err = h.conversationProposalForTurn(r, tx, userID, threadID, turnID)
+			if err != nil {
+				writeError(w, 503, "conversation_unavailable")
+				return
+			}
 			if err := tx.Commit(); err != nil {
 				writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
 				return
@@ -527,9 +545,37 @@ func (h *Handler) ConversationThreadTurn(w http.ResponseWriter, r *http.Request)
 	if state == "completed" {
 		reply = response.Reply
 	}
-	_, err = h.db.ExecContext(finalCtx, `UPDATE public.simkl_conversation_turns SET state=$1,reply=$2,recommendations=$3,lease_until=NULL,run_token=NULL,updated_at=now(),completed_at=now() WHERE simkl_user_id=$4 AND thread_id=$5 AND turn_id=$6 AND run_token=$7 AND state='pending' AND EXISTS(SELECT 1 FROM public.simkl_conversation_threads t WHERE t.simkl_user_id=$4 AND t.id=$5 AND t.generation=$8) AND EXISTS(SELECT 1 FROM public.milo_sessions s WHERE s.simkl_user_id=$4 AND s.revoked_at IS NULL AND s.expires_at>now() AND s.token_hash=$9) AND (EXISTS(SELECT 1 FROM public.simkl_admin a WHERE a.simkl_user_id=$4) OR EXISTS(SELECT 1 FROM public.simkl_members m WHERE m.simkl_user_id=$4 AND m.status='active'))`, state, reply, recommendations, userID, threadID, turnID, runToken, generation, sessionHashForRequest(r))
+	var persistedProposal *conversationProposalDTO
+	if state == "completed" && response.Proposal != nil {
+		candidate, proposalErr := proposalFromAction(response.Proposal)
+		if proposalErr == nil {
+			persistedProposal = &candidate
+		} else {
+			response.Proposal = nil
+		}
+	}
+	finalTx, txErr := h.db.BeginTx(finalCtx, nil)
+	if txErr != nil {
+		writeError(w, 503, "conversation_unavailable")
+		return
+	}
+	defer func() { _ = finalTx.Rollback() }()
+	_, err = finalTx.ExecContext(finalCtx, `UPDATE public.simkl_conversation_turns SET state=$1,reply=$2,recommendations=$3,lease_until=NULL,run_token=NULL,updated_at=now(),completed_at=now() WHERE simkl_user_id=$4 AND thread_id=$5 AND turn_id=$6 AND run_token=$7 AND state='pending' AND EXISTS(SELECT 1 FROM public.simkl_conversation_threads t WHERE t.simkl_user_id=$4 AND t.id=$5 AND t.generation=$8) AND EXISTS(SELECT 1 FROM public.milo_sessions s WHERE s.simkl_user_id=$4 AND s.revoked_at IS NULL AND s.expires_at>now() AND s.token_hash=$9) AND (EXISTS(SELECT 1 FROM public.simkl_admin a WHERE a.simkl_user_id=$4) OR EXISTS(SELECT 1 FROM public.simkl_members m WHERE m.simkl_user_id=$4 AND m.status='active'))`, state, reply, recommendations, userID, threadID, turnID, runToken, generation, sessionHashForRequest(r))
 	if err != nil {
 		writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
+		return
+	}
+	if persistedProposal != nil {
+		target, _ := json.Marshal(persistedProposal.Target)
+		_, err = finalTx.ExecContext(finalCtx, `INSERT INTO public.simkl_conversation_proposals(simkl_user_id,thread_id,turn_id,id,session_hash,action,target,state,expires_at) VALUES($1,$2,$3,$4,$5,$6,$7,'pending',$8)`, userID, threadID, turnID, persistedProposal.ID, sessionHashForRequest(r), persistedProposal.Action, target, h.now().Add(conversationProposalLifetime))
+		if err != nil {
+			writeError(w, 503, "conversation_unavailable")
+			return
+		}
+		persistedProposal.ExpiresAt = h.now().Add(conversationProposalLifetime)
+	}
+	if err := finalTx.Commit(); err != nil {
+		writeError(w, 503, "conversation_unavailable")
 		return
 	}
 	var storedState string
@@ -542,7 +588,7 @@ func (h *Handler) ConversationThreadTurn(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	response.State = state
-	writeJSON(w, status, map[string]any{"turn_id": turnID.String(), "state": response.State, "reply": response.Reply, "recommendations": response.Recommendations})
+	writeJSON(w, status, map[string]any{"turn_id": turnID.String(), "state": response.State, "reply": response.Reply, "recommendations": response.Recommendations, "proposal": persistedProposal})
 }
 
 func (h *Handler) CancelConversationThreadTurn(w http.ResponseWriter, r *http.Request) {
