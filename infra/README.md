@@ -100,7 +100,7 @@ The command prompts for confirmation, starts a one-time SIMKL identity transfer,
 
 The SIMKL project stores PostgreSQL data in a project-derived `simkl_<project>_postgres_data` volume. The previous `milo` Compose project and its `milo_postgres_data` and `milo_redis_data` volumes remain separate. The SIMKL project starts with a fresh database and does not import legacy data.
 
-The API image uses pinned Go 1.25.5 and Debian Bookworm slim base image digests; PostgreSQL uses `pgvector/pgvector:pg16` pinned by digest. The former VERSION release workflow is removed from this branch. It remains available from the archived source.
+The API image uses pinned Go 1.25.5 and Debian Bookworm slim base image digests; PostgreSQL uses `pgvector/pgvector:pg16` pinned by digest. The [release workflow](../.github/workflows/release-version.yml) publishes versioned API images for Linux amd64 and arm64. Copy the exact tag from the [release notes](https://github.com/vasujain275/milo/releases) when deploying a candidate.
 
 ## Clean-install acceptance
 
