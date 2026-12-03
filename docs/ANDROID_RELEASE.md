@@ -1,10 +1,10 @@
 # Local Android candidate
 
-This document covers GitHub prereleases and local, sideloadable Android builds. The APK asks the user to select an instance at runtime; it does not embed a Google OAuth client ID or a fixed API base URL. SIMKL OAuth belongs to the operator's Go API configuration ([`infra/README.md`](../infra/README.md)).
+This document covers GitHub releases and local, sideloadable Android builds. The APK asks the user to select an instance at runtime; it does not embed a Google OAuth client ID or a fixed API base URL. SIMKL OAuth belongs to the operator's Go API configuration ([`infra/README.md`](../infra/README.md)).
 
-## GitHub prereleases
+## GitHub releases
 
-A push to `main` that changes `VERSION` starts [Release from VERSION](../.github/workflows/release-version.yml). You can also start it manually on `main` from the Actions tab. Use a new version when releasing a new commit. The workflow builds and signs the Android APK, publishes the versioned API image to GHCR, then attaches the APK to a [GitHub prerelease](https://github.com/vasujain275/milo/releases). Install the APK from the prerelease and use the image tag shown in its notes with the [backend deployment guide](../infra/README.md). The workflow leaves instance deployment to the operator.
+A push to `main` that changes `VERSION` starts [Release from VERSION](../.github/workflows/release-version.yml). You can also start it manually on `main` from the Actions tab. Use a new version when releasing a new commit. A plain version such as `v0.3.0` publishes a stable GitHub release and marks it latest. A suffixed version such as `v0.3.1-rc.1` publishes as a prerelease. The workflow builds and signs the Android APK, publishes the versioned API image to GHCR, and attaches the APK to the [GitHub release](https://github.com/vasujain275/milo/releases). Install the APK from the release and use the image tag shown in its notes with the [backend deployment guide](../infra/README.md). The workflow leaves instance deployment to the operator.
 
 The signing job reads `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, and `ANDROID_KEY_PASSWORD` from repository secrets. Reuse the established release signing key so Android can install upgrades.
 

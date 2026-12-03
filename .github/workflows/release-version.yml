@@ -218,6 +218,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          if [[ "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            release_flags=(--prerelease=false --latest)
+          else
+            release_flags=(--prerelease --latest=false)
+          fi
           notes_file="$(mktemp)"
           {
             echo "Release $VERSION"
@@ -235,12 +240,13 @@ jobs:
           if gh release view "$VERSION" >/dev/null 2>&1; then
             gh release edit "$VERSION" \
               --title "$VERSION" \
-              --notes-file "$notes_file"
+              --notes-file "$notes_file" \
+              "${release_flags[@]}"
           else
             gh release create "$VERSION" \
               --title "$VERSION" \
               --notes-file "$notes_file" \
-              --prerelease --latest=false \
+              "${release_flags[@]}" \
               --verify-tag "dist/$APK_NAME"
             exit 0
           fi
