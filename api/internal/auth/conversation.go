@@ -157,6 +157,29 @@ func (h *Handler) runConversation(ctx context.Context, userID int64, accessToken
 		seen[key] = struct{}{}
 		candidates = append(candidates, candidate)
 	}
+	contextEpisodeCandidate := false
+	if req.LibraryConsent && intent.action == "episode_watched" && intent.title == "" {
+		var ready *libraryItem
+		for i := range library {
+			item := &library[i]
+			if item.Status != "watching" || item.NextWatchState != "ready" || item.NextWatchNumber == nil || item.NextWatchNumbering == nil || !validWatchedEpisodeRequest(watchedEpisodeRequest{Type: item.Type, ID: item.ID, Numbering: *item.NextWatchNumbering, Season: item.NextWatchSeason, Number: *item.NextWatchNumber, Action: "submit"}) {
+				continue
+			}
+			if ready != nil {
+				ready = nil
+				break
+			}
+			ready = item
+		}
+		if ready != nil {
+			offer := &conversation.ActionOffer{Action: "episode_watched", Numbering: *ready.NextWatchNumbering, Season: ready.NextWatchSeason, Number: *ready.NextWatchNumber}
+			if ready.NextWatchTitle != nil {
+				offer.EpisodeTitle = *ready.NextWatchTitle
+			}
+			appendCandidate(conversation.Candidate{ID: ready.ID, Type: ready.Type, Title: ready.Title, Offer: offer}, false)
+			contextEpisodeCandidate = true
+		}
+	}
 	searchAvailable := false
 	if query != "" {
 		key := "conversation:" + mediaType + ":" + strings.ToLower(query)
@@ -193,7 +216,7 @@ func (h *Handler) runConversation(ctx context.Context, userID int64, accessToken
 			}
 		}
 	}
-	if discoveryErr != nil && !searchAvailable {
+	if discoveryErr != nil && !searchAvailable && !contextEpisodeCandidate {
 		return conversation.Response{State: "unavailable", Recommendations: []conversation.Recommendation{}}, http.StatusServiceUnavailable, ""
 	}
 	base := rankRecommendations(discovery, nil, nil, false).Items
@@ -264,8 +287,8 @@ type conversationActionIntent struct {
 
 var (
 	watchlistActionPattern = regexp.MustCompile(`(?i)^add (?:the )?(?:(movie|show|anime) )?(.+?) to (?:my )?watchlist$`)
-	episodeActionPattern   = regexp.MustCompile(`(?i)^mark (?:the )?(?:(movie|show|anime) )?(.+?) s([0-9]{1,3})e([0-9]{1,4}) watched$`)
-	contextEpisodePattern  = regexp.MustCompile(`(?i)^mark (?:this|the next) episode watched$`)
+	episodeActionPattern   = regexp.MustCompile(`(?i)^mark (?:the )?(?:(movie|show|anime) )?(.+?) (?:s([0-9]{1,3})e([0-9]{1,4})|season ([0-9]{1,3}) episode ([0-9]{1,4})) watched[!?]?$`)
+	contextEpisodePattern  = regexp.MustCompile(`(?i)^mark (?:this|the next) episode watched[.!?]?$`)
 )
 
 func parseConversationActionIntent(text string) conversationActionIntent {
@@ -274,8 +297,12 @@ func parseConversationActionIntent(text string) conversationActionIntent {
 		return conversationActionIntent{action: "watchlist", mediaType: canonicalConversationType(match[1]), title: strings.TrimSpace(match[2]), status: "plantowatch"}
 	}
 	if match := episodeActionPattern.FindStringSubmatch(text); match != nil {
-		season, _ := strconv.Atoi(match[3])
-		number, _ := strconv.Atoi(match[4])
+		seasonIndex, numberIndex := 3, 4
+		if match[3] == "" {
+			seasonIndex, numberIndex = 5, 6
+		}
+		season, _ := strconv.Atoi(match[seasonIndex])
+		number, _ := strconv.Atoi(match[numberIndex])
 		return conversationActionIntent{action: "episode_watched", mediaType: canonicalConversationType(match[1]), title: strings.TrimSpace(match[2]), number: number, season: &season}
 	}
 	if contextEpisodePattern.MatchString(text) {

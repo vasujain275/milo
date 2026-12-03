@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -198,6 +199,72 @@ func TestConversationThreadEpisodeProposalLoadsPersistedNextUpPostgres(t *testin
 	public := libraryRequest(h, http.MethodGet, "/api/v1/library", tokens[966])
 	if public.Code != http.StatusOK || strings.Contains(public.Body.String(), "next_watch_") || strings.Contains(public.Body.String(), "next_to_watch") {
 		t.Fatalf("internal next-up metadata leaked into public library DTO: %d %s", public.Code, public.Body.String())
+	}
+}
+
+func TestConversationContextEpisodeProposalRequiresUniqueConsentedReadyTargetPostgres(t *testing.T) {
+	if testing.Short() || testingDatabaseURL() == "" {
+		t.Skip("set MILO_TEST_DATABASE_URL to a disposable PostgreSQL cluster")
+	}
+	db := flowDatabase(t)
+	fixture := newLibraryFixture(t)
+	h, tokens := libraryTestHandler(t, db, fixture, 981, 982, 983)
+	if _, err := db.Exec(`INSERT INTO public.simkl_library_items(simkl_user_id,media_type,simkl_item_id,title,status,next_watch_marker,next_watch_state,next_watch_title,next_watch_season,next_watch_number,next_watch_numbering,next_watch_air_date) VALUES
+		(981,'show',9181,'Unique Ready Show','watching','S02E04','ready','The Unique Episode',2,4,'season','2026-01-05'),
+		(982,'show',9182,'First Ready Show','watching','S01E02','ready','The First Episode',1,2,'season','2026-01-06'),
+		(982,'anime',9183,'Second Ready Anime','watching','E07','ready','The Seventh Episode',NULL,7,'absolute','2026-01-07'),
+		(983,'show',9184,'No Consent Show','watching','S03E01','ready','The First Episode',3,1,'season','2026-01-08')`); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	h.now = func() time.Time { return now }
+	h.conversation = conversation.New(&proposalConversationClient{content: `{"reply":"I can mark the next episode watched.","recommendations":[],"proposal":{"key":"c1"}}`})
+	h.conversationEnabled = true
+
+	run := func(userID int64, consent bool, text string) *httptest.ResponseRecorder {
+		threadID, turnID := uuid.NewString(), uuid.NewString()
+		if created := conversationThreadHTTP(h, http.MethodPost, "/api/v1/conversation/threads", tokens[userID], `{"thread_id":"`+threadID+`"}`); created.Code != http.StatusCreated {
+			t.Fatalf("create thread for %d = %d %s", userID, created.Code, created.Body.String())
+		}
+		body := `{"turn_id":"` + turnID + `","text":"` + text + `","library_consent":` + strconv.FormatBool(consent) + `}`
+		return conversationThreadHTTP(h, http.MethodPost, "/api/v1/conversation/threads/"+threadID+"/turns", tokens[userID], body)
+	}
+
+	// The unique exact library target is still actionable when Trending is unavailable.
+	h.discovery.retryAt = now.Add(time.Minute)
+	for _, text := range []string{"Mark the next episode watched", "Mark this episode watched"} {
+		unique := run(981, true, text)
+		var uniqueResult struct {
+			Proposal *conversationProposalDTO `json:"proposal"`
+		}
+		if unique.Code != http.StatusOK || json.Unmarshal(unique.Body.Bytes(), &uniqueResult) != nil || uniqueResult.Proposal == nil {
+			t.Fatalf("%s with unavailable discovery = %d %s", text, unique.Code, unique.Body.String())
+		}
+		proposal := uniqueResult.Proposal
+		if proposal.Action != "episode_watched" || proposal.Target.ID != "9181" || proposal.Target.Type != "show" || proposal.Target.Season == nil || *proposal.Target.Season != 2 || proposal.Target.Number != 4 || proposal.Target.EpisodeTitle != "The Unique Episode" {
+			t.Fatalf("context episode proposal target = %#v", proposal.Target)
+		}
+	}
+
+	// Ambiguous ready projections and missing consent never produce an action proposal.
+	h.discovery.retryAt = time.Time{}
+	h.discovery.hasSnapshot = true
+	h.discovery.fetchedAt = now
+	h.discovery.sections = []discoverySection{{Type: "movie", Items: []discoveryItem{}}, {Type: "show", Items: []discoveryItem{}}, {Type: "anime", Items: []discoveryItem{}}}
+	for _, test := range []struct {
+		name    string
+		userID  int64
+		consent bool
+	}{
+		{name: "ambiguous", userID: 982, consent: true},
+		{name: "without consent", userID: 983},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			response := run(test.userID, test.consent, "Mark the next episode watched")
+			if response.Code != http.StatusOK || strings.Contains(response.Body.String(), `"proposal":{"id"`) {
+				t.Fatalf("context episode created a proposal without a unique consented target = %d %s", response.Code, response.Body.String())
+			}
+		})
 	}
 }
 

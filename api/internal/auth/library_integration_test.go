@@ -116,6 +116,53 @@ func TestLibrarySyncPostgres(t *testing.T) {
 	}
 }
 
+func TestLibraryNullActivityCursorKeepsFirstSnapshotUncachedPostgres(t *testing.T) {
+	if testing.Short() || testingDatabaseURL() == "" {
+		t.Skip("set MILO_TEST_DATABASE_URL to a disposable PostgreSQL cluster")
+	}
+	db := flowDatabase(t)
+	fixture := newLibraryFixture(t)
+	h, tokens := libraryTestHandler(t, db, fixture, 808)
+	fixture.setActivitiesNull(808, true)
+
+	first := libraryRequest(h, http.MethodPost, "/api/v1/library/refresh", tokens[808])
+	if first.Code != http.StatusOK || !strings.Contains(first.Body.String(), `"id":"80801"`) {
+		t.Fatalf("null-activity initial snapshot = %d %s", first.Code, first.Body.String())
+	}
+	var cursor sql.NullTime
+	if err := db.QueryRow(`SELECT activity_cursor FROM public.simkl_library_sync WHERE simkl_user_id=808`).Scan(&cursor); err != nil {
+		t.Fatal(err)
+	}
+	if cursor.Valid {
+		t.Fatalf("null activity cursor became %s", cursor.Time)
+	}
+
+	fixture.setActivitiesNull(808, false)
+	fixture.updateAccount(808, "2026-01-02T00:00:00Z", 80802)
+	second := libraryRequest(h, http.MethodPost, "/api/v1/library/refresh", tokens[808])
+	if second.Code != http.StatusOK || !strings.Contains(second.Body.String(), `"id":"80802"`) {
+		t.Fatalf("first timestamped sync = %d %s", second.Code, second.Body.String())
+	}
+	if got := fixture.counts(808)["all-items/shows"]; got != 2 {
+		t.Fatalf("first timestamped sync requests=%d, want another full shows snapshot", got)
+	}
+	if err := db.QueryRow(`SELECT activity_cursor FROM public.simkl_library_sync WHERE simkl_user_id=808`).Scan(&cursor); err != nil || !cursor.Valid {
+		t.Fatalf("timestamped activity cursor = %v, %v", cursor, err)
+	}
+	storedCursor := cursor.Time
+	fixture.setActivitiesNull(808, true)
+	third := libraryRequest(h, http.MethodPost, "/api/v1/library/refresh", tokens[808])
+	if third.Code != http.StatusOK || !strings.Contains(third.Body.String(), `"id":"80802"`) {
+		t.Fatalf("established null-activity refresh = %d %s", third.Code, third.Body.String())
+	}
+	if err := db.QueryRow(`SELECT activity_cursor FROM public.simkl_library_sync WHERE simkl_user_id=808`).Scan(&cursor); err != nil || !cursor.Valid || !cursor.Time.Equal(storedCursor) {
+		t.Fatalf("established null activity changed cursor: before=%s after=%v err=%v", storedCursor, cursor, err)
+	}
+	if got := fixture.counts(808)["all-items/shows"]; got != 2 {
+		t.Fatalf("established null activity refreshed projection %d times, want no third pull", got)
+	}
+}
+
 func TestLibraryMaxItemsFallbackPostgres(t *testing.T) {
 	if testing.Short() || testingDatabaseURL() == "" {
 		t.Skip("set MILO_TEST_DATABASE_URL to a disposable PostgreSQL cluster")
@@ -312,6 +359,7 @@ type libraryFixture struct {
 	historyApplyThenFail map[int64]int
 	splitOnMax           map[int64]bool
 	quotaBudgets         map[int64]libraryQuotaBudget
+	activitiesNull       map[int64]bool
 }
 
 type libraryQuotaBudget struct {
@@ -321,7 +369,7 @@ type libraryQuotaBudget struct {
 
 func newLibraryFixture(t *testing.T) *libraryFixture {
 	t.Helper()
-	f := &libraryFixture{accounts: map[int64]libraryAccount{}, tokens: map[string]int64{}, countsByAccount: map[int64]map[string]int{}, fail: map[string]int{}, delay: map[string]time.Duration{}, historyApplyThenFail: map[int64]int{}, splitOnMax: map[int64]bool{}, quotaBudgets: map[int64]libraryQuotaBudget{}}
+	f := &libraryFixture{accounts: map[int64]libraryAccount{}, tokens: map[string]int64{}, countsByAccount: map[int64]map[string]int{}, fail: map[string]int{}, delay: map[string]time.Duration{}, historyApplyThenFail: map[int64]int{}, splitOnMax: map[int64]bool{}, quotaBudgets: map[int64]libraryQuotaBudget{}, activitiesNull: map[int64]bool{}}
 	f.server = httptest.NewTLSServer(http.HandlerFunc(f.serve))
 	t.Cleanup(f.server.Close)
 	return f
@@ -373,6 +421,13 @@ func (f *libraryFixture) serve(w http.ResponseWriter, r *http.Request) {
 	case r.URL.Path == "/users/settings":
 		writeFlowJSON(w, http.StatusOK, map[string]any{"account": map[string]any{"id": userID, "type": "free"}})
 	case r.URL.Path == "/sync/activities":
+		f.mu.Lock()
+		activitiesNull := f.activitiesNull[userID]
+		f.mu.Unlock()
+		if activitiesNull {
+			writeFlowJSON(w, http.StatusOK, map[string]any{"all": nil, "tv_shows": map[string]string{}, "movies": map[string]string{}, "anime": map[string]string{}})
+			return
+		}
 		showActivities := map[string]string{}
 		if account.removedAt != "" {
 			showActivities["removed_from_list"] = account.removedAt
@@ -532,4 +587,10 @@ func (f *libraryFixture) setStatus(id int64, status string) {
 	account := f.accounts[id]
 	account.status = status
 	f.accounts[id] = account
+}
+
+func (f *libraryFixture) setActivitiesNull(id int64, value bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.activitiesNull[id] = value
 }

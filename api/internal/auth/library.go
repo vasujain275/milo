@@ -84,6 +84,7 @@ func (h *Handler) RefreshLibrary(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusServiceUnavailable, "library_unavailable")
 		return
 	}
+	storedCursor := cursor
 	now := h.now().UTC()
 	if projectionDirty {
 		// A verified episode write can land after the activity snapshot. Force the
@@ -114,19 +115,25 @@ func (h *Handler) RefreshLibrary(w http.ResponseWriter, r *http.Request) {
 	}
 	activities, headers, fetchErr := h.provider.getActivities(ctx, accessToken)
 	if fetchErr == nil {
-		var newCursor time.Time
+		var newCursor *time.Time
 		newCursor, fetchErr = activityCursor(activities)
 		if fetchErr == nil {
 			var updates []libraryItem
 			var removals map[string][]int64
-			if !cursor.Valid || newCursor.After(cursor.Time) {
+			if !cursor.Valid || (newCursor != nil && newCursor.After(cursor.Time)) {
 				updates, removals, headers, fetchErr = h.fetchLibraryDelta(ctx, accessToken, cursor, newCursor, activities)
 			}
 			if fetchErr == nil {
+				var cursorValue any
+				if newCursor != nil {
+					cursorValue = *newCursor
+				} else if storedCursor.Valid {
+					cursorValue = storedCursor.Time
+				}
 				if _, fetchErr = tx.ExecContext(ctx, `SAVEPOINT library_projection`); fetchErr == nil {
 					fetchErr = applyLibraryDelta(ctx, tx, userID, updates, removals)
 					if fetchErr == nil {
-						_, fetchErr = tx.ExecContext(ctx, `UPDATE public.simkl_library_sync SET activity_cursor=$2,last_success_at=$3,last_attempt_at=$3,retry_at=NULL,projection_dirty=false,updated_at=$3 WHERE simkl_user_id=$1`, userID, newCursor, now)
+						_, fetchErr = tx.ExecContext(ctx, `UPDATE public.simkl_library_sync SET activity_cursor=$2,last_success_at=$3,last_attempt_at=$3,retry_at=NULL,projection_dirty=false,updated_at=$3 WHERE simkl_user_id=$1`, userID, cursorValue, now)
 					}
 					if fetchErr != nil {
 						_, _ = tx.ExecContext(ctx, `ROLLBACK TO SAVEPOINT library_projection`)
@@ -317,7 +324,7 @@ func readLibrarySnapshot(ctx context.Context, q interface {
 	return snapshot, rows.Err()
 }
 
-func (h *Handler) fetchLibraryDelta(ctx context.Context, access string, oldCursor sql.NullTime, newCursor time.Time, activities libraryActivities) ([]libraryItem, map[string][]int64, http.Header, error) {
+func (h *Handler) fetchLibraryDelta(ctx context.Context, access string, oldCursor sql.NullTime, newCursor *time.Time, activities libraryActivities) ([]libraryItem, map[string][]int64, http.Header, error) {
 	updates := make([]libraryItem, 0)
 	removals := make(map[string][]int64)
 	var last http.Header
@@ -342,9 +349,12 @@ func (h *Handler) fetchLibraryDelta(ctx context.Context, access string, oldCurso
 		if len(updates) > maxLibraryItemsPerSync {
 			return nil, nil, last, errors.New("SIMKL sync exceeds supported item limit")
 		}
-		changed, err := removalChanged(activities, media, oldCursor, newCursor)
-		if err != nil {
-			return nil, nil, last, err
+		changed := false
+		if newCursor != nil {
+			changed, err = removalChanged(activities, media, oldCursor, *newCursor)
+			if err != nil {
+				return nil, nil, last, err
+			}
 		}
 		if changed {
 			ids, headers, err := h.provider.getLibraryIDs(ctx, access, media)
@@ -365,16 +375,23 @@ func (h *Handler) fetchLibraryDelta(ctx context.Context, access string, oldCurso
 	return updates, removals, last, nil
 }
 
-func activityCursor(activities libraryActivities) (time.Time, error) {
-	var raw string
+func activityCursor(activities libraryActivities) (*time.Time, error) {
+	if len(activities["all"]) == 0 {
+		return nil, errors.New("SIMKL activities lacks all timestamp")
+	}
+	var raw *string
 	if err := json.Unmarshal(activities["all"], &raw); err != nil {
-		return time.Time{}, errors.New("SIMKL activities lacks all timestamp")
+		return nil, errors.New("SIMKL activities lacks all timestamp")
 	}
-	t, err := time.Parse(time.RFC3339Nano, raw)
+	if raw == nil {
+		return nil, nil
+	}
+	t, err := time.Parse(time.RFC3339Nano, *raw)
 	if err != nil {
-		return time.Time{}, errors.New("SIMKL activities has invalid all timestamp")
+		return nil, errors.New("SIMKL activities has invalid all timestamp")
 	}
-	return t.UTC(), nil
+	t = t.UTC()
+	return &t, nil
 }
 
 func removalChanged(activities libraryActivities, media string, oldCursor sql.NullTime, newCursor time.Time) (bool, error) {
@@ -497,6 +514,17 @@ func (p *provider) getLibraryItemsRequest(ctx context.Context, bearer, endpoint 
 		return nil, header, err
 	}
 	media := strings.Split(endpoint, "/")[0]
+	if result == nil {
+		return nil, header, errors.New("SIMKL library response is invalid")
+	}
+	if len(result) == 0 {
+		return []libraryItem{}, header, nil
+	}
+	for key := range result {
+		if key != media {
+			return nil, header, errors.New("SIMKL library response has an unexpected media bucket")
+		}
+	}
 	field, ok := result[media]
 	if !ok || len(field) == 0 || string(field) == "null" {
 		return nil, header, errors.New("SIMKL library response omitted its media bucket")
@@ -542,17 +570,32 @@ func (p *provider) getLibraryIDs(ctx context.Context, bearer, media string) ([]i
 }
 
 func (p *provider) getLibraryIDsRequest(ctx context.Context, bearer, endpoint string, query url.Values) ([]int64, http.Header, error) {
-	var result map[string][]json.RawMessage
+	var result map[string]json.RawMessage
 	header, err := p.getAPIJSON(ctx, "/sync/all-items/"+endpoint, query, bearer, &result)
 	if err != nil {
 		return nil, header, err
 	}
-	if len(result[strings.Split(endpoint, "/")[0]]) > maxLibraryIDsPerRequest {
+	media := strings.Split(endpoint, "/")[0]
+	if result == nil {
+		return nil, header, errors.New("SIMKL library ID response is invalid")
+	}
+	if len(result) == 0 {
+		return []int64{}, header, nil
+	}
+	for key := range result {
+		if key != media {
+			return nil, header, errors.New("SIMKL library ID response has an unexpected media bucket")
+		}
+	}
+	var bucket []json.RawMessage
+	if err := json.Unmarshal(result[media], &bucket); err != nil || bucket == nil {
+		return nil, header, errors.New("SIMKL library ID media bucket is invalid")
+	}
+	if len(bucket) > maxLibraryIDsPerRequest {
 		return nil, header, errors.New("SIMKL library ID response exceeds item limit")
 	}
-	media := strings.Split(endpoint, "/")[0]
-	ids := make([]int64, 0, len(result[media]))
-	for _, raw := range result[media] {
+	ids := make([]int64, 0, len(bucket))
+	for _, raw := range bucket {
 		item, err := decodeLibraryItem(raw, media)
 		if err != nil {
 			return nil, header, err
@@ -689,10 +732,11 @@ func setVerifiedNextWatchInfo(item *libraryItem, marker string, raw json.RawMess
 			return
 		}
 		if info.Date != nil {
-			if _, err := time.Parse("2006-01-02", *info.Date); err != nil {
+			date, ok := normalizeNextWatchAirDate(*info.Date)
+			if !ok {
 				return
 			}
-			item.NextWatchAirDate = info.Date
+			item.NextWatchAirDate = &date
 		}
 	}
 	item.NextWatchTitle = info.Title
@@ -712,6 +756,19 @@ func setVerifiedNextWatchInfo(item *libraryItem, marker string, raw json.RawMess
 	}
 	item.NextWatchNumber = &episode
 	item.NextWatchState = "ready"
+}
+
+func normalizeNextWatchAirDate(value string) (string, bool) {
+	if _, err := time.Parse("2006-01-02", value); err == nil {
+		return value, true
+	}
+	parsed, err := time.Parse(time.RFC3339Nano, value)
+	if err != nil {
+		return "", false
+	}
+	// SIMKL's offset identifies the network's local broadcast date. Keep that
+	// calendar date instead of converting the timestamp to UTC first.
+	return parsed.Format("2006-01-02"), true
 }
 
 func librarySessionHash(r *http.Request) ([]byte, error) {

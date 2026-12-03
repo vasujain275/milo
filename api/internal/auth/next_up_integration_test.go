@@ -90,16 +90,20 @@ func nextUpRequest(h *Handler, path, token string) *httptest.ResponseRecorder {
 
 func TestDecodeNextWatchInfoFailsClosed(t *testing.T) {
 	for _, test := range []struct {
-		name  string
-		media string
-		row   string
-		want  string
+		name     string
+		media    string
+		row      string
+		want     string
+		wantDate string
 	}{
-		{name: "verified show", media: "shows", row: `{"show":{"title":"Show","ids":{"simkl":1}},"status":"watching","next_to_watch":"S02E04","next_to_watch_info":{"title":"Ep","season":2,"episode":4,"date":"2026-01-05"}}`, want: "ready"},
+		{name: "verified show", media: "shows", row: `{"show":{"title":"Show","ids":{"simkl":1}},"status":"watching","next_to_watch":"S02E04","next_to_watch_info":{"title":"Ep","season":2,"episode":4,"date":"2026-01-05"}}`, want: "ready", wantDate: "2026-01-05"},
+		{name: "show offset air date retains provider calendar date", media: "shows", row: `{"show":{"title":"Show","ids":{"simkl":1}},"status":"watching","next_to_watch":"S01E02","next_to_watch_info":{"title":"Ep","season":1,"episode":2,"date":"2008-01-27T00:00:00-05:00"}}`, want: "ready", wantDate: "2008-01-27"},
 		{name: "coordinate mismatch", media: "shows", row: `{"show":{"title":"Show","ids":{"simkl":1}},"status":"watching","next_to_watch":"S02E04","next_to_watch_info":{"title":"Ep","season":2,"episode":5,"date":"2026-01-05"}}`, want: "unsupported"},
+		{name: "malformed show air date", media: "shows", row: `{"show":{"title":"Show","ids":{"simkl":1}},"status":"watching","next_to_watch":"S02E04","next_to_watch_info":{"title":"Ep","season":2,"episode":4,"date":"2026-01-05Tbad"}}`, want: "unsupported"},
 		{name: "marker-only fallback", media: "shows", row: `{"show":{"title":"Show","ids":{"simkl":1}},"status":"watching","next_to_watch":"S02E04"}`, want: "ready"},
 		{name: "trailing marker", media: "shows", row: `{"show":{"title":"Show","ids":{"simkl":1}},"status":"watching","next_to_watch":"S02E04junk","next_to_watch_info":{"title":"Ep","season":2,"episode":4}}`, want: "unsupported"},
-		{name: "verified absolute anime", media: "anime", row: `{"show":{"title":"Anime","ids":{"simkl":1}},"status":"watching","next_to_watch":"E5","next_to_watch_info":{"title":"Ep","episode":5,"date":"2026-01-05"}}`, want: "ready"},
+		{name: "verified absolute anime", media: "anime", row: `{"show":{"title":"Anime","ids":{"simkl":1}},"status":"watching","next_to_watch":"E5","next_to_watch_info":{"title":"Ep","episode":5,"date":"2026-01-05"}}`, want: "ready", wantDate: "2026-01-05"},
+		{name: "anime offset air date retains provider calendar date", media: "anime", row: `{"show":{"title":"Anime","ids":{"simkl":1}},"status":"watching","next_to_watch":"E5","next_to_watch_info":{"title":"Ep","episode":5,"date":"2026-01-05T00:30:00+09:00"}}`, want: "ready", wantDate: "2026-01-05"},
 		{name: "anime coordinate mismatch", media: "anime", row: `{"show":{"title":"Anime","ids":{"simkl":1}},"status":"watching","next_to_watch":"E5","next_to_watch_info":{"title":"Ep","episode":6}}`, want: "unsupported"},
 		{name: "anime season marker unsupported", media: "anime", row: `{"show":{"title":"Anime","ids":{"simkl":1}},"status":"watching","next_to_watch":"S01E05","next_to_watch_info":{"title":"Ep","episode":5}}`, want: "unsupported"},
 		{name: "provider no next", media: "shows", row: `{"show":{"title":"Show","ids":{"simkl":1}},"status":"watching","next_to_watch":null}`, want: "no_eligible_episode"},
@@ -108,6 +112,13 @@ func TestDecodeNextWatchInfoFailsClosed(t *testing.T) {
 			got, err := decodeLibraryItem([]byte(test.row), test.media)
 			if err != nil || got.NextWatchState != test.want {
 				t.Fatalf("decode state=%q err=%v, want %q", got.NextWatchState, err, test.want)
+			}
+			if test.wantDate == "" {
+				if got.NextWatchAirDate != nil {
+					t.Fatalf("air date=%q, want nil", *got.NextWatchAirDate)
+				}
+			} else if got.NextWatchAirDate == nil || *got.NextWatchAirDate != test.wantDate {
+				t.Fatalf("air date=%v, want %q", got.NextWatchAirDate, test.wantDate)
 			}
 		})
 	}

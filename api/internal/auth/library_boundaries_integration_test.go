@@ -332,7 +332,8 @@ func TestLibraryProviderPayloadBounds(t *testing.T) {
 	defer aggregateServer.Close()
 	aggregateHandler := &Handler{provider: provider{client: aggregateServer.Client(), apiBase: aggregateServer.URL}}
 	activities := libraryActivities{"all": json.RawMessage(`"2026-04-01T00:00:00Z"`)}
-	_, _, _, err = aggregateHandler.fetchLibraryDelta(t.Context(), "token", sql.NullTime{}, time.Date(2026, 4, 1, 0, 0, 0, 0, time.UTC), activities)
+	newCursor := time.Date(2026, 4, 1, 0, 0, 0, 0, time.UTC)
+	_, _, _, err = aggregateHandler.fetchLibraryDelta(t.Context(), "token", sql.NullTime{}, &newCursor, activities)
 	if err == nil || !strings.Contains(err.Error(), "sync exceeds supported item limit") {
 		t.Fatalf("provider accepted an aggregate sync above the item limit: %v", err)
 	}

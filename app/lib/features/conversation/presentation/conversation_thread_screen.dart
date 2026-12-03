@@ -822,6 +822,35 @@ class _ConversationThreadScreenState
     ),
   );
 
+  // Match simple, balanced emphasis on one line. Leave other syntax as text.
+  static final _replyEmphasis = RegExp(
+    r'(?<![\\*])(\*{1,2})(?![\s*])([^*\r\n]*?[^\s*\\])\1(?!\*)',
+  );
+
+  Widget _selectableReply(String message) {
+    final spans = <TextSpan>[];
+    var offset = 0;
+    for (final match in _replyEmphasis.allMatches(message)) {
+      if (match.start > offset) {
+        spans.add(TextSpan(text: message.substring(offset, match.start)));
+      }
+      spans.add(
+        TextSpan(
+          text: match[2],
+          style: match[1] == '**'
+              ? const TextStyle(fontWeight: FontWeight.bold)
+              : const TextStyle(fontStyle: FontStyle.italic),
+        ),
+      );
+      offset = match.end;
+    }
+    if (spans.isEmpty) return SelectableText(message);
+    if (offset < message.length) {
+      spans.add(TextSpan(text: message.substring(offset)));
+    }
+    return SelectableText.rich(TextSpan(children: spans));
+  }
+
   Widget _turn(SavedTurn turn) {
     final result = turn.result;
     final message = switch (result.state) {
@@ -858,7 +887,7 @@ class _ConversationThreadScreenState
                       curve: Curves.easeOut,
                       builder: (context, opacity, child) =>
                           Opacity(opacity: opacity, child: child),
-                      child: SelectableText(message),
+                      child: _selectableReply(message),
                     ),
                   ),
                 ),

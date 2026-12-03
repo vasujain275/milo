@@ -25,6 +25,8 @@ void main() {
   testWidgets(
     'Conversation retry checks the same turn and consent stays separate',
     (tester) async {
+      const modelReply = 'Try the *lighter* **TV** pick.\nA literal *.';
+      const displayedReply = 'Try the lighter TV pick.\nA literal *.';
       tester.view.physicalSize = const Size(360, 720);
       tester.view.devicePixelRatio = 1;
       tester.platformDispatcher.textScaleFactorTestValue = 1.6;
@@ -111,7 +113,7 @@ void main() {
           final result = <String, Object?>{
             'turn_id': body['turn_id'],
             'state': 'completed',
-            'reply': 'Try the lighter TV pick.',
+            'reply': modelReply,
             'recommendations': [
               {
                 ..._catalogTitle(
@@ -164,14 +166,32 @@ void main() {
       await tester.ensureVisible(find.text('Check turn'));
       await tester.tap(find.text('Check turn'));
       await tester.pumpAndSettle();
-      expect(find.text('Try the lighter TV pick.'), findsOneWidget);
+      final formattedReply = find.byWidgetPredicate(
+        (widget) =>
+            widget is SelectableText &&
+            widget.textSpan?.toPlainText() == displayedReply,
+      );
+      expect(formattedReply, findsOneWidget);
+      final spans = tester
+          .widget<SelectableText>(formattedReply)
+          .textSpan!
+          .children!
+          .cast<TextSpan>();
+      expect(
+        spans.singleWhere((span) => span.text == 'lighter').style?.fontStyle,
+        FontStyle.italic,
+      );
+      expect(
+        spans.singleWhere((span) => span.text == 'TV').style?.fontWeight,
+        FontWeight.bold,
+      );
       expect(find.text('One short season.'), findsOneWidget);
       final reply = find.text('Read reply aloud');
       await Scrollable.ensureVisible(tester.element(reply), alignment: .5);
       await tester.pump();
       await tester.tap(reply);
       await tester.pumpAndSettle();
-      expect(voice.calls.last, 'speak:Try the lighter TV pick.');
+      expect(voice.calls.last, 'speak:$modelReply');
       await tester.tap(find.text('Stop playback'));
       await tester.pumpAndSettle();
       expect(voice.calls.last, 'stopSpeaking');
@@ -195,7 +215,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(savedThread);
       await tester.pumpAndSettle();
-      expect(find.text('Try the lighter TV pick.'), findsOneWidget);
+      expect(formattedReply, findsOneWidget);
       await tester.pageBack();
       await tester.pumpAndSettle();
       final delete = find.byWidgetPredicate(

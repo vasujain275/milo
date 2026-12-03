@@ -90,11 +90,12 @@ func TestLibraryProviderRejectsExcessItemsInSingleResponse(t *testing.T) {
 	}
 }
 
-func TestLibraryProviderRequiresExplicitMediaBucket(t *testing.T) {
+func TestLibraryProviderAcceptsDocumentedEmptyObjectAndRejectsMalformedBuckets(t *testing.T) {
 	for name, body := range map[string]string{
-		"missing": `{}`,
-		"null":    `{"shows":null}`,
-		"object":  `{"shows":{}}`,
+		"null top level":   `null`,
+		"null bucket":      `{"shows":null}`,
+		"object bucket":    `{"shows":{}}`,
+		"unexpected media": `{"movies":[]}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -108,14 +109,58 @@ func TestLibraryProviderRequiresExplicitMediaBucket(t *testing.T) {
 		})
 	}
 
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		fmt.Fprint(w, `{"shows":[]}`)
-	}))
-	defer server.Close()
-	p := &provider{client: server.Client(), apiBase: server.URL}
-	items, _, err := p.getLibraryItemsRequest(context.Background(), "token", "shows", nil)
-	if err != nil || items == nil || len(items) != 0 {
-		t.Fatalf("explicit empty library = %#v, %v; want non-nil empty slice", items, err)
+	for name, body := range map[string]string{"empty object": `{}`, "empty array": `{"shows":[]}`} {
+		t.Run(name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				fmt.Fprint(w, body)
+			}))
+			defer server.Close()
+			p := &provider{client: server.Client(), apiBase: server.URL}
+			items, _, err := p.getLibraryItemsRequest(context.Background(), "token", "shows", nil)
+			if err != nil || items == nil || len(items) != 0 {
+				t.Fatalf("empty library = %#v, %v; want non-nil empty slice", items, err)
+			}
+		})
+	}
+}
+
+func TestLibraryIDsEmptyObjectAndUnexpectedMedia(t *testing.T) {
+	for name, body := range map[string]string{"empty object": `{}`, "wrong media": `{"shows":[]}`, "null bucket": `{"movies":null}`} {
+		t.Run(name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				fmt.Fprint(w, body)
+			}))
+			defer server.Close()
+			p := &provider{client: server.Client(), apiBase: server.URL}
+			ids, _, err := p.getLibraryIDsRequest(context.Background(), "token", "movies", nil)
+			if name == "empty object" {
+				if err != nil || ids == nil || len(ids) != 0 {
+					t.Fatalf("empty IDs = %#v, %v; want non-nil empty slice", ids, err)
+				}
+			} else if err == nil {
+				t.Fatalf("malformed IDs response accepted: %s", body)
+			}
+		})
+	}
+}
+
+func TestActivityCursorExplicitNullAndTimestamp(t *testing.T) {
+	if cursor, err := activityCursor(libraryActivities{"all": []byte(`null`)}); err != nil || cursor != nil {
+		t.Fatalf("null cursor = %v, %v; want nil, nil", cursor, err)
+	}
+	cursor, err := activityCursor(libraryActivities{"all": []byte(`"2026-12-03T00:00:00Z"`)})
+	if err != nil || cursor == nil || !cursor.Equal(time.Date(2026, 12, 3, 0, 0, 0, 0, time.UTC)) {
+		t.Fatalf("timestamp cursor = %v, %v", cursor, err)
+	}
+	for name, activities := range map[string]libraryActivities{
+		"missing": {"movies": []byte(`{}`)},
+		"invalid": {"all": []byte(`"bad"`)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := activityCursor(activities); err == nil {
+				t.Fatal("invalid cursor was accepted")
+			}
+		})
 	}
 }
 

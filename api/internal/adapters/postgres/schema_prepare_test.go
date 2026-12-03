@@ -13,6 +13,8 @@ import (
 	"time"
 
 	_ "github.com/jackc/pgx/v5/stdlib"
+	"github.com/pressly/goose/v3"
+	"github.com/vasujain275/milo/internal/adapters/postgres/migrations"
 )
 
 // These integration checks run only against an explicitly supplied disposable
@@ -33,6 +35,48 @@ func TestPrepareSchemaPostgres(t *testing.T) {
 		}
 		if err := PrepareSchema(context.Background(), db, false); err != nil {
 			t.Fatalf("verify pivot schema: %v", err)
+		}
+	})
+
+	t.Run("next-watch repair resets only affected accounts and retains cache", func(t *testing.T) {
+		db, _ := testDatabase(t, adminURL)
+		goose.SetBaseFS(migrations.Migrations)
+		goose.SetTableName("public.goose_db_version")
+		if err := goose.SetDialect("postgres"); err != nil {
+			t.Fatal(err)
+		}
+		if err := goose.UpToContext(context.Background(), db, ".", 10); err != nil {
+			t.Fatalf("prepare schema at version 10: %v", err)
+		}
+		for _, userID := range []int64{801, 802} {
+			if _, err := db.Exec(`INSERT INTO public.simkl_library_sync(simkl_user_id,activity_cursor) VALUES($1,'2026-01-01T00:00:00Z')`, userID); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := db.Exec(`INSERT INTO public.simkl_library_items(simkl_user_id,media_type,simkl_item_id,title,status,next_watch_marker,next_watch_state,next_watch_season,next_watch_number,next_watch_numbering) VALUES
+			(801,'show',1,'Cached unsupported','watching','S01E02','unsupported',NULL,NULL,NULL),
+			(802,'show',2,'Cached ready','watching','S01E03','ready',1,3,'season')`); err != nil {
+			t.Fatal(err)
+		}
+		if err := PrepareSchema(context.Background(), db, true); err != nil {
+			t.Fatalf("apply cache repair migration: %v", err)
+		}
+		var repairedCursor, untouchedCursor sql.NullTime
+		if err := db.QueryRow(`SELECT activity_cursor FROM public.simkl_library_sync WHERE simkl_user_id=801`).Scan(&repairedCursor); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.QueryRow(`SELECT activity_cursor FROM public.simkl_library_sync WHERE simkl_user_id=802`).Scan(&untouchedCursor); err != nil {
+			t.Fatal(err)
+		}
+		if repairedCursor.Valid || !untouchedCursor.Valid {
+			t.Fatalf("repair cursors: affected valid=%v, unaffected valid=%v; want false,true", repairedCursor.Valid, untouchedCursor.Valid)
+		}
+		var retainedTitle, retainedState string
+		if err := db.QueryRow(`SELECT title,next_watch_state FROM public.simkl_library_items WHERE simkl_user_id=801 AND simkl_item_id=1`).Scan(&retainedTitle, &retainedState); err != nil {
+			t.Fatal(err)
+		}
+		if retainedTitle != "Cached unsupported" || retainedState != "unsupported" {
+			t.Fatalf("cached projection changed during repair: title=%q state=%q", retainedTitle, retainedState)
 		}
 	})
 
