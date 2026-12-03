@@ -19,6 +19,73 @@ import (
 	"github.com/google/uuid"
 )
 
+func TestAutomaticLibraryRefreshUsesTierCadenceAndSkipsIdentityValidationPostgres(t *testing.T) {
+	if testing.Short() || testingDatabaseURL() == "" {
+		t.Skip("set MILO_TEST_DATABASE_URL to a disposable PostgreSQL cluster")
+	}
+	db := flowDatabase(t)
+	fixture := newLibraryFixture(t)
+	h, tokens := libraryTestHandler(t, db, fixture, 894, 895)
+	base := time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC)
+	h.now = func() time.Time { return base }
+
+	first := libraryRequest(h, http.MethodPost, "/api/v1/library/refresh?automatic=true", tokens[895])
+	var empty librarySnapshot
+	if first.Code != http.StatusOK || json.Unmarshal(first.Body.Bytes(), &empty) != nil || empty.LastSuccessAt != nil || empty.AutoRefreshAt != nil {
+		t.Fatalf("automatic first import = %d %s; want empty cached snapshot without an import", first.Code, first.Body.String())
+	}
+	if counts := fixture.counts(895); counts["users/settings"] != 0 || counts["activities"] != 0 {
+		t.Fatalf("automatic first import called SIMKL: %#v", counts)
+	}
+
+	seed := libraryRequest(h, http.MethodPost, "/api/v1/library/refresh", tokens[894])
+	if seed.Code != http.StatusOK {
+		t.Fatalf("explicit seed import = %d %s", seed.Code, seed.Body.String())
+	}
+	var tier string
+	if err := db.QueryRow(`SELECT account_tier FROM public.simkl_library_sync WHERE simkl_user_id=894`).Scan(&tier); err != nil || tier != "free" {
+		t.Fatalf("validated SIMKL tier = %q, %v; want persisted free", tier, err)
+	}
+	if _, err := db.Exec(`UPDATE public.simkl_library_sync SET account_tier='vip' WHERE simkl_user_id=894`); err != nil {
+		t.Fatal(err)
+	}
+	before := fixture.counts(894)
+	h.now = func() time.Time { return base.Add(4*time.Minute + 59*time.Second) }
+	tooSoon := libraryRequest(h, http.MethodPost, "/api/v1/library/refresh?automatic=true", tokens[894])
+	if tooSoon.Code != http.StatusOK {
+		t.Fatalf("early automatic refresh = %d %s", tooSoon.Code, tooSoon.Body.String())
+	}
+	if got := fixture.counts(894); got["users/settings"] != before["users/settings"] || got["activities"] != before["activities"] {
+		t.Fatalf("ineligible automatic refresh called SIMKL: before=%#v after=%#v", before, got)
+	}
+
+	h.now = func() time.Time { return base.Add(5 * time.Minute) }
+	due := libraryRequest(h, http.MethodPost, "/api/v1/library/refresh?automatic=true", tokens[894])
+	if due.Code != http.StatusOK {
+		t.Fatalf("due automatic refresh = %d %s", due.Code, due.Body.String())
+	}
+	if got := fixture.counts(894); got["users/settings"] != before["users/settings"] || got["activities"] != before["activities"]+1 {
+		t.Fatalf("due automatic refresh did not make only the activity read: before=%#v after=%#v", before, got)
+	}
+
+	h.now = func() time.Time { return base.Add(10 * time.Minute) }
+	fixture.failNext("activities", 894, http.StatusTooManyRequests)
+	limited := libraryRequest(h, http.MethodPost, "/api/v1/library/refresh?automatic=true", tokens[894])
+	if limited.Code != http.StatusTooManyRequests || limited.Header().Get("Retry-After") != "2" {
+		t.Fatalf("automatic provider 429 = %d %#v %s", limited.Code, limited.Header(), limited.Body.String())
+	}
+	var retrySnapshot librarySnapshot
+	if err := json.Unmarshal(limited.Body.Bytes(), &retrySnapshot); err != nil || retrySnapshot.RetryAt == nil || retrySnapshot.LastAttemptAt == nil {
+		t.Fatalf("automatic 429 omitted persisted retry/attempt timestamps: %v %#v", err, retrySnapshot)
+	}
+	activitiesAfterLimit := fixture.counts(894)["activities"]
+	h.now = func() time.Time { return base.Add(10*time.Minute + time.Second) }
+	blocked := libraryRequest(h, http.MethodPost, "/api/v1/library/refresh?automatic=true", tokens[894])
+	if blocked.Code != http.StatusTooManyRequests || fixture.counts(894)["activities"] != activitiesAfterLimit {
+		t.Fatalf("automatic retry was not suppressed: %d %s counts=%#v", blocked.Code, blocked.Body.String(), fixture.counts(894))
+	}
+}
+
 func TestLibrarySyncPostgres(t *testing.T) {
 	if testing.Short() || testingDatabaseURL() == "" {
 		t.Skip("set MILO_TEST_DATABASE_URL to a disposable PostgreSQL cluster")
@@ -34,6 +101,9 @@ func TestLibrarySyncPostgres(t *testing.T) {
 	var snapshot librarySnapshot
 	if err := json.Unmarshal(first.Body.Bytes(), &snapshot); err != nil {
 		t.Fatal(err)
+	}
+	if len(snapshot.Items) == 0 || snapshot.Items[0].Poster == nil || *snapshot.Items[0].Poster != "https://simkl.in/posters/01/FixturePoster_m.jpg" {
+		t.Fatalf("cached poster projection = %#v", snapshot.Items)
 	}
 	for _, internalField := range []string{"last_watched_at", "next_watch_marker", "next_watch_state", "next_watch_numbering"} {
 		if strings.Contains(first.Body.String(), `"`+internalField+`"`) {
@@ -379,6 +449,10 @@ func (f *libraryFixture) serve(w http.ResponseWriter, r *http.Request) {
 	token := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
 	f.mu.Lock()
 	userID := f.tokens[token]
+	if userID > 0 && r.URL.Path == "/users/settings" {
+		f.countsByAccount[userID] = ensureCounts(f.countsByAccount[userID])
+		f.countsByAccount[userID]["users/settings"]++
+	}
 	if userID > 0 && r.URL.Path != "/users/settings" {
 		key := strings.TrimPrefix(r.URL.Path, "/sync/")
 		if key == "all-items/shows" || key == "all-items/movies" || key == "all-items/anime" {
@@ -516,7 +590,7 @@ func (f *libraryFixture) serve(w http.ResponseWriter, r *http.Request) {
 			if status == "" {
 				status = "watching"
 			}
-			row := map[string]any{entity: map[string]any{"title": "Fixture " + media, "ids": map[string]int64{"simkl": account.itemID}}, "status": status, "last_watched_at": "2026-01-01T00:00:00Z", "next_to_watch": "S01E01"}
+			row := map[string]any{entity: map[string]any{"title": "Fixture " + media, "poster": "01/FixturePoster", "ids": map[string]int64{"simkl": account.itemID}}, "status": status, "last_watched_at": "2026-01-01T00:00:00Z", "next_to_watch": "S01E01"}
 			if r.URL.Query().Get("next_watch_info") == "yes" {
 				row["next_to_watch_info"] = map[string]any{"title": "Fixture Episode", "season": 1, "episode": 1, "date": "2026-01-02"}
 			}

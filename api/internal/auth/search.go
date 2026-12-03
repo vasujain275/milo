@@ -58,6 +58,26 @@ type catalogDetailResponse struct {
 	PendingOperation *pendingCatalogOperation `json:"pending_operation,omitempty"`
 }
 
+func normalizedCatalogPoster(value *string) *string {
+	if value == nil {
+		return nil
+	}
+	poster := strings.TrimSpace(*value)
+	if normalized := simklPosterURL(poster); normalized != nil {
+		return normalized
+	}
+	u, err := url.Parse(poster)
+	if err != nil || u.Scheme != "https" || u.Host != "simkl.in" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || u.RawFragment != "" || u.RawPath != "" {
+		return nil
+	}
+	const prefix, suffix = "/posters/", "_m.jpg"
+	if !strings.HasPrefix(u.Path, prefix) || !strings.HasSuffix(u.Path, suffix) {
+		return nil
+	}
+	key := strings.TrimSuffix(strings.TrimPrefix(u.Path, prefix), suffix)
+	return simklPosterURL(key)
+}
+
 func (h *Handler) SearchTitles(w http.ResponseWriter, r *http.Request) {
 	tx, userID, _, accessToken, err := h.beginLibrarySession(r)
 	if err != nil {
@@ -322,7 +342,7 @@ func (p *provider) searchTitles(ctx context.Context, bearer, mediaType, query st
 		if typ == "" || (mediaType != "all" && typ != mediaType) || record.IDs.SimklID <= 0 || strings.TrimSpace(record.Title) == "" {
 			return nil, false, errors.New("SIMKL search response is invalid")
 		}
-		items = append(items, catalogTitle{ID: strconv.FormatInt(record.IDs.SimklID, 10), Type: typ, Title: record.Title, Year: record.Year, Poster: record.Poster, URL: record.URL})
+		items = append(items, catalogTitle{ID: strconv.FormatInt(record.IDs.SimklID, 10), Type: typ, Title: record.Title, Year: record.Year, Poster: normalizedCatalogPoster(record.Poster), URL: record.URL})
 	}
 	hasMore := len(items) == limit
 	if pageCount, parseErr := strconv.Atoi(headers.Get("X-Pagination-Page-Count")); parseErr == nil && pageCount >= 0 {
@@ -340,5 +360,5 @@ func (p *provider) titleDetails(ctx context.Context, bearer, mediaType, id strin
 	if record.IDs.Simkl <= 0 || strconv.FormatInt(record.IDs.Simkl, 10) != id || record.Title == "" {
 		return catalogTitle{}, errors.New("SIMKL detail response is invalid")
 	}
-	return catalogTitle{ID: id, Type: mediaType, Title: record.Title, Year: record.Year, Poster: record.Poster, URL: record.URL}, nil
+	return catalogTitle{ID: id, Type: mediaType, Title: record.Title, Year: record.Year, Poster: normalizedCatalogPoster(record.Poster), URL: record.URL}, nil
 }

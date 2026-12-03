@@ -124,12 +124,6 @@ class _ConversationHistoryScreenState
             child: ListView(
               padding: const EdgeInsets.fromLTRB(20, 20, 20, 24),
               children: [
-                Text(
-                  'Conversations',
-                  textAlign: TextAlign.center,
-                  style: Theme.of(context).textTheme.headlineMedium,
-                ),
-                const SizedBox(height: 16),
                 Center(
                   child: FilledButton.icon(
                     onPressed:
@@ -158,12 +152,12 @@ class _ConversationHistoryScreenState
                   ),
                 if (_notice case final notice?)
                   Semantics(liveRegion: true, child: Text(notice)),
-                const SizedBox(height: 20),
+                const SizedBox(height: 12),
                 Text(
                   'Saved conversations',
-                  style: Theme.of(context).textTheme.titleLarge,
+                  style: Theme.of(context).textTheme.titleMedium,
                 ),
-                const SizedBox(height: 10),
+                const SizedBox(height: 4),
                 ...threads.when(
                   skipLoadingOnRefresh: false,
                   loading: () => [
@@ -203,20 +197,23 @@ class _ConversationHistoryScreenState
     final stamp =
         '${local.formatFullDate(date)}, '
         '${local.formatTimeOfDay(TimeOfDay.fromDateTime(date))}';
-    return Card(
-      margin: const EdgeInsets.only(bottom: 8),
-      clipBehavior: Clip.antiAlias,
-      child: ListTile(
-        leading: const Icon(Icons.chat_bubble_outline_rounded),
-        title: Text(stamp),
-        subtitle: Text('${item.turns} ${item.turns == 1 ? 'turn' : 'turns'}'),
-        onTap: _mutation == null ? () => _open(item.id) : null,
-        trailing: IconButton(
-          tooltip: 'Delete conversation from $stamp',
-          onPressed: _mutation == null ? () => _delete(item.id) : null,
-          icon: const Icon(Icons.delete_outline),
+    return Column(
+      children: [
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          dense: true,
+          leading: const Icon(Icons.chat_bubble_outline_rounded),
+          title: Text(stamp),
+          subtitle: Text('${item.turns} ${item.turns == 1 ? 'turn' : 'turns'}'),
+          onTap: _mutation == null ? () => _open(item.id) : null,
+          trailing: IconButton(
+            tooltip: 'Delete conversation from $stamp',
+            onPressed: _mutation == null ? () => _delete(item.id) : null,
+            icon: const Icon(Icons.delete_outline),
+          ),
         ),
-      ),
+        const Divider(height: 1),
+      ],
     );
   }
 }

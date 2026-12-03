@@ -2,8 +2,11 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/cache/keep_alive.dart';
+import '../../discovery/data/discovery_repository.dart';
 import '../../instance/controller/instance_controller.dart';
 import '../../instance/data/instance_api.dart';
+import '../../next_up/data/next_up_repository.dart';
 import '../data/library_repository.dart';
 
 typedef LibraryState = ({
@@ -22,9 +25,11 @@ class LibraryController
   late Object _session;
   Object? _generation;
   Timer? _retryTimer;
+  bool _automaticRefreshPending = false;
 
   @override
   LibraryState build(Object session) {
+    keepAliveWhileIdle(ref, const Duration(minutes: 10));
     _session = session;
     final generation = _generation = Object();
     ref.onDispose(() {
@@ -45,7 +50,27 @@ class LibraryController
     );
   }
 
-  Future<void> load({bool refresh = false}) async {
+  Future<void> checkAutomaticRefresh() async {
+    final snapshot = state.snapshot;
+    final dueAt = snapshot?.autoRefreshAt;
+    if (_generation == null ||
+        _automaticRefreshPending ||
+        state.loading ||
+        state.retryBlocked ||
+        snapshot?.lastSuccessAt == null ||
+        dueAt == null ||
+        dueAt.isAfter(DateTime.now())) {
+      return;
+    }
+    _automaticRefreshPending = true;
+    try {
+      await load(refresh: true, automatic: true);
+    } finally {
+      _automaticRefreshPending = false;
+    }
+  }
+
+  Future<void> load({bool refresh = false, bool automatic = false}) async {
     final generation = _generation;
     if (generation == null ||
         state.loading ||
@@ -65,7 +90,12 @@ class LibraryController
           .read(instanceControllerProvider.notifier)
           .withVerifiedSession(
             _session,
-            (api, token) => fetchLibrary(api, token, refresh: refresh),
+            (api, token) => fetchLibrary(
+              api,
+              token,
+              refresh: refresh,
+              automatic: automatic,
+            ),
           );
       if (_generation != generation) return;
       final retry = result.snapshot.retryAt?.difference(DateTime.now());
@@ -77,6 +107,10 @@ class LibraryController
         rateLimited: result.rateLimited || retryBlocked,
         retryBlocked: retryBlocked,
       );
+      if (refresh) {
+        ref.invalidate(nextUpProvider);
+        ref.invalidate(recommendationsProvider(_session));
+      }
       _retryTimer?.cancel();
       if (retryBlocked) {
         _retryTimer = Timer(retry, () {

@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/cache/keep_alive.dart';
 import '../../instance/controller/instance_controller.dart';
 import '../../instance/data/instance_api.dart';
 
@@ -10,7 +11,11 @@ enum EpisodeNumbering { season, absolute }
 enum NextUpState { ready, noEligibleEpisode, unsupported, seriesMissing }
 
 typedef NextUpSelection = ({NextUpMedia type, String id});
-typedef NextUpSeries = ({NextUpSelection selection, String title});
+typedef NextUpSeries = ({
+  NextUpSelection selection,
+  String title,
+  String? poster,
+});
 typedef NextUpTarget = ({
   NextUpSelection series,
   EpisodeNumbering numbering,
@@ -53,18 +58,23 @@ NextUpSelection? parseNextUpSelection(String? type, String? id) {
 }
 
 final nextUpProvider = FutureProvider.autoDispose
-    .family<NextUpSnapshot, ({Object session, NextUpSelection? selection})>(
-      (ref, key) => ref
-          .read(instanceControllerProvider.notifier)
-          .withVerifiedSession(key.session, (api, token) async {
-            final selection = key.selection;
-            final data = await api.requestNextUp(
-              token,
-              query: nextUpSelectionParameters(selection),
-            );
-            return _snapshot(data, selection);
-          }),
-    );
+    .family<NextUpSnapshot, ({Object session, NextUpSelection? selection})>((
+      ref,
+      key,
+    ) {
+      keepAliveWhileIdle(ref, const Duration(minutes: 10));
+      return ref.read(instanceControllerProvider.notifier).withVerifiedSession(
+        key.session,
+        (api, token) async {
+          final selection = key.selection;
+          final data = await api.requestNextUp(
+            token,
+            query: nextUpSelectionParameters(selection),
+          );
+          return _snapshot(data, selection);
+        },
+      );
+    });
 
 NextUpSnapshot _snapshot(Object? data, NextUpSelection? selection) {
   if (data == null) {
@@ -120,9 +130,30 @@ NextUpSeries? _series(Object? data) {
       }
       when title.trim().isNotEmpty) {
     final selection = parseNextUpSelection(type, id);
-    if (selection != null) return (selection: selection, title: title);
+    if (selection != null) {
+      return (
+        selection: selection,
+        title: title,
+        poster: _trustedPoster(data['poster']),
+      );
+    }
   }
   throw InstanceFailure.unexpectedResponse;
+}
+
+String? _trustedPoster(Object? value) {
+  if (value is! String) return null;
+  final uri = Uri.tryParse(value);
+  if (uri == null ||
+      uri.scheme != 'https' ||
+      uri.host != 'simkl.in' ||
+      uri.hasQuery ||
+      uri.hasFragment ||
+      !RegExp(r'^/posters/[0-9]{2}/[A-Za-z0-9]{1,64}_m\.jpg$')
+          .hasMatch(uri.path)) {
+    return null;
+  }
+  return value;
 }
 
 NextUpEpisode _episode(Object? data, NextUpSelection series) {

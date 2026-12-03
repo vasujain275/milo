@@ -42,7 +42,11 @@ class DiscoveryCard extends StatelessWidget {
               : null,
           builder: (_) => FractionallySizedBox(
             heightFactor: .82,
-            child: TitleDetailsScreen(titleKey: item.title.key, inSheet: true),
+            child: TitleDetailsScreen(
+              titleKey: item.title.key,
+              inSheet: true,
+              posterUrl: item.poster,
+            ),
           ),
         );
         return;
@@ -67,23 +71,98 @@ class DiscoveryCard extends StatelessWidget {
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: open,
-          child: Padding(
-            padding: const EdgeInsets.all(12),
-            child: Row(
-              children: [
-                _DiscoveryPoster(
-                  type: item.title.key.type,
-                  url: item.poster,
-                  width: 48,
-                  height: 68,
-                  radius: 10,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SizedBox(
+                height: 188,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    if (item.poster != null)
+                      Image.network(
+                        item.poster!,
+                        fit: BoxFit.cover,
+                        alignment: Alignment.topCenter,
+                        cacheWidth: 720,
+                        errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                      ),
+                    const DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [Color(0x18000000), Color(0xF0000000)],
+                        ),
+                      ),
+                    ),
+                    if (item.poster == null)
+                      Center(
+                        child: Icon(
+                          switch (item.title.key.type) {
+                            CatalogMedia.movie => Icons.movie_creation_outlined,
+                            CatalogMedia.show => Icons.live_tv_outlined,
+                            CatalogMedia.anime => Icons.animation_outlined,
+                          },
+                          size: 38,
+                          color: Colors.white70,
+                        ),
+                      ),
+                    Positioned(
+                      left: 14,
+                      right: 14,
+                      bottom: 12,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            identity,
+                            style: theme.textTheme.labelMedium?.copyWith(
+                              color: Colors.white70,
+                            ),
+                          ),
+                          const SizedBox(height: 3),
+                          Text(
+                            item.title.title,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.titleLarge?.copyWith(
+                              color: Colors.white,
+                              fontWeight: FontWeight.w700,
+                              height: 1.05,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
-                const SizedBox(width: 12),
-                Expanded(child: _caption(context, identity, explanation)),
-                const SizedBox(width: 4),
-                const Icon(Icons.expand_less_rounded, size: 18),
-              ],
-            ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: explanation == null
+                          ? Text(
+                              'Explore title details',
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: theme.colorScheme.onSurfaceVariant,
+                              ),
+                            )
+                          : Text(explanation),
+                    ),
+                    const SizedBox(width: 8),
+                    Icon(
+                      Icons.arrow_outward_rounded,
+                      size: 18,
+                      color: theme.colorScheme.primary,
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ),
         ),
       );
@@ -231,22 +310,40 @@ class DiscoveryCard extends StatelessWidget {
         ),
       );
     }
-    return Card(
-      margin: const EdgeInsets.only(bottom: 8),
-      clipBehavior: Clip.antiAlias,
-      child: ListTile(
-        horizontalTitleGap: 12,
-        leading: _DiscoveryPoster(type: item.title.key.type, url: item.poster),
-        title: Text(item.title.title),
-        subtitle: explanation == null
-            ? Text(identity)
-            : Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [Text(identity), Text(explanation)],
-              ),
-        trailing: const Icon(Icons.chevron_right),
-        onTap: open,
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Material(
+        color: Theme.of(context).colorScheme.surfaceContainerLow,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(18),
+          side: BorderSide(color: Theme.of(context).colorScheme.outlineVariant),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: open,
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Row(
+              children: [
+                _DiscoveryPoster(
+                  type: item.title.key.type,
+                  url: item.poster,
+                  width: 60,
+                  height: 84,
+                  radius: 10,
+                ),
+                const SizedBox(width: 14),
+                Expanded(child: _caption(context, identity, explanation)),
+                const SizedBox(width: 8),
+                Icon(
+                  Icons.arrow_forward_ios_rounded,
+                  size: 14,
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }

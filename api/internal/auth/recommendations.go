@@ -1,7 +1,6 @@
 package auth
 
 import (
-	"database/sql"
 	"net/http"
 	"sort"
 	"strconv"
@@ -26,7 +25,7 @@ type recommendationsResponse struct {
 }
 
 func (h *Handler) Recommendations(w http.ResponseWriter, r *http.Request) {
-	tx, userID, _, _, err := h.beginLibrarySession(r)
+	tx, userID, _, _, err := h.beginCachedLibrarySession(r)
 	if err != nil {
 		h.writeLibraryAuthError(w, err)
 		return
@@ -34,11 +33,6 @@ func (h *Handler) Recommendations(w http.ResponseWriter, r *http.Request) {
 	defer func() { _ = tx.Rollback() }()
 	library, err := readLibrarySnapshot(r.Context(), tx, userID)
 	if err != nil {
-		writeError(w, http.StatusServiceUnavailable, "recommendations_unavailable")
-		return
-	}
-	var success, attempt, retry sql.NullTime
-	if err := tx.QueryRowContext(r.Context(), `SELECT last_success_at,last_attempt_at,retry_at FROM public.simkl_library_sync WHERE simkl_user_id=$1`, userID).Scan(&success, &attempt, &retry); err != nil && err != sql.ErrNoRows {
 		writeError(w, http.StatusServiceUnavailable, "recommendations_unavailable")
 		return
 	}
@@ -52,7 +46,11 @@ func (h *Handler) Recommendations(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	now := h.now().UTC()
-	response := rankRecommendations(discovery, library.Items, nullableUTCTime(success), !success.Valid || (attempt.Valid && attempt.Time.After(success.Time)) || (retry.Valid && retry.Time.After(now)))
+	updatedAt := library.LastSuccessAt
+	libraryStale := updatedAt == nil ||
+		(library.LastAttemptAt != nil && library.LastAttemptAt.After(*updatedAt)) ||
+		(library.RetryAt != nil && library.RetryAt.After(now))
+	response := rankRecommendations(discovery, library.Items, updatedAt, libraryStale)
 	writeJSON(w, http.StatusOK, response)
 }
 

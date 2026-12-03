@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../app/theme/colors.dart';
 import '../../instance/controller/instance_controller.dart';
 import '../data/catalog_repository.dart';
 import 'catalog_retry_button.dart';
@@ -73,16 +74,33 @@ class _TitleSearchState extends ConsumerState<_TitleSearch> {
           child: Column(
             children: [
               Padding(
-                padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
+                padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
                 child: TextField(
                   textInputAction: TextInputAction.search,
                   onChanged: (value) {
                     final trimmed = value.trim();
                     if (trimmed != _query) _search(trimmed, 1);
                   },
-                  decoration: const InputDecoration(
+                  decoration: InputDecoration(
                     labelText: 'Title',
+                    hintText: 'Movies, shows, anime',
                     prefixIcon: Icon(Icons.search),
+                    filled: true,
+                    fillColor: MiloColors.surfaceContainerLow,
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(18),
+                      borderSide: BorderSide.none,
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(18),
+                      borderSide: const BorderSide(
+                        color: MiloColors.outlineVariant,
+                      ),
+                    ),
+                    focusedBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(18),
+                      borderSide: const BorderSide(color: MiloColors.primary),
+                    ),
                   ),
                 ),
               ),
@@ -137,30 +155,133 @@ class _TitleSearchState extends ConsumerState<_TitleSearch> {
                                     );
                                   }
                                   final item = page.items[index];
-                                  return Card(
-                                    clipBehavior: Clip.antiAlias,
-                                    child: ListTile(
-                                      leading: Icon(switch (item.key.type) {
-                                        CatalogMedia.movie =>
-                                          Icons.movie_outlined,
-                                        CatalogMedia.show => Icons.tv_outlined,
-                                        CatalogMedia.anime => Icons.animation,
-                                      }),
-                                      title: Text(item.title),
-                                      subtitle: Text(
-                                        catalogTitleIdentity(item),
+                                  final media = switch (item.key.type) {
+                                    CatalogMedia.movie => (
+                                      Icons.movie_outlined,
+                                      'MOVIE',
+                                    ),
+                                    CatalogMedia.show => (
+                                      Icons.tv_outlined,
+                                      'TV SHOW',
+                                    ),
+                                    CatalogMedia.anime => (
+                                      Icons.animation_outlined,
+                                      'ANIME',
+                                    ),
+                                  };
+                                  final placeholder = Icon(
+                                    media.$1,
+                                    color: MiloColors.primary,
+                                    size: 21,
+                                  );
+                                  return Padding(
+                                    padding: const EdgeInsets.only(bottom: 4),
+                                    child: Material(
+                                      color: MiloColors.surfaceContainerLow,
+                                      borderRadius: BorderRadius.circular(16),
+                                      child: InkWell(
+                                        borderRadius: BorderRadius.circular(16),
+                                        onTap: () {
+                                          FocusScope.of(context).unfocus();
+                                          context.pushNamed(
+                                            'title-details',
+                                            pathParameters: {
+                                              'type': item.key.type.name,
+                                              'id': item.key.id,
+                                            },
+                                          );
+                                        },
+                                        child: Padding(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 14,
+                                            vertical: 12,
+                                          ),
+                                          child: Row(
+                                            children: [
+                                              Container(
+                                                width: 42,
+                                                height: 55,
+                                                decoration: BoxDecoration(
+                                                  color: MiloColors
+                                                      .surfaceContainerHighest,
+                                                  borderRadius:
+                                                      BorderRadius.circular(12),
+                                                ),
+                                                clipBehavior: Clip.antiAlias,
+                                                child: item.poster == null
+                                                    ? placeholder
+                                                    : Image.network(
+                                                        item.poster!,
+                                                        fit: BoxFit.cover,
+                                                        alignment:
+                                                            Alignment.topCenter,
+                                                        excludeFromSemantics:
+                                                            true,
+                                                        errorBuilder: (
+                                                          _,
+                                                          _,
+                                                          _,
+                                                        ) => placeholder,
+                                                      ),
+                                              ),
+                                              const SizedBox(width: 12),
+                                              Expanded(
+                                                child: Column(
+                                                  crossAxisAlignment:
+                                                      CrossAxisAlignment.start,
+                                                  children: [
+                                                    Text(
+                                                      media.$2,
+                                                      style: Theme.of(context)
+                                                          .textTheme
+                                                          .labelSmall
+                                                          ?.copyWith(
+                                                            color: MiloColors
+                                                                .primary,
+                                                            letterSpacing: 1,
+                                                            fontWeight:
+                                                                FontWeight.w700,
+                                                          ),
+                                                    ),
+                                                    const SizedBox(height: 2),
+                                                    Text(
+                                                      item.title,
+                                                      maxLines: 1,
+                                                      overflow:
+                                                          TextOverflow.ellipsis,
+                                                      style: Theme.of(context)
+                                                          .textTheme
+                                                          .titleSmall,
+                                                    ),
+                                                    Text(
+                                                      catalogTitleIdentity(
+                                                        item,
+                                                      ),
+                                                      maxLines: 1,
+                                                      overflow:
+                                                          TextOverflow.ellipsis,
+                                                      style: Theme.of(context)
+                                                          .textTheme
+                                                          .bodySmall
+                                                          ?.copyWith(
+                                                            color: MiloColors
+                                                                .onSurfaceVariant,
+                                                          ),
+                                                    ),
+                                                  ],
+                                                ),
+                                              ),
+                                              const SizedBox(width: 8),
+                                              const Icon(
+                                                Icons.arrow_forward_ios_rounded,
+                                                size: 14,
+                                                color:
+                                                    MiloColors.onSurfaceVariant,
+                                              ),
+                                            ],
+                                          ),
+                                        ),
                                       ),
-                                      trailing: const Icon(Icons.chevron_right),
-                                      onTap: () {
-                                        FocusScope.of(context).unfocus();
-                                        context.pushNamed(
-                                          'title-details',
-                                          pathParameters: {
-                                            'type': item.key.type.name,
-                                            'id': item.key.id,
-                                          },
-                                        );
-                                      },
                                     ),
                                   );
                                 },

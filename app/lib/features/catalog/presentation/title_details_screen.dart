@@ -5,16 +5,19 @@ import '../../instance/controller/instance_controller.dart';
 import '../data/catalog_repository.dart';
 import '../data/watchlist_operations.dart';
 import 'catalog_retry_button.dart';
+import 'cinematic_artwork.dart';
 
 class TitleDetailsScreen extends ConsumerWidget {
   const TitleDetailsScreen({
     super.key,
     required this.titleKey,
     this.inSheet = false,
+    this.posterUrl,
   });
 
   final CatalogKey titleKey;
   final bool inSheet;
+  final String? posterUrl;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -24,8 +27,9 @@ class TitleDetailsScreen extends ConsumerWidget {
     final body = session == null
         ? null
         : _Details(
-            key: ValueKey((session, titleKey)),
+            key: ValueKey((session, titleKey, posterUrl)),
             detailKey: (session: session, title: titleKey),
+            posterUrl: posterUrl,
           );
     if (inSheet) {
       return Column(
@@ -53,9 +57,10 @@ class TitleDetailsScreen extends ConsumerWidget {
 }
 
 class _Details extends ConsumerStatefulWidget {
-  const _Details({required super.key, required this.detailKey});
+  const _Details({required super.key, required this.detailKey, this.posterUrl});
 
   final CatalogDetailKey detailKey;
+  final String? posterUrl;
 
   @override
   ConsumerState<_Details> createState() => _DetailsState();
@@ -84,7 +89,7 @@ class _DetailsState extends ConsumerState<_Details> {
           ),
           FilledButton(
             onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Confirm status change'),
+            child: const Text('Confirm'),
           ),
         ],
       ),
@@ -119,29 +124,49 @@ class _DetailsState extends ConsumerState<_Details> {
             padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
             children: [
               if (title != null) ...[
+                CinematicArtwork(
+                  height: MediaQuery.sizeOf(context).width < 420 ? 218 : 260,
+                  posterUrl: widget.posterUrl ?? title.poster,
+                  icon: switch (title.key.type) {
+                    CatalogMedia.movie => Icons.movie_creation_outlined,
+                    CatalogMedia.show => Icons.live_tv_outlined,
+                    CatalogMedia.anime => Icons.animation_outlined,
+                  },
+                ),
+                const SizedBox(height: 22),
                 Text(
                   title.title,
-                  style: Theme.of(context).textTheme.headlineMedium,
+                  textAlign: TextAlign.center,
+                  style: Theme.of(context).textTheme.headlineSmall
+                      ?.copyWith(fontWeight: FontWeight.w700, height: 1.12),
                 ),
-                const SizedBox(height: 4),
-                Text(catalogTitleIdentity(title)),
-                const SizedBox(height: 16),
+                const SizedBox(height: 7),
+                Text(
+                  catalogTitleIdentity(title),
+                  textAlign: TextAlign.center,
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
+                ),
+                const SizedBox(height: 18),
                 if (outcome?.state == WatchlistState.alreadySet)
-                  Text(
-                    'SIMKL status: ${watchlistStatusLabel(outcome!.status!)}',
+                  _StatusPill(
+                    label:
+                        'On your list · ${watchlistStatusLabel(outcome!.status!)}',
                   )
                 else if (operation == null &&
                     !result.isLoading &&
                     !result.hasError)
-                  Text(
-                    title.status == null
-                        ? 'No status in your last synced SIMKL library.'
-                        : 'Last synced SIMKL status: ${watchlistStatusLabel(title.status!)}',
+                  _StatusPill(
+                    label: title.status == null
+                        ? 'Not in your synced library'
+                        : 'SIMKL · ${watchlistStatusLabel(title.status!)}',
                   ),
               ],
               if (operation != null) ...[
                 Text(
                   'Requested status: ${watchlistStatusLabel(operation.requested.name)}',
+                  textAlign: TextAlign.center,
                 ),
                 if (outcome == null)
                   const LinearProgressIndicator(
@@ -187,9 +212,27 @@ class _DetailsState extends ConsumerState<_Details> {
                     ],
                   ),
                 ],
-              ] else if (result.isLoading)
-                const LinearProgressIndicator(
-                  semanticsLabel: 'Loading title details',
+              ] else if (result.isLoading && title == null)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 40),
+                  child: Column(
+                    children: [
+                      CinematicArtwork(
+                        height: 200,
+                        icon: switch (detailKey.title.type) {
+                          CatalogMedia.movie => Icons.movie_creation_outlined,
+                          CatalogMedia.show => Icons.live_tv_outlined,
+                          CatalogMedia.anime => Icons.animation_outlined,
+                        },
+                      ),
+                      const SizedBox(height: 18),
+                      const CircularProgressIndicator(
+                        semanticsLabel: 'Loading title details',
+                      ),
+                      const SizedBox(height: 12),
+                      const Text('Finding title details…'),
+                    ],
+                  ),
                 )
               else if (result.error case final Object failure) ...[
                 Semantics(
@@ -207,23 +250,31 @@ class _DetailsState extends ConsumerState<_Details> {
               ] else if (title != null) ...[
                 const SizedBox(height: 12),
                 Text(
-                  'Change SIMKL status',
-                  style: Theme.of(context).textTheme.titleMedium,
+                  'Your list',
+                  textAlign: TextAlign.center,
+                  style: Theme.of(context).textTheme.titleMedium
+                      ?.copyWith(fontWeight: FontWeight.w700),
                 ),
-                const Text('The Watchlist shows titles set to Plan to watch.'),
-                const SizedBox(height: 8),
+                const SizedBox(height: 5),
+                Text(
+                  'Choose how this title appears in your SIMKL library.',
+                  textAlign: TextAlign.center,
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+                const SizedBox(height: 12),
                 Wrap(
+                  alignment: WrapAlignment.center,
                   spacing: 8,
-                  runSpacing: 6,
+                  runSpacing: 8,
                   children: [
                     for (final status in watchlistStatuses(title.key.type))
-                      OutlinedButton(
+                      ActionChip(
                         onPressed:
                             status.name == title.status ||
                                 !isKnownStatus(title.status)
                             ? null
                             : () => _confirm(title, status),
-                        child: Text(watchlistStatusLabel(status.name)),
+                        label: Text(watchlistStatusLabel(status.name)),
                       ),
                   ],
                 ),
@@ -234,6 +285,24 @@ class _DetailsState extends ConsumerState<_Details> {
       ),
     );
   }
+}
+
+class _StatusPill extends StatelessWidget {
+  const _StatusPill({required this.label});
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) => Center(
+    child: Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+      decoration: BoxDecoration(
+        color: Theme.of(context).colorScheme.surfaceContainerHigh,
+        borderRadius: BorderRadius.circular(30),
+      ),
+      child: Text(label, textAlign: TextAlign.center),
+    ),
+  );
 }
 
 bool isKnownStatus(String? status) =>

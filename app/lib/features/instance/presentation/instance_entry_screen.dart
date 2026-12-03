@@ -74,16 +74,10 @@ class _InstanceEntryScreenState extends ConsumerState<InstanceEntryScreen>
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Text(
-                      'Profile',
-                      textAlign: TextAlign.center,
-                      style: theme.textTheme.headlineMedium,
-                    ),
-                    const SizedBox(height: 20),
                     Card(
                       color: MiloColors.surfaceContainerLow,
                       child: Padding(
-                        padding: const EdgeInsets.all(16),
+                        padding: const EdgeInsets.all(14),
                         child: Row(
                           children: [
                             CircleAvatar(
@@ -516,28 +510,62 @@ class _InstanceEntryScreenState extends ConsumerState<InstanceEntryScreen>
       case InstancePhase.signingOut:
         final busy = state.phase == InstancePhase.signingOut;
         return [
-          Text(
-            state.role == 'admin' ? 'Instance Admin' : 'Instance Member',
-            textAlign: TextAlign.center,
-          ),
-          const SizedBox(height: 16),
-          FilledButton.icon(
-            onPressed: busy ? null : () => context.go('/library'),
-            icon: const Icon(Icons.local_movies_outlined),
-            label: const Text('Library'),
-          ),
-          const SizedBox(height: 8),
-          if (state.role == 'admin') ...[
-            OutlinedButton.icon(
-              onPressed: busy ? null : () => context.push('/settings'),
-              icon: const Icon(Icons.settings_outlined),
-              label: const Text('Settings'),
+          Center(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: MiloColors.surfaceContainer,
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(color: MiloColors.outlineVariant),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 6,
+                ),
+                child: Text(
+                  state.role == 'admin' ? 'Instance Admin' : 'Instance Member',
+                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                    color: MiloColors.onSurfaceVariant,
+                    letterSpacing: 1.1,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
             ),
-            const SizedBox(height: 8),
-          ],
-          TextButton(
-            onPressed: busy ? null : controller.signOut,
-            child: Text(busy ? 'Signing out…' : 'Sign out'),
+          ),
+          const SizedBox(height: 12),
+          Material(
+            color: MiloColors.surfaceContainerLow,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(20),
+              side: const BorderSide(color: MiloColors.outlineVariant),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: Column(
+              children: [
+                _profileAction(
+                  Icons.local_movies_outlined,
+                  'Library',
+                  busy ? null : () => context.go('/library'),
+                  emphasized: true,
+                ),
+                if (state.role == 'admin') ...[
+                  const Divider(height: 1, indent: 54, endIndent: 16),
+                  _profileAction(
+                    Icons.settings_outlined,
+                    'Settings',
+                    busy ? null : () => context.push('/settings'),
+                  ),
+                ],
+                const Divider(height: 1, indent: 54, endIndent: 16),
+                _profileAction(
+                  Icons.logout_rounded,
+                  busy ? 'Signing out…' : 'Sign out',
+                  busy ? null : controller.signOut,
+                  destructive: true,
+                ),
+              ],
+            ),
           ),
         ];
       case InstancePhase.restoring:
@@ -547,4 +575,45 @@ class _InstanceEntryScreenState extends ConsumerState<InstanceEntryScreen>
         return [progress];
     }
   }
+
+  Widget _profileAction(
+    IconData icon,
+    String label,
+    VoidCallback? onTap, {
+    bool emphasized = false,
+    bool destructive = false,
+  }) => InkWell(
+    onTap: onTap,
+    child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      child: Row(
+        children: [
+          Icon(
+            icon,
+            size: 21,
+            color: destructive
+                ? MiloColors.error
+                : emphasized
+                ? MiloColors.primary
+                : MiloColors.onSurfaceVariant,
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Text(
+              label,
+              style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                color: destructive ? MiloColors.error : MiloColors.onSurface,
+                fontWeight: emphasized ? FontWeight.w700 : null,
+              ),
+            ),
+          ),
+          Icon(
+            Icons.arrow_forward_ios_rounded,
+            size: 14,
+            color: MiloColors.onSurfaceVariant.withValues(alpha: 0.7),
+          ),
+        ],
+      ),
+    ),
+  );
 }

@@ -2,6 +2,7 @@ import 'dart:math';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../discovery/data/discovery_repository.dart';
 import '../../instance/controller/instance_controller.dart';
 import '../../instance/data/instance_api.dart';
 import '../../library/controller/library_controller.dart';
@@ -273,6 +274,7 @@ class WatchlistOperations
       if (!_current(session)) return;
       ref.invalidate(libraryProvider(session));
       ref.invalidate(nextUpProvider);
+      ref.invalidate(recommendationsProvider(session));
       ref.invalidate(catalogDetailsProvider((session: session, title: key)));
     }
   }

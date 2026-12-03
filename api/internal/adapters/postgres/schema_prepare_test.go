@@ -38,6 +38,27 @@ func TestPrepareSchemaPostgres(t *testing.T) {
 		}
 	})
 
+	t.Run("version 12 verifies and upgrades to version 13", func(t *testing.T) {
+		db, _ := testDatabase(t, adminURL)
+		goose.SetBaseFS(migrations.Migrations)
+		goose.SetTableName("public.goose_db_version")
+		if err := goose.SetDialect("postgres"); err != nil {
+			t.Fatal(err)
+		}
+		if err := goose.UpToContext(context.Background(), db, ".", 12); err != nil {
+			t.Fatalf("prepare schema at version 12: %v", err)
+		}
+		if err := PrepareSchema(context.Background(), db, false); err != nil {
+			t.Fatalf("verify previous version 12 schema: %v", err)
+		}
+		if err := PrepareSchema(context.Background(), db, true); err != nil {
+			t.Fatalf("upgrade version 12 schema: %v", err)
+		}
+		if err := PrepareSchema(context.Background(), db, false); err != nil {
+			t.Fatalf("verify upgraded version 13 schema: %v", err)
+		}
+	})
+
 	t.Run("next-watch repair resets only affected accounts and retains cache", func(t *testing.T) {
 		db, _ := testDatabase(t, adminURL)
 		goose.SetBaseFS(migrations.Migrations)

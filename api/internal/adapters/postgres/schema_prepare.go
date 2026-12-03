@@ -287,7 +287,7 @@ func verifyPivotMarker(ctx context.Context, conn *sql.Conn) error {
 	if err := conn.QueryRowContext(ctx, `SELECT schema_version FROM public.milo_schema WHERE singleton`).Scan(&version); err != nil {
 		return schemaFailure(schemaErrorConnectivity, "prepare schema: read Milo schema version", err)
 	}
-	if version != 1 && version != 2 && version != 3 && version != 4 && version != 5 && version != 6 && version != 7 && version != 8 && version != 9 && version != 10 && version != 11 {
+	if version != 1 && version != 2 && version != 3 && version != 4 && version != 5 && version != 6 && version != 7 && version != 8 && version != 9 && version != 10 && version != 11 && version != 12 && version != 13 {
 		return schemaFailure(schemaErrorUnknown, "prepare schema: Milo schema marker has an unsupported version", nil)
 	}
 	wantConstraints := map[string]bool{
@@ -305,7 +305,7 @@ func verifyPivotMarker(ctx context.Context, conn *sql.Conn) error {
 		}
 	}
 	var rowsFound int
-	if err := conn.QueryRowContext(ctx, `SELECT count(*) FROM public.milo_schema WHERE singleton AND schema_name = 'simkl' AND schema_version IN (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11)`).Scan(&rowsFound); err != nil {
+	if err := conn.QueryRowContext(ctx, `SELECT count(*) FROM public.milo_schema WHERE singleton AND schema_name = 'simkl' AND schema_version IN (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13)`).Scan(&rowsFound); err != nil {
 		return schemaFailure(schemaErrorConnectivity, "prepare schema: read Milo schema marker", err)
 	}
 	if rowsFound != 1 {
@@ -354,6 +354,12 @@ func verifyGooseHistory(ctx context.Context, conn *sql.Conn) error {
 	}
 	if schemaVersion == 11 {
 		expected = append(expected, [2]int64{2, 1}, [2]int64{3, 1}, [2]int64{4, 1}, [2]int64{5, 1}, [2]int64{6, 1}, [2]int64{7, 1}, [2]int64{8, 1}, [2]int64{9, 1}, [2]int64{10, 1}, [2]int64{11, 1})
+	}
+	if schemaVersion == 12 {
+		expected = append(expected, [2]int64{2, 1}, [2]int64{3, 1}, [2]int64{4, 1}, [2]int64{5, 1}, [2]int64{6, 1}, [2]int64{7, 1}, [2]int64{8, 1}, [2]int64{9, 1}, [2]int64{10, 1}, [2]int64{11, 1}, [2]int64{12, 1})
+	}
+	if schemaVersion == 13 {
+		expected = append(expected, [2]int64{2, 1}, [2]int64{3, 1}, [2]int64{4, 1}, [2]int64{5, 1}, [2]int64{6, 1}, [2]int64{7, 1}, [2]int64{8, 1}, [2]int64{9, 1}, [2]int64{10, 1}, [2]int64{11, 1}, [2]int64{12, 1}, [2]int64{13, 1})
 	}
 	for _, want := range expected {
 		if !rows.Next() {
@@ -638,6 +644,9 @@ func verifyLibrarySchema(ctx context.Context, conn *sql.Conn, version int) error
 		column{name: "retry_at", typ: "timestamptz", nullable: "YES"},
 		column{name: "updated_at", typ: "timestamptz", nullable: "NO"},
 	)
+	if version >= 13 {
+		add("simkl_library_sync", column{name: "account_tier", typ: "text", nullable: "NO"})
+	}
 	if version >= 6 {
 		add("simkl_library_sync", column{name: "projection_dirty", typ: "bool", nullable: "NO"})
 	}
@@ -660,6 +669,9 @@ func verifyLibrarySchema(ctx context.Context, conn *sql.Conn, version int) error
 			column{name: "next_watch_numbering", typ: "text", nullable: "YES"},
 			column{name: "next_watch_air_date", typ: "date", nullable: "YES"},
 		)
+	}
+	if version >= 12 {
+		add("simkl_library_items", column{name: "poster_url", typ: "text", nullable: "YES"})
 	}
 	rows, err := conn.QueryContext(ctx, `SELECT table_name,column_name,udt_name,is_nullable FROM information_schema.columns WHERE table_schema='public' AND table_name = ANY($1::text[])`, []string{"simkl_library_sync", "simkl_library_items"})
 	if err != nil {
@@ -700,6 +712,9 @@ func verifyLibrarySchema(ctx context.Context, conn *sql.Conn, version int) error
 		expectedConstraints["simkl_library_items.simkl_library_items_next_watch_state_check"] = "c:checknext_watch_state=anyarray['ready'::text,'no_eligible_episode'::text,'unsupported'::text]"
 		expectedConstraints["simkl_library_items.simkl_library_items_next_watch_numbering_check"] = "c:checknext_watch_numbering=anyarray['season'::text,'absolute'::text]"
 		expectedConstraints["simkl_library_items.simkl_library_items_next_watch_ready_check"] = "c:checknext_watch_state<>'ready'::textornext_watch_markerisnotnullandnext_watch_numberisnotnullandnext_watch_number>0andnext_watch_numberingisnotnullandnext_watch_numbering='absolute'::textornext_watch_numbering='season'::textandnext_watch_seasonisnotnullandnext_watch_season>0"
+	}
+	if version >= 13 {
+		expectedConstraints["simkl_library_sync.simkl_library_sync_account_tier_check"] = "c:checkaccount_tier=anyarray['free'::text,'pro'::text,'vip'::text,'unknown'::text]"
 	}
 	constraintRows, err := conn.QueryContext(ctx, `SELECT c.conrelid::regclass::text,c.conname,c.contype,pg_get_constraintdef(c.oid) FROM pg_constraint c WHERE c.connamespace='public'::regnamespace AND c.contype <> 'n' AND c.conrelid = ANY($1::regclass[])`, []string{"public.simkl_library_sync", "public.simkl_library_items"})
 	if err != nil {

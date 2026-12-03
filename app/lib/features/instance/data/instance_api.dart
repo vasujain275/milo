@@ -262,11 +262,16 @@ class InstanceApi {
       InstanceFailure? failure,
     })
   >
-  requestLibrary(String token, {required bool refresh}) async {
+  requestLibrary(
+    String token, {
+    required bool refresh,
+    bool automatic = false,
+  }) async {
     final response = await _request(
       refresh ? 'POST' : 'GET',
       refresh ? '/api/v1/library/refresh' : '/api/v1/library',
       token: token,
+      query: refresh && automatic ? const {'automatic': 'true'} : null,
       allowUnavailable: refresh,
     );
     if (response.statusCode == 401) throw InstanceFailure.reauthenticate;

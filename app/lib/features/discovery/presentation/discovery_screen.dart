@@ -36,14 +36,25 @@ class _DiscoveryScreenState extends ConsumerState<DiscoveryScreen> {
             child: Column(
               children: [
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-                  child: Wrap(
-                    alignment: WrapAlignment.center,
-                    spacing: 6,
-                    children: [
-                      _tab('Trending', false),
-                      _tab('Recommendations', true),
-                    ],
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 360),
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: MiloColors.surfaceContainerLow,
+                        borderRadius: BorderRadius.circular(18),
+                        border: Border.all(color: MiloColors.outlineVariant),
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.all(4),
+                        child: Row(
+                          children: [
+                            Expanded(child: _tab('Trending', false)),
+                            Expanded(child: _tab('Recommendations', true)),
+                          ],
+                        ),
+                      ),
+                    ),
                   ),
                 ),
                 if (session != null)
@@ -72,22 +83,33 @@ class _DiscoveryScreenState extends ConsumerState<DiscoveryScreen> {
 
   Widget _tab(String label, bool recommendations) {
     final selected = _showRecommendations == recommendations;
-    return ChoiceChip(
-      label: Text(label),
+    return Semantics(
+      button: true,
       selected: selected,
-      showCheckmark: false,
-      backgroundColor: Colors.transparent,
-      selectedColor: MiloColors.onSurface,
-      shape: const StadiumBorder(),
-      side: selected
-          ? BorderSide.none
-          : const BorderSide(color: MiloColors.outline),
-      labelStyle: TextStyle(
-        fontFamily: 'Manrope',
-        fontWeight: FontWeight.w700,
-        color: selected ? MiloColors.surface : MiloColors.onSurfaceVariant,
+      child: Material(
+        color: selected ? MiloColors.primaryDim : Colors.transparent,
+        borderRadius: BorderRadius.circular(14),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(14),
+          onTap: () => setState(() => _showRecommendations = recommendations),
+          child: SizedBox(
+            height: 42,
+            child: Center(
+              child: Text(
+                label,
+                style: TextStyle(
+                  fontFamily: 'Manrope',
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  color: selected
+                      ? MiloColors.onSurface
+                      : MiloColors.onSurfaceVariant,
+                ),
+              ),
+            ),
+          ),
+        ),
       ),
-      onSelected: (_) => setState(() => _showRecommendations = recommendations),
     );
   }
 
@@ -96,28 +118,46 @@ class _DiscoveryScreenState extends ConsumerState<DiscoveryScreen> {
     String name,
     String unavailable,
     Widget Function(T) display,
-  ) => ref
-      .watch(provider)
-      .when(
-        skipLoadingOnRefresh: false,
-        loading: () => Center(
-          child: CircularProgressIndicator(semanticsLabel: 'Loading $name'),
-        ),
-        error: (_, _) => ListView(
+  ) {
+    final feed = ref.watch(provider);
+    Future<void> refresh() async {
+      try {
+        await ref.refresh(provider.future).then<void>((_) {});
+      } catch (_) {
+        // The feed keeps its last data when available; the error state remains
+        // visible when there was no earlier result.
+      }
+    }
+
+    return feed.when(
+      skipLoadingOnRefresh: true,
+      skipError: true,
+      loading: () => Center(
+        child: CircularProgressIndicator(semanticsLabel: 'Loading $name'),
+      ),
+      error: (_, _) => RefreshIndicator(
+        onRefresh: refresh,
+        child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
           padding: const EdgeInsets.all(16),
           children: [
             Semantics(liveRegion: true, child: Text(unavailable)),
             Align(
               alignment: Alignment.centerLeft,
               child: OutlinedButton(
-                onPressed: () => ref.invalidate(provider),
+                onPressed: () {
+                  ref.invalidate(provider);
+                },
                 child: const Text('Try again'),
               ),
             ),
           ],
         ),
-        data: display,
-      );
+      ),
+      data: (value) =>
+          RefreshIndicator(onRefresh: refresh, child: display(value)),
+    );
+  }
 }
 
 class _DiscoveryList extends StatelessWidget {
@@ -130,9 +170,21 @@ class _DiscoveryList extends StatelessWidget {
     final theme = Theme.of(context);
     final sections = feed.sections.where((section) => section.items.isNotEmpty);
     final featured = sections.firstOrNull?.items.first;
+    final rails = sections
+        .map(
+          (section) => (
+            section: section,
+            items: section.items
+                .where((item) => !identical(item, featured))
+                .toList(growable: false),
+          ),
+        )
+        .where((rail) => rail.items.isNotEmpty)
+        .toList(growable: false);
     final railHeight = 268.0 + MediaQuery.textScalerOf(context).scale(36) - 36;
     return ListView(
       key: const ValueKey('trending-feed'),
+      physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
       children: [
         if (feed.stale)
@@ -149,14 +201,12 @@ class _DiscoveryList extends StatelessWidget {
             padding: EdgeInsets.only(top: 16),
             child: Text('There are no titles in the SIMKL charts yet.'),
           ),
-        for (final section in sections.where(
-          (section) => section.items.any((item) => !identical(item, featured)),
-        )) ...[
+        for (final rail in rails) ...[
           Padding(
             padding: const EdgeInsets.only(top: 20, bottom: 4),
             child: Semantics(
               header: true,
-              child: Text(switch (section.type) {
+              child: Text(switch (rail.section.type) {
                 CatalogMedia.movie => 'Movies',
                 CatalogMedia.show => 'TV shows',
                 CatalogMedia.anime => 'Anime',
@@ -165,19 +215,23 @@ class _DiscoveryList extends StatelessWidget {
           ),
           SizedBox(
             height: railHeight,
-            child: ListView(
+            child: ListView.builder(
               scrollDirection: Axis.horizontal,
-              children: [
-                for (final item in section.items)
-                  if (!identical(item, featured))
-                    Padding(
-                      padding: const EdgeInsets.only(right: 12),
-                      child: SizedBox(
-                        width: 138,
-                        child: DiscoveryCard(item: item, posterTile: true),
-                      ),
+              itemCount: rail.items.length,
+              itemBuilder: (context, index) {
+                return Padding(
+                  padding: EdgeInsets.only(
+                    right: index == rail.items.length - 1 ? 0 : 12,
+                  ),
+                  child: SizedBox(
+                    width: 138,
+                    child: DiscoveryCard(
+                      item: rail.items[index],
+                      posterTile: true,
                     ),
-              ],
+                  ),
+                );
+              },
             ),
           ),
         ],
@@ -194,35 +248,39 @@ class _RecommendationsList extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final libraryUpdatedAt = feed.libraryUpdatedAt;
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
-      children: [
-        _FeedSource(
-          label: 'Based on SIMKL charts',
-          details: [
-            'Source updated ${_formatUpdatedAt(context, feed.updatedAt)}',
-            if (libraryUpdatedAt != null)
-              'Library synced ${_formatUpdatedAt(context, libraryUpdatedAt)}',
-          ],
+    final lead = <Widget>[
+      _FeedSource(
+        label: 'Based on SIMKL charts',
+        details: [
+          'Source updated ${_formatUpdatedAt(context, feed.updatedAt)}',
+          if (libraryUpdatedAt != null)
+            'Library synced ${_formatUpdatedAt(context, libraryUpdatedAt)}',
+        ],
+      ),
+      if (feed.coldStart)
+        const _FeedStatus('SIMKL picks until you have enough viewing history.'),
+      if (feed.stale)
+        const _FeedStatus('Using the last available SIMKL charts.'),
+      if (feed.libraryStale)
+        _FeedStatus(
+          libraryUpdatedAt == null
+              ? 'Your SIMKL library has not been synced yet.'
+              : 'Using your last synced SIMKL library.',
         ),
-        if (feed.coldStart)
-          const _FeedStatus(
-            'SIMKL picks until you have enough viewing history.',
-          ),
-        if (feed.stale)
-          const _FeedStatus('Using the last available SIMKL charts.'),
-        if (feed.libraryStale)
-          _FeedStatus(
-            libraryUpdatedAt == null
-                ? 'Your SIMKL library has not been synced yet.'
-                : 'Using your last synced SIMKL library.',
-          ),
-        const SizedBox(height: 16),
-        if (feed.items.isEmpty)
-          const Text('There are no recommendations to show right now.'),
-        for (final entry in feed.items)
-          DiscoveryCard(item: entry.item, reason: entry.reason),
-      ],
+      const SizedBox(height: 16),
+      if (feed.items.isEmpty)
+        const Text('There are no recommendations to show right now.'),
+    ];
+    return ListView.builder(
+      physics: const AlwaysScrollableScrollPhysics(),
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+      itemCount: lead.length + feed.items.length,
+      itemBuilder: (context, index) => index < lead.length
+          ? lead[index]
+          : DiscoveryCard(
+              item: feed.items[index - lead.length].item,
+              reason: feed.items[index - lead.length].reason,
+            ),
     );
   }
 }

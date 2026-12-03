@@ -144,6 +144,7 @@ type SimklLibraryItem struct {
 	NextWatchNumber    pgtype.Int4        `json:"next_watch_number"`
 	NextWatchNumbering pgtype.Text        `json:"next_watch_numbering"`
 	NextWatchAirDate   pgtype.Date        `json:"next_watch_air_date"`
+	PosterUrl          pgtype.Text        `json:"poster_url"`
 }
 
 type SimklLibrarySync struct {
@@ -154,6 +155,7 @@ type SimklLibrarySync struct {
 	RetryAt         pgtype.Timestamptz `json:"retry_at"`
 	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
 	ProjectionDirty bool               `json:"projection_dirty"`
+	AccountTier     string             `json:"account_tier"`
 }
 
 type SimklMember struct {

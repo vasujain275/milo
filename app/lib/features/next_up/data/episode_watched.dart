@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../discovery/data/discovery_repository.dart';
 import '../../instance/controller/instance_controller.dart';
 import '../../instance/data/instance_api.dart';
 import '../../library/controller/library_controller.dart';
@@ -157,6 +158,7 @@ class EpisodeWatched extends Notifier<Map<NextUpTarget, WatchOutcome?>> {
           ref.read(instanceControllerProvider).verifiedSession == session) {
         ref.invalidate(libraryProvider(session));
         ref.invalidate(nextUpProvider);
+        ref.invalidate(recommendationsProvider(session));
       }
     }
     return true;

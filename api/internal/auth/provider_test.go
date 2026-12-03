@@ -2,6 +2,7 @@ package auth
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -61,6 +62,54 @@ func TestProviderUnauthorizedRecognizesInvalidGrant(t *testing.T) {
 	}
 	if !isProviderUnauthorized(providerHTTPError{status: http.StatusUnauthorized}) {
 		t.Fatal("HTTP 401 must invalidate provider authorization")
+	}
+}
+
+func TestIdentityDetailsReturnsAccountTierWithIdentity(t *testing.T) {
+	for _, test := range []struct {
+		name, body, want string
+	}{
+		{name: "free", body: `{"account":{"id":42,"type":"Free"}}`, want: "free"},
+		{name: "pro", body: `{"account":{"id":42,"type":"PRO"}}`, want: "pro"},
+		{name: "vip", body: `{"account":{"id":42,"type":"VIP"}}`, want: "vip"},
+		{name: "missing tier", body: `{"account":{"id":42}}`, want: "unknown"},
+		{name: "unknown tier", body: `{"account":{"id":42,"type":"enterprise"}}`, want: "unknown"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, test.body) }))
+			defer server.Close()
+			p := &provider{client: server.Client(), endpoints: providerEndpoints{settings: server.URL}}
+			got, err := p.identityDetails(context.Background(), "token")
+			if err != nil || got.ID != 42 || got.AccountType != test.want {
+				t.Fatalf("identityDetails() = %#v, %v; want id=42 tier=%s", got, err, test.want)
+			}
+		})
+	}
+}
+
+func TestLibraryAutoRefreshIntervalsAndFirstImport(t *testing.T) {
+	now := time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC)
+	success := sql.NullTime{Time: now, Valid: true}
+	for _, test := range []struct {
+		tier string
+		want time.Duration
+	}{
+		{tier: "free", want: 30 * time.Minute},
+		{tier: "unknown", want: 30 * time.Minute},
+		{tier: "pro", want: 15 * time.Minute},
+		{tier: "vip", want: 5 * time.Minute},
+	} {
+		at := libraryAutoRefreshAt(success, sql.NullTime{}, test.tier)
+		if at == nil || !at.Equal(now.Add(test.want)) {
+			t.Errorf("tier %q auto-refresh time = %v, want %s", test.tier, at, now.Add(test.want))
+		}
+	}
+	if at := libraryAutoRefreshAt(sql.NullTime{}, sql.NullTime{}, "vip"); at != nil {
+		t.Fatalf("first import auto-refresh time = %v, want nil", at)
+	}
+	failedAttempt := sql.NullTime{Time: now.Add(2 * time.Minute), Valid: true}
+	if at := libraryAutoRefreshAt(success, failedAttempt, "vip"); at == nil || !at.Equal(failedAttempt.Time.Add(5*time.Minute)) {
+		t.Fatalf("failed-attempt freshness = %v, want based on last attempt", at)
 	}
 }
 
@@ -179,12 +228,39 @@ func TestCatalogRequestsUseOfficialSearchShapeAndRequiredParameters(t *testing.T
 			t.Errorf("missing provider authentication or User-Agent: %#v", r.Header)
 		}
 		w.Header().Set("X-Pagination-Page-Count", "1")
-		fmt.Fprint(w, `[{"title":"Example Show","year":2024,"endpoint_type":"tv","ids":{"simkl_id":9123}}]`)
+		fmt.Fprint(w, `[{"title":"Example Show","year":2024,"poster":"01/ExamplePoster","endpoint_type":"tv","ids":{"simkl_id":9123}}]`)
 	}))
 	defer server.Close()
 	p := &provider{client: server.Client(), apiBase: server.URL, clientID: "client"}
 	items, hasMore, err := p.searchTitles(context.Background(), "access", "show", "Example", 1, 20)
-	if err != nil || hasMore || len(items) != 1 || items[0].ID != "9123" || items[0].Type != "show" {
+	if err != nil || hasMore || len(items) != 1 || items[0].ID != "9123" || items[0].Type != "show" || items[0].Poster == nil || *items[0].Poster != "https://simkl.in/posters/01/ExamplePoster_m.jpg" {
 		t.Fatalf("searchTitles() = %#v, %v, %v", items, hasMore, err)
+	}
+}
+
+func TestCatalogDetailsNormalizePosterAndRejectUntrustedOrigins(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/movies/9123" {
+			t.Errorf("unexpected details URL: %s", r.URL.String())
+		}
+		fmt.Fprint(w, `{"title":"Example Movie","poster":"https://simkl.in/posters/02/FullPoster_m.jpg","ids":{"simkl":9123}}`)
+	}))
+	defer server.Close()
+	p := &provider{client: server.Client(), apiBase: server.URL, clientID: "client"}
+	got, err := p.titleDetails(context.Background(), "access", "movie", "9123")
+	if err != nil || got.Poster == nil || *got.Poster != "https://simkl.in/posters/02/FullPoster_m.jpg" {
+		t.Fatalf("titleDetails() = %#v, %v", got, err)
+	}
+
+	for _, value := range []string{
+		"https://evil.example/posters/02/FullPoster_m.jpg",
+		"http://simkl.in/posters/02/FullPoster_m.jpg",
+		"https://simkl.in.evil.example/posters/02/FullPoster_m.jpg",
+		"https://simkl.in/posters/02/FullPoster_m.jpg?redirect=evil",
+		"../private",
+	} {
+		if poster := normalizedCatalogPoster(&value); poster != nil {
+			t.Errorf("normalizedCatalogPoster(%q) = %q, want nil", value, *poster)
+		}
 	}
 }

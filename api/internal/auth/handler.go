@@ -834,17 +834,28 @@ func (h *Handler) validateMemberProviderSession(ctx context.Context, tokenHash [
 			return err
 		}
 	}
-	verified, err := h.provider.identity(ctx, accessToken)
+	verified, err := h.provider.identityDetails(ctx, accessToken)
 	if err != nil {
 		if isProviderUnauthorized(err) {
 			return h.invalidateMemberTx(ctx, tx, userID)
 		}
 		return err
 	}
-	if verified != userID {
+	if verified.ID != userID {
 		return h.invalidateMemberTx(ctx, tx, userID)
 	}
+	if err := saveLibraryAccountTier(ctx, tx, userID, verified.AccountType); err != nil {
+		return err
+	}
 	return tx.Commit()
+}
+
+func saveLibraryAccountTier(ctx context.Context, tx *sql.Tx, userID int64, tier string) error {
+	if tier != "free" && tier != "pro" && tier != "vip" {
+		tier = "unknown"
+	}
+	_, err := tx.ExecContext(ctx, `INSERT INTO public.simkl_library_sync(simkl_user_id,account_tier) VALUES($1,$2) ON CONFLICT(simkl_user_id) DO UPDATE SET account_tier=EXCLUDED.account_tier,updated_at=now()`, userID, tier)
+	return err
 }
 
 func (h *Handler) invalidateMemberTx(ctx context.Context, tx *sql.Tx, userID int64) error {
@@ -948,7 +959,7 @@ func (h *Handler) validateProviderSession(ctx context.Context, tokenHash []byte)
 			return err
 		}
 	}
-	verifiedUser, verifyErr := h.provider.identity(ctx, accessToken)
+	verifiedUser, verifyErr := h.provider.identityDetails(ctx, accessToken)
 	if verifyErr != nil {
 		if isProviderUnauthorized(verifyErr) {
 			_, _ = tx.ExecContext(ctx, `DELETE FROM public.milo_sessions`)
@@ -959,12 +970,15 @@ func (h *Handler) validateProviderSession(ctx context.Context, tokenHash []byte)
 		}
 		return verifyErr
 	}
-	if verifiedUser != adminUser {
+	if verifiedUser.ID != adminUser {
 		_, _ = tx.ExecContext(ctx, `DELETE FROM public.milo_sessions`)
 		if err := tx.Commit(); err != nil {
 			return err
 		}
 		return errSessionInvalid
+	}
+	if err := saveLibraryAccountTier(ctx, tx, adminUser, verifiedUser.AccountType); err != nil {
+		return err
 	}
 	return tx.Commit()
 }

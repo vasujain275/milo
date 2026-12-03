@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/cache/keep_alive.dart';
 import '../../catalog/data/catalog_repository.dart';
 import '../../instance/controller/instance_controller.dart';
 import '../../instance/data/instance_api.dart';
@@ -22,12 +23,9 @@ typedef Recommendations = ({
   List<Recommendation> items,
 });
 
-final _simklPoster = RegExp(
-  r'^https://simkl\.in/posters/[0-9]{2}/[A-Za-z0-9]{1,64}_m\.jpg$',
-);
-
 final discoveryProvider = FutureProvider.autoDispose
     .family<DiscoveryFeed, Object>((ref, session) async {
+      keepAliveWhileIdle(ref, const Duration(minutes: 10));
       final cancel = CancelToken();
       ref.onDispose(cancel.cancel);
       final instance = ref.read(instanceControllerProvider.notifier);
@@ -40,6 +38,7 @@ final discoveryProvider = FutureProvider.autoDispose
 
 final recommendationsProvider = FutureProvider.autoDispose
     .family<Recommendations, Object>((ref, session) async {
+      keepAliveWhileIdle(ref, const Duration(minutes: 10));
       final cancel = CancelToken();
       ref.onDispose(cancel.cancel);
       final instance = ref.read(instanceControllerProvider.notifier);
@@ -139,9 +138,9 @@ DateTime _parseUpdatedAt(String value) {
 }
 
 DiscoveryItem parseDiscoveryItem(Map<dynamic, dynamic> rawItem) {
-  final poster = rawItem['poster'];
+  final poster = parseCatalogPoster(rawItem['poster']);
   return (
     title: parseCatalogTitle({...rawItem, 'status': null}),
-    poster: poster is String && _simklPoster.hasMatch(poster) ? poster : null,
+    poster: poster,
   );
 }

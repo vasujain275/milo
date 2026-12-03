@@ -5,7 +5,7 @@
 
 ## 1. Overview
 
-Recommendations reuse the public candidate set and process-local cache described in [discovery.md](./discovery.md). The request reads the current account's PostgreSQL library projection and its sync timestamps, commits that read transaction, then obtains the shared discovery snapshot. This keeps account-specific signals private while avoiding a separate provider request or recommendation cache ([`recommendations.go:28-56`](../internal/auth/recommendations.go:28), [`discovery.go:112-180`](../internal/auth/discovery.go:112)).
+Recommendations reuse the public candidate set and process-local cache described in [discovery.md](./discovery.md). The request reads the current account's PostgreSQL library projection and sync timestamps together, derives library freshness from that snapshot, commits the read transaction, then obtains the shared discovery snapshot. It does not reread the sync row. This keeps account-specific signals private while avoiding a separate provider request or recommendation cache ([`recommendations.go:27-50`](../internal/auth/recommendations.go:27), [`library.go:435-458`](../internal/auth/library.go:435), [`discovery.go:112-180`](../internal/auth/discovery.go:112)).
 
 The initial ranker is intentionally simple and deterministic. For each media type it counts library rows whose status is `completed` or `watching`; candidates of types with larger counts sort first, while equal scores retain SIMKL chart order. Candidates already present in the user's library are excluded by the exact type and SIMKL ID, regardless of status. The response explains the count behind each positive score ([`recommendations.go:59-103`](../internal/auth/recommendations.go:59)).
 
@@ -26,14 +26,14 @@ When there are no `completed` or `watching` rows, `cold_start` is true. The API 
 
 ```text
 app -> GET /api/v1/recommendations + Milo session
-    -> beginLibrarySession validates session/provider and locks its account
-    -> read this account's library rows and sync timestamps
+    -> beginCachedLibrarySession validates the Milo session and active account under locks
+    -> read this account's library rows and sync timestamps; derive freshness
     -> commit account read transaction
     -> shared discoverySnapshot (fresh cache / conditional fetch / stale fallback)
     -> rank at most the bounded chart candidates and return JSON
 ```
 
-The handler returns the existing session/auth error for an invalid session. A library read/commit failure or unavailable discovery feed returns `503 recommendations_unavailable`. It does not return a partially personalized response when it cannot read the account snapshot or obtain any usable chart snapshot ([`recommendations.go:28-56`](../internal/auth/recommendations.go:28)).
+The handler returns the existing session/auth error for an invalid, expired, or revoked local session. It does not call SIMKL identity validation or decrypt provider credentials for this cached read. A library read/commit failure or unavailable discovery feed returns `503 recommendations_unavailable`. It does not return a partially personalized response when it cannot read the account snapshot or obtain any usable chart snapshot ([`recommendations.go:27-50`](../internal/auth/recommendations.go:27), [`library.go:419-495`](../internal/auth/library.go:203)).
 
 ### Ranking and explanation
 
@@ -78,7 +78,7 @@ Example:
 
 | Function | Signature | What it does | Errors | Called by |
 |---|---|---|---|---|
-| `(*Handler).Recommendations` | `(w http.ResponseWriter, r *http.Request)` | Authenticates the session, reads the account library and sync metadata, commits the read transaction, loads the shared feed, and writes the response. | Existing session errors; HTTP 503 `recommendations_unavailable` for database or unusable-feed failures. | `api/cmd/api.go:70` |
+| `(*Handler).Recommendations` | `(w http.ResponseWriter, r *http.Request)` | Authenticates the local Milo session and active membership under account/session locks, reads the account library and sync metadata, derives freshness from that snapshot, commits the read transaction, loads the shared feed, and writes the response. It does not revalidate the SIMKL grant for this cached GET or reread sync metadata. | Existing session errors; HTTP 503 `recommendations_unavailable` for database or unusable-feed failures. | `api/cmd/api.go:70` |
 | `rankRecommendations` | `(discovery discoveryResponse, library []libraryItem, libraryUpdatedAt *time.Time, libraryStale bool) recommendationsResponse` | Builds the typed exclusion set and media-type counts, ranks regular candidates or applies cold-start interleaving, and returns the response. | None. | `(*Handler).Recommendations` |
 | `coldStartRecommendations` | `(sections []discoverySection, excluded map[string]struct{}) []recommendationItem` | Interleaves eligible chart rows by source section until the response limit is reached. | None. | `rankRecommendations` |
 | `recommendationReason` | `(mediaType string, count int) string` | Produces the positive-count explanation or the generic trending reason. | None. | `rankRecommendations` |
@@ -95,7 +95,7 @@ Ratings, genres, title similarity, custom lists, long-term taste memory and exte
 
 ## 7. Privacy and dependencies
 
-- The Milo session identifies one SIMKL account. The handler reads only that account's `simkl_library_items` and `simkl_library_sync` rows through the existing account-locked session path ([`recommendations.go:28-45`](../internal/auth/recommendations.go:28), [`library.go:188-249`](../internal/auth/library.go:188), [`library.go:260-295`](../internal/auth/library.go:260)).
+- The Milo session identifies one SIMKL account. The handler reads only that account's `simkl_library_items` and `simkl_library_sync` rows through the locally validated, account-locked session path; it does not need provider tokens for cached reads ([`recommendations.go:28-45`](../internal/auth/recommendations.go:28), [`library.go:419-495`](../internal/auth/library.go:203)).
 - The account transaction is committed before Discovery is loaded. The Discovery cache is shared process-local chart data and contains no library data; recommendations and taste counts are computed in the request and are not persisted ([`recommendations.go:45-55`](../internal/auth/recommendations.go:45), [`discovery.go:51-59`](../internal/auth/discovery.go:51)).
 - Discovery calls the public feed without account credentials. Recommendation ranking makes no additional SIMKL request and sends no library details to an external provider ([`discovery.go:127-140`](../internal/auth/discovery.go:127), [`recommendations.go:49-56`](../internal/auth/recommendations.go:49)).
 - Internal dependencies: session/library helpers and the Discovery snapshot in `internal/auth`; route registration in `api/cmd/api.go`. There is no new schema or migration.

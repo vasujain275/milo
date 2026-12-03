@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../catalog/data/catalog_repository.dart';
 import '../../catalog/data/watchlist_operations.dart';
+import '../../catalog/presentation/cinematic_artwork.dart';
 import '../../next_up/data/next_up_repository.dart';
 import '../data/conversation_proposal.dart';
 
@@ -21,6 +22,7 @@ String proposalIdentity(
     title: target.title,
     year: target.year,
     status: proposal.currentStatus,
+    poster: null,
   ), includeId: includeId);
 }
 
@@ -81,50 +83,86 @@ class ConversationActionCard extends StatelessWidget {
           ),
           margin: const EdgeInsets.symmetric(vertical: 10),
           child: Padding(
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.all(14),
             child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Icon(
-                      proposal.action == ProposalAction.watchlist
-                          ? Icons.bookmark_outline
-                          : Icons.play_circle_outline,
-                      color: theme.colorScheme.primary,
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Text(
-                        proposalInstruction(proposal),
-                        style: theme.textTheme.titleMedium,
-                      ),
-                    ),
-                  ],
+                CinematicArtwork(
+                  height: 150,
+                  compact: true,
+                  title: proposal.target.title,
+                  icon: proposal.action == ProposalAction.watchlist
+                      ? Icons.bookmark_outline_rounded
+                      : Icons.play_circle_outline_rounded,
                 ),
-                const SizedBox(height: 8),
-                Text(proposal.target.title, style: theme.textTheme.titleLarge),
-                Text(proposalIdentity(proposal)),
-                if (proposal.target.episodeTitle case final title?) Text(title),
+                const SizedBox(height: 14),
                 Text(
-                  proposalChange(proposal),
-                  style: theme.textTheme.titleSmall?.copyWith(
+                  proposalInstruction(proposal),
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.labelLarge?.copyWith(
                     color: theme.colorScheme.primary,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  proposalIdentity(proposal),
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+                if (proposal.target.episodeTitle case final title?) ...[
+                  const SizedBox(height: 4),
+                  Text(title, textAlign: TextAlign.center),
+                ],
+                const SizedBox(height: 10),
+                Center(
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 13,
+                      vertical: 7,
+                    ),
+                    decoration: BoxDecoration(
+                      color: theme.colorScheme.surfaceContainerHigh,
+                      borderRadius: BorderRadius.circular(30),
+                    ),
+                    child: Text(
+                      proposalChange(proposal),
+                      textAlign: TextAlign.center,
+                      style: theme.textTheme.labelLarge,
+                    ),
                   ),
                 ),
                 if (proposal.action == ProposalAction.watchlist)
-                  if (proposal.currentStatus case final current?)
-                    Text('Current status: ${watchlistStatusLabel(current)}'),
-                const SizedBox(height: 8),
-                Semantics(liveRegion: true, child: Text(status)),
+                  if (proposal.currentStatus case final current?) ...[
+                    const SizedBox(height: 5),
+                    Text(
+                      'Current · ${watchlistStatusLabel(current)}',
+                      textAlign: TextAlign.center,
+                      style: theme.textTheme.bodySmall,
+                    ),
+                  ],
+                const SizedBox(height: 12),
+                Semantics(
+                  liveRegion: true,
+                  child: Text(status, textAlign: TextAlign.center),
+                ),
                 if (working)
-                  const LinearProgressIndicator(
-                    semanticsLabel: 'Checking action',
+                  const Padding(
+                    padding: EdgeInsets.only(top: 8),
+                    child: LinearProgressIndicator(
+                      semanticsLabel: 'Checking action',
+                    ),
                   ),
                 if (controls.isNotEmpty) ...[
-                  const SizedBox(height: 8),
-                  Wrap(spacing: 8, runSpacing: 4, children: controls),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    alignment: WrapAlignment.center,
+                    spacing: 8,
+                    runSpacing: 4,
+                    children: controls,
+                  ),
                 ],
               ],
             ),

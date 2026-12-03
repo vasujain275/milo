@@ -108,7 +108,7 @@ DisplayedEpisode _episode(Object? data) {
     };
     if (target != null) {
       return (
-        series: (selection: target.series, title: title),
+        series: (selection: target.series, title: title, poster: null),
         episode: (target: target, title: null, airDate: null),
       );
     }

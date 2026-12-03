@@ -25,7 +25,7 @@ The cache is process-local and shared across authenticated accounts because this
 
 ### Authenticated read and cache
 
-1. `GET /api/v1/discovery` enters `Handler.Discovery`; `beginLibrarySession` validates the Milo session and linked SIMKL account. A failed session follows the regular library auth error path.
+1. `GET /api/v1/discovery` enters `Handler.Discovery`; `beginCachedLibrarySession` validates the live Milo session and active account under database locks. This cached read does not call the SIMKL identity endpoint or decrypt stored provider credentials ([`discovery.go:93-101`](../internal/auth/discovery.go:93), [`library.go:419-495`](../internal/auth/library.go:203)).
 2. The handler commits the read transaction before calling the feed, then writes the shared snapshot or `503 discovery_unavailable` ([`discovery.go:93-109`](../internal/auth/discovery.go:93)).
 3. Under one mutex, `discoverySnapshot` serves a snapshot fetched within the last hour, otherwise observes the retry window or issues one conditional GET. The HTTP client has a five-second timeout, requires TLS 1.2+, disables proxies and redirects, and sends `Accept` plus a Milo user agent but no credentials ([`discovery.go:77-91`](../internal/auth/discovery.go:77), [`discovery.go:112-169`](../internal/auth/discovery.go:112)).
 4. `200` requires a body no larger than 4 MiB, valid JSON, no section over 100 source rows, and a parseable `Last-Modified`. A `304` reuses the prior snapshot and resets its successful-fetch age. The response uses the source `Last-Modified` timestamp in UTC; `stale` is true only for a fallback snapshot ([`discovery.go:135-178`](../internal/auth/discovery.go:135)).
@@ -58,7 +58,7 @@ An upstream non-success HTTP response, transport error, oversized or malformed r
 | Function | Signature | What it does | Errors | Called by |
 |---|---|---|---|---|
 | `newDiscoveryState` | `() discoveryState` | Creates the fixed-timeout HTTPS client and official feed URL. | None. | `NewHandler` in `handler.go:55-57` |
-| `(*Handler).Discovery` | `(w http.ResponseWriter, r *http.Request)` | Authenticates the Milo/SIMKL session, commits the account read transaction, loads the public shared snapshot, and writes JSON. | Session errors; `503 discovery_unavailable` if no usable feed exists or the transaction cannot commit. | `api/cmd/api.go:69` |
+| `(*Handler).Discovery` | `(w http.ResponseWriter, r *http.Request)` | Authenticates the local Milo session and active membership under account/session locks, commits the read transaction, loads the public shared snapshot, and writes JSON. It does not revalidate the SIMKL grant for this cached GET. | Session errors; `503 discovery_unavailable` if no usable feed exists or the transaction cannot commit. | `api/cmd/api.go:69` |
 | `(*Handler).discoverySnapshot` | `(ctx context.Context) (discoveryResponse, error)` | Serializes cache access, serves fresh state, performs conditional GET, validates response bounds, updates cache, or returns stale state. | Transport, status, body, timestamp, and decode failures when no stale snapshot is eligible. | `Discovery` |
 | `(*discoveryState).response` | `(stale bool) discoveryResponse` | Returns copied section/item slices with the cache source timestamp in UTC. | None. | `discoverySnapshot`, `staleOrError` |
 | `(*discoveryState).staleOrError` | `(now time.Time, cause error) (discoveryResponse, error)` | Uses the last successful snapshot through its 24-hour stale horizon or passes through the cause. | Original cause after stale horizon/no snapshot. | `discoverySnapshot` |
@@ -74,7 +74,7 @@ An upstream non-success HTTP response, transport error, oversized or malformed r
 
 ## 6. Dependencies
 
-- Internal: `Handler` session validation and JSON/error response helpers in `internal/auth`; `api/cmd/api.go` route registration.
+- Internal: the local cached-session lock helper and JSON/error response helpers in `internal/auth`; `api/cmd/api.go` route registration.
 - External: standard-library HTTP, JSON, TLS, URL, regex and time packages only.
 - Persistence: none. The feed cache is in process memory; it is cleared on process restart.
 - Upstream: SIMKL public trending JSON and SIMKL poster CDN URLs constructed from validated relative poster keys. No user library, token, or SIMKL API key is sent with discovery requests.
@@ -82,6 +82,7 @@ An upstream non-success HTTP response, transport error, oversized or malformed r
 ## 7. Gotchas & design decisions
 
 - **Global candidate feed.** The same process cache is shared by all accounts. `/api/v1/discovery` returns SIMKL trending order; the separate recommendations route ranks these bounded candidates in memory using only the authenticated account's library snapshot. The shared feed itself contains no library data.
+- **Local session check.** A live Milo session and active membership are checked and locked on every cached GET. The endpoint remains usable when SIMKL identity validation is unavailable; the explicit session-validation route and upstream-dependent operations retain provider checks. Member revocation and logout immediately fence later cached reads ([`library.go:419-495`](../internal/auth/library.go:203), [`handler.go:834-852`](../internal/auth/handler.go:834)).
 - **Attribution and recency.** The app's visible heading is “Trending on SIMKL”; the update time and stale banner are shown from the API response ([`discovery_screen.dart:66-82`](../../app/lib/features/discovery/presentation/discovery_screen.dart:66)). The detail screen is an internal path to the existing title and Watchlist actions ([`discovery_screen.dart:96-117`](../../app/lib/features/discovery/presentation/discovery_screen.dart:96)).
 - **Bounded upstream work.** One mutex prevents concurrent cache misses from fanning out. A fixed client timeout, no redirects/proxy, 4 MiB body cap, 100-row per-section source cap, and 12 accepted cards per section bound the work ([`discovery.go:20-25`](../internal/auth/discovery.go:20), [`discovery.go:77-91`](../internal/auth/discovery.go:77), [`discovery.go:112-160`](../internal/auth/discovery.go:112)).
 - **Conditional refresh.** The API sends the last source `Last-Modified` as `If-Modified-Since`; a valid `304` refreshes the local fetch age without changing the displayed source timestamp ([`discovery.go:131-141`](../internal/auth/discovery.go:131)).

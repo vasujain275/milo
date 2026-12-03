@@ -24,7 +24,7 @@ func TestNextUpPostgres(t *testing.T) {
 	}
 	got := nextUpRequest(h, "/api/v1/next-up", tokens[821])
 	var result nextUpResponse
-	if got.Code != http.StatusOK || json.Unmarshal(got.Body.Bytes(), &result) != nil || result.State != "ready" || result.Series == nil || result.Series.ID != "82101" || result.Episode == nil || result.Episode.Number != 1 || result.Episode.Season == nil || *result.Episode.Season != 1 || result.Episode.Numbering != "season" {
+	if got.Code != http.StatusOK || json.Unmarshal(got.Body.Bytes(), &result) != nil || result.State != "ready" || result.Series == nil || result.Series.ID != "82101" || result.Series.Poster == nil || *result.Series.Poster != "https://simkl.in/posters/01/FixturePoster_m.jpg" || result.Episode == nil || result.Episode.Number != 1 || result.Episode.Season == nil || *result.Episode.Season != 1 || result.Episode.Numbering != "season" {
 		t.Fatalf("decoded provider next episode = %d %s (%#v)", got.Code, got.Body.String(), result)
 	}
 	selected := nextUpRequest(h, "/api/v1/next-up?type=show&id=82101", tokens[821])

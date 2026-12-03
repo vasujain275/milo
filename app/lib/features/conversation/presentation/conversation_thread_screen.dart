@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../catalog/data/watchlist_operations.dart';
 import '../../commands/data/voice_input.dart';
+import '../../discovery/data/discovery_repository.dart';
 import '../../discovery/presentation/discovery_card.dart';
 import '../../instance/controller/instance_controller.dart';
 import '../../instance/data/instance_api.dart';
@@ -343,6 +344,7 @@ class _ConversationThreadScreenState
         if (!mounted || _actionRequest != token) return;
         ref.invalidate(libraryProvider(widget.session));
         ref.invalidate(nextUpProvider);
+        ref.invalidate(recommendationsProvider(widget.session));
         ref.invalidate(catalogDetailsProvider);
       }
     } on Exception {
@@ -887,7 +889,54 @@ class _ConversationThreadScreenState
                       curve: Curves.easeOut,
                       builder: (context, opacity, child) =>
                           Opacity(opacity: opacity, child: child),
-                      child: _selectableReply(message),
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: Theme.of(context)
+                              .colorScheme
+                              .surfaceContainerLow,
+                          borderRadius: const BorderRadius.only(
+                            topLeft: Radius.circular(22),
+                            topRight: Radius.circular(22),
+                            bottomRight: Radius.circular(22),
+                            bottomLeft: Radius.circular(7),
+                          ),
+                          border: Border.all(
+                            color: Theme.of(context).colorScheme.outlineVariant,
+                          ),
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(15, 12, 15, 14),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Text(
+                                    'milo',
+                                    style: TextStyle(
+                                      fontFamily: 'Manrope',
+                                      fontWeight: FontWeight.w700,
+                                      letterSpacing: .5,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Container(
+                                    width: 6,
+                                    height: 6,
+                                    decoration: const BoxDecoration(
+                                      shape: BoxShape.circle,
+                                      color: Color(0xFF64C46E),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 7),
+                              _selectableReply(message),
+                            ],
+                          ),
+                        ),
+                      ),
                     ),
                   ),
                 ),

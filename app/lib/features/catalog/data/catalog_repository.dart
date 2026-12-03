@@ -15,7 +15,15 @@ typedef CatalogTitle = ({
   String title,
   int? year,
   String? status,
+  String? poster,
 });
+
+final _catalogPoster = RegExp(
+  r'^https://simkl\.in/posters/[0-9]{2}/[A-Za-z0-9]{1,64}_m\.jpg$',
+);
+
+String? parseCatalogPoster(Object? value) =>
+    value is String && _catalogPoster.hasMatch(value) ? value : null;
 
 CatalogKey? parseCatalogKey(String? type, String? id) {
   if (id == null || !RegExp(r'^[1-9][0-9]*$').hasMatch(id)) return null;
@@ -139,7 +147,13 @@ CatalogTitle parseCatalogTitle(Object? data) {
       when title.trim().isNotEmpty) {
     final key = parseCatalogKey(type, id);
     if (key != null) {
-      return (key: key, title: title, year: year, status: status);
+      return (
+        key: key,
+        title: title,
+        year: year,
+        status: status,
+        poster: parseCatalogPoster(data['poster']),
+      );
     }
   }
   throw InstanceFailure.unexpectedResponse;

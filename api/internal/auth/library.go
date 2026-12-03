@@ -18,6 +18,7 @@ type libraryItem struct {
 	Type               string     `json:"type"`
 	Title              string     `json:"title"`
 	Status             string     `json:"status"`
+	Poster             *string    `json:"poster"`
 	LastWatchedAt      *time.Time `json:"-"`
 	NextWatchMarker    *string    `json:"-"`
 	NextWatchState     string     `json:"-"`
@@ -33,6 +34,7 @@ type librarySnapshot struct {
 	LastSuccessAt *time.Time    `json:"last_success_at"`
 	LastAttemptAt *time.Time    `json:"last_attempt_at"`
 	RetryAt       *time.Time    `json:"retry_at"`
+	AutoRefreshAt *time.Time    `json:"auto_refresh_at"`
 }
 
 type libraryActivities map[string]json.RawMessage
@@ -46,7 +48,7 @@ const (
 
 func (h *Handler) Library(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	tx, userID, _, _, err := h.beginLibrarySession(r)
+	tx, userID, _, _, err := h.beginCachedLibrarySession(r)
 	if err != nil {
 		h.writeLibraryAuthError(w, err)
 		return
@@ -66,10 +68,23 @@ func (h *Handler) Library(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) RefreshLibrary(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	tx, userID, _, accessToken, err := h.beginLibrarySession(r)
-	if err != nil {
-		h.writeLibraryAuthError(w, err)
-		return
+	automatic := r.URL.Query().Get("automatic") == "true"
+	var tx *sql.Tx
+	var userID int64
+	var role, accessToken string
+	var err error
+	if automatic {
+		tx, userID, role, _, err = h.beginCachedLibrarySession(r)
+		if err != nil {
+			h.writeLibraryAuthError(w, err)
+			return
+		}
+	} else {
+		tx, userID, role, accessToken, err = h.beginLibrarySession(r)
+		if err != nil {
+			h.writeLibraryAuthError(w, err)
+			return
+		}
 	}
 	defer func() { _ = tx.Rollback() }()
 	if _, err := tx.ExecContext(ctx, `INSERT INTO public.simkl_library_sync(simkl_user_id) VALUES($1) ON CONFLICT DO NOTHING`, userID); err != nil {
@@ -79,13 +94,36 @@ func (h *Handler) RefreshLibrary(w http.ResponseWriter, r *http.Request) {
 	var cursor sql.NullTime
 	var retry sql.NullTime
 	var projectionDirty bool
-	err = tx.QueryRowContext(ctx, `SELECT activity_cursor,retry_at,projection_dirty FROM public.simkl_library_sync WHERE simkl_user_id=$1 FOR UPDATE`, userID).Scan(&cursor, &retry, &projectionDirty)
+	var success, lastAttempt sql.NullTime
+	var accountTier string
+	err = tx.QueryRowContext(ctx, `SELECT activity_cursor,retry_at,projection_dirty,last_success_at,last_attempt_at,account_tier FROM public.simkl_library_sync WHERE simkl_user_id=$1 FOR UPDATE`, userID).Scan(&cursor, &retry, &projectionDirty, &success, &lastAttempt, &accountTier)
 	if err != nil {
 		writeError(w, http.StatusServiceUnavailable, "library_unavailable")
 		return
 	}
 	storedCursor := cursor
 	now := h.now().UTC()
+	if automatic {
+		eligible := libraryAutomaticEligible(success, lastAttempt, retry, projectionDirty, accountTier, now)
+		if !eligible {
+			snapshot, readErr := readLibrarySnapshot(ctx, tx, userID)
+			if readErr != nil {
+				writeError(w, http.StatusServiceUnavailable, "library_unavailable")
+				return
+			}
+			if err := tx.Commit(); err != nil {
+				writeError(w, http.StatusServiceUnavailable, "library_unavailable")
+				return
+			}
+			if retry.Valid && retry.Time.After(now) {
+				w.Header().Set("Retry-After", strconv.Itoa(max(1, int(retry.Time.Sub(now).Seconds()))))
+				writeJSON(w, http.StatusTooManyRequests, snapshot)
+				return
+			}
+			writeJSON(w, http.StatusOK, snapshot)
+			return
+		}
+	}
 	if projectionDirty {
 		// A verified episode write can land after the activity snapshot. Force the
 		// next bounded library reconciliation to start from the full snapshot.
@@ -113,7 +151,24 @@ func (h *Handler) RefreshLibrary(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusServiceUnavailable, "library_unavailable")
 		return
 	}
-	activities, headers, fetchErr := h.provider.getActivities(ctx, accessToken)
+	var headers http.Header
+	var fetchErr error
+	if automatic {
+		accessToken, fetchErr = h.automaticLibraryAccessToken(ctx, tx, userID, role)
+		if isProviderUnauthorized(fetchErr) {
+			invalidateErr := h.invalidateAutomaticLibrarySession(ctx, tx, userID, role)
+			if errors.Is(invalidateErr, errSessionInvalid) {
+				h.writeLibraryAuthError(w, invalidateErr)
+			} else {
+				writeError(w, http.StatusServiceUnavailable, "library_unavailable")
+			}
+			return
+		}
+	}
+	var activities libraryActivities
+	if fetchErr == nil {
+		activities, headers, fetchErr = h.provider.getActivities(ctx, accessToken)
+	}
 	if fetchErr == nil {
 		var newCursor *time.Time
 		newCursor, fetchErr = activityCursor(activities)
@@ -144,6 +199,19 @@ func (h *Handler) RefreshLibrary(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if fetchErr != nil {
+		if errors.Is(fetchErr, errSessionInvalid) {
+			h.writeLibraryAuthError(w, fetchErr)
+			return
+		}
+		if isProviderUnauthorized(fetchErr) {
+			invalidateErr := h.invalidateAutomaticLibrarySession(ctx, tx, userID, role)
+			if errors.Is(invalidateErr, errSessionInvalid) {
+				h.writeLibraryAuthError(w, invalidateErr)
+			} else {
+				writeError(w, http.StatusServiceUnavailable, "library_unavailable")
+			}
+			return
+		}
 		snapshot, readErr := readLibrarySnapshot(ctx, tx, userID)
 		if readErr != nil {
 			writeError(w, http.StatusServiceUnavailable, "library_unavailable")
@@ -192,10 +260,113 @@ func (h *Handler) RefreshLibrary(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, snapshot)
 }
 
+func (h *Handler) automaticLibraryAccessToken(ctx context.Context, tx *sql.Tx, userID int64, role string) (string, error) {
+	var accessCipher, refreshCipher string
+	var accessExpiry time.Time
+	if role == "admin" {
+		if err := tx.QueryRowContext(ctx, `SELECT COALESCE(access_token_ciphertext,''),COALESCE(refresh_token_ciphertext,''),COALESCE(access_expires_at,now()) FROM public.simkl_admin WHERE singleton`).Scan(&accessCipher, &refreshCipher, &accessExpiry); err != nil {
+			return "", err
+		}
+	} else if err := tx.QueryRowContext(ctx, `SELECT COALESCE(access_token_ciphertext,''),COALESCE(refresh_token_ciphertext,''),COALESCE(access_expires_at,now()) FROM public.simkl_members WHERE simkl_user_id=$1 AND status='active'`, userID).Scan(&accessCipher, &refreshCipher, &accessExpiry); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return "", errSessionInvalid
+		}
+		return "", err
+	}
+	accessToken, err := h.crypt.Decrypt(accessCipher)
+	if err != nil {
+		return "", err
+	}
+	if accessExpiry.After(h.now().Add(2 * time.Minute)) {
+		return accessToken, nil
+	}
+	refreshToken, err := h.crypt.Decrypt(refreshCipher)
+	if err != nil {
+		return "", err
+	}
+	newToken, err := h.provider.refresh(ctx, refreshToken)
+	if err != nil {
+		if isProviderUnauthorized(err) {
+			return "", h.invalidateAutomaticLibrarySession(ctx, tx, userID, role)
+		}
+		return "", err
+	}
+	newAccess, _, err := h.crypt.Encrypt(newToken.AccessToken)
+	if err != nil {
+		return "", err
+	}
+	newRefresh, _, err := h.crypt.Encrypt(newToken.RefreshToken)
+	if err != nil {
+		return "", err
+	}
+	expires := h.now().Add(time.Duration(newToken.ExpiresIn) * time.Second)
+	if role == "admin" {
+		_, err = tx.ExecContext(ctx, `UPDATE public.simkl_admin SET access_token_ciphertext=$1,refresh_token_ciphertext=$2,access_expires_at=$3,updated_at=now() WHERE singleton`, newAccess, newRefresh, expires)
+	} else {
+		_, err = tx.ExecContext(ctx, `UPDATE public.simkl_members SET access_token_ciphertext=$2,refresh_token_ciphertext=$3,access_expires_at=$4,updated_at=now() WHERE simkl_user_id=$1 AND status='active'`, userID, newAccess, newRefresh, expires)
+	}
+	return newToken.AccessToken, err
+}
+
+func (h *Handler) invalidateAutomaticLibrarySession(ctx context.Context, tx *sql.Tx, userID int64, role string) error {
+	if role != "admin" {
+		return h.invalidateMemberTx(ctx, tx, userID)
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM public.milo_sessions`); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	return errSessionInvalid
+}
+
+func libraryAutomaticEligible(success, attempt, retry sql.NullTime, dirty bool, tier string, now time.Time) bool {
+	if retry.Valid && retry.Time.After(now) {
+		return false
+	}
+	if !success.Valid {
+		return false
+	}
+	if dirty {
+		return true
+	}
+	return !libraryAutoRefreshAt(success, attempt, tier).After(now)
+}
+
+func libraryAutoRefreshAt(success, attempt sql.NullTime, tier string) *time.Time {
+	if !success.Valid {
+		return nil
+	}
+	base := success.Time
+	if attempt.Valid && attempt.Time.After(base) {
+		base = attempt.Time
+	}
+	interval := 30 * time.Minute
+	switch strings.ToLower(strings.TrimSpace(tier)) {
+	case "pro":
+		interval = 15 * time.Minute
+	case "vip":
+		interval = 5 * time.Minute
+	case "free", "", "unknown":
+		interval = 30 * time.Minute
+	}
+	value := base.UTC().Add(interval)
+	return &value
+}
+
 // beginLibrarySession validates the provider grant, then locks the owning account
 // before its Milo session. Those locks remain held through the projection write,
 // so a member revoke cannot commit while an import is in flight.
 func (h *Handler) beginLibrarySession(r *http.Request) (*sql.Tx, int64, string, string, error) {
+	return h.beginLibrarySessionMode(r, true)
+}
+
+func (h *Handler) beginCachedLibrarySession(r *http.Request) (*sql.Tx, int64, string, string, error) {
+	return h.beginLibrarySessionMode(r, false)
+}
+
+func (h *Handler) beginLibrarySessionMode(r *http.Request, validateProvider bool) (*sql.Tx, int64, string, string, error) {
 	ctx := r.Context()
 	tokenHash, err := librarySessionHash(r)
 	if err != nil {
@@ -210,13 +381,15 @@ func (h *Handler) beginLibrarySession(r *http.Request) (*sql.Tx, int64, string, 
 	if err != nil {
 		return nil, 0, "", "", err
 	}
-	if role == "admin" {
-		err = h.validateProviderSession(ctx, tokenHash)
-	} else {
-		err = h.validateMemberProviderSession(ctx, tokenHash)
-	}
-	if err != nil {
-		return nil, 0, "", "", err
+	if validateProvider {
+		if role == "admin" {
+			err = h.validateProviderSession(ctx, tokenHash)
+		} else {
+			err = h.validateMemberProviderSession(ctx, tokenHash)
+		}
+		if err != nil {
+			return nil, 0, "", "", err
+		}
 	}
 	tx, err := h.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	if err != nil {
@@ -225,11 +398,19 @@ func (h *Handler) beginLibrarySession(r *http.Request) (*sql.Tx, int64, string, 
 	rollback := func(e error) (*sql.Tx, int64, string, string, error) { _ = tx.Rollback(); return nil, 0, "", "", e }
 	var lockedUser int64
 	var accessCipher string
-	if role == "admin" {
+	if role == "admin" && validateProvider {
 		err = tx.QueryRowContext(ctx, `SELECT simkl_user_id,access_token_ciphertext FROM public.simkl_admin WHERE singleton FOR UPDATE`).Scan(&lockedUser, &accessCipher)
-	} else {
+	} else if role == "admin" {
+		err = tx.QueryRowContext(ctx, `SELECT simkl_user_id FROM public.simkl_admin WHERE singleton FOR UPDATE`).Scan(&lockedUser)
+	} else if validateProvider {
 		var status string
 		err = tx.QueryRowContext(ctx, `SELECT simkl_user_id,status,COALESCE(access_token_ciphertext,'') FROM public.simkl_members WHERE simkl_user_id=$1 FOR UPDATE`, userID).Scan(&lockedUser, &status, &accessCipher)
+		if err == nil && status != "active" {
+			err = errSessionInvalid
+		}
+	} else {
+		var status string
+		err = tx.QueryRowContext(ctx, `SELECT simkl_user_id,status FROM public.simkl_members WHERE simkl_user_id=$1 FOR UPDATE`, userID).Scan(&lockedUser, &status)
 		if err == nil && status != "active" {
 			err = errSessionInvalid
 		}
@@ -249,11 +430,14 @@ func (h *Handler) beginLibrarySession(r *http.Request) (*sql.Tx, int64, string, 
 	if err != nil {
 		return rollback(err)
 	}
-	access, err := h.crypt.Decrypt(accessCipher)
-	if err != nil {
-		return rollback(err)
+	if validateProvider {
+		access, err := h.crypt.Decrypt(accessCipher)
+		if err != nil {
+			return rollback(err)
+		}
+		return tx, userID, role, access, nil
 	}
-	return tx, userID, role, access, nil
+	return tx, userID, role, "", nil
 }
 
 func (h *Handler) writeLibraryAuthError(w http.ResponseWriter, err error) {
@@ -270,7 +454,8 @@ func readLibrarySnapshot(ctx context.Context, q interface {
 }, userID int64) (librarySnapshot, error) {
 	snapshot := librarySnapshot{Items: make([]libraryItem, 0)}
 	var success, attempt, retry sql.NullTime
-	if err := q.QueryRowContext(ctx, `SELECT last_success_at,last_attempt_at,retry_at FROM public.simkl_library_sync WHERE simkl_user_id=$1`, userID).Scan(&success, &attempt, &retry); err != nil && !errors.Is(err, sql.ErrNoRows) {
+	var accountTier string
+	if err := q.QueryRowContext(ctx, `SELECT last_success_at,last_attempt_at,retry_at,account_tier FROM public.simkl_library_sync WHERE simkl_user_id=$1`, userID).Scan(&success, &attempt, &retry, &accountTier); err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return snapshot, err
 	}
 	if success.Valid {
@@ -285,7 +470,8 @@ func readLibrarySnapshot(ctx context.Context, q interface {
 		t := retry.Time.UTC()
 		snapshot.RetryAt = &t
 	}
-	rows, err := q.QueryContext(ctx, `SELECT simkl_item_id,media_type,title,status,last_watched_at,next_watch_marker,next_watch_state,next_watch_title,next_watch_season,next_watch_number,next_watch_numbering,next_watch_air_date FROM public.simkl_library_items WHERE simkl_user_id=$1 ORDER BY media_type,simkl_item_id`, userID)
+	snapshot.AutoRefreshAt = libraryAutoRefreshAt(success, attempt, accountTier)
+	rows, err := q.QueryContext(ctx, `SELECT simkl_item_id,media_type,title,status,poster_url,last_watched_at,next_watch_marker,next_watch_state,next_watch_title,next_watch_season,next_watch_number,next_watch_numbering,next_watch_air_date FROM public.simkl_library_items WHERE simkl_user_id=$1 ORDER BY media_type,simkl_item_id`, userID)
 	if err != nil {
 		return snapshot, err
 	}
@@ -295,7 +481,7 @@ func readLibrarySnapshot(ctx context.Context, q interface {
 		var item libraryItem
 		var marker, episodeTitle, numbering, airDate sql.NullString
 		var season, number sql.NullInt64
-		if err := rows.Scan(&id, &item.Type, &item.Title, &item.Status, &item.LastWatchedAt, &marker, &item.NextWatchState, &episodeTitle, &season, &number, &numbering, &airDate); err != nil {
+		if err := rows.Scan(&id, &item.Type, &item.Title, &item.Status, &item.Poster, &item.LastWatchedAt, &marker, &item.NextWatchState, &episodeTitle, &season, &number, &numbering, &airDate); err != nil {
 			return snapshot, err
 		}
 		item.ID = strconv.FormatInt(id, 10)
@@ -428,7 +614,7 @@ func applyLibraryDelta(ctx context.Context, tx *sql.Tx, userID int64, updates []
 		if item.NextWatchState == "" {
 			item.NextWatchState = "unsupported"
 		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO public.simkl_library_items(simkl_user_id,media_type,simkl_item_id,title,status,last_watched_at,next_watch_marker,next_watch_state,next_watch_title,next_watch_season,next_watch_number,next_watch_numbering,next_watch_air_date) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) ON CONFLICT(simkl_user_id,media_type,simkl_item_id) DO UPDATE SET title=EXCLUDED.title,status=EXCLUDED.status,last_watched_at=EXCLUDED.last_watched_at,next_watch_marker=EXCLUDED.next_watch_marker,next_watch_state=EXCLUDED.next_watch_state,next_watch_title=EXCLUDED.next_watch_title,next_watch_season=EXCLUDED.next_watch_season,next_watch_number=EXCLUDED.next_watch_number,next_watch_numbering=EXCLUDED.next_watch_numbering,next_watch_air_date=EXCLUDED.next_watch_air_date,updated_at=now()`, userID, item.Type, id, item.Title, item.Status, item.LastWatchedAt, item.NextWatchMarker, item.NextWatchState, item.NextWatchTitle, item.NextWatchSeason, item.NextWatchNumber, item.NextWatchNumbering, item.NextWatchAirDate); err != nil {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO public.simkl_library_items(simkl_user_id,media_type,simkl_item_id,title,status,poster_url,last_watched_at,next_watch_marker,next_watch_state,next_watch_title,next_watch_season,next_watch_number,next_watch_numbering,next_watch_air_date) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) ON CONFLICT(simkl_user_id,media_type,simkl_item_id) DO UPDATE SET title=EXCLUDED.title,status=EXCLUDED.status,poster_url=COALESCE(EXCLUDED.poster_url,simkl_library_items.poster_url),last_watched_at=EXCLUDED.last_watched_at,next_watch_marker=EXCLUDED.next_watch_marker,next_watch_state=EXCLUDED.next_watch_state,next_watch_title=EXCLUDED.next_watch_title,next_watch_season=EXCLUDED.next_watch_season,next_watch_number=EXCLUDED.next_watch_number,next_watch_numbering=EXCLUDED.next_watch_numbering,next_watch_air_date=EXCLUDED.next_watch_air_date,updated_at=now()`, userID, item.Type, id, item.Title, item.Status, item.Poster, item.LastWatchedAt, item.NextWatchMarker, item.NextWatchState, item.NextWatchTitle, item.NextWatchSeason, item.NextWatchNumber, item.NextWatchNumbering, item.NextWatchAirDate); err != nil {
 			return err
 		}
 	}
@@ -628,8 +814,9 @@ func decodeLibraryItem(raw json.RawMessage, media string) (libraryItem, error) {
 		entityKey = "movie"
 	}
 	var entity struct {
-		Title string `json:"title"`
-		IDs   struct {
+		Title  string `json:"title"`
+		Poster string `json:"poster"`
+		IDs    struct {
 			Simkl json.RawMessage `json:"simkl"`
 		} `json:"ids"`
 	}
@@ -655,7 +842,7 @@ func decodeLibraryItem(raw json.RawMessage, media string) (libraryItem, error) {
 		// ID-only rows intentionally omit title; callers only use their identity.
 		entity.Title = ""
 	}
-	item := libraryItem{ID: strconv.FormatInt(id, 10), Type: kind, Title: entity.Title, Status: status, NextWatchState: "unsupported"}
+	item := libraryItem{ID: strconv.FormatInt(id, 10), Type: kind, Title: entity.Title, Status: status, Poster: simklPosterURL(entity.Poster), NextWatchState: "unsupported"}
 	var lastWatched string
 	if json.Unmarshal(row["last_watched_at"], &lastWatched) == nil {
 		if parsed, err := time.Parse(time.RFC3339Nano, lastWatched); err == nil {
@@ -682,6 +869,14 @@ func decodeLibraryItem(raw json.RawMessage, media string) (libraryItem, error) {
 		}
 	}
 	return item, nil
+}
+
+func simklPosterURL(key string) *string {
+	if !discoveryPosterKey.MatchString(key) {
+		return nil
+	}
+	value := "https://simkl.in/posters/" + key + "_m.jpg"
+	return &value
 }
 
 func setVerifiedNextWatchInfo(item *libraryItem, marker string, raw json.RawMessage, media string) {

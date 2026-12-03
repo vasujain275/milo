@@ -33,6 +33,7 @@ func TestWatchlistOperationUUIDIsAccountScopedPostgres(t *testing.T) {
 		t.Fatalf("owner response = %#v, err=%v; body=%s", ownerResponse, err, created.Body.String())
 	}
 	before := fixture.counts(812)
+	delete(before, "users/settings")
 
 	for _, action := range []string{"submit", "verify", "retry"} {
 		attempt := request
@@ -49,13 +50,15 @@ func TestWatchlistOperationUUIDIsAccountScopedPostgres(t *testing.T) {
 			t.Fatalf("other account %s = %d %s, want %d", action, response.Code, response.Body.String(), want)
 		}
 	}
-	if after := fixture.counts(812); len(after) != len(before) {
-		t.Fatalf("unauthorized operation ID caused provider requests: before=%v after=%v", before, after)
-	} else {
-		for key, count := range before {
-			if after[key] != count {
-				t.Fatalf("unauthorized operation ID changed provider request count %q: before=%v after=%v", key, before, after)
-			}
+	after := fixture.counts(812)
+	// Identity validation runs before operation authorization.
+	delete(after, "users/settings")
+	if len(after) != len(before) {
+		t.Fatalf("unauthorized operation ID caused provider tracking requests: before=%v after=%v", before, after)
+	}
+	for key, count := range before {
+		if after[key] != count {
+			t.Fatalf("unauthorized operation ID changed provider tracking request count %q: before=%v after=%v", key, before, after)
 		}
 	}
 }
@@ -128,8 +131,10 @@ func TestWatchlistStrandedSubmitReplayIsVerifyOnlyPostgres(t *testing.T) {
 	if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &decoded) != nil || decoded.State != "uncertain" || !decoded.CanVerify {
 		t.Fatalf("stranded submit replay = %d %#v %s", response.Code, decoded, response.Body.String())
 	}
-	if counts := fixture.counts(814); len(counts) != 0 {
-		t.Fatalf("stranded submit replay made provider calls instead of requiring verification: %v", counts)
+	counts := fixture.counts(814)
+	delete(counts, "users/settings")
+	if len(counts) != 0 {
+		t.Fatalf("stranded submit replay made provider tracking calls instead of requiring verification: %v", counts)
 	}
 }
 

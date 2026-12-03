@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../app/theme/colors.dart';
 import '../../instance/controller/instance_controller.dart';
 import '../../instance/data/instance_api.dart';
 import '../../next_up/data/episode_watched.dart';
@@ -510,12 +511,31 @@ class _CommandEntryState extends ConsumerState<_CommandEntry> {
                   enabled: !busy && !_voiceBusy,
                   textInputAction: TextInputAction.send,
                   onSubmitted: (_) => _submit(),
-                  decoration: const InputDecoration(labelText: 'Command'),
+                  decoration: InputDecoration(
+                    labelText: 'Command',
+                    hintText: 'What would you like to do?',
+                    filled: true,
+                    fillColor: MiloColors.surfaceContainerLow,
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(18),
+                      borderSide: BorderSide.none,
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(18),
+                      borderSide: const BorderSide(
+                        color: MiloColors.outlineVariant,
+                      ),
+                    ),
+                    focusedBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(18),
+                      borderSide: const BorderSide(color: MiloColors.primary),
+                    ),
+                  ),
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: 8),
                 Align(
                   alignment: AlignmentDirectional.centerStart,
-                  child: FilledButton.icon(
+                  child: FilledButton.tonalIcon(
                     onPressed: busy || _voiceBusy ? null : _submit,
                     icon: const Icon(Icons.arrow_upward_rounded),
                     label: const Text('Send command'),

@@ -8,9 +8,10 @@ import (
 )
 
 type nextUpSeries struct {
-	ID    string `json:"id"`
-	Type  string `json:"type"`
-	Title string `json:"title"`
+	ID     string  `json:"id"`
+	Type   string  `json:"type"`
+	Title  string  `json:"title"`
+	Poster *string `json:"poster"`
 }
 
 type nextUpEpisode struct {
@@ -31,7 +32,7 @@ type nextUpResponse struct {
 }
 
 func (h *Handler) NextUp(w http.ResponseWriter, r *http.Request) {
-	tx, userID, _, _, err := h.beginLibrarySession(r)
+	tx, userID, _, _, err := h.beginCachedLibrarySession(r)
 	if err != nil {
 		h.writeLibraryAuthError(w, err)
 		return
@@ -61,7 +62,7 @@ func (h *Handler) NextUp(w http.ResponseWriter, r *http.Request) {
 		}
 		id = parsed
 	}
-	query := `SELECT simkl_item_id,media_type,title,status,last_watched_at,next_watch_state,next_watch_title,next_watch_season,next_watch_number,next_watch_numbering,next_watch_air_date FROM public.simkl_library_items WHERE simkl_user_id=$1 AND media_type IN ('show','anime')`
+	query := `SELECT simkl_item_id,media_type,title,status,poster_url,last_watched_at,next_watch_state,next_watch_title,next_watch_season,next_watch_number,next_watch_numbering,next_watch_air_date FROM public.simkl_library_items WHERE simkl_user_id=$1 AND media_type IN ('show','anime')`
 	args := []any{userID}
 	if id > 0 {
 		query += ` AND media_type=$2 AND simkl_item_id=$3`
@@ -77,11 +78,12 @@ func (h *Handler) NextUp(w http.ResponseWriter, r *http.Request) {
 	for rows.Next() {
 		var itemID int64
 		var itemType, title, status, state string
+		var poster sql.NullString
 		var watched sql.NullTime
 		var episodeTitle sql.NullString
 		var season, number sql.NullInt64
 		var numbering, airDate sql.NullString
-		if err := rows.Scan(&itemID, &itemType, &title, &status, &watched, &state, &episodeTitle, &season, &number, &numbering, &airDate); err != nil {
+		if err := rows.Scan(&itemID, &itemType, &title, &status, &poster, &watched, &state, &episodeTitle, &season, &number, &numbering, &airDate); err != nil {
 			rows.Close()
 			writeError(w, http.StatusServiceUnavailable, "next_up_unavailable")
 			return
@@ -95,7 +97,7 @@ func (h *Handler) NextUp(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		if id > 0 || state == "ready" || (state != "no_eligible_episode" && response.Series == nil) {
-			setNextUpCandidate(&response, itemID, itemType, title, state, episodeTitle, season, number, numbering, airDate)
+			setNextUpCandidate(&response, itemID, itemType, title, poster, state, episodeTitle, season, number, numbering, airDate)
 		}
 		if id > 0 || state == "ready" {
 			break
@@ -121,9 +123,13 @@ func (h *Handler) NextUp(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, response)
 }
 
-func setNextUpCandidate(response *nextUpResponse, itemID int64, itemType, title, state string, episodeTitle sql.NullString, season, number sql.NullInt64, numbering, airDate sql.NullString) {
+func setNextUpCandidate(response *nextUpResponse, itemID int64, itemType, title string, poster sql.NullString, state string, episodeTitle sql.NullString, season, number sql.NullInt64, numbering, airDate sql.NullString) {
 	response.State = state
-	response.Series = &nextUpSeries{ID: strconv.FormatInt(itemID, 10), Type: itemType, Title: title}
+	series := &nextUpSeries{ID: strconv.FormatInt(itemID, 10), Type: itemType, Title: title}
+	if poster.Valid {
+		series.Poster = &poster.String
+	}
+	response.Series = series
 	response.Episode = nil
 	if state != "ready" {
 		response.State = "unsupported"

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../catalog/presentation/cinematic_artwork.dart';
 import '../data/episode_watched.dart';
 import '../data/next_up_repository.dart';
 
@@ -34,11 +35,23 @@ class EpisodeCard extends StatelessWidget {
         : 'Aired ${MaterialLocalizations.of(context).formatMediumDate(airDate)}';
     final theme = Theme.of(context);
     return Card(
+      margin: EdgeInsets.zero,
+      clipBehavior: Clip.antiAlias,
       child: Padding(
-        padding: const EdgeInsets.all(20),
+        padding: const EdgeInsets.all(14),
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            CinematicArtwork(
+              height: 190,
+              compact: true,
+              posterUrl: series.poster,
+              // Keep the artwork cinematic; the episode title is presented
+              // once, as the card's readable headline below.
+              title: null,
+              icon: Icons.play_circle_outline_rounded,
+            ),
+            const SizedBox(height: 14),
             Semantics(
               container: true,
               excludeSemantics: true,
@@ -49,28 +62,52 @@ class EpisodeCard extends StatelessWidget {
                 ?date,
               ].join('. '),
               child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+                crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
-                  const Icon(Icons.play_circle_outline_rounded),
-                  const SizedBox(height: 12),
-                  Text(series.title, style: theme.textTheme.titleMedium),
-                  const SizedBox(height: 4),
+                  Text(
+                    series.title,
+                    textAlign: TextAlign.center,
+                    style: theme.textTheme.labelLarge?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
                   if (episode.title case final title?)
-                    Text(title, style: theme.textTheme.headlineSmall),
+                    Text(
+                      title,
+                      textAlign: TextAlign.center,
+                      style: theme.textTheme.headlineSmall?.copyWith(
+                        fontWeight: FontWeight.w700,
+                        height: 1.1,
+                      ),
+                    ),
+                  const SizedBox(height: 9),
                   Text(
                     coordinates,
+                    textAlign: TextAlign.center,
                     style: episode.title == null
-                        ? theme.textTheme.headlineSmall
+                        ? theme.textTheme.titleLarge?.copyWith(
+                            fontWeight: FontWeight.w700,
+                          )
                         : theme.textTheme.titleSmall?.copyWith(
                             color: theme.colorScheme.primary,
                           ),
                   ),
-                  if (date != null) Text(date),
+                  if (date != null) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      date,
+                      textAlign: TextAlign.center,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ),
-            const SizedBox(height: 12),
-            actions,
+            const SizedBox(height: 14),
+            Center(child: actions),
           ],
         ),
       ),
@@ -133,7 +170,7 @@ class _WatchResultState extends State<WatchResult> {
     final retryAt = outcome.retryAt;
     final blocked = retryAt != null && retryAt.isAfter(DateTime.now());
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.center,
       children: [
         Semantics(
           liveRegion: true,
@@ -146,10 +183,15 @@ class _WatchResultState extends State<WatchResult> {
             WatchState.uncertain =>
               'Could not verify whether this episode was marked watched.',
             WatchState.operationNotFound => 'Milo found no saved attempt for this episode. You can confirm again.',
-          }),
+          }, textAlign: TextAlign.center),
         ),
-        if (blocked) Text('Try again after ${watchDate(context, retryAt)}.'),
+        if (blocked)
+          Text(
+            'Try again after ${watchDate(context, retryAt)}.',
+            textAlign: TextAlign.center,
+          ),
         Wrap(
+          alignment: WrapAlignment.center,
           spacing: 8,
           children: [
             if (outcome.canVerify)
@@ -189,10 +231,14 @@ class WatchConfirmation extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
+    crossAxisAlignment: CrossAxisAlignment.center,
     children: [
-      const Text('Mark this episode watched on SIMKL?'),
+      const Text(
+        'Mark this episode watched on SIMKL?',
+        textAlign: TextAlign.center,
+      ),
       Wrap(
+        alignment: WrapAlignment.center,
         spacing: 8,
         children: [
           FilledButton(

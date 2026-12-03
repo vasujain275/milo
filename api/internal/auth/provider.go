@@ -51,8 +51,14 @@ type providerToken struct {
 
 type providerSettings struct {
 	Account struct {
-		ID int64 `json:"id"`
+		ID   int64  `json:"id"`
+		Type string `json:"type"`
 	} `json:"account"`
+}
+
+type providerIdentity struct {
+	ID          int64
+	AccountType string
 }
 
 type providerHTTPError struct {
@@ -111,14 +117,23 @@ func (p *provider) refresh(ctx context.Context, refreshToken string) (providerTo
 }
 
 func (p *provider) identity(ctx context.Context, accessToken string) (int64, error) {
+	identity, err := p.identityDetails(ctx, accessToken)
+	return identity.ID, err
+}
+
+func (p *provider) identityDetails(ctx context.Context, accessToken string) (providerIdentity, error) {
 	var result providerSettings
 	if err := p.getJSON(ctx, p.endpoints.settings, &result, accessToken); err != nil {
-		return 0, err
+		return providerIdentity{}, err
 	}
 	if result.Account.ID <= 0 {
-		return 0, errors.New("SIMKL settings response has no numeric account id")
+		return providerIdentity{}, errors.New("SIMKL settings response has no numeric account id")
 	}
-	return result.Account.ID, nil
+	tier := strings.ToLower(strings.TrimSpace(result.Account.Type))
+	if tier != "free" && tier != "pro" && tier != "vip" {
+		tier = "unknown"
+	}
+	return providerIdentity{ID: result.Account.ID, AccountType: tier}, nil
 }
 
 func (p *provider) getAPIJSON(ctx context.Context, path string, query url.Values, bearer string, dst any) (http.Header, error) {

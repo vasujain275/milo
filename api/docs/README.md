@@ -8,7 +8,7 @@ This index describes the integrated API runtime during the SIMKL pivot. Old feat
 |---|---|---|
 | [cmd.md](cmd.md) | `api/cmd/` | Startup, schema preflight, migration command, and HTTP route registration |
 | [auth.md](auth.md) | `api/internal/auth/` | SIMKL OAuth attempts, verifier-bound admin/member sessions, invitation management and local recovery |
-| [library.md](library.md) | `api/internal/auth/library.go`, `api/internal/auth/next_up.go` | Account-scoped SIMKL library snapshots, activity cursor, foreground refresh, provider next-episode projection, and cache-only Next Up reads |
+| [library.md](library.md) | `api/internal/auth/library.go`, `api/internal/auth/next_up.go` | Account-scoped SIMKL library snapshots, cached poster artwork, tier-paced automatic foreground refresh, activity cursor, provider next-episode projection, and cache-only Library/Next Up reads |
 | [watchlist.md](watchlist.md) | `api/internal/auth/search.go`, `api/internal/auth/watchlist.go` | Authenticated catalog search/details and durable, account-scoped status changes with provider read-before-write checks |
 | [discovery.md](discovery.md) | `api/internal/auth/discovery.go` | Authenticated SIMKL trending feed with bounded process-local caching, conditional refresh, and stale fallback |
 | [recommendations.md](recommendations.md) | `api/internal/auth/recommendations.go` | Account-scoped, deterministic ranking of shared SIMKL Trending candidates against the current library snapshot |

@@ -140,15 +140,27 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
   );
 
   Widget _entry(String title, String detail, {Widget? action}) => Card(
+    margin: const EdgeInsets.only(bottom: 8),
     child: Padding(
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      padding: const EdgeInsets.fromLTRB(14, 10, 8, 10),
+      child: Row(
         children: [
-          Text(title, style: Theme.of(context).textTheme.titleMedium),
-          const SizedBox(height: 4),
-          Text(detail),
-          if (action != null) ...[const SizedBox(height: 8), action],
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(title, style: Theme.of(context).textTheme.titleSmall),
+                const SizedBox(height: 2),
+                Text(
+                  detail,
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (action != null) ...[const SizedBox(width: 4), action],
         ],
       ),
     ),
@@ -205,7 +217,7 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
                     _section('Invites'),
                     Align(
                       alignment: AlignmentDirectional.centerStart,
-                      child: FilledButton.icon(
+                      child: FilledButton.tonalIcon(
                         icon: const Icon(Icons.person_add_alt_1_outlined),
                         onPressed: _busy
                             ? null
@@ -229,7 +241,7 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
                           _ => 'Revoked',
                         },
                         action: invite.status == 'active'
-                            ? OutlinedButton(
+                            ? TextButton(
                                 onPressed: _busy
                                     ? null
                                     : () => _mutate(
@@ -247,7 +259,7 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
                         _memberName(member),
                         member.status == 'active' ? 'Active' : 'Revoked',
                         action: member.status == 'active'
-                            ? OutlinedButton(
+                            ? TextButton(
                                 onPressed: _busy
                                     ? null
                                     : () => _confirmRevocation(member),

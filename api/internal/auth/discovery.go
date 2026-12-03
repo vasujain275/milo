@@ -91,7 +91,7 @@ func newDiscoveryState() discoveryState {
 }
 
 func (h *Handler) Discovery(w http.ResponseWriter, r *http.Request) {
-	tx, _, _, _, err := h.beginLibrarySession(r)
+	tx, _, _, _, err := h.beginCachedLibrarySession(r)
 	if err != nil {
 		h.writeLibraryAuthError(w, err)
 		return

@@ -131,6 +131,7 @@ void main() {
         {
           key: {
             'title': title,
+            'poster': '01/FixturePoster',
             'ids': {'simkl': 9105},
           },
           'status': status,
@@ -200,7 +201,15 @@ void main() {
       String series = sharedSeries,
       bool stale = false,
     }) async {
-      await _tap(tester, source);
+      if (source == 'Next Up') {
+        await _tap(tester, source);
+      } else {
+        await _openNextUpForLibraryTitle(
+          tester,
+          source,
+          series == memberTitle ? 'Anime' : 'TV Shows',
+        );
+      }
       await _visible(tester, episode);
       expect(find.text(series), findsOneWidget);
       expect(find.text(coordinates), findsOneWidget);
@@ -215,7 +224,7 @@ void main() {
         await _capture(tester, '09-global-next-up');
       }
       await tester.pageBack();
-      await _visible(tester, 'Library');
+      await _visible(tester, 'Your library');
     }
 
     Future<void> openCommands() async {
@@ -358,16 +367,18 @@ void main() {
 
     final adminBefore = await syncRequests(adminId);
     await _tap(tester, 'Library');
-    await _visible(tester, 'Refresh to import your SIMKL library.');
+    await _visible(tester, 'Your library');
+    expect(find.text('0 titles from SIMKL'), findsOneWidget);
     await _capture(tester, '05-library-before-sync');
     expect(await syncRequests(adminId), adminBefore);
     await _tap(tester, 'Next Up');
+    await _capture(tester, '05a-library-next-up-action');
     await _visible(
       tester,
       'Refresh your library to check for the next episode.',
     );
     await _tap(tester, 'Back to Library');
-    await _visible(tester, 'Library');
+    await _visible(tester, 'Your library');
     expect(await syncRequests(adminId), adminBefore);
     if (recommendationsJourney) {
       await _openRecommendations(tester);
@@ -384,15 +395,30 @@ void main() {
       );
       expect(find.textContaining('Library synced'), findsNothing);
       await tester.pageBack();
-      await _visible(tester, 'Library');
+      await _visible(tester, 'Your library');
     }
-    await _tap(tester, 'Refresh library');
+    await _refreshLibrary(tester);
     await _visible(tester, adminTitle);
-    expect(find.text('Movie · Completed'), findsOneWidget);
-    await _capture(tester, '06-library-synced');
-    expect(find.text(memberTitle), findsNothing);
+    expect(find.text('Completed').evaluate(), isNotEmpty);
     final adminSync = await syncRequests(adminId);
     expect(adminSync, isNot(equals(adminBefore)));
+    await _capture(tester, '06-library-synced');
+    expect(find.text(memberTitle), findsNothing);
+    await _selectLibraryCategory(tester, 'TV Shows');
+    await _visible(tester, sharedSeries);
+    await _capture(tester, '06a-library-tv-shows');
+    await _selectLibraryCategory(tester, 'Anime');
+    await _visible(tester, 'No Anime in your SIMKL library yet.');
+    await _capture(tester, '06b-library-anime-empty');
+    await _selectLibraryCategory(tester, 'Movies');
+    await _selectLibraryStatus(tester, 'Completed');
+    await _capture(tester, '06c-library-status-filter');
+    await _toggleLibraryWatchlist(tester);
+    await _visible(tester, 'Nothing in your movies watchlist yet.');
+    await _capture(tester, '06d-library-watchlist-filter');
+    await _selectLibraryStatus(tester, 'All');
+    await _toggleLibraryWatchlist(tester);
+    expect(await syncRequests(adminId), adminSync);
     await openCommands();
     await _capture(tester, '07-commands');
     await sendCommand("What's next?");
@@ -400,7 +426,7 @@ void main() {
     expect(find.text('Season 2, Episode 4'), findsOneWidget);
     expect(find.text(memberEpisode), findsNothing);
     await tester.pageBack();
-    await _visible(tester, 'Library');
+    await _visible(tester, 'Your library');
     await verifyNextUp(
       source: sharedSeries,
       episode: adminEpisode,
@@ -447,7 +473,11 @@ void main() {
     await _tap(tester, 'Use invite code');
     await _visible(tester, 'Join with an invite');
     await _capture(tester, '12-invite-enrollment');
-    await tester.enterText(find.byType(TextField), inviteCode);
+    final inviteField = find.byWidgetPredicate(
+      (widget) =>
+          widget is TextField && widget.decoration?.labelText == 'Invite code',
+    );
+    await tester.enterText(inviteField, inviteCode);
     await tester.pump();
     await _tap(tester, 'Open SIMKL');
     await _openProfile(tester, 'Instance Member');
@@ -472,15 +502,27 @@ void main() {
 
     final memberBefore = await syncRequests(memberId);
     await _tap(tester, 'Library');
-    await _visible(tester, 'Refresh to import your SIMKL library.');
+    await _visible(tester, 'Your library');
     expect(find.text(adminTitle), findsNothing);
     expect(await syncRequests(memberId), memberBefore);
-    await _tap(tester, 'Refresh library');
+    await _refreshLibrary(tester);
+    await _selectLibraryCategory(tester, 'Anime');
     await _visible(tester, memberTitle);
-    expect(find.text('Anime · Watching'), findsOneWidget);
+    expect(find.text('Watching').evaluate(), isNotEmpty);
     expect(find.text(adminTitle), findsNothing);
     final memberSync = await syncRequests(memberId);
     expect(memberSync, isNot(equals(memberBefore)));
+    await _selectLibraryCategory(tester, 'TV Shows');
+    await _visible(tester, sharedSeries);
+    await _capture(tester, '14a-library-tv-shows');
+    await _selectLibraryCategory(tester, 'Anime');
+    await _visible(tester, memberTitle);
+    await _capture(tester, '14b-library-anime');
+    await _selectLibraryStatus(tester, 'Watching');
+    await _capture(tester, '14c-library-watching-filter');
+    await _selectLibraryStatus(tester, 'All');
+    await _selectLibraryCategory(tester, 'Movies');
+    expect(await syncRequests(memberId), memberSync);
     await verifyNextUp(
       source: 'Next Up',
       episode: memberEpisode,
@@ -518,6 +560,7 @@ void main() {
       isTrue,
     );
     await _tap(tester, 'Library');
+    await _selectLibraryCategory(tester, 'Anime');
     await _visible(tester, memberTitle);
     expect(find.text(adminTitle), findsNothing);
     expect(await syncRequests(memberId), memberSync);
@@ -531,7 +574,7 @@ void main() {
       },
       options: Options(contentType: Headers.jsonContentType),
     );
-    await _tap(tester, memberTitle);
+    await _openNextUpForLibraryTitle(tester, memberTitle, 'Anime');
     await _tap(tester, 'Mark watched');
     await _visible(tester, animeEpisode);
     expect(find.text('Episode 403 (absolute numbering)'), findsOneWidget);
@@ -624,9 +667,9 @@ void main() {
     await tester.pageBack();
     await _visible(tester, 'No eligible next episode for this series.');
     await tester.pageBack();
-    await _visible(tester, 'Library');
+    await _visible(tester, 'Your library');
 
-    await _tap(tester, sharedSeries);
+    await _openNextUpForLibraryTitle(tester, sharedSeries, 'TV Shows');
     await _tap(tester, 'Mark watched');
     await _visible(tester, 'Confirm watched');
     await _capture(tester, '17-next-up-watched-confirmation');
@@ -657,7 +700,7 @@ void main() {
     expect(adminTouch['requests'], isNot(contains('history')));
     await _tap(tester, 'Done');
     await tester.pageBack();
-    await _visible(tester, 'Library');
+    await _visible(tester, 'Your library');
     if (recommendationsJourney) {
       await _openRecommendations(tester);
       expect(
@@ -685,17 +728,13 @@ void main() {
       await tester.pageBack();
       await _visible(tester, 'Trending');
       expect(
-        tester
-            .widget<ChoiceChip>(
-              find.widgetWithText(ChoiceChip, 'Recommendations'),
-            )
-            .selected,
-        isTrue,
+        find.text('Based on 2 completed or currently watching anime titles.'),
+        findsWidgets,
       );
       await _tap(tester, 'Trending');
       await _visible(tester, 'SIMKL charts');
-      await tester.pageBack();
-      await _visible(tester, 'Library');
+      await _tapFinder(tester, find.byTooltip('Library'));
+      await _visible(tester, 'Your library');
     }
     if (catalogJourney || discoveryJourney || recommendationsJourney) {
       await _verifyCatalogJourney(tester, discovery: discoveryJourney);
@@ -761,12 +800,17 @@ void main() {
             },
           },
         );
-        await _tap(tester, 'Refresh library');
-        await _tap(tester, _actionSeries);
+        await _refreshLibrary(tester);
+        await _selectLibraryCategory(tester, 'TV Shows');
+        await _visible(tester, _actionSeries);
+        await _tapFinder(
+          tester,
+          find.byTooltip('Open Next Up for $_actionSeries'),
+        );
         await _visible(tester, _actionEpisode);
         expect(find.text('Season 2, Episode 4'), findsOneWidget);
         await tester.pageBack();
-        await _visible(tester, 'Library');
+        await _visible(tester, 'Your library');
       }
       final before = await fixtureStats(memberId);
       expect(before['model_requests'], 0);
@@ -818,8 +862,8 @@ void main() {
     if (conversationJourney) {
       await tester.tap(find.byTooltip('Conversations'));
       await _visible(tester, 'No saved conversations yet.');
-      await tester.pageBack();
-      await _visible(tester, 'Library');
+      await _tapFinder(tester, find.byTooltip('Library'));
+      await _visible(tester, 'Your library');
     }
     expect(await syncRequests(adminId), adminSync);
     await browser.postUri<Object?>(
@@ -827,11 +871,11 @@ void main() {
       data: {'account_id': int.parse(adminId), 'rate_limit_next': 1},
       options: Options(contentType: Headers.jsonContentType),
     );
-    await _tap(tester, 'Refresh library');
+    await _refreshLibrary(tester);
     final limited = find.textContaining('SIMKL limited');
     await _waitUntil(tester, () => limited.evaluate().isNotEmpty);
     expect(limited, findsOneWidget);
-    expect(find.text('Showing the last synced library.'), findsOneWidget);
+    expect(find.textContaining('saved library'), findsOneWidget);
     expect(find.text(adminTitle), findsOneWidget);
     expect(find.text(memberTitle), findsNothing);
     final limitedSync = await syncRequests(adminId);
@@ -913,7 +957,7 @@ Future<void> _verifyConversation(
     );
     expect(tester.widget<FilledButton>(button).onPressed, isNull);
     await tester.pageBack();
-    await _visible(tester, 'Library');
+    await _visible(tester, 'Your library');
     return;
   }
   await _tap(tester, 'New conversation');
@@ -1082,8 +1126,8 @@ Future<void> _verifyConversation(
   await _capture(tester, '34-delete-conversation-dialog');
   await _tap(tester, 'Delete');
   await _visible(tester, 'No saved conversations yet.');
-  await tester.pageBack();
-  await _visible(tester, 'Library');
+  await _tapFinder(tester, find.byTooltip('Library'));
+  await _visible(tester, 'Your library');
 }
 
 Future<void> _openRecommendations(WidgetTester tester) async {
@@ -1112,7 +1156,7 @@ Future<void> _verifyCatalogJourney(
   await _capture(tester, '21-search-results');
   if (discovery) {
     await tester.pageBack();
-    await _visible(tester, 'Library');
+    await _visible(tester, 'Your library');
     await tester.tap(find.byTooltip('Discovery'));
     await _tap(tester, 'SIMKL charts');
     await _visible(tester, 'Feed source');
@@ -1147,27 +1191,33 @@ Future<void> _verifyCatalogJourney(
     ),
     findsOneWidget,
   );
-  await _tap(tester, 'Confirm status change');
+  await _tap(tester, 'Confirm');
   await _visible(
     tester,
     'SIMKL accepted the change. Check to verify the status.',
   );
-  expect(find.text('SIMKL status: Plan to watch'), findsNothing);
+  expect(find.text('On your list · Plan to watch'), findsNothing);
   await _tap(tester, 'Check SIMKL status');
   await _visible(tester, 'SIMKL verified this status.');
-  expect(find.text('SIMKL status: Plan to watch'), findsOneWidget);
+  expect(find.text('On your list · Plan to watch'), findsOneWidget);
   await _tap(tester, 'Done');
   await tester.pageBack();
   await tester.pumpAndSettle();
   await _visible(tester, discovery ? 'Trending' : 'Search SIMKL');
-  await tester.pageBack();
+  if (discovery) {
+    await _tapFinder(tester, find.byTooltip('Library'));
+  } else {
+    await tester.pageBack();
+  }
   await tester.pumpAndSettle();
-  await _visible(tester, 'Library');
-  await _tap(tester, 'Watchlist');
+  await _visible(tester, 'Your library');
+  await _selectLibraryCategory(tester, 'Movies');
+  await _selectLibraryStatus(tester, 'All');
+  await _toggleLibraryWatchlist(tester);
   await _visible(tester, _collisionTitle);
-  expect(find.text('Movie · Plan to watch'), findsOneWidget);
+  expect(find.text('Plan to watch').evaluate(), isNotEmpty);
   await _capture(tester, '24b-watchlist');
-  await _tap(tester, 'Watchlist');
+  await _toggleLibraryWatchlist(tester);
 }
 
 Future<void> _openProfile(WidgetTester tester, String role) async {
@@ -1190,6 +1240,43 @@ Future<void> _openProfile(WidgetTester tester, String role) async {
 Future<void> _tap(WidgetTester tester, String text) async {
   await _visible(tester, text);
   await _tapFinder(tester, find.text(text));
+}
+
+Future<void> _refreshLibrary(WidgetTester tester) async {
+  await _tapFinder(tester, find.byTooltip('Refresh library'));
+}
+
+Future<void> _selectLibraryCategory(
+  WidgetTester tester,
+  String category,
+) async {
+  final categoryLabel = find.text(category).first;
+  await tester.ensureVisible(categoryLabel);
+  await tester.tap(categoryLabel);
+  await tester.pump();
+}
+
+Future<void> _selectLibraryStatus(WidgetTester tester, String status) async {
+  final statusLabel = find.text(status).first;
+  await tester.ensureVisible(statusLabel);
+  await tester.tap(statusLabel);
+  await tester.pump();
+}
+
+Future<void> _toggleLibraryWatchlist(WidgetTester tester) async {
+  final control = find.byTooltip('Show watchlist');
+  final selected = find.byTooltip('Show all titles');
+  await _tapFinder(tester, control.evaluate().isNotEmpty ? control : selected);
+}
+
+Future<void> _openNextUpForLibraryTitle(
+  WidgetTester tester,
+  String title,
+  String category,
+) async {
+  await _selectLibraryCategory(tester, category);
+  await _visible(tester, title);
+  await _tapFinder(tester, find.byTooltip('Open Next Up for $title'));
 }
 
 Finder _collisionCard(String type) => find.byWidgetPredicate(

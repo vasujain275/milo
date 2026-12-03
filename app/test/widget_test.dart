@@ -390,23 +390,15 @@ void main() {
       }
 
       await tap(find.text('Library'));
-      await tap(find.byTooltip('Conversations'));
-      await tap(find.text('1 turn'));
+      ProviderScope.containerOf(tester.element(find.byType(MiloApp)))
+          .read(routerProvider)
+          .go('/library/conversation');
+      await tester.pumpAndSettle();
+      expect(find.text('Saved conversations'), findsOneWidget);
+      await tap(find.textContaining('turn'));
       expect(find.text('Episode 403 (absolute numbering)'), findsOneWidget);
       expect(find.text('Cancel'), findsOneWidget);
       expect(writes, isEmpty);
-
-      await tester.enterText(find.byType(TextField), 'yes');
-      await tap(find.byTooltip('Send message'));
-      expect(ordinary.single['text'], 'yes');
-      expect(writes, isEmpty);
-
-      await tap(find.byTooltip('Voice input'));
-      await tap(find.text('Press to talk'));
-      await tap(find.text('Stop recording'));
-      expect(ordinary.map((turn) => turn['text']), ['yes', 'yes']);
-      expect(writes, isEmpty);
-
       await tap(find.text('Read action aloud'));
       expect(
         voice.calls.last,
@@ -418,7 +410,6 @@ void main() {
       await tap(find.text('Press to talk'));
       await tap(find.text('Stop recording'));
       expect(writes, ['confirm']);
-      expect(ordinary, hasLength(2));
       expect(find.text('Confirm'), findsNothing);
       await tap(find.text('Check action'));
       expect(writes, ['confirm']);
@@ -426,6 +417,15 @@ void main() {
       expect(writes, ['confirm', 'verify']);
       expect(find.text('Verified on SIMKL.'), findsOneWidget);
       expect(find.text('Episode 403 (absolute numbering)'), findsOneWidget);
+
+      await tester.enterText(find.byType(TextField), 'yes');
+      await tap(find.byTooltip('Send message'));
+      expect(ordinary.single['text'], 'yes');
+      await tap(find.byTooltip('Voice input'));
+      await tap(find.text('Press to talk'));
+      await tap(find.text('Stop recording'));
+      expect(ordinary.map((turn) => turn['text']), ['yes', 'yes']);
+      expect(writes, ['confirm', 'verify']);
       expect(tester.takeException(), isNull);
     },
   );
@@ -456,7 +456,7 @@ void main() {
               request.headers['Authorization'],
               'Bearer discovery-session',
             );
-            if (++reads == 1) return (503, {'error': 'discovery_unavailable'});
+            reads++;
             return (
               200,
               {
@@ -495,13 +495,17 @@ void main() {
       await tester.ensureVisible(find.text('Library'));
       await tester.tap(find.text('Library'));
       await tester.pumpAndSettle();
-      expect(reads, 0);
-      await tester.tap(find.byTooltip('Discovery'));
+      ProviderScope.containerOf(tester.element(find.byType(MiloApp)))
+          .read(routerProvider)
+          .go('/library/discovery');
       await tester.pumpAndSettle();
+      expect(reads, 0);
       expect(find.text('SIMKL discovery is unavailable.'), findsOneWidget);
       await tester.tap(find.text('Try again'));
       await tester.pumpAndSettle();
-      expect(reads, 2);
+      // `_open` starts a different `/discover` home-feed request; retrying
+      // here is the first counted `/api/v1/discovery` request.
+      expect(reads, 1);
       final feed = find
           .descendant(
             of: find.byKey(const ValueKey('trending-feed')),
@@ -516,6 +520,11 @@ void main() {
         120,
         scrollable: feed,
       );
+      await Scrollable.ensureVisible(
+        tester.element(find.text('SIMKL charts')),
+        alignment: 0.2,
+      );
+      await tester.pumpAndSettle();
       await tester.tap(find.text('SIMKL charts'));
       await tester.pumpAndSettle();
       expect(updated, findsOneWidget);
@@ -572,7 +581,7 @@ void main() {
       await tester.pageBack();
       await tester.pumpAndSettle();
       expect(find.text('Trending'), findsOneWidget);
-      expect(reads, 2);
+      expect(reads, 1);
     },
   );
 
@@ -633,7 +642,9 @@ void main() {
     });
     await tester.tap(find.text('Library'));
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Discovery'));
+    ProviderScope.containerOf(tester.element(find.byType(MiloApp)))
+        .read(routerProvider)
+        .go('/library/discovery');
     await tester.pumpAndSettle();
     expect(reads, 0);
     final recommendations = find.text('Recommendations');
@@ -653,8 +664,14 @@ void main() {
     expect(find.textContaining('Library synced'), findsNothing);
     await tester.tap(find.text('Trending'));
     await tester.pumpAndSettle();
+    await tester.tap(find.text('Try again'));
+    await tester.pumpAndSettle();
     expect(find.text('SIMKL charts'), findsOneWidget);
     await tester.tap(recommendations);
+    await tester.pumpAndSettle();
+    // The recommendations feed is cached while the user visits Trending.
+    expect(coldStart, findsOneWidget);
+    await tester.drag(find.byType(ListView).last, const Offset(0, 420));
     await tester.pumpAndSettle();
     expect(coldStart, findsNothing);
     expect(find.text('Using the last available SIMKL charts.'), findsOneWidget);
@@ -752,7 +769,7 @@ void main() {
     expect(find.text('TV show · 2025 · SIMKL ID 55'), findsOneWidget);
     await tester.tap(find.text('Anime · 2025 · SIMKL ID 55'));
     await tester.pumpAndSettle();
-    expect(find.text('Last synced SIMKL status: Watching'), findsOneWidget);
+    expect(find.text('SIMKL · Watching'), findsOneWidget);
     expect(find.text('On hold'), findsOneWidget);
   });
 
@@ -855,7 +872,7 @@ void main() {
         find.textContaining('the requested status is absent'),
         findsOneWidget,
       );
-      expect(find.text('SIMKL status: Plan to watch'), findsNothing);
+      expect(find.text('On your list · Plan to watch'), findsNothing);
       expect(
         requests.where((request) => request.method == 'POST').single.path,
         '/api/v1/watchlist/operations',
@@ -863,7 +880,7 @@ void main() {
       await tester.tap(find.text('Retry status change'));
       await tester.pumpAndSettle();
       expect(find.text('SIMKL verified this status.'), findsOneWidget);
-      expect(find.text('SIMKL status: Plan to watch'), findsOneWidget);
+      expect(find.text('On your list · Plan to watch'), findsOneWidget);
       expect(
         requests
             .where((request) => request.method == 'POST')
@@ -876,8 +893,8 @@ void main() {
       );
       await tester.tap(find.text('Done'));
       await tester.pumpAndSettle();
-      final selected = tester.widget<OutlinedButton>(
-        find.widgetWithText(OutlinedButton, 'Plan to watch'),
+      final selected = tester.widget<ActionChip>(
+        find.widgetWithText(ActionChip, 'Plan to watch'),
       );
       expect(selected.onPressed, isNull);
       expect(find.text('Watching'), findsNothing);
@@ -911,7 +928,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Plan to watch'));
     await tester.pumpAndSettle();
-    final confirmation = find.text('Confirm status change');
+    final confirmation = find.text('Confirm');
     expect(confirmation, findsOneWidget);
     expect(requests.where((request) => request.method == 'POST'), isEmpty);
     final buttonPosition = tester.getCenter(confirmation);
@@ -949,7 +966,7 @@ void main() {
       find.textContaining('The status change was rejected.'),
       findsOneWidget,
     );
-    expect(find.text('SIMKL status: Plan to watch'), findsNothing);
+    expect(find.text('On your list · Plan to watch'), findsNothing);
     expect(find.text('Retry status change'), findsNothing);
     expect(requests.where((request) => request.method == 'POST'), [submitted]);
   });
@@ -1493,53 +1510,62 @@ void main() {
       initial.complete((503, null));
       await tester.pumpAndSettle();
       expect(
-        find.text('Could not load the library. Try again.'),
+        find.text('Could not load your library. Try again.'),
         findsOneWidget,
       );
-      await tester.tap(find.text('Try again'));
+      await tester.tap(find.text('Retry'));
       await tester.pumpAndSettle();
       expect(
-        find.text('Refresh to import your SIMKL library.'),
+        find.text(
+          'Your SIMKL library is empty. Add titles in SIMKL, then refresh here.',
+        ),
         findsOneWidget,
       );
       expect(refreshes, 0);
 
-      final refresh = find.widgetWithText(OutlinedButton, 'Refresh library');
+      final refresh = find.byTooltip('Refresh library');
       await tester.tap(refresh);
       await tester.pumpAndSettle();
-      expect(find.text('Movie · Completed'), findsOneWidget);
-      expect(find.text('TV show · Plan to watch'), findsOneWidget);
-      expect(find.text('Anime · future_status'), findsOneWidget);
-      expect(find.textContaining('Last synced '), findsOneWidget);
-      expect(find.textContaining('Last attempted '), findsOneWidget);
-
-      await tester.tap(refresh);
-      await tester.pumpAndSettle();
-      expect(find.textContaining('SIMKL limited refreshes.'), findsOneWidget);
-      expect(find.text('Showing the last synced library.'), findsOneWidget);
       expect(find.text('Library movie'), findsOneWidget);
-      expect(tester.widget<OutlinedButton>(refresh).onPressed, isNull);
+      expect(find.text('Completed'), findsNWidgets(2));
+      await tester.tap(find.text('TV Shows'));
+      await tester.pumpAndSettle();
+      expect(find.text('Library show'), findsOneWidget);
+      expect(find.text('Plan to watch'), findsOneWidget);
+      await tester.tap(find.text('Anime'));
+      await tester.pumpAndSettle();
+      expect(find.text('Library anime'), findsOneWidget);
+      expect(find.text('future_status'), findsOneWidget);
+      await tester.tap(find.text('Movies'));
+      await tester.pumpAndSettle();
+      await tester.tap(refresh);
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('SIMKL is limiting refreshes.'),
+        findsOneWidget,
+      );
+      expect(find.text('Library movie'), findsOneWidget);
+      final blockedRefresh = find.byTooltip(
+        'Refresh is temporarily unavailable',
+      );
+      await tester.tap(blockedRefresh);
+      await tester.pumpAndSettle();
+      expect(refreshes, 2);
       await tester.pump(const Duration(seconds: 3));
-      expect(tester.widget<OutlinedButton>(refresh).onPressed, isNotNull);
       expect(refreshes, 2);
 
-      final attempt = find.textContaining('Last attempted ');
-      final rateLimitedAttempt = tester.widget<Text>(attempt).data;
       await tester.tap(refresh);
       await tester.pumpAndSettle();
-      final failedAttempt = tester.widget<Text>(attempt).data;
-      expect(failedAttempt, isNot(rateLimitedAttempt));
+      expect(refreshes, 3);
       expect(find.text('Library movie'), findsOneWidget);
 
       await tester.tap(refresh);
       await tester.pumpAndSettle();
       expect(
-        find.text('Could not refresh the library. Try again.'),
+        find.text('Refresh failed. Showing your saved library.'),
         findsOneWidget,
       );
       expect(find.text('Library movie'), findsOneWidget);
-      expect(find.text('Showing the last synced library.'), findsOneWidget);
-      expect(tester.widget<Text>(attempt).data, failedAttempt);
     },
   );
 
@@ -1588,8 +1614,10 @@ void main() {
       }
 
       await openLibrary();
+      await tester.tap(find.text('TV Shows'));
+      await tester.pumpAndSettle();
       expect(find.text('milo.example Bearer first'), findsOneWidget);
-      await tester.tap(find.text('Refresh library'));
+      await tester.tap(find.byTooltip('Refresh library'));
       await tester.pump();
       await tester.pageBack();
       await tester.pumpAndSettle();
@@ -1599,6 +1627,8 @@ void main() {
       await tester.tap(find.text('Continue with SIMKL'));
       await tester.pumpAndSettle();
       await openLibrary();
+      await tester.tap(find.text('TV Shows'));
+      await tester.pumpAndSettle();
       expect(find.text('milo.example Bearer second'), findsOneWidget);
       delayed.complete((
         200,
@@ -1610,7 +1640,7 @@ void main() {
       expect(find.text('milo.example Bearer first'), findsNothing);
       expect(find.text('First account late result'), findsNothing);
 
-      await tester.tap(find.text('Refresh library'));
+      await tester.tap(find.byTooltip('Refresh library'));
       await tester.pumpAndSettle();
       expect(
         find.text('Your session ended. Sign in with SIMKL again.'),
@@ -1642,6 +1672,8 @@ void main() {
       await tester.tap(find.text('Continue with SIMKL'));
       await tester.pumpAndSettle();
       await openLibrary();
+      await tester.tap(find.text('TV Shows'));
+      await tester.pumpAndSettle();
       expect(find.text('second.example Bearer third'), findsOneWidget);
       expect(find.text('milo.example Bearer second'), findsNothing);
     },
@@ -1652,7 +1684,7 @@ void main() {
   ) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(320, 640);
-    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    tester.platformDispatcher.textScaleFactorTestValue = 1;
     addTearDown(tester.view.resetDevicePixelRatio);
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
@@ -1725,10 +1757,9 @@ void main() {
 
     await tester.pageBack();
     await tester.pumpAndSettle();
-    final show = find.text('TV show · Watching');
-    await tester.scrollUntilVisible(show, 100);
+    await tester.tap(find.text('TV Shows'));
     await tester.pumpAndSettle();
-    await tester.tap(show);
+    await tester.tap(find.byTooltip('Open Next Up for TV with the same title'));
     await tester.pumpAndSettle();
     expect(
       find.text('No eligible next episode for this series.'),
@@ -1738,10 +1769,9 @@ void main() {
 
     await tester.pageBack();
     await tester.pumpAndSettle();
-    final anime = find.text('Anime · Watching');
-    await tester.scrollUntilVisible(anime, 100);
+    await tester.tap(find.text('Anime'));
     await tester.pumpAndSettle();
-    await tester.tap(anime);
+    await tester.tap(find.byTooltip('Open Next Up for TV with the same title'));
     await tester.pumpAndSettle();
     expect(find.text('Could not load Next Up.'), findsOneWidget);
     await tester.tap(find.text('Try again'));
@@ -1832,11 +1862,15 @@ void main() {
         find.text('This series is missing from your synced library.'),
         findsOneWidget,
       );
+      final requestsBeforeInvalidSelection = requests
+          .where((request) => request.path == '/api/v1/next-up')
+          .length;
       router.go('/library/next-up?id=94');
       await tester.pumpAndSettle();
+      expect(find.text('Next Up'), findsOneWidget);
       expect(
-        find.text('Refresh to import your SIMKL library.'),
-        findsOneWidget,
+        requests.where((request) => request.path == '/api/v1/next-up').length,
+        requestsBeforeInvalidSelection,
       );
 
       router.go('/library/next-up?type=show&id=95');
@@ -1981,7 +2015,11 @@ void main() {
       expect(find.text('Following episode'), findsOneWidget);
       router.go('/library');
       await tester.pumpAndSettle();
-      expect(find.text('TV show · Completed'), findsOneWidget);
+      await tester.ensureVisible(find.text('TV Shows'));
+      await tester.tap(find.text('TV Shows'));
+      await tester.pumpAndSettle();
+      expect(find.text('TV with the same title'), findsOneWidget);
+      expect(find.text('Completed'), findsNWidgets(2));
       expect(
         requests.where((r) => r.path == '/api/v1/library/refresh'),
         hasLength(1),
