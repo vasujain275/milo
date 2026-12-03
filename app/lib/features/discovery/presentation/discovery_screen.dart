@@ -49,8 +49,10 @@ class _DiscoveryScreenState extends ConsumerState<DiscoveryScreen> {
                         padding: const EdgeInsets.all(4),
                         child: Row(
                           children: [
-                            Expanded(child: _tab('Trending', false)),
-                            Expanded(child: _tab('Recommendations', true)),
+                            Expanded(child: _tab(context, 'Trending', false)),
+                            Expanded(
+                              child: _tab(context, 'Recommendations', true),
+                            ),
                           ],
                         ),
                       ),
@@ -81,29 +83,37 @@ class _DiscoveryScreenState extends ConsumerState<DiscoveryScreen> {
     );
   }
 
-  Widget _tab(String label, bool recommendations) {
+  Widget _tab(BuildContext context, String label, bool recommendations) {
     final selected = _showRecommendations == recommendations;
+    final motion = MediaQuery.disableAnimationsOf(context)
+        ? Duration.zero
+        : const Duration(milliseconds: 180);
     return Semantics(
       button: true,
       selected: selected,
       child: Material(
-        color: selected ? MiloColors.primaryDim : Colors.transparent,
+        animationDuration: motion,
+        color: selected ? const Color(0xFF22304A) : Colors.transparent,
         borderRadius: BorderRadius.circular(14),
         child: InkWell(
           borderRadius: BorderRadius.circular(14),
           onTap: () => setState(() => _showRecommendations = recommendations),
-          child: SizedBox(
-            height: 42,
-            child: Center(
-              child: Text(
-                label,
-                style: TextStyle(
-                  fontFamily: 'Manrope',
-                  fontSize: 13,
-                  fontWeight: FontWeight.w700,
-                  color: selected
-                      ? MiloColors.onSurface
-                      : MiloColors.onSurfaceVariant,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 44),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
+              child: Center(
+                child: Text(
+                  label,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontFamily: 'Manrope',
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: selected
+                        ? MiloColors.onSurface
+                        : MiloColors.onSurfaceVariant,
+                  ),
                 ),
               ),
             ),
@@ -251,6 +261,7 @@ class _RecommendationsList extends StatelessWidget {
     final lead = <Widget>[
       _FeedSource(
         label: 'Based on SIMKL charts',
+        leading: true,
         details: [
           'Source updated ${_formatUpdatedAt(context, feed.updatedAt)}',
           if (libraryUpdatedAt != null)
@@ -267,7 +278,7 @@ class _RecommendationsList extends StatelessWidget {
               ? 'Your SIMKL library has not been synced yet.'
               : 'Using your last synced SIMKL library.',
         ),
-      const SizedBox(height: 16),
+      const SizedBox(height: 8),
       if (feed.items.isEmpty)
         const Text('There are no recommendations to show right now.'),
     ];
@@ -286,13 +297,19 @@ class _RecommendationsList extends StatelessWidget {
 }
 
 class _FeedSource extends StatelessWidget {
-  const _FeedSource({required this.label, required this.details});
+  const _FeedSource({
+    required this.label,
+    required this.details,
+    this.leading = false,
+  });
 
   final String label;
   final List<String> details;
+  final bool leading;
 
   @override
   Widget build(BuildContext context) => Align(
+    alignment: leading ? AlignmentDirectional.centerStart : Alignment.center,
     child: TextButton(
       style: TextButton.styleFrom(foregroundColor: MiloColors.onSurfaceVariant),
       onPressed: () => showDialog<void>(
@@ -320,7 +337,16 @@ class _FeedSource extends StatelessWidget {
           ],
         ),
       ),
-      child: Text(label, textAlign: TextAlign.center),
+      child: leading
+          ? Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.info_outline_rounded, size: 16),
+                const SizedBox(width: 7),
+                Flexible(child: Text(label)),
+              ],
+            )
+          : Text(label, textAlign: TextAlign.center),
     ),
   );
 }

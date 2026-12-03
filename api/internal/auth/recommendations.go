@@ -151,5 +151,9 @@ func recommendationReason(mediaType string, count int) string {
 	case "anime":
 		label = "anime"
 	}
-	return "Based on " + strconv.Itoa(count) + " completed or currently watching " + label + " titles."
+	titleNoun := "titles"
+	if count == 1 {
+		titleNoun = "title"
+	}
+	return "Based on " + strconv.Itoa(count) + " completed or currently watching " + label + " " + titleNoun + "."
 }

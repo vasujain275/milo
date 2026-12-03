@@ -523,7 +523,7 @@ func (h *Handler) ConversationThreadTurn(w http.ResponseWriter, r *http.Request)
 	ctx, cancel := context.WithTimeout(r.Context(), 25*time.Second)
 	h.registerConversationRun(key, cancel)
 	defer func() { cancel(); h.unregisterConversationRun(key) }()
-	response, status, code := h.runConversation(ctx, userID, accessToken, req, library, signals)
+	response, status, code := h.runConversation(ctx, userID, accessToken, req, library, signals, true)
 	if code != "" {
 		response = conversation.Response{State: "failed", Recommendations: []conversation.Recommendation{}}
 		status = http.StatusOK

@@ -73,7 +73,7 @@ func (h *Handler) ConversationTurn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	response, status, code := h.runConversation(r.Context(), userID, accessToken, req, library, signals)
+	response, status, code := h.runConversation(r.Context(), userID, accessToken, req, library, signals, false)
 	if code != "" {
 		writeError(w, status, code)
 		return
@@ -81,7 +81,7 @@ func (h *Handler) ConversationTurn(w http.ResponseWriter, r *http.Request) {
 	writeConversationState(w, status, response)
 }
 
-func (h *Handler) runConversation(ctx context.Context, userID int64, accessToken string, req conversationTurnRequest, library []libraryItem, signals map[string]int) (conversation.Response, int, string) {
+func (h *Handler) runConversation(ctx context.Context, userID int64, accessToken string, req conversationTurnRequest, library []libraryItem, signals map[string]int, allowActionFallback bool) (conversation.Response, int, string) {
 	query := strings.TrimSpace(req.TitleQuery)
 	mediaType := req.TitleType
 	intent := parseConversationActionIntent(req.Text)
@@ -116,6 +116,13 @@ func (h *Handler) runConversation(ctx context.Context, userID int64, accessToken
 			return conversation.Response{}, http.StatusBadRequest, "invalid_conversation_request"
 		}
 		return response, http.StatusOK, ""
+	}
+	if allowActionFallback && !req.LibraryConsent && (intent.action == "watchlist" || intent.action == "episode_watched") {
+		return conversation.Response{
+			State:           "completed",
+			Reply:           `Turn on “Use my SIMKL library” for this conversation so I can check the exact title and prepare a confirmation.`,
+			Recommendations: []conversation.Recommendation{},
+		}, http.StatusOK, ""
 	}
 
 	discovery, discoveryErr := h.discoverySnapshot(ctx)
@@ -266,6 +273,12 @@ func (h *Handler) runConversation(ctx context.Context, userID int64, accessToken
 		}
 		return conversation.Response{}, http.StatusServiceUnavailable, "conversation_unavailable"
 	}
+	if allowActionFallback && response.State == "completed" && response.Proposal == nil {
+		response.Proposal = fallbackConversationAction(req.Request, intent, candidates)
+		if response.Proposal != nil {
+			response.Reply = conversationActionConfirmation(response.Proposal)
+		}
+	}
 	switch response.State {
 	case "completed", "canceled":
 		return response, http.StatusOK, ""
@@ -274,6 +287,41 @@ func (h *Handler) runConversation(ctx context.Context, userID int64, accessToken
 	default:
 		return response, http.StatusInternalServerError, ""
 	}
+}
+
+func fallbackConversationAction(req conversation.Request, intent conversationActionIntent, candidates []conversation.Candidate) *conversation.ActionProposal {
+	if !req.LibraryConsent || (intent.action != "watchlist" && intent.action != "episode_watched") {
+		return nil
+	}
+	var selected *conversation.ActionProposal
+	for _, candidate := range candidates {
+		if candidate.Offer == nil {
+			continue
+		}
+		offer := candidate.Offer
+		if offer.Action != intent.action || (intent.mediaType != "" && candidate.Type != intent.mediaType) || (intent.title != "" && normalizeActionTitle(candidate.Title) != normalizeActionTitle(intent.title)) {
+			return nil
+		}
+		if intent.action == "episode_watched" && intent.number > 0 && (offer.Numbering != "season" || offer.Number != intent.number || !sameSeasonValue(offer.Season, intent.season)) {
+			return nil
+		}
+		if selected != nil {
+			return nil
+		}
+		selected = &conversation.ActionProposal{Candidate: candidate, Offer: *offer}
+	}
+	return selected
+}
+
+func conversationActionConfirmation(proposal *conversation.ActionProposal) string {
+	if proposal.Offer.Action == "watchlist" {
+		return "I can add " + proposal.Candidate.Title + " to your Watchlist after you confirm."
+	}
+	target := proposal.Candidate.Title
+	if proposal.Offer.EpisodeTitle != "" {
+		target += " — " + proposal.Offer.EpisodeTitle
+	}
+	return "I can mark " + target + " as watched after you confirm."
 }
 
 type conversationActionIntent struct {

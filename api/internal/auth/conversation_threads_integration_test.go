@@ -121,7 +121,7 @@ func TestConversationProposalPostgresPersistScopeAndCancel(t *testing.T) {
 	h.discovery.fetchedAt = now
 	h.discovery.sections = []discoverySection{{Type: "movie", Items: []discoveryItem{}}, {Type: "show", Items: []discoveryItem{}}, {Type: "anime", Items: []discoveryItem{}}}
 	h.catalogCachePut("conversation:show:fixture catalog collision", []catalogTitle{{ID: "9111", Type: "show", Title: "Fixture Catalog Collision"}}, false, time.Hour)
-	h.conversation = conversation.New(&proposalConversationClient{content: `{"reply":"I can add it.","recommendations":[],"proposal":{"key":"c1"}}`})
+	h.conversation = conversation.New(&proposalConversationClient{content: `{"reply":"I can add it.","recommendations":[]}`})
 	h.conversationEnabled = true
 	threadID, turnID := uuid.NewString(), uuid.NewString()
 	if created := conversationThreadHTTP(h, http.MethodPost, "/api/v1/conversation/threads", tokens[961], `{"thread_id":"`+threadID+`"}`); created.Code != http.StatusCreated {
@@ -130,7 +130,7 @@ func TestConversationProposalPostgresPersistScopeAndCancel(t *testing.T) {
 	threadPath := "/api/v1/conversation/threads/" + threadID
 	body := `{"turn_id":"` + turnID + `","text":"Add show Fixture Catalog Collision to my watchlist","library_consent":true}`
 	turn := conversationThreadHTTP(h, http.MethodPost, threadPath+"/turns", tokens[961], body)
-	if turn.Code != http.StatusOK || !strings.Contains(turn.Body.String(), `"proposal":{"id"`) {
+	if turn.Code != http.StatusOK || !strings.Contains(turn.Body.String(), `"proposal":{"id"`) || !strings.Contains(turn.Body.String(), `I can add Fixture Catalog Collision to your Watchlist after you confirm.`) {
 		t.Fatalf("turn proposal = %d %s", turn.Code, turn.Body.String())
 	}
 	var created struct {

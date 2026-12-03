@@ -83,7 +83,7 @@ class _NextUpPageState extends ConsumerState<_NextUpPage> {
         actions: [
           IconButton(
             tooltip: 'Commands',
-            icon: const Icon(Icons.keyboard_outlined),
+            icon: const Icon(Icons.graphic_eq_rounded),
             onPressed: () {
               final CommandContext source = (
                 session: widget.session,
@@ -91,7 +91,8 @@ class _NextUpPageState extends ConsumerState<_NextUpPage> {
                 episode:
                     !loading &&
                         !failed &&
-                        visibleEpisode?.episode.target == snapshotEpisode?.target
+                        visibleEpisode?.episode.target ==
+                            snapshotEpisode?.target
                     ? visibleEpisode
                     : null,
               );
@@ -135,8 +136,6 @@ class _NextUpPageState extends ConsumerState<_NextUpPage> {
                         'Showing Next Up from the last successful sync.',
                       ),
                     ),
-                  if (lastSync != null)
-                    Text('Library last synced ${watchDate(context, lastSync)}'),
                   if (retryAt != null && retryAt.isAfter(DateTime.now()))
                     Text(
                       'Try refreshing after ${watchDate(context, retryAt)}.',

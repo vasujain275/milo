@@ -3,6 +3,7 @@ package auth
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -262,5 +263,70 @@ func TestCatalogDetailsNormalizePosterAndRejectUntrustedOrigins(t *testing.T) {
 		if poster := normalizedCatalogPoster(&value); poster != nil {
 			t.Errorf("normalizedCatalogPoster(%q) = %q, want nil", value, *poster)
 		}
+	}
+}
+
+func TestCatalogDetailsExtractOptionalMetadataAndKeepSearchLean(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/movies/9123":
+			fmt.Fprint(w, `{"title":"Example Movie","ids":{"simkl":9123},"overview":"A useful synopsis.","genres":["Drama"," Science Fiction "],"runtime":118,"ratings":{"simkl":{"rating":8.4}},"total_episodes":1}`)
+		case "/search/movie":
+			fmt.Fprint(w, `[{"title":"Example Movie","endpoint_type":"movies","ids":{"simkl_id":9123},"overview":"must not appear","genres":["Drama"],"runtime":118}]`)
+		default:
+			t.Errorf("unexpected provider path %q", r.URL.Path)
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	p := &provider{client: server.Client(), apiBase: server.URL, clientID: "client"}
+
+	detail, err := p.titleDetails(context.Background(), "access", "movie", "9123")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if detail.Overview == nil || *detail.Overview != "A useful synopsis." || len(detail.Genres) != 2 || detail.Genres[1] != "Science Fiction" || detail.Runtime == nil || *detail.Runtime != 118 || detail.Rating == nil || *detail.Rating != 8.4 || detail.Episodes == nil || *detail.Episodes != 1 {
+		t.Fatalf("detail metadata = %#v", detail)
+	}
+	items, _, err := p.searchTitles(context.Background(), "access", "movie", "Example", 1, 10)
+	if err != nil || len(items) != 1 {
+		t.Fatalf("searchTitles() = %#v, %v", items, err)
+	}
+	if items[0].Overview != nil || items[0].Genres != nil || items[0].Runtime != nil || items[0].Rating != nil || items[0].Episodes != nil {
+		t.Fatalf("search summary unexpectedly contains detail metadata: %#v", items[0])
+	}
+}
+
+func TestCatalogDetailsIgnoreMalformedOptionalMetadata(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `{"title":"Example Movie","ids":{"simkl":9123},"overview":{},"genres":"Drama","runtime":-5,"ratings":{"simkl":{"rating":12}},"total_episodes":"unknown"}`)
+	}))
+	defer server.Close()
+	p := &provider{client: server.Client(), apiBase: server.URL, clientID: "client"}
+	got, err := p.titleDetails(context.Background(), "access", "movie", "9123")
+	if err != nil || got.ID != "9123" {
+		t.Fatalf("malformed optional metadata rejected valid title: %#v, %v", got, err)
+	}
+	if got.Overview != nil || got.Genres != nil || got.Runtime != nil || got.Rating != nil || got.Episodes != nil {
+		t.Fatalf("malformed metadata was retained: %#v", got)
+	}
+}
+
+func TestCatalogDetailsRatingPreservesZeroAndIgnoresNull(t *testing.T) {
+	for _, test := range []struct {
+		name        string
+		raw         string
+		want        float64
+		wantPresent bool
+	}{
+		{name: "numeric zero", raw: `{"simkl":{"rating":0}}`, wantPresent: true},
+		{name: "null", raw: `{"simkl":{"rating":null}}`},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			got := (providerTitleDetailRecord{Ratings: json.RawMessage(test.raw)}).metadata().Rating
+			if (got != nil) != test.wantPresent || (got != nil && *got != test.want) {
+				t.Fatalf("rating = %v, want %v (present=%v)", got, test.want, test.wantPresent)
+			}
+		})
 	}
 }

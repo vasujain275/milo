@@ -136,6 +136,7 @@ class _CommandEntryState extends ConsumerState<_CommandEntry> {
         _confirming) {
       return;
     }
+    FocusScope.of(context).unfocus();
     final capture = _beginCapture(++_recordingGeneration);
     setState(() {
       _capture = capture;
@@ -491,6 +492,7 @@ class _CommandEntryState extends ConsumerState<_CommandEntry> {
     final choiceText = _choiceText;
     final busy =
         _resolving || _confirming || (resolved != null && watched == null);
+    final controlsEnabled = !busy && !_voiceBusy;
     return PopScope(
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) {
@@ -504,16 +506,24 @@ class _CommandEntryState extends ConsumerState<_CommandEntry> {
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 720),
             child: ListView(
-              padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+              padding: const EdgeInsets.fromLTRB(20, 18, 20, 24),
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
               children: [
                 TextField(
                   controller: _input,
-                  enabled: !busy && !_voiceBusy,
+                  enabled: controlsEnabled,
                   textInputAction: TextInputAction.send,
                   onSubmitted: (_) => _submit(),
                   decoration: InputDecoration(
                     labelText: 'Command',
-                    hintText: 'What would you like to do?',
+                    hintText: currentEpisode == null
+                        ? 'What’s next?'
+                        : 'Mark this episode watched',
+                    suffixIcon: IconButton(
+                      tooltip: 'Send command',
+                      onPressed: controlsEnabled ? _submit : null,
+                      icon: const Icon(Icons.arrow_upward_rounded),
+                    ),
                     filled: true,
                     fillColor: MiloColors.surfaceContainerLow,
                     border: OutlineInputBorder(
@@ -532,36 +542,36 @@ class _CommandEntryState extends ConsumerState<_CommandEntry> {
                     ),
                   ),
                 ),
-                const SizedBox(height: 8),
-                Align(
-                  alignment: AlignmentDirectional.centerStart,
-                  child: FilledButton.tonalIcon(
-                    onPressed: busy || _voiceBusy ? null : _submit,
-                    icon: const Icon(Icons.arrow_upward_rounded),
-                    label: const Text('Send command'),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                if (_message == null &&
-                    prompt == null &&
-                    choiceText == null &&
-                    resolved == null &&
-                    !_resolving)
-                  Text(
-                    currentEpisode == null
-                        ? 'Try “What is next?” or “Mark [series title] watched”.'
-                        : 'Try “What is next?” or “Mark this episode watched”.',
-                  ),
+                const SizedBox(height: 16),
                 if (_message case final message?)
-                  Semantics(liveRegion: true, child: Text(message)),
-                if (_voice.supported) ..._voiceControls(busy),
+                  Semantics(
+                    liveRegion: true,
+                    child: Text(message, textAlign: TextAlign.center),
+                  ),
+                if (_voice.supported) _voiceControls(context, busy),
+                if (_heard case final heard?)
+                  Semantics(
+                    liveRegion: true,
+                    child: Text('Heard: $heard', textAlign: TextAlign.center),
+                  ),
+                if (_voiceMessage case final message?)
+                  Semantics(
+                    liveRegion: true,
+                    child: Text(message, textAlign: TextAlign.center),
+                  ),
+                const SizedBox(height: 12),
                 if (_resolving)
                   const LinearProgressIndicator(
                     semanticsLabel: 'Resolving command',
                   ),
                 if (choiceText != null) ...[
-                  const Text('Choose an episode'),
-                  for (final choice in _choices)
+                  Text(
+                    'Choose an episode',
+                    textAlign: TextAlign.center,
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                  for (final choice in _choices) ...[
+                    const SizedBox(height: 14),
                     _card(
                       choice,
                       OutlinedButton(
@@ -580,8 +590,9 @@ class _CommandEntryState extends ConsumerState<_CommandEntry> {
                         ),
                       ),
                     ),
+                  ],
                   Align(
-                    alignment: AlignmentDirectional.centerStart,
+                    alignment: Alignment.center,
                     child: TextButton(
                       onPressed: _voiceBusy
                           ? null
@@ -618,10 +629,6 @@ class _CommandEntryState extends ConsumerState<_CommandEntry> {
                             onConfirm: null,
                           ),
                   ),
-                if (_heard case final heard?)
-                  Semantics(liveRegion: true, child: Text('Heard: $heard')),
-                if (_voiceMessage case final message?)
-                  Semantics(liveRegion: true, child: Text(message)),
               ],
             ),
           ),
@@ -630,26 +637,30 @@ class _CommandEntryState extends ConsumerState<_CommandEntry> {
     );
   }
 
-  List<Widget> _voiceControls(bool busy) {
+  Widget _voiceControls(BuildContext context, bool busy) {
     final provider = ref.watch(speechProvider(widget.session));
-    final disclosure = switch (provider.valueOrNull) {
-      SpeechProvider.openai =>
-        'Audio goes through your Milo instance to OpenAI for transcription.',
-      SpeechProvider.groq =>
-        'Audio goes through your Milo instance to Groq for transcription.',
-      SpeechProvider.custom => 'Audio goes through your Milo instance to the transcription service configured by your admin.',
+    final recipient = switch (provider.valueOrNull) {
+      SpeechProvider.openai => 'OpenAI',
+      SpeechProvider.groq => 'Groq',
+      SpeechProvider.custom =>
+        'the transcription service configured by your admin',
       _ => null,
     };
-    if (disclosure == null) {
-      return [
-        if (provider.hasError)
-          TextButton(
+    if (recipient == null) {
+      if (provider.hasError) {
+        return Center(
+          child: TextButton(
             onPressed: () => ref.invalidate(speechProvider(widget.session)),
             child: const Text('Could not check voice settings. Try again'),
-          )
-        else if (!provider.isLoading)
-          const Text('Voice commands are disabled on this instance.'),
-      ];
+          ),
+        );
+      }
+      return provider.isLoading
+          ? const SizedBox.shrink()
+          : const Text(
+              'Voice commands are disabled on this instance.',
+              textAlign: TextAlign.center,
+            );
     }
     final recording = _capture != null && _transcription == null;
     final enabled =
@@ -657,12 +668,15 @@ class _CommandEntryState extends ConsumerState<_CommandEntry> {
         _transcription == null &&
         !_askingPermission &&
         !provider.isLoading;
-    return [
-      Text(disclosure),
-      const Text('Hold to talk, or tap to start and stop. Up to 15 seconds.'),
-      Align(
-        alignment: AlignmentDirectional.centerStart,
-        child: Listener(
+    final motion = MediaQuery.disableAnimationsOf(context)
+        ? Duration.zero
+        : const Duration(milliseconds: 180);
+    final disclosure =
+        'Audio goes through your Milo instance to $recipient for transcription.';
+    return Column(
+      children: [
+        const SizedBox(height: 16),
+        Listener(
           onPointerCancel: (_) {
             if (_held) _interruptVoice('Recording canceled.');
           },
@@ -676,27 +690,53 @@ class _CommandEntryState extends ConsumerState<_CommandEntry> {
             onLongPressEnd: (_) {
               if (_held) unawaited(_finishVoice());
             },
-            child: FilledButton.tonalIcon(
+            child: FilledButton.icon(
+              style: FilledButton.styleFrom(
+                backgroundColor: recording
+                    ? MiloColors.error
+                    : MiloColors.onSurface,
+                foregroundColor: MiloColors.onPrimary,
+                minimumSize: const Size(160, 52),
+              ),
               onPressed: enabled
                   ? (recording ? _finishVoice : _startVoice)
                   : null,
-              icon: Icon(recording ? Icons.stop : Icons.mic_none),
+              icon: AnimatedSwitcher(
+                duration: motion,
+                child: Icon(
+                  key: ValueKey(recording),
+                  recording ? Icons.stop_rounded : Icons.mic_none_rounded,
+                ),
+              ),
               label: Text(recording ? 'Stop recording' : 'Press to talk'),
             ),
           ),
         ),
-      ),
-      if (_transcription != null)
-        const LinearProgressIndicator(semanticsLabel: 'Transcribing recording'),
-      if (recording || _transcription != null)
-        Align(
-          alignment: AlignmentDirectional.centerStart,
-          child: TextButton(
+        const SizedBox(height: 8),
+        Tooltip(
+          message: disclosure,
+          child: ExcludeSemantics(
+            child: Text(
+              'Audio via Milo → $recipient',
+              style: Theme.of(context).textTheme.bodySmall
+                  ?.copyWith(color: MiloColors.onSurfaceVariant),
+              textAlign: TextAlign.center,
+            ),
+          ),
+        ),
+        if (_transcription != null) ...[
+          const SizedBox(height: 12),
+          const LinearProgressIndicator(
+            semanticsLabel: 'Transcribing recording',
+          ),
+        ],
+        if (recording || _transcription != null)
+          TextButton(
             onPressed: () => _interruptVoice('Recording canceled.'),
             child: const Text('Cancel recording'),
           ),
-        ),
-    ];
+      ],
+    );
   }
 
   void _watch(DisplayedEpisode displayed, WatchAction action) => unawaited(

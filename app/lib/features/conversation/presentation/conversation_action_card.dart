@@ -2,7 +2,6 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../catalog/data/catalog_repository.dart';
 import '../../catalog/data/watchlist_operations.dart';
-import '../../catalog/presentation/cinematic_artwork.dart';
 import '../../next_up/data/next_up_repository.dart';
 import '../data/conversation_proposal.dart';
 
@@ -71,102 +70,114 @@ class ConversationActionCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final target = proposal.target;
+    final change = proposalChange(proposal);
     return Align(
       alignment: Alignment.centerLeft,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 580),
-        child: Card(
+      child: Container(
+        constraints: const BoxConstraints(maxWidth: 460),
+        margin: const EdgeInsets.symmetric(vertical: 10),
+        padding: const EdgeInsets.fromLTRB(14, 13, 14, 8),
+        decoration: BoxDecoration(
           color: theme.colorScheme.surfaceContainerLow,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(24),
-            side: BorderSide(color: theme.colorScheme.outlineVariant),
-          ),
-          margin: const EdgeInsets.symmetric(vertical: 10),
-          child: Padding(
-            padding: const EdgeInsets.all(14),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: theme.colorScheme.outlineVariant),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                CinematicArtwork(
-                  height: 150,
-                  compact: true,
-                  title: proposal.target.title,
-                  icon: proposal.action == ProposalAction.watchlist
-                      ? Icons.bookmark_outline_rounded
-                      : Icons.play_circle_outline_rounded,
-                ),
-                const SizedBox(height: 14),
-                Text(
-                  proposalInstruction(proposal),
-                  textAlign: TextAlign.center,
-                  style: theme.textTheme.labelLarge?.copyWith(
+                Container(
+                  width: 40,
+                  height: 40,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: theme.colorScheme.surfaceContainerHigh,
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(
+                    proposal.action == ProposalAction.watchlist
+                        ? Icons.bookmark_outline_rounded
+                        : Icons.play_circle_outline_rounded,
+                    size: 22,
                     color: theme.colorScheme.primary,
-                    fontWeight: FontWeight.w700,
                   ),
                 ),
-                const SizedBox(height: 6),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        proposalInstruction(proposal),
+                        style: theme.textTheme.labelMedium,
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        target.title,
+                        style: theme.textTheme.titleMedium?.copyWith(
+                          fontWeight: FontWeight.w700,
+                          height: 1.18,
+                        ),
+                      ),
+                      Text(
+                        proposalIdentity(proposal),
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            if (target.episodeTitle case final title?)
+              Text(title, style: theme.textTheme.titleSmall),
+            Text(
+              change,
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: theme.colorScheme.primary,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            if (proposal.action == ProposalAction.watchlist)
+              if (proposal.currentStatus case final current?)
                 Text(
-                  proposalIdentity(proposal),
-                  textAlign: TextAlign.center,
+                  'Current · ${watchlistStatusLabel(current)}',
+                  style: theme.textTheme.bodySmall,
+                ),
+            const SizedBox(height: 8),
+            AnimatedSwitcher(
+              duration: MediaQuery.disableAnimationsOf(context)
+                  ? Duration.zero
+                  : const Duration(milliseconds: 220),
+              child: Semantics(
+                key: ValueKey(status),
+                liveRegion: true,
+                child: Text(
+                  status,
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: theme.colorScheme.onSurfaceVariant,
                   ),
                 ),
-                if (proposal.target.episodeTitle case final title?) ...[
-                  const SizedBox(height: 4),
-                  Text(title, textAlign: TextAlign.center),
-                ],
-                const SizedBox(height: 10),
-                Center(
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 13,
-                      vertical: 7,
-                    ),
-                    decoration: BoxDecoration(
-                      color: theme.colorScheme.surfaceContainerHigh,
-                      borderRadius: BorderRadius.circular(30),
-                    ),
-                    child: Text(
-                      proposalChange(proposal),
-                      textAlign: TextAlign.center,
-                      style: theme.textTheme.labelLarge,
-                    ),
-                  ),
-                ),
-                if (proposal.action == ProposalAction.watchlist)
-                  if (proposal.currentStatus case final current?) ...[
-                    const SizedBox(height: 5),
-                    Text(
-                      'Current · ${watchlistStatusLabel(current)}',
-                      textAlign: TextAlign.center,
-                      style: theme.textTheme.bodySmall,
-                    ),
-                  ],
-                const SizedBox(height: 12),
-                Semantics(
-                  liveRegion: true,
-                  child: Text(status, textAlign: TextAlign.center),
-                ),
-                if (working)
-                  const Padding(
-                    padding: EdgeInsets.only(top: 8),
-                    child: LinearProgressIndicator(
-                      semanticsLabel: 'Checking action',
-                    ),
-                  ),
-                if (controls.isNotEmpty) ...[
-                  const SizedBox(height: 10),
-                  Wrap(
-                    alignment: WrapAlignment.center,
-                    spacing: 8,
-                    runSpacing: 4,
-                    children: controls,
-                  ),
-                ],
-              ],
+              ),
             ),
-          ),
+            if (working)
+              const Padding(
+                padding: EdgeInsets.only(top: 8),
+                child: LinearProgressIndicator(
+                  semanticsLabel: 'Checking action',
+                ),
+              ),
+            if (controls.isNotEmpty) ...[
+              const SizedBox(height: 6),
+              Wrap(spacing: 8, runSpacing: 4, children: controls),
+            ],
+          ],
         ),
       ),
     );

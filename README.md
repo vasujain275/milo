@@ -16,15 +16,16 @@
 
 ## App screenshots
 
-Setup and member-access images are local-fixture captures; SIMKL-backed screens use a disposable test account. Invite codes and account identifiers are excluded.
+Setup and member-access screens are local-fixture captures. SIMKL-backed screens are live captures from a disposable account. Invite codes and account identifiers are excluded.
 
 ### Setup and access
 
 <table>
   <tr>
     <td align="center"><a href="docs/images/screenshots/welcome.webp"><img src="docs/images/screenshots/welcome.webp" width="190" alt="Milo welcome screen with cinematic artwork and a Connect to Milo button" /></a><br /><strong>Connect to Milo</strong><br /><sub>Start with the instance you host.</sub></td>
-    <td align="center"><a href="docs/images/screenshots/instance-setup.webp"><img src="docs/images/screenshots/instance-setup.webp" width="190" alt="Set up Milo dialog for entering a server setup credential" /></a><br /><strong>Instance setup</strong><br /><sub>Link the app to your server.</sub></td>
-    <td align="center"><a href="docs/images/screenshots/member-access-settings.webp"><img src="docs/images/screenshots/member-access-settings.webp" width="190" alt="Admin settings with member invite and access controls" /></a><br /><strong>Member access</strong><br /><sub>Manage invitations on your instance.</sub></td>
+    <td align="center"><a href="docs/images/screenshots/instance-connect.webp"><img src="docs/images/screenshots/instance-connect.webp" width="190" alt="Your Milo server dialog with a blank instance URL field" /></a><br /><strong>Connect to your server</strong><br /><sub>Enter the hosted HTTPS address.</sub></td>
+    <td align="center"><a href="docs/images/screenshots/instance-setup.webp"><img src="docs/images/screenshots/instance-setup.webp" width="190" alt="Set up Milo dialog with an empty setup credential field" /></a><br /><strong>First-time setup</strong><br /><sub>Create the first admin account.</sub></td>
+    <td align="center"><a href="docs/images/screenshots/member-access-settings.webp"><img src="docs/images/screenshots/member-access-settings.webp" width="190" alt="Local fixture empty state for member access with no members or invites" /></a><br /><strong>Member access · fixture</strong><br /><sub>Start by generating a one-time invite.</sub></td>
   </tr>
 </table>
 
@@ -33,17 +34,18 @@ Setup and member-access images are local-fixture captures; SIMKL-backed screens 
 <table>
   <tr>
     <td align="center"><a href="docs/images/screenshots/discovery-trending.webp"><img src="docs/images/screenshots/discovery-trending.webp" width="190" alt="SIMKL Trending screen with cinematic movie and television posters" /></a><br /><strong>Trending</strong><br /><sub>Shared SIMKL charts across movies and shows.</sub></td>
-    <td align="center"><a href="docs/images/screenshots/recommendations-personalized.webp"><img src="docs/images/screenshots/recommendations-personalized.webp" width="190" alt="SIMKL chart recommendations with reasons based on the member's library" /></a><br /><strong>Recommendations</strong><br /><sub>Ranked from shared charts and your library.</sub></td>
+    <td align="center"><a href="docs/images/screenshots/recommendations-personalized.webp"><img src="docs/images/screenshots/recommendations-personalized.webp" width="190" alt="Live SIMKL recommendation feed with chart-based title candidates" /></a><br /><strong>Recommendations</strong><br /><sub>Browse account-aware picks from SIMKL charts.</sub></td>
+    <td align="center"><a href="docs/images/screenshots/recommendation-explanation.webp"><img src="docs/images/screenshots/recommendation-explanation.webp" width="190" alt="Recommendation preview explains a match from one completed or currently watching show" /></a><br /><strong>Why this pick?</strong><br /><sub>Open a recommendation to see its library match reason.</sub></td>
   </tr>
 </table>
 
-### Your library
+### Library tabs
 
 <table>
   <tr>
-    <td align="center"><a href="docs/images/screenshots/library-movies.webp"><img src="docs/images/screenshots/library-movies.webp" width="190" alt="Milo library with Movies selected, status filters, and a Next Up shortcut" /></a><br /><strong>Movies</strong><br /><sub>Browse, filter, and resume from Next Up.</sub></td>
-    <td align="center"><a href="docs/images/screenshots/library-tv-shows.webp"><img src="docs/images/screenshots/library-tv-shows.webp" width="190" alt="Milo library with TV Shows selected and a synced show" /></a><br /><strong>TV shows</strong><br /><sub>Keep episodic series and progress together.</sub></td>
-    <td align="center"><a href="docs/images/screenshots/library-anime.webp"><img src="docs/images/screenshots/library-anime.webp" width="190" alt="Milo library with Anime selected and an anime title" /></a><br /><strong>Anime</strong><br /><sub>Use the same filters for anime titles.</sub></td>
+    <td align="center"><a href="docs/images/screenshots/library-movies.webp"><img src="docs/images/screenshots/library-movies.webp" width="190" alt="Live SIMKL account library with Movies selected" /></a><br /><strong>Movies</strong><br /><sub>Browse the synced movie collection.</sub></td>
+    <td align="center"><a href="docs/images/screenshots/library-tv-shows.webp"><img src="docs/images/screenshots/library-tv-shows.webp" width="190" alt="Live SIMKL account library with TV shows selected" /></a><br /><strong>TV shows</strong><br /><sub>Browse shows and their watch status.</sub></td>
+    <td align="center"><a href="docs/images/screenshots/library-anime.webp"><img src="docs/images/screenshots/library-anime.webp" width="190" alt="Live SIMKL account library with anime selected" /></a><br /><strong>Anime</strong><br /><sub>Browse synced anime titles.</sub></td>
   </tr>
 </table>
 
@@ -51,13 +53,14 @@ Setup and member-access images are local-fixture captures; SIMKL-backed screens 
 
 <table>
   <tr>
-    <td align="center"><a href="docs/images/screenshots/simkl-search.webp"><img src="docs/images/screenshots/simkl-search.webp" width="190" alt="SIMKL search results with media types and title rows" /></a><br /><strong>Search SIMKL</strong><br /><sub>Find titles across media types.</sub></td>
-    <td align="center"><a href="docs/images/screenshots/title-details.webp"><img src="docs/images/screenshots/title-details.webp" width="190" alt="Title details with poster artwork and available library statuses" /></a><br /><strong>Title details</strong><br /><sub>Review a title before adding it.</sub></td>
-    <td align="center"><a href="docs/images/screenshots/next-up-episode.webp"><img src="docs/images/screenshots/next-up-episode.webp" width="190" alt="Next Up showing Breaking Bad season 2 episode 3 with Mark watched action" /></a><br /><strong>Next Up</strong><br /><sub>Open the next episode and mark it watched.</sub></td>
+    <td align="center"><a href="docs/images/screenshots/simkl-search.webp"><img src="docs/images/screenshots/simkl-search.webp" width="190" alt="Live SIMKL Arrival search results with titles, years, artwork, and catalog IDs" /></a><br /><strong>Search SIMKL</strong><br /><sub>Compare same-name results by year and artwork.</sub></td>
+    <td align="center"><a href="docs/images/screenshots/title-compact-preview.webp"><img src="docs/images/screenshots/title-compact-preview.webp" width="190" alt="Compact Whalefall title preview with an option to open details" /></a><br /><strong>Compact title preview</strong><br /><sub>Open details from a discovery card.</sub></td>
+    <td align="center"><a href="docs/images/screenshots/title-details.webp"><img src="docs/images/screenshots/title-details.webp" width="190" alt="The Rings of Power title details with artwork, synopsis, metadata, and list actions" /></a><br /><strong>Title details</strong><br /><sub>Review a show before choosing a list status.</sub></td>
+    <td align="center"><a href="docs/images/screenshots/next-up-episode.webp"><img src="docs/images/screenshots/next-up-episode.webp" width="190" alt="Next Up screen from a live SIMKL account showing an episode to track" /></a><br /><strong>Next Up</strong><br /><sub>Review the exact next episode before tracking.</sub></td>
   </tr>
   <tr>
-    <td align="center"><a href="docs/images/screenshots/status-confirmation.webp"><img src="docs/images/screenshots/status-confirmation.webp" width="190" alt="Confirmation dialog reviewing a SIMKL status update" /></a><br /><strong>Confirm a change</strong><br /><sub>Review the exact status before writing.</sub></td>
-    <td align="center"><a href="docs/images/screenshots/status-simkl-verified.webp"><img src="docs/images/screenshots/status-simkl-verified.webp" width="190" alt="Title details with the requested status verified by SIMKL" /></a><br /><strong>SIMKL verified</strong><br /><sub>See the saved status in the library.</sub></td>
+    <td align="center"><a href="docs/images/screenshots/status-confirmation.webp"><img src="docs/images/screenshots/status-confirmation.webp" width="190" alt="Confirmation dialog for Arrival, changing SIMKL status to Plan to watch" /></a><br /><strong>Confirm a change</strong><br /><sub>Review Arrival and the exact status before writing.</sub></td>
+    <td align="center"><a href="docs/images/screenshots/status-simkl-verified.webp"><img src="docs/images/screenshots/status-simkl-verified.webp" width="190" alt="Arrival details showing SIMKL verified Plan to watch status" /></a><br /><strong>SIMKL verified</strong><br /><sub>Live account read-back confirmed the saved status.</sub></td>
   </tr>
 </table>
 
@@ -65,9 +68,12 @@ Setup and member-access images are local-fixture captures; SIMKL-backed screens 
 
 <table>
   <tr>
-    <td align="center"><a href="docs/images/screenshots/ai-conversation.webp"><img src="docs/images/screenshots/ai-conversation.webp" width="190" alt="Milo conversation with a title recommendation and read-reply control" /></a><br /><strong>Conversation</strong><br /><sub>Ask for suggestions and hear replies.</sub></td>
-    <td align="center"><a href="docs/images/screenshots/ai-title-preview.webp"><img src="docs/images/screenshots/ai-title-preview.webp" width="190" alt="AI title preview sheet with artwork and library status options" /></a><br /><strong>Title preview</strong><br /><sub>Inspect a proposal before taking action.</sub></td>
+    <td align="center"><a href="docs/images/screenshots/ai-conversation.webp"><img src="docs/images/screenshots/ai-conversation.webp" width="190" alt="Live Milo conversation with movie suggestions, a Whalefall title card, and read-reply control" /></a><br /><strong>Conversation</strong><br /><sub>Get suggestions with title cards and read a reply aloud.</sub></td>
+    <td align="center"><a href="docs/images/screenshots/ai-title-preview.webp"><img src="docs/images/screenshots/ai-title-preview.webp" width="190" alt="Compact Whalefall preview with an AI suggestion and a title-details action" /></a><br /><strong>AI title preview</strong><br /><sub>Review the suggestion before opening title actions.</sub></td>
     <td align="center"><a href="docs/images/screenshots/saved-conversations.webp"><img src="docs/images/screenshots/saved-conversations.webp" width="190" alt="Saved Milo conversations with dates and turn counts" /></a><br /><strong>Saved conversations</strong><br /><sub>Return to earlier chats.</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><a href="docs/images/screenshots/ai-watchlist-proposal.webp"><img src="docs/images/screenshots/ai-watchlist-proposal.webp" width="190" alt="Whalefall Watchlist action card with explicit Confirm and Cancel controls" /></a><br /><strong>Review an AI proposal</strong><br /><sub>Inspect a pending Watchlist change; this live capture stops before confirmation.</sub></td>
   </tr>
 </table>
 
@@ -76,11 +82,11 @@ Setup and member-access images are local-fixture captures; SIMKL-backed screens 
 <table>
   <tr>
     <td align="center"><a href="docs/images/screenshots/commands.webp"><img src="docs/images/screenshots/commands.webp" width="190" alt="Commands screen with typed input and push-to-talk controls" /></a><br /><strong>Commands</strong><br /><sub>Type a request or use push-to-talk.</sub></td>
-    <td align="center"><a href="docs/images/screenshots/voice-next-up.webp"><img src="docs/images/screenshots/voice-next-up.webp" width="190" alt="Commands screen showing active voice recording" /></a><br /><strong>Voice recording</strong><br /><sub>The capture shows the recording state.</sub></td>
+    <td align="center"><a href="docs/images/screenshots/voice-next-up.webp"><img src="docs/images/screenshots/voice-next-up.webp" width="190" alt="Live Next Up screen after voice transcription recognized What is next" /></a><br /><strong>Voice command</strong><br /><sub>Live emulator transcription recognized “What is next?” and opened Next Up.</sub></td>
   </tr>
   <tr>
-    <td align="center"><a href="docs/images/screenshots/episode-confirmation.webp"><img src="docs/images/screenshots/episode-confirmation.webp" width="190" alt="Next Up episode with Confirm watched and Cancel controls" /></a><br /><strong>Review an episode action</strong><br /><sub>Confirm the specific episode before tracking.</sub></td>
-    <td align="center"><a href="docs/images/screenshots/episode-verified.webp"><img src="docs/images/screenshots/episode-verified.webp" width="190" alt="Next Up confirms that the episode is watched on SIMKL" /></a><br /><strong>Verified on SIMKL</strong><br /><sub>Check the result before retrying.</sub></td>
+    <td align="center"><a href="docs/images/screenshots/episode-confirmation.webp"><img src="docs/images/screenshots/episode-confirmation.webp" width="190" alt="Confirm watched for Breaking Bad season 2 episode 4, Down" /></a><br /><strong>Review an episode action</strong><br /><sub>Confirm Breaking Bad S2E4, “Down,” before tracking.</sub></td>
+    <td align="center"><a href="docs/images/screenshots/episode-verified.webp"><img src="docs/images/screenshots/episode-verified.webp" width="190" alt="Breaking Bad season 2 episode 4 confirmed watched on SIMKL" /></a><br /><strong>Verified on SIMKL</strong><br /><sub>Live write/read-back confirmed the exact episode.</sub></td>
   </tr>
 </table>
 
@@ -94,7 +100,7 @@ Automatic library refresh is foreground-only and paced by the verified SIMKL acc
 
 GitHub Actions builds releases with a signed Android APK and a versioned multi-architecture API image on GHCR. Stable versions such as `v0.3.0` are marked latest, while suffixed versions publish as prereleases. Operators host their own instances. See [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md), [`infra/README.md`](infra/README.md), and [`docs/ANDROID_RELEASE.md`](docs/ANDROID_RELEASE.md) for setup and test procedures.
 
-Local verification covered production Compose startup and restart, fresh database setup, preservation of legacy data, and installation and launch of the signed x86 Android APK. The Android fixtures verified invite enrollment, separate admin and member libraries, exact TV and anime episode updates, and member revocation. The model-enabled fixture also verified confirmed Watchlist and episode proposals and reopened saved conversations. A separate headless Android session with a disposable live account verified SIMKL OAuth, Library, Discovery, Recommendations, Search, a status update, and an episode write with SIMKL read-back. Conversation, saved history, and microphone transcription were exercised against OpenAI. Physical Android devices have yet to be tested for this change.
+Local verification covered production Compose startup and restart, fresh database setup, preservation of legacy data, and installation and launch of the signed x86 Android APK. Android fixtures verified invite enrollment, separate admin and member libraries, exact TV and anime episode updates, and member revocation. A separate headless Android session with a disposable live account verified SIMKL OAuth, Library, Discovery, Recommendations, Search, a status update, and an episode write with SIMKL read-back. A live headless Android session also showed assistant replies and title previews, and synthetic audio through the virtual microphone was transcribed as “What is next?” before opening Next Up. Physical Android devices have not been tested for this change.
 
 The API uses a fresh SIMKL schema. Legacy Milo accounts and data are not migrated into it. The old source is archived at [commit `a89d34b6dddeff5f11d468e054730e6ac9ecc113`](https://github.com/vasujain275/milo/tree/a89d34b6dddeff5f11d468e054730e6ac9ecc113) and retained in the local `main-old` branch; that archive is code/history, not a database backup. The SIMKL and legacy PostgreSQL volumes are separate.
 

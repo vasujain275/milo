@@ -8,59 +8,34 @@ import 'catalog_retry_button.dart';
 import 'cinematic_artwork.dart';
 
 class TitleDetailsScreen extends ConsumerWidget {
-  const TitleDetailsScreen({
-    super.key,
-    required this.titleKey,
-    this.inSheet = false,
-    this.posterUrl,
-  });
+  const TitleDetailsScreen({super.key, required this.titleKey, this.summary});
 
   final CatalogKey titleKey;
-  final bool inSheet;
-  final String? posterUrl;
+  final CatalogTitle? summary;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final session = ref.watch(
       instanceControllerProvider.select((state) => state.verifiedSession),
     );
-    final body = session == null
-        ? null
-        : _Details(
-            key: ValueKey((session, titleKey, posterUrl)),
-            detailKey: (session: session, title: titleKey),
-            posterUrl: posterUrl,
-          );
-    if (inSheet) {
-      return Column(
-        children: [
-          const Padding(
-            padding: EdgeInsets.only(left: 48),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text('Title details', textAlign: TextAlign.center),
-                ),
-                CloseButton(),
-              ],
-            ),
-          ),
-          Expanded(child: body ?? const SizedBox.shrink()),
-        ],
-      );
-    }
     return Scaffold(
       appBar: AppBar(title: const Text('Title details')),
-      body: body,
+      body: session == null
+          ? null
+          : _Details(
+              key: ValueKey((session, titleKey)),
+              detailKey: (session: session, title: titleKey),
+              summary: summary,
+            ),
     );
   }
 }
 
 class _Details extends ConsumerStatefulWidget {
-  const _Details({required super.key, required this.detailKey, this.posterUrl});
+  const _Details({required super.key, required this.detailKey, this.summary});
 
   final CatalogDetailKey detailKey;
-  final String? posterUrl;
+  final CatalogTitle? summary;
 
   @override
   ConsumerState<_Details> createState() => _DetailsState();
@@ -68,31 +43,56 @@ class _Details extends ConsumerStatefulWidget {
 
 class _DetailsState extends ConsumerState<_Details> {
   bool _confirming = false;
+  WatchlistOperation? _verifiedOperation;
 
   Future<void> _confirm(CatalogTitle title, WatchlistStatus status) async {
     if (_confirming) return;
     _confirming = true;
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Confirm SIMKL status change'),
-        content: SingleChildScrollView(
-          child: Text(
-            '${title.title}\n${catalogTitleIdentity(title)}\n\n'
-            'New status: ${watchlistStatusLabel(status.name)}',
+      animationStyle: MediaQuery.disableAnimationsOf(context)
+          ? AnimationStyle.noAnimation
+          : null,
+      builder: (context) {
+        final theme = Theme.of(context);
+        return AlertDialog(
+          icon: const Icon(Icons.bookmark_add_outlined),
+          title: const Text('Confirm SIMKL status change'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  title.title,
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.titleLarge,
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  catalogTitleIdentity(title),
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.bodySmall,
+                ),
+                const SizedBox(height: 15),
+                _StatusPill(
+                  label: watchlistStatusLabel(status.name),
+                  icon: Icons.arrow_forward_rounded,
+                ),
+              ],
+            ),
           ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Confirm'),
-          ),
-        ],
-      ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(context).pop(true),
+              child: const Text('Confirm'),
+            ),
+          ],
+        );
+      },
     );
     _confirming = false;
     if (!mounted || confirmed != true) return;
@@ -104,176 +104,135 @@ class _DetailsState extends ConsumerState<_Details> {
   @override
   Widget build(BuildContext context) {
     final detailKey = widget.detailKey;
-    final details = catalogDetailsProvider(detailKey);
-    final localOperation = ref.watch(
-      watchlistOperationsProvider.select((state) => state[detailKey.title]),
+    final provider = catalogDetailsProvider(detailKey);
+    final operationProvider = watchlistOperationsProvider.select(
+      (state) => state[detailKey.title],
     );
-    final result = ref.watch(details);
-    final controller = ref.read(watchlistOperationsProvider.notifier);
+    ref.listen(operationProvider, (_, next) {
+      if (next == null) return;
+      _verifiedOperation = next.outcome?.state == WatchlistState.alreadySet
+          ? next
+          : null;
+    });
+    final localOperation = ref.watch(operationProvider);
+    final result = ref.watch(provider);
+    final details = result.valueOrNull;
     final operation =
-        localOperation ??
-        (result.isLoading ? null : result.valueOrNull?.pending);
-    final title = operation?.title ?? result.valueOrNull?.title;
-    final outcome = operation?.outcome;
+        localOperation ?? (result.isLoading ? null : details?.pending);
+    final title = details?.title ?? operation?.title ?? widget.summary;
+    final current = title?.status;
+    final canChange =
+        title != null &&
+        operation == null &&
+        !result.isLoading &&
+        !result.hasError;
+    final controller = ref.read(watchlistOperationsProvider.notifier);
+    final theme = Theme.of(context);
+    final feedback = operation ?? _verifiedOperation;
+
     return SafeArea(
       child: Align(
         alignment: Alignment.topCenter,
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 720),
+          constraints: const BoxConstraints(maxWidth: 640),
           child: ListView(
-            padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+            padding: const EdgeInsets.fromLTRB(22, 8, 22, 24),
             children: [
+              CinematicArtwork(
+                height: 220,
+                posterUrl: title?.poster ?? widget.summary?.poster,
+                icon: catalogMediaIcon(detailKey.title.type),
+              ),
               if (title != null) ...[
-                CinematicArtwork(
-                  height: MediaQuery.sizeOf(context).width < 420 ? 218 : 260,
-                  posterUrl: widget.posterUrl ?? title.poster,
-                  icon: switch (title.key.type) {
-                    CatalogMedia.movie => Icons.movie_creation_outlined,
-                    CatalogMedia.show => Icons.live_tv_outlined,
-                    CatalogMedia.anime => Icons.animation_outlined,
-                  },
-                ),
-                const SizedBox(height: 22),
+                const SizedBox(height: 18),
                 Text(
                   title.title,
                   textAlign: TextAlign.center,
-                  style: Theme.of(context).textTheme.headlineSmall
-                      ?.copyWith(fontWeight: FontWeight.w700, height: 1.12),
+                  style: theme.textTheme.headlineMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                    height: 1.12,
+                  ),
                 ),
-                const SizedBox(height: 7),
+                const SizedBox(height: 6),
                 Text(
-                  catalogTitleIdentity(title),
+                  catalogTitleIdentity(title, includeId: false),
                   textAlign: TextAlign.center,
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
                   ),
                 ),
-                const SizedBox(height: 18),
-                if (outcome?.state == WatchlistState.alreadySet)
-                  _StatusPill(
-                    label:
-                        'On your list · ${watchlistStatusLabel(outcome!.status!)}',
-                  )
-                else if (operation == null &&
-                    !result.isLoading &&
-                    !result.hasError)
-                  _StatusPill(
-                    label: title.status == null
-                        ? 'Not in your synced library'
-                        : 'SIMKL · ${watchlistStatusLabel(title.status!)}',
-                  ),
               ],
-              if (operation != null) ...[
-                Text(
-                  'Requested status: ${watchlistStatusLabel(operation.requested.name)}',
-                  textAlign: TextAlign.center,
+              if (details != null) _TitleMetadata(details: details),
+              const SizedBox(height: 20),
+              if (feedback != null)
+                _OperationFeedback(
+                  operation: feedback,
+                  onVerify: () => controller.recover(
+                    detailKey.session,
+                    detailKey.title,
+                    WatchlistAction.verify,
+                  ),
+                  onRetry: () => controller.recover(
+                    detailKey.session,
+                    detailKey.title,
+                    WatchlistAction.retry,
+                  ),
+                  onRefresh: () =>
+                      controller.dismiss(detailKey.session, detailKey.title),
                 ),
-                if (outcome == null)
-                  const LinearProgressIndicator(
-                    semanticsLabel: 'Checking SIMKL status',
-                  )
-                else ...[
-                  Semantics(
-                    liveRegion: true,
-                    child: Text(_outcomeMessage(outcome)),
-                  ),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 6,
-                    children: [
-                      if (outcome.canVerify)
-                        CatalogRetryButton(
-                          label: 'Check SIMKL status',
-                          retryAt: outcome.retryAt,
-                          onPressed: () => controller.recover(
-                            detailKey.session,
-                            detailKey.title,
-                            WatchlistAction.verify,
-                          ),
-                        ),
-                      if (outcome.canRetry)
-                        CatalogRetryButton(
-                          label: 'Retry status change',
-                          retryAt: outcome.retryAt,
-                          onPressed: () => controller.recover(
-                            detailKey.session,
-                            detailKey.title,
-                            WatchlistAction.retry,
-                          ),
-                        ),
-                      if (!outcome.canVerify && !outcome.canRetry)
-                        OutlinedButton(
-                          onPressed: () => controller.dismiss(
-                            detailKey.session,
-                            detailKey.title,
-                          ),
-                          child: const Text('Done'),
-                        ),
-                    ],
-                  ),
-                ],
-              ] else if (result.isLoading && title == null)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 40),
-                  child: Column(
-                    children: [
-                      CinematicArtwork(
-                        height: 200,
-                        icon: switch (detailKey.title.type) {
-                          CatalogMedia.movie => Icons.movie_creation_outlined,
-                          CatalogMedia.show => Icons.live_tv_outlined,
-                          CatalogMedia.anime => Icons.animation_outlined,
-                        },
-                      ),
-                      const SizedBox(height: 18),
-                      const CircularProgressIndicator(
-                        semanticsLabel: 'Loading title details',
-                      ),
-                      const SizedBox(height: 12),
-                      const Text('Finding title details…'),
-                    ],
+              if (operation == null && result.isLoading)
+                const Center(
+                  child: CircularProgressIndicator(
+                    semanticsLabel: 'Loading title details',
                   ),
                 )
-              else if (result.error case final Object failure) ...[
-                Semantics(
-                  liveRegion: true,
-                  child: Text(catalogFailureMessage(failure)),
-                ),
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: CatalogRetryButton(
-                    label: 'Try again',
-                    retryAt: failure is CatalogFailure ? failure.retryAt : null,
-                    onPressed: () => ref.invalidate(details),
+              else if (operation == null && result.error != null) ...[
+                if (result.error case final Object failure) ...[
+                  Semantics(
+                    liveRegion: true,
+                    child: Text(catalogFailureMessage(failure)),
                   ),
-                ),
-              ] else if (title != null) ...[
-                const SizedBox(height: 12),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: CatalogRetryButton(
+                      label: 'Try again',
+                      retryAt: failure is CatalogFailure
+                          ? failure.retryAt
+                          : null,
+                      onPressed: () => ref.invalidate(provider),
+                    ),
+                  ),
+                ],
+              ],
+              if (canChange) ...[
+                const SizedBox(height: 6),
                 Text(
                   'Your list',
-                  textAlign: TextAlign.center,
-                  style: Theme.of(context).textTheme.titleMedium
-                      ?.copyWith(fontWeight: FontWeight.w700),
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
-                const SizedBox(height: 5),
-                Text(
-                  'Choose how this title appears in your SIMKL library.',
-                  textAlign: TextAlign.center,
-                  style: Theme.of(context).textTheme.bodySmall,
-                ),
-                const SizedBox(height: 12),
+                if (current != null)
+                  Text('SIMKL · ${watchlistStatusLabel(current)}')
+                else
+                  const Text('Not in your synced library'),
+                const SizedBox(height: 10),
                 Wrap(
-                  alignment: WrapAlignment.center,
                   spacing: 8,
                   runSpacing: 8,
                   children: [
                     for (final status in watchlistStatuses(title.key.type))
                       ActionChip(
                         onPressed:
-                            status.name == title.status ||
-                                !isKnownStatus(title.status)
+                            status.name == current || !isKnownStatus(current)
                             ? null
-                            : () => _confirm(title, status),
+                            : () => _confirm((
+                                key: title.key,
+                                title: title.title,
+                                year: title.year,
+                                status: current,
+                                poster: title.poster,
+                              ), status),
                         label: Text(watchlistStatusLabel(status.name)),
                       ),
                   ],
@@ -287,22 +246,154 @@ class _DetailsState extends ConsumerState<_Details> {
   }
 }
 
-class _StatusPill extends StatelessWidget {
-  const _StatusPill({required this.label});
+class _TitleMetadata extends StatelessWidget {
+  const _TitleMetadata({required this.details});
 
-  final String label;
+  final CatalogDetails details;
 
   @override
-  Widget build(BuildContext context) => Center(
-    child: Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-      decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.surfaceContainerHigh,
-        borderRadius: BorderRadius.circular(30),
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final runtime = details.runtime;
+    final rating = details.rating;
+    final episodes = details.episodes;
+    final overview = details.overview;
+    final facts = [
+      if (rating != null) '${rating.toStringAsFixed(1)} / 10',
+      if (runtime != null) '$runtime min',
+      if (episodes != null)
+        '$episodes ${episodes == 1 ? 'episode' : 'episodes'}',
+      ...details.genres,
+    ];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (facts.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          Text(
+            facts.join(' · '),
+            textAlign: TextAlign.center,
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ],
+        if (overview != null) ...[
+          const SizedBox(height: 22),
+          Text('Overview', style: theme.textTheme.titleMedium),
+          const SizedBox(height: 7),
+          Text(
+            overview,
+            style: theme.textTheme.bodyMedium?.copyWith(height: 1.5),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+class _OperationFeedback extends StatelessWidget {
+  const _OperationFeedback({
+    required this.operation,
+    required this.onVerify,
+    required this.onRetry,
+    required this.onRefresh,
+  });
+
+  final WatchlistOperation operation;
+  final VoidCallback onVerify;
+  final VoidCallback onRetry;
+  final VoidCallback onRefresh;
+
+  @override
+  Widget build(BuildContext context) {
+    final outcome = operation.outcome;
+    final verified = outcome?.state == WatchlistState.alreadySet;
+    return AnimatedSwitcher(
+      duration: MediaQuery.disableAnimationsOf(context)
+          ? Duration.zero
+          : const Duration(milliseconds: 230),
+      child: Semantics(
+        key: ValueKey(outcome?.state),
+        liveRegion: true,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (verified)
+              const _StatusPill(
+                label: 'SIMKL verified this status.',
+                icon: Icons.check_circle_outline_rounded,
+              )
+            else ...[
+              Text(
+                'Requested status: ${watchlistStatusLabel(operation.requested.name)}',
+                style: Theme.of(context).textTheme.titleSmall,
+              ),
+              const SizedBox(height: 7),
+              if (outcome == null)
+                const LinearProgressIndicator(
+                  semanticsLabel: 'Checking SIMKL status',
+                )
+              else ...[
+                Text(_outcomeMessage(outcome)),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  children: [
+                    if (outcome.canVerify)
+                      CatalogRetryButton(
+                        label: 'Check SIMKL status',
+                        retryAt: outcome.retryAt,
+                        onPressed: onVerify,
+                      ),
+                    if (outcome.canRetry)
+                      CatalogRetryButton(
+                        label: 'Retry status change',
+                        retryAt: outcome.retryAt,
+                        onPressed: onRetry,
+                      ),
+                    if (!outcome.canVerify && !outcome.canRetry)
+                      TextButton(
+                        onPressed: onRefresh,
+                        child: const Text('Refresh title'),
+                      ),
+                  ],
+                ),
+              ],
+            ],
+          ],
+        ),
       ),
-      child: Text(label, textAlign: TextAlign.center),
-    ),
-  );
+    );
+  }
+}
+
+class _StatusPill extends StatelessWidget {
+  const _StatusPill({required this.label, required this.icon});
+
+  final String label;
+  final IconData icon;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surfaceContainerHigh,
+        borderRadius: BorderRadius.circular(24),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 19, color: theme.colorScheme.primary),
+          const SizedBox(width: 8),
+          Flexible(child: Text(label, style: theme.textTheme.labelLarge)),
+        ],
+      ),
+    );
+  }
 }
 
 bool isKnownStatus(String? status) =>

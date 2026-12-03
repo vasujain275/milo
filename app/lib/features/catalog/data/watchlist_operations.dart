@@ -58,7 +58,15 @@ typedef WatchlistOperation = ({
 });
 
 typedef CatalogDetailKey = ({Object session, CatalogKey title});
-typedef CatalogDetails = ({CatalogTitle title, WatchlistOperation? pending});
+typedef CatalogDetails = ({
+  CatalogTitle title,
+  WatchlistOperation? pending,
+  String? overview,
+  List<String> genres,
+  int? runtime,
+  num? rating,
+  int? episodes,
+});
 
 final catalogDetailsProvider = FutureProvider.autoDispose
     .family<CatalogDetails, CatalogDetailKey>(
@@ -71,6 +79,9 @@ final catalogDetailsProvider = FutureProvider.autoDispose
           final data = readCatalogResponse(
             await api.requestTitle(token, key.title.type.name, key.title.id),
           );
+          if (data is! Map<String, Object?>) {
+            throw InstanceFailure.unexpectedResponse;
+          }
           final title = parseCatalogTitle(data);
           if (title.key != key.title) throw InstanceFailure.unexpectedResponse;
           WatchlistOperation? pending;
@@ -89,7 +100,30 @@ final catalogDetailsProvider = FutureProvider.autoDispose
               outcome: outcome,
             );
           }
-          return (title: title, pending: pending);
+          final overview = data['overview'];
+          final genres = data['genres'];
+          final runtime = data['runtime'];
+          final rating = data['rating'];
+          final episodes = data['episodes'];
+          return (
+            title: title,
+            pending: pending,
+            overview: overview is String && overview.trim().isNotEmpty
+                ? overview.trim()
+                : null,
+            genres: genres is List<Object?>
+                ? genres
+                      .whereType<String>()
+                      .map((genre) => genre.trim())
+                      .where((genre) => genre.isNotEmpty)
+                      .toList(growable: false)
+                : const <String>[],
+            runtime: runtime is int && runtime > 0 ? runtime : null,
+            rating: rating is num && rating >= 0 && rating <= 10
+                ? rating
+                : null,
+            episodes: episodes is int && episodes > 0 ? episodes : null,
+          );
         },
       ),
     );
@@ -276,6 +310,7 @@ class WatchlistOperations
       ref.invalidate(nextUpProvider);
       ref.invalidate(recommendationsProvider(session));
       ref.invalidate(catalogDetailsProvider((session: session, title: key)));
+      state = {...state}..remove(key);
     }
   }
 }

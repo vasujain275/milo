@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../data/catalog_repository.dart';
+
 /// A compact Milo artwork stage that still looks intentional when SIMKL has no
 /// poster URL for the current title.
 class CinematicArtwork extends StatelessWidget {
@@ -141,3 +143,9 @@ class _ArtworkFallback extends StatelessWidget {
     ),
   );
 }
+
+IconData catalogMediaIcon(CatalogMedia media) => switch (media) {
+  CatalogMedia.movie => Icons.movie_creation_outlined,
+  CatalogMedia.show => Icons.live_tv_outlined,
+  CatalogMedia.anime => Icons.animation_outlined,
+};

@@ -185,7 +185,6 @@ void main() {
         spans.singleWhere((span) => span.text == 'TV').style?.fontWeight,
         FontWeight.bold,
       );
-      expect(find.text('One short season.'), findsOneWidget);
       final reply = find.text('Read reply aloud');
       await Scrollable.ensureVisible(tester.element(reply), alignment: .5);
       await tester.pump();
@@ -201,10 +200,20 @@ void main() {
       await tester.tap(identity);
       await tester.pumpAndSettle();
       expect(find.text('Title details'), findsOneWidget);
-      expect(find.byType(BottomSheet), findsOneWidget);
-      await tester.tap(find.byType(CloseButton));
+      expect(find.text('One short season.'), findsOneWidget);
+      expect(find.byType(BottomSheet), findsNothing);
+      final expandDetails = find.byKey(
+        const ValueKey('catalog-expand-details'),
+      );
+      await tester.ensureVisible(expandDetails);
       await tester.pumpAndSettle();
-      await tester.pageBack();
+      await tester.tap(expandDetails);
+      await tester.pumpAndSettle();
+      expect(find.byType(BottomSheet), findsNothing);
+      await tester.tap(find.byTooltip('Back').last);
+      await tester.pumpAndSettle();
+      expect(find.text('Conversation'), findsOneWidget);
+      await tester.tap(find.byTooltip('Back').last);
       await tester.pumpAndSettle();
       final savedThread = find.text('1 turn');
       expect(savedThread, findsOneWidget);
@@ -570,15 +579,25 @@ void main() {
         find.descendant(of: showTile, matching: find.byIcon(Icons.tv_outlined)),
         findsOneWidget,
       );
-      final result = find.text('Anime · 2025');
+      final result = find.byWidgetPredicate(
+        (widget) =>
+            widget is DiscoveryCard &&
+            widget.item.title.key.id == '55' &&
+            widget.item.title.key.type.name == 'anime',
+      );
       await tester.scrollUntilVisible(result, 250, scrollable: feed);
       await tester.pumpAndSettle();
       await tester.tap(result);
       await tester.pumpAndSettle();
       expect(find.text('Title details'), findsOneWidget);
-      await tester.scrollUntilVisible(find.text('Plan to watch'), 150);
-      expect(find.text('Plan to watch'), findsOneWidget);
-      await tester.pageBack();
+      final expandDetails = find.byKey(
+        const ValueKey('catalog-expand-details'),
+      );
+      await tester.ensureVisible(expandDetails);
+      await tester.tap(expandDetails);
+      await tester.pumpAndSettle();
+      expect(find.text('Anime · 2025'), findsWidgets);
+      await tester.tap(find.byTooltip('Back').last);
       await tester.pumpAndSettle();
       expect(find.text('Trending'), findsOneWidget);
       expect(reads, 1);
@@ -593,6 +612,7 @@ void main() {
       token: 'recommendation-session',
     ));
     var reads = 0;
+    var detailReads = 0;
     const reason = 'Based on your currently watching anime titles.';
     await _open(tester, [], [], (request) {
       switch (request.path) {
@@ -635,6 +655,7 @@ void main() {
             },
           );
         case '/api/v1/titles/anime/55':
+          detailReads++;
           return (200, _catalogTitle('anime', '55'));
         default:
           throw StateError('Unexpected path ${request.path}');
@@ -676,6 +697,8 @@ void main() {
     expect(coldStart, findsNothing);
     expect(find.text('Using the last available SIMKL charts.'), findsOneWidget);
     expect(find.text('Using your last synced SIMKL library.'), findsOneWidget);
+    expect(find.text(reason), findsNothing);
+    expect(detailReads, 0);
     await tester.tap(find.text('Based on SIMKL charts'));
     await tester.pumpAndSettle();
     expect(
@@ -684,14 +707,20 @@ void main() {
     );
     await tester.tap(find.text('Done'));
     await tester.pumpAndSettle();
-    final explanation = find.text(reason);
-    await tester.scrollUntilVisible(explanation, 160);
-    await tester.tap(explanation);
+    await tester.tap(
+      find.byWidgetPredicate(
+        (widget) => widget is DiscoveryCard && widget.item.title.key.id == '55',
+      ),
+    );
     await tester.pumpAndSettle();
+    expect(find.text(reason), findsOneWidget);
+    expect(detailReads, 0);
+    await tester.tap(find.byKey(const ValueKey('catalog-expand-details')));
+    await tester.pumpAndSettle();
+    expect(detailReads, 1);
     expect(find.text('Title details'), findsOneWidget);
-    expect(find.text('Anime · 2025 · SIMKL ID 55'), findsOneWidget);
-    expect(find.text('Plan to watch'), findsOneWidget);
-    await tester.pageBack();
+    expect(find.text('Anime · 2025'), findsWidgets);
+    await tester.tap(find.byTooltip('Back').last);
     await tester.pumpAndSettle();
     expect(find.text('Based on SIMKL charts'), findsOneWidget);
     expect(reads, 3);
@@ -768,6 +797,12 @@ void main() {
     expect(find.text('Movie · 2025 · SIMKL ID 55'), findsOneWidget);
     expect(find.text('TV show · 2025 · SIMKL ID 55'), findsOneWidget);
     await tester.tap(find.text('Anime · 2025 · SIMKL ID 55'));
+    await tester.pumpAndSettle();
+    expect(find.text('Title details'), findsOneWidget);
+    final expandDetails = find.byKey(const ValueKey('catalog-expand-details'));
+    await tester.ensureVisible(expandDetails);
+    await tester.pumpAndSettle();
+    await tester.tap(expandDetails);
     await tester.pumpAndSettle();
     expect(find.text('SIMKL · Watching'), findsOneWidget);
     expect(find.text('On hold'), findsOneWidget);
@@ -872,7 +907,7 @@ void main() {
         find.textContaining('the requested status is absent'),
         findsOneWidget,
       );
-      expect(find.text('On your list · Plan to watch'), findsNothing);
+      expect(find.text('SIMKL · Plan to watch'), findsNothing);
       expect(
         requests.where((request) => request.method == 'POST').single.path,
         '/api/v1/watchlist/operations',
@@ -880,7 +915,7 @@ void main() {
       await tester.tap(find.text('Retry status change'));
       await tester.pumpAndSettle();
       expect(find.text('SIMKL verified this status.'), findsOneWidget);
-      expect(find.text('On your list · Plan to watch'), findsOneWidget);
+      expect(find.text('SIMKL · Plan to watch'), findsOneWidget);
       expect(
         requests
             .where((request) => request.method == 'POST')
@@ -891,13 +926,8 @@ void main() {
           '/api/v1/library/refresh',
         ],
       );
-      await tester.tap(find.text('Done'));
+      await tester.pageBack();
       await tester.pumpAndSettle();
-      final selected = tester.widget<ActionChip>(
-        find.widgetWithText(ActionChip, 'Plan to watch'),
-      );
-      expect(selected.onPressed, isNull);
-      expect(find.text('Watching'), findsNothing);
     },
   );
 
@@ -966,7 +996,7 @@ void main() {
       find.textContaining('The status change was rejected.'),
       findsOneWidget,
     );
-    expect(find.text('On your list · Plan to watch'), findsNothing);
+    expect(find.text('SIMKL · Plan to watch'), findsNothing);
     expect(find.text('Retry status change'), findsNothing);
     expect(requests.where((request) => request.method == 'POST'), [submitted]);
   });
@@ -1296,19 +1326,27 @@ void main() {
     expect(copied, code);
     expect(find.text(code), findsNothing);
 
-    await tester.tap(find.text('Revoke invite'));
+    await tester.tap(find.byTooltip('Revoke invite'));
+    await tester.pumpAndSettle();
+    expect(find.text('Revoke invite?'), findsOneWidget);
+    expect(inviteRevoked, isFalse);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Revoke invite'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Revoke invite').last);
     await tester.pumpAndSettle();
     expect(inviteRevoked, isTrue);
-    expect(find.text('Revoke invite'), findsNothing);
+    expect(find.byTooltip('Revoke invite'), findsNothing);
     expect(memberRevoked, isFalse);
-    await tester.tap(find.text('Revoke member'));
+    await tester.tap(find.byTooltip('Revoke member'));
     await tester.pumpAndSettle();
     expect(find.text('Revoke member access?'), findsOneWidget);
     await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
     expect(memberRevoked, isFalse);
 
-    await tester.tap(find.text('Revoke member'));
+    await tester.tap(find.byTooltip('Revoke member'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Revoke access'));
     await tester.pumpAndSettle();
@@ -1970,6 +2008,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Mark watched'));
       await tester.pumpAndSettle();
+      expect(find.text('Mark this episode watched?'), findsOneWidget);
       expect(find.text('Confirmed episode'), findsOneWidget);
       expect(find.text('Season 2, Episode 4'), findsOneWidget);
       expect(actions, isEmpty);
@@ -2007,7 +2046,7 @@ void main() {
       await tester.tap(find.text('Retry mark watched'));
       await tester.pumpAndSettle();
       expect(actions, ['submit', 'verify', 'retry']);
-      expect(find.text('This episode is watched on SIMKL.'), findsOneWidget);
+      expect(find.text('Episode marked watched'), findsOneWidget);
       expect(find.text('Confirmed episode'), findsOneWidget);
       expect(find.text('Following episode'), findsNothing);
       await tester.tap(find.text('Done'));
@@ -2091,8 +2130,8 @@ void main() {
       expect(find.text('Episode 403 (absolute numbering)'), findsOneWidget);
       await tester.tap(find.text('Confirm watched'));
       await tester.pumpAndSettle();
-      expect(find.text('SIMKL accepted the watched update.'), findsOneWidget);
-      expect(find.text('This episode is watched on SIMKL.'), findsNothing);
+      expect(find.text('Update sent'), findsOneWidget);
+      expect(find.text('Episode marked watched'), findsNothing);
       expect(find.text('Retry mark watched'), findsNothing);
       await tester.tap(find.text('Check result'));
       await tester.pump();
@@ -2114,7 +2153,7 @@ void main() {
       expect(find.text('Second account episode'), findsOneWidget);
       expect(find.text('First account episode'), findsNothing);
       expect(find.text('Mark watched'), findsOneWidget);
-      expect(find.text('This episode is watched on SIMKL.'), findsNothing);
+      expect(find.text('Episode marked watched'), findsNothing);
       expect(
         requests.where((r) => r.path == '/api/v1/library/refresh'),
         isEmpty,
@@ -2209,7 +2248,7 @@ void main() {
 
       Future<void> send(String text) async {
         await tester.enterText(find.byType(TextField), text);
-        await tester.tap(find.text('Send command'));
+        await tester.tap(find.byTooltip('Send command'));
         await tester.pumpAndSettle();
       }
 
@@ -2271,7 +2310,7 @@ void main() {
       expect(commands('confirm').single.data, {
         'confirmation_id': 'exact-prompt',
       });
-      expect(find.text('SIMKL accepted the watched update.'), findsOneWidget);
+      expect(find.text('Update sent'), findsOneWidget);
       expect(
         requests.where((r) => r.path == '/api/v1/library/refresh'),
         isEmpty,
@@ -2287,7 +2326,7 @@ void main() {
       await openCommands();
       await send(contextual);
       await tester.enterText(find.byType(TextField), 'yes');
-      await tester.tap(find.text('Send command'));
+      await tester.tap(find.byTooltip('Send command'));
       await tester.pump(const Duration(milliseconds: 100));
       expect(commands('confirm'), hasLength(1));
       verification.complete((200, _watchOutcome('already_watched')));
@@ -2303,7 +2342,7 @@ void main() {
       );
       router.pop();
       await tester.pumpAndSettle();
-      expect(find.text('This episode is watched on SIMKL.'), findsOneWidget);
+      expect(find.text('Episode marked watched'), findsOneWidget);
       await openCommands();
       await send(contextual);
       await send('yes');
@@ -2314,7 +2353,7 @@ void main() {
       );
       router.pop();
       await tester.pumpAndSettle();
-      expect(find.text('This episode is watched on SIMKL.'), findsOneWidget);
+      expect(find.text('Episode marked watched'), findsOneWidget);
     },
   );
 
@@ -2410,11 +2449,12 @@ void main() {
         Iterable<RequestOptions> calls(String action) =>
             requests.where((r) => r.path == '/api/v1/commands/$action');
         expect(
-          find.text(
+          find.byTooltip(
             'Audio goes through your Milo instance to Groq for transcription.',
           ),
           findsOneWidget,
         );
+        expect(find.text('Audio via Milo → Groq'), findsOneWidget);
         await tap('Press to talk');
         expect(voice.calls, ['stopSpeaking', 'permission']);
         expect(
@@ -2505,7 +2545,7 @@ void main() {
         expect(calls('transcribe').last.contentType, 'audio/wav');
         expect(calls('transcribe').last.data, validAudio);
         expect(find.text('Heard: yes'), findsOneWidget);
-        expect(find.text('SIMKL accepted the watched update.'), findsOneWidget);
+        expect(find.text('Update sent'), findsOneWidget);
       },
     );
   }

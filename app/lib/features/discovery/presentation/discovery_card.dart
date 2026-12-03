@@ -1,8 +1,7 @@
-import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../catalog/data/catalog_repository.dart';
-import '../../catalog/presentation/title_details_screen.dart';
+import '../../catalog/presentation/catalog_preview.dart';
 import '../data/discovery_repository.dart';
 
 class DiscoveryCard extends StatelessWidget {
@@ -28,36 +27,9 @@ class DiscoveryCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final identity = catalogTitleIdentity(item.title, includeId: false);
-    final explanation = reason;
     void open() {
       onOpen?.call();
-      if (conversationPreview) {
-        showModalBottomSheet<void>(
-          context: context,
-          useSafeArea: true,
-          isScrollControlled: true,
-          showDragHandle: true,
-          sheetAnimationStyle: MediaQuery.disableAnimationsOf(context)
-              ? AnimationStyle.noAnimation
-              : null,
-          builder: (_) => FractionallySizedBox(
-            heightFactor: .82,
-            child: TitleDetailsScreen(
-              titleKey: item.title.key,
-              inSheet: true,
-              posterUrl: item.poster,
-            ),
-          ),
-        );
-        return;
-      }
-      context.pushNamed(
-        'title-details',
-        pathParameters: {
-          'type': item.title.key.type.name,
-          'id': item.title.key.id,
-        },
-      );
+      openCatalogPreview(context, summary: item.title, reason: reason);
     }
 
     if (conversationPreview) {
@@ -144,14 +116,12 @@ class DiscoveryCard extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Expanded(
-                      child: explanation == null
-                          ? Text(
-                              'Explore title details',
-                              style: theme.textTheme.bodySmall?.copyWith(
-                                color: theme.colorScheme.onSurfaceVariant,
-                              ),
-                            )
-                          : Text(explanation),
+                      child: Text(
+                        'Explore title details',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
                     ),
                     const SizedBox(width: 8),
                     Icon(
@@ -196,7 +166,6 @@ class DiscoveryCard extends StatelessWidget {
                       style: Theme.of(context).textTheme.titleMedium,
                     ),
                     Text(identity),
-                    if (explanation != null) Text(explanation),
                   ],
                 ),
               ),
@@ -275,9 +244,7 @@ class DiscoveryCard extends StatelessWidget {
                       child: Row(
                         crossAxisAlignment: CrossAxisAlignment.end,
                         children: [
-                          Expanded(
-                            child: _caption(context, identity, explanation),
-                          ),
+                          Expanded(child: _caption(context, identity)),
                           const SizedBox(width: 18),
                           _DiscoveryPoster(
                             type: item.title.key.type,
@@ -303,7 +270,7 @@ class DiscoveryCard extends StatelessWidget {
                     ),
                     Padding(
                       padding: const EdgeInsets.all(10),
-                      child: _caption(context, identity, explanation),
+                      child: _caption(context, identity),
                     ),
                   ],
                 ),
@@ -311,7 +278,7 @@ class DiscoveryCard extends StatelessWidget {
       );
     }
     return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.only(bottom: 8),
       child: Material(
         color: Theme.of(context).colorScheme.surfaceContainerLow,
         shape: RoundedRectangleBorder(
@@ -322,22 +289,22 @@ class DiscoveryCard extends StatelessWidget {
         child: InkWell(
           onTap: open,
           child: Padding(
-            padding: const EdgeInsets.all(12),
+            padding: const EdgeInsets.fromLTRB(8, 8, 14, 8),
             child: Row(
               children: [
                 _DiscoveryPoster(
                   type: item.title.key.type,
                   url: item.poster,
-                  width: 60,
-                  height: 84,
-                  radius: 10,
+                  width: 48,
+                  height: 68,
+                  radius: 9,
                 ),
                 const SizedBox(width: 14),
-                Expanded(child: _caption(context, identity, explanation)),
+                Expanded(child: _caption(context, identity)),
                 const SizedBox(width: 8),
                 Icon(
-                  Icons.arrow_forward_ios_rounded,
-                  size: 14,
+                  Icons.chevron_right_rounded,
+                  size: 20,
                   color: Theme.of(context).colorScheme.onSurfaceVariant,
                 ),
               ],
@@ -348,7 +315,7 @@ class DiscoveryCard extends StatelessWidget {
     );
   }
 
-  Widget _caption(BuildContext context, String identity, String? explanation) {
+  Widget _caption(BuildContext context, String identity) {
     final theme = Theme.of(context);
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -376,7 +343,6 @@ class DiscoveryCard extends StatelessWidget {
             color: theme.colorScheme.onSurfaceVariant,
           ),
         ),
-        if (explanation != null) Text(explanation),
       ],
     );
   }
@@ -404,7 +370,7 @@ class _DiscoveryPoster extends StatelessWidget {
         CatalogMedia.movie => Icons.movie_outlined,
         CatalogMedia.show => Icons.tv_outlined,
         CatalogMedia.anime => Icons.animation,
-      }),
+      }, color: Theme.of(context).colorScheme.onSurfaceVariant),
     );
     return ExcludeSemantics(
       child: ClipRRect(

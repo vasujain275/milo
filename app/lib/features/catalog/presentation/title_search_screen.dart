@@ -1,11 +1,11 @@
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../app/theme/colors.dart';
 import '../../instance/controller/instance_controller.dart';
 import '../data/catalog_repository.dart';
+import 'catalog_preview.dart';
 import 'catalog_retry_button.dart';
 
 class TitleSearchScreen extends ConsumerWidget {
@@ -183,12 +183,9 @@ class _TitleSearchState extends ConsumerState<_TitleSearch> {
                                         borderRadius: BorderRadius.circular(16),
                                         onTap: () {
                                           FocusScope.of(context).unfocus();
-                                          context.pushNamed(
-                                            'title-details',
-                                            pathParameters: {
-                                              'type': item.key.type.name,
-                                              'id': item.key.id,
-                                            },
+                                          openCatalogPreview(
+                                            context,
+                                            summary: item,
                                           );
                                         },
                                         child: Padding(

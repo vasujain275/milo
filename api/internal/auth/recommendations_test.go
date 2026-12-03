@@ -42,7 +42,7 @@ func TestRankRecommendationsUsesPositiveTypeCountsAndStableTies(t *testing.T) {
 	if got.Items[0].Type != "show" || got.Items[0].Reason != "Based on 2 completed or currently watching show titles." {
 		t.Fatalf("highest positive signal = %#v", got.Items[0])
 	}
-	if got.Items[5].Type != "anime" || got.Items[5].Reason != "Based on 1 completed or currently watching anime titles." {
+	if got.Items[5].Type != "anime" || got.Items[5].Reason != "Based on 1 completed or currently watching anime title." {
 		t.Fatalf("second signal = %#v", got.Items[5])
 	}
 	if got.Items[10].Type != "movie" || got.Items[10].ID != "43" || got.Items[10].Reason != "A trending SIMKL pick." {

@@ -363,37 +363,86 @@ class _InstanceEntryScreenState extends ConsumerState<InstanceEntryScreen>
           return PopScope(
             canPop: !busy,
             child: Dialog(
-              backgroundColor: MiloColors.surfaceContainer,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(28),
-                side: const BorderSide(color: MiloColors.outlineVariant),
+              backgroundColor: Colors.transparent,
+              insetPadding: const EdgeInsets.symmetric(
+                horizontal: 20,
+                vertical: 24,
               ),
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 400),
+              child: Container(
+                constraints: const BoxConstraints(maxWidth: 384),
+                decoration: BoxDecoration(
+                  color: MiloColors.surfaceContainerLow,
+                  borderRadius: BorderRadius.circular(32),
+                  border: Border.all(color: MiloColors.outlineVariant),
+                  gradient: const RadialGradient(
+                    center: Alignment.topCenter,
+                    radius: .82,
+                    colors: [Color(0xFF1B202B), MiloColors.surfaceContainerLow],
+                  ),
+                ),
                 child: SingleChildScrollView(
-                  padding: const EdgeInsets.all(24),
+                  padding: const EdgeInsets.fromLTRB(22, 26, 22, 12),
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
+                      Center(
+                        child: ExcludeSemantics(
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Flexible(
+                                child: Text(
+                                  'milo',
+                                  style: theme.textTheme.headlineSmall
+                                      ?.copyWith(
+                                        fontWeight: FontWeight.w800,
+                                        letterSpacing: 2.4,
+                                      ),
+                                ),
+                              ),
+                              const SizedBox(width: 7),
+                              Container(
+                                width: 6,
+                                height: 6,
+                                decoration: const BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: MiloColors.primary,
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: Color(0x5584ADFF),
+                                      blurRadius: 10,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 20),
                       Text(
                         credential
                             ? (setup ? 'Set up Milo' : 'Join with an invite')
                             : 'Your Milo server',
                         textAlign: TextAlign.center,
-                        style: theme.textTheme.headlineSmall,
+                        style: theme.textTheme.titleLarge?.copyWith(
+                          fontWeight: FontWeight.w800,
+                        ),
                       ),
                       const SizedBox(height: 8),
                       Text(
                         credential
                             ? (setup
-                                  ? 'Enter the credential from your server setup.'
-                                  : 'Enter the code shared by your Milo admin.')
-                            : 'Enter the HTTPS address of your Milo server.',
+                                  ? 'Use the credential from your server setup to create the first admin.'
+                                  : 'Use the invite code your Milo admin shared.')
+                            : 'Connect using your server’s HTTPS address.',
                         textAlign: TextAlign.center,
-                        style: theme.textTheme.bodySmall,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: MiloColors.onSurfaceVariant,
+                        ),
                       ),
-                      const SizedBox(height: 20),
+                      const SizedBox(height: 24),
                       TextField(
                         controller: input,
                         enabled: !busy,
@@ -404,6 +453,13 @@ class _InstanceEntryScreenState extends ConsumerState<InstanceEntryScreen>
                           hintText: credential
                               ? null
                               : 'https://your-server.example',
+                          prefixIcon: Icon(
+                            credential
+                                ? Icons.key_outlined
+                                : Icons.link_rounded,
+                            size: 20,
+                          ),
+                          prefixIconColor: MiloColors.primary,
                           filled: true,
                           fillColor: MiloColors.surface,
                           enabledBorder: fieldBorder,
@@ -438,7 +494,7 @@ class _InstanceEntryScreenState extends ConsumerState<InstanceEntryScreen>
                           ),
                         ),
                       ],
-                      const SizedBox(height: 16),
+                      const SizedBox(height: 18),
                       ListenableBuilder(
                         listenable: input,
                         builder: (context, _) => _primary(

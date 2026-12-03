@@ -3,6 +3,7 @@ package auth
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/url"
@@ -21,13 +22,18 @@ const (
 )
 
 type catalogTitle struct {
-	ID     string  `json:"id"`
-	Type   string  `json:"type"`
-	Title  string  `json:"title"`
-	Year   *int    `json:"year"`
-	Poster *string `json:"poster"`
-	Status *string `json:"status"`
-	URL    *string `json:"url"`
+	ID       string   `json:"id"`
+	Type     string   `json:"type"`
+	Title    string   `json:"title"`
+	Year     *int     `json:"year"`
+	Poster   *string  `json:"poster"`
+	Status   *string  `json:"status"`
+	URL      *string  `json:"url"`
+	Overview *string  `json:"overview,omitempty"`
+	Genres   []string `json:"genres,omitempty"`
+	Runtime  *int     `json:"runtime,omitempty"`
+	Rating   *float64 `json:"rating,omitempty"`
+	Episodes *int     `json:"episodes,omitempty"`
 }
 
 type catalogCacheEntry struct {
@@ -325,6 +331,52 @@ type providerCatalogRecord struct {
 	} `json:"ids"`
 }
 
+// Detail metadata is decoded separately from the required catalog identity so
+// malformed optional fields cannot make an otherwise valid title unavailable.
+type providerTitleDetailRecord struct {
+	providerCatalogRecord
+	Overview      json.RawMessage `json:"overview"`
+	Genres        json.RawMessage `json:"genres"`
+	Runtime       json.RawMessage `json:"runtime"`
+	Ratings       json.RawMessage `json:"ratings"`
+	TotalEpisodes json.RawMessage `json:"total_episodes"`
+}
+
+func (record providerTitleDetailRecord) metadata() catalogTitle {
+	var result catalogTitle
+	var overview string
+	if json.Unmarshal(record.Overview, &overview) == nil && strings.TrimSpace(overview) != "" {
+		result.Overview = &overview
+	}
+	var genres []string
+	if json.Unmarshal(record.Genres, &genres) == nil {
+		for _, genre := range genres {
+			if genre = strings.TrimSpace(genre); genre != "" {
+				result.Genres = append(result.Genres, genre)
+			}
+		}
+	}
+	var runtime int
+	if json.Unmarshal(record.Runtime, &runtime) == nil && runtime > 0 {
+		result.Runtime = &runtime
+	}
+	var episodes int
+	if json.Unmarshal(record.TotalEpisodes, &episodes) == nil && episodes > 0 {
+		result.Episodes = &episodes
+	}
+	var ratings struct {
+		Simkl struct {
+			Rating *float64 `json:"rating"`
+		} `json:"simkl"`
+	}
+	if json.Unmarshal(record.Ratings, &ratings) == nil {
+		if rating := ratings.Simkl.Rating; rating != nil && *rating >= 0 && *rating <= 10 {
+			result.Rating = rating
+		}
+	}
+	return result
+}
+
 func (p *provider) searchTitles(ctx context.Context, bearer, mediaType, query string, page, limit int) ([]catalogTitle, bool, error) {
 	providerType := mediaType
 	if providerType == "show" {
@@ -353,12 +405,15 @@ func (p *provider) searchTitles(ctx context.Context, bearer, mediaType, query st
 
 func (p *provider) titleDetails(ctx context.Context, bearer, mediaType, id string) (catalogTitle, error) {
 	endpoint := map[string]string{"movie": "/movies/", "show": "/tv/", "anime": "/anime/"}[mediaType] + id
-	var record providerCatalogRecord
+	var record providerTitleDetailRecord
 	if _, err := p.getAPIJSON(ctx, endpoint, url.Values{"extended": {"full"}, "client_id": {p.clientID}}, bearer, &record); err != nil {
 		return catalogTitle{}, err
 	}
 	if record.IDs.Simkl <= 0 || strconv.FormatInt(record.IDs.Simkl, 10) != id || record.Title == "" {
 		return catalogTitle{}, errors.New("SIMKL detail response is invalid")
 	}
-	return catalogTitle{ID: id, Type: mediaType, Title: record.Title, Year: record.Year, Poster: normalizedCatalogPoster(record.Poster), URL: record.URL}, nil
+	title := catalogTitle{ID: id, Type: mediaType, Title: record.Title, Year: record.Year, Poster: normalizedCatalogPoster(record.Poster), URL: record.URL}
+	metadata := record.metadata()
+	title.Overview, title.Genres, title.Runtime, title.Rating, title.Episodes = metadata.Overview, metadata.Genres, metadata.Runtime, metadata.Rating, metadata.Episodes
+	return title, nil
 }

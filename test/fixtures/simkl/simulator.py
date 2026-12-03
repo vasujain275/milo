@@ -33,7 +33,7 @@ MODES = {
 REQUIRED_SCOPE = "media:read media:write"
 MEDIA_TYPES = {"shows", "movies", "anime"}
 CATALOG = [
-    {"title": "Fixture Catalog Collision", "year": 2024, "endpoint_type": "movies", "poster": "https://simkl.test/poster/9111", "url": "https://simkl.test/movies/9111", "ids": {"simkl_id": 9111, "slug": "fixture-catalog-collision-movie"}, "details": {"ids": {"simkl": 9111, "slug": "fixture-catalog-collision-movie"}}},
+    {"title": "Fixture Catalog Collision", "year": 2024, "endpoint_type": "movies", "poster": "https://simkl.test/poster/9111", "url": "https://simkl.test/movies/9111", "ids": {"simkl_id": 9111, "slug": "fixture-catalog-collision-movie"}, "details": {"overview": "A detective returns to the city where a vanished film was last seen.", "genres": ["Mystery", "Drama"], "runtime": 112, "ratings": {"simkl": {"rating": 8.1}}, "total_episodes": 1, "ids": {"simkl": 9111, "slug": "fixture-catalog-collision-movie"}}},
     {"title": "Fixture Catalog Collision", "year": 2023, "endpoint_type": "tv", "poster": "https://simkl.test/poster/9111", "url": "https://simkl.test/tv/9111", "ids": {"simkl_id": 9111, "slug": "fixture-catalog-collision-tv"}, "details": {"ids": {"simkl": 9111, "slug": "fixture-catalog-collision-tv"}}},
     {"title": "Fixture Catalog Collision", "year": 2022, "endpoint_type": "anime", "poster": "https://simkl.test/poster/9111", "url": "https://simkl.test/anime/9111", "ids": {"simkl_id": 9111, "slug": "fixture-catalog-collision-anime"}, "details": {"ids": {"simkl": 9111, "slug": "fixture-catalog-collision-anime"}}},
     {"title": "Fixture Airing Coercion", "year": 2025, "endpoint_type": "tv", "poster": "https://simkl.test/poster/9112", "url": "https://simkl.test/tv/9112", "ids": {"simkl_id": 9112, "slug": "fixture-airing-coercion"}, "details": {"ids": {"simkl": 9112, "slug": "fixture-airing-coercion"}}},
@@ -589,6 +589,7 @@ def make_handler(state: FixtureState):
                 self._json(404, {"error": "not_found"})
                 return
             detail = {key: item[key] for key in ("title", "year", "poster", "url")}
+            detail.update({key: value for key, value in item["details"].items() if key != "ids"})
             detail["ids"] = item["details"]["ids"]
             self._json(200, detail)
 

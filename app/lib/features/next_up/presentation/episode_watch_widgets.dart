@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../../app/theme/colors.dart';
 import '../../catalog/presentation/cinematic_artwork.dart';
 import '../data/episode_watched.dart';
 import '../data/next_up_repository.dart';
@@ -30,87 +31,94 @@ class EpisodeCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final coordinates = episodeCoordinateLabel(episode.target);
     final airDate = episode.airDate;
-    final date = airDate == null
+    final aired = airDate == null
         ? null
         : 'Aired ${MaterialLocalizations.of(context).formatMediumDate(airDate)}';
     final theme = Theme.of(context);
-    return Card(
-      margin: EdgeInsets.zero,
-      clipBehavior: Clip.antiAlias,
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            CinematicArtwork(
-              height: 190,
-              compact: true,
-              posterUrl: series.poster,
-              // Keep the artwork cinematic; the episode title is presented
-              // once, as the card's readable headline below.
-              title: null,
-              icon: Icons.play_circle_outline_rounded,
-            ),
-            const SizedBox(height: 14),
-            Semantics(
-              container: true,
-              excludeSemantics: true,
-              label: [
-                series.title,
-                ?episode.title,
-                coordinates,
-                ?date,
-              ].join('. '),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: [
-                  Text(
-                    series.title,
-                    textAlign: TextAlign.center,
-                    style: theme.textTheme.labelLarge?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  if (episode.title case final title?)
-                    Text(
-                      title,
-                      textAlign: TextAlign.center,
-                      style: theme.textTheme.headlineSmall?.copyWith(
-                        fontWeight: FontWeight.w700,
-                        height: 1.1,
-                      ),
-                    ),
-                  const SizedBox(height: 9),
-                  Text(
-                    coordinates,
-                    textAlign: TextAlign.center,
-                    style: episode.title == null
-                        ? theme.textTheme.titleLarge?.copyWith(
-                            fontWeight: FontWeight.w700,
-                          )
-                        : theme.textTheme.titleSmall?.copyWith(
-                            color: theme.colorScheme.primary,
-                          ),
-                  ),
-                  if (date != null) ...[
-                    const SizedBox(height: 4),
-                    Text(
-                      date,
-                      textAlign: TextAlign.center,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-            const SizedBox(height: 14),
-            Center(child: actions),
-          ],
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    const motion = Duration(milliseconds: 240);
+    final currentAction = Center(
+      key: ValueKey(actions.runtimeType),
+      child: actions,
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ExcludeSemantics(
+          child: CinematicArtwork(
+            height: 210,
+            compact: true,
+            posterUrl: series.poster,
+            icon: Icons.play_circle_outline_rounded,
+          ),
         ),
-      ),
+        const SizedBox(height: 18),
+        Semantics(
+          container: true,
+          excludeSemantics: true,
+          label: [series.title, ?episode.title, coordinates, ?aired].join('. '),
+          child: Column(
+            children: [
+              Text(
+                series.title,
+                textAlign: TextAlign.center,
+                style: theme.textTheme.labelLarge?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+              if (episode.title case final title?) ...[
+                const SizedBox(height: 4),
+                Text(
+                  title,
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.headlineSmall?.copyWith(
+                    fontWeight: FontWeight.w700,
+                    height: 1.1,
+                  ),
+                ),
+              ],
+              const SizedBox(height: 7),
+              Text(
+                coordinates,
+                textAlign: TextAlign.center,
+                style: theme.textTheme.labelLarge?.copyWith(
+                  color: theme.colorScheme.primary,
+                ),
+              ),
+              if (aired != null) ...[
+                const SizedBox(height: 4),
+                Text(
+                  aired,
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+        const SizedBox(height: 18),
+        if (reduceMotion)
+          currentAction
+        else
+          AnimatedSize(
+            duration: motion,
+            curve: Curves.easeOutCubic,
+            alignment: Alignment.topCenter,
+            child: AnimatedSwitcher(
+              duration: motion,
+              switchInCurve: Curves.easeOutCubic,
+              layoutBuilder: (current, _) => current ?? const SizedBox.shrink(),
+              transitionBuilder: (child, animation) => FadeTransition(
+                opacity: animation,
+                alwaysIncludeSemantics: true,
+                child: child,
+              ),
+              child: currentAction,
+            ),
+          ),
+      ],
     );
   }
 }
@@ -169,22 +177,57 @@ class _WatchResultState extends State<WatchResult> {
     final outcome = widget.outcome;
     final retryAt = outcome.retryAt;
     final blocked = retryAt != null && retryAt.isAfter(DateTime.now());
+    final verified = outcome.state == WatchState.alreadyWatched;
+    final pending = outcome.state == WatchState.accepted;
+    final label = switch (outcome.state) {
+      WatchState.accepted => 'Update sent',
+      WatchState.alreadyWatched => 'Episode marked watched',
+      WatchState.rejected => 'Could not mark watched',
+      WatchState.temporarilyUnavailable =>
+        'Mark watched is temporarily unavailable.',
+      WatchState.uncertain =>
+        'Could not verify whether this episode was marked watched.',
+      WatchState.operationNotFound => 'Confirm this episode again',
+    };
     return Column(
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
         Semantics(
           liveRegion: true,
-          child: Text(switch (outcome.state) {
-            WatchState.accepted => 'SIMKL accepted the watched update.',
-            WatchState.alreadyWatched => 'This episode is watched on SIMKL.',
-            WatchState.rejected => 'This episode could not be marked watched.',
-            WatchState.temporarilyUnavailable =>
-              'Mark watched is temporarily unavailable.',
-            WatchState.uncertain =>
-              'Could not verify whether this episode was marked watched.',
-            WatchState.operationNotFound => 'Milo found no saved attempt for this episode. You can confirm again.',
-          }, textAlign: TextAlign.center),
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: verified
+                  ? MiloColors.success.withValues(alpha: .09)
+                  : MiloColors.surfaceContainerHigh,
+              border: Border.all(
+                color: verified
+                    ? MiloColors.success.withValues(alpha: .28)
+                    : MiloColors.outlineVariant,
+              ),
+              borderRadius: BorderRadius.circular(18),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    verified
+                        ? Icons.check_circle_rounded
+                        : pending
+                        ? Icons.schedule_rounded
+                        : Icons.info_outline_rounded,
+                    color: verified ? MiloColors.success : MiloColors.primary,
+                    size: 20,
+                  ),
+                  const SizedBox(width: 8),
+                  Flexible(child: Text(label, textAlign: TextAlign.center)),
+                ],
+              ),
+            ),
+          ),
         ),
+        const SizedBox(height: 4),
         if (blocked)
           Text(
             'Try again after ${watchDate(context, retryAt)}.',
@@ -230,25 +273,38 @@ class WatchConfirmation extends StatelessWidget {
   final VoidCallback onCancel;
 
   @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.center,
-    children: [
-      const Text(
-        'Mark this episode watched on SIMKL?',
-        textAlign: TextAlign.center,
-      ),
-      Wrap(
-        alignment: WrapAlignment.center,
-        spacing: 8,
-        children: [
-          FilledButton(
-            onPressed: onConfirm,
-            child: const Text('Confirm watched'),
+  Widget build(BuildContext context) => Container(
+    constraints: const BoxConstraints(maxWidth: 340),
+    padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+    decoration: BoxDecoration(
+      color: MiloColors.surfaceContainerHigh,
+      border: Border.all(color: MiloColors.outlineVariant),
+      borderRadius: BorderRadius.circular(20),
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        Semantics(
+          liveRegion: true,
+          child: const Text(
+            'Mark this episode watched?',
+            textAlign: TextAlign.center,
           ),
-          TextButton(onPressed: onCancel, child: const Text('Cancel')),
-        ],
-      ),
-    ],
+        ),
+        const SizedBox(height: 4),
+        Wrap(
+          alignment: WrapAlignment.center,
+          spacing: 8,
+          children: [
+            FilledButton(
+              onPressed: onConfirm,
+              child: const Text('Confirm watched'),
+            ),
+            TextButton(onPressed: onCancel, child: const Text('Cancel')),
+          ],
+        ),
+      ],
+    ),
   );
 }
 

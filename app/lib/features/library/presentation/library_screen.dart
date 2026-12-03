@@ -7,6 +7,8 @@ import 'package:material_ui/material_ui.dart';
 import '../../../app/shell/milo_bottom_nav.dart';
 import '../../../app/shell/milo_top_bar.dart';
 import '../../../app/theme/colors.dart';
+import '../../catalog/data/catalog_repository.dart';
+import '../../catalog/presentation/catalog_preview.dart';
 import '../../instance/controller/instance_controller.dart';
 import '../../next_up/data/next_up_repository.dart';
 import '../controller/library_controller.dart';
@@ -115,6 +117,16 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
       appBar: MiloTopBar(
         connected: phase == InstancePhase.signedIn,
         actions: [
+          if (state?.snapshot != null && controller != null)
+            IconButton(
+              tooltip: state!.retryBlocked
+                  ? 'Refresh is temporarily unavailable'
+                  : 'Refresh library',
+              onPressed: state.loading || state.retryBlocked
+                  ? null
+                  : () => controller.load(refresh: true),
+              icon: const Icon(Icons.sync_rounded),
+            ),
           if (phase == InstancePhase.signedIn && session != null)
             IconButton(
               tooltip: 'Search SIMKL',
@@ -156,9 +168,6 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
       if (_watchlistOnly && item.status != 'plantowatch') return false;
       return _status == null || item.status == _status;
     }).toList();
-    final movies = allItems.where((item) => item.type == 'movie').length;
-    final shows = allItems.where((item) => item.type == 'show').length;
-    final anime = allItems.where((item) => item.type == 'anime').length;
     final lastSuccess = snapshot?.lastSuccessAt;
     final lastAttempt = snapshot?.lastAttemptAt;
     final stale =
@@ -170,6 +179,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 760),
         child: ListView.builder(
+          key: const ValueKey('library-content'),
           padding: const EdgeInsets.fromLTRB(18, 12, 18, 28),
           itemCount: items.length + 1,
           itemBuilder: (context, index) {
@@ -177,53 +187,37 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
             return Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Your library',
-                            style: Theme.of(context).textTheme.headlineSmall
-                                ?.copyWith(
-                                  fontWeight: FontWeight.w700,
-                                  letterSpacing: -0.5,
-                                ),
+                DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: MiloColors.surfaceContainerLow,
+                    borderRadius: BorderRadius.circular(22),
+                    border: Border.all(color: MiloColors.outlineVariant),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.all(4),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: _kindButton(
+                            _LibraryKind.movies,
+                            Icons.local_movies_outlined,
                           ),
-                          const SizedBox(height: 3),
-                          Text(
-                            '${allItems.length} titles from SIMKL',
-                            style: Theme.of(context).textTheme.bodySmall
-                                ?.copyWith(color: MiloColors.onSurfaceVariant),
+                        ),
+                        Expanded(
+                          child: _kindButton(
+                            _LibraryKind.shows,
+                            Icons.tv_rounded,
                           ),
-                        ],
-                      ),
+                        ),
+                        Expanded(
+                          child: _kindButton(
+                            _LibraryKind.anime,
+                            Icons.auto_awesome_outlined,
+                          ),
+                        ),
+                      ],
                     ),
-                    if (snapshot != null)
-                      IconButton.filledTonal(
-                        tooltip: state.retryBlocked
-                            ? 'Refresh is temporarily unavailable'
-                            : 'Refresh library',
-                        onPressed: state.loading || state.retryBlocked
-                            ? null
-                            : () => controller.load(refresh: true),
-                        icon: state.loading
-                            ? const SizedBox.square(
-                                dimension: 18,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                ),
-                              )
-                            : const Icon(Icons.sync_rounded),
-                      )
-                    else if (state.failure != null)
-                      TextButton(
-                        onPressed: controller.load,
-                        child: const Text('Retry'),
-                      ),
-                  ],
+                  ),
                 ),
                 if (state.loading) ...[
                   const SizedBox(height: 12),
@@ -237,24 +231,13 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
                 ],
                 if (state.rateLimited || state.failure != null || stale)
                   _syncMessage(context, state, snapshot, lastSuccess),
-                const SizedBox(height: 16),
+                if (snapshot == null && state.failure != null)
+                  TextButton(
+                    onPressed: controller.load,
+                    child: const Text('Retry'),
+                  ),
+                const SizedBox(height: 10),
                 _nextUpAction(context),
-                const SizedBox(height: 20),
-                Row(
-                  children: [
-                    Expanded(
-                      child: _kindButton(_LibraryKind.movies, 'Movies', movies),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: _kindButton(_LibraryKind.shows, 'TV Shows', shows),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: _kindButton(_LibraryKind.anime, 'Anime', anime),
-                    ),
-                  ],
-                ),
                 const SizedBox(height: 12),
                 Row(
                   children: [
@@ -294,23 +277,6 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
                     ),
                   ],
                 ),
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        _kindLabel(_kind),
-                        style: Theme.of(context).textTheme.titleMedium
-                            ?.copyWith(fontWeight: FontWeight.w700),
-                      ),
-                    ),
-                    Text(
-                      '${items.length}',
-                      style: Theme.of(context).textTheme.labelMedium
-                          ?.copyWith(color: MiloColors.onSurfaceVariant),
-                    ),
-                  ],
-                ),
                 if (snapshot != null && items.isEmpty)
                   _emptyState(context, allItems.isEmpty, kindItems.isEmpty),
                 if (snapshot == null && state.failure != null)
@@ -330,61 +296,48 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
     _LibraryKind.anime => item.type == 'anime',
   };
 
-  Widget _kindButton(_LibraryKind kind, String label, int count) {
+  Widget _kindButton(_LibraryKind kind, IconData icon) {
     final selected = _kind == kind;
+    final foreground = selected
+        ? MiloColors.onSurface
+        : MiloColors.onSurfaceVariant;
+    const radius = BorderRadius.all(Radius.circular(17));
     return Semantics(
       button: true,
       selected: selected,
-      child: Material(
-        color: selected
-            ? MiloColors.primary.withValues(alpha: 0.14)
-            : MiloColors.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(14),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(14),
-          onTap: () => setState(() {
-            _kind = kind;
-            _status = null;
-          }),
-          child: AnimatedContainer(
-            duration: MediaQuery.disableAnimationsOf(context)
-                ? Duration.zero
-                : const Duration(milliseconds: 180),
-            padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 6),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(
-                color: selected
-                    ? MiloColors.primary.withValues(alpha: 0.55)
-                    : MiloColors.outlineVariant.withValues(alpha: 0.16),
+      child: InkWell(
+        borderRadius: radius,
+        onTap: () => setState(() {
+          _kind = kind;
+          _status = null;
+        }),
+        child: AnimatedContainer(
+          duration: MediaQuery.disableAnimationsOf(context)
+              ? Duration.zero
+              : const Duration(milliseconds: 180),
+          curve: Curves.easeOutCubic,
+          padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
+          decoration: BoxDecoration(
+            borderRadius: radius,
+            color: selected ? MiloColors.surfaceContainerHighest : null,
+          ),
+          child: Column(
+            children: [
+              Icon(
+                icon,
+                color: selected ? MiloColors.primary : foreground,
+                size: 19,
               ),
-            ),
-            child: Column(
-              children: [
-                Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontFamily: 'Manrope',
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
-                    color: selected
-                        ? MiloColors.primary
-                        : MiloColors.onSurfaceVariant,
-                  ),
+              const SizedBox(height: 3),
+              Text(
+                _kindLabel(kind),
+                textAlign: TextAlign.center,
+                style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                  color: foreground,
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
                 ),
-                const SizedBox(height: 2),
-                Text(
-                  '$count',
-                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                    color: selected
-                        ? MiloColors.primary
-                        : MiloColors.onSurfaceVariant,
-                  ),
-                ),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
       ),
@@ -415,56 +368,33 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
   }
 
   Widget _nextUpAction(BuildContext context) {
+    const radius = BorderRadius.all(Radius.circular(14));
     return Material(
-      color: MiloColors.surfaceContainerLow,
-      borderRadius: BorderRadius.circular(18),
+      color: MiloColors.primary.withValues(alpha: .10),
+      borderRadius: radius,
       child: InkWell(
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: radius,
         onTap: () => context.goNamed('next-up'),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(18),
-            border: Border.all(
-              color: MiloColors.primary.withValues(alpha: 0.22),
-            ),
-          ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 12),
           child: Row(
             children: [
-              Container(
-                width: 38,
-                height: 38,
-                decoration: BoxDecoration(
-                  color: MiloColors.primary.withValues(alpha: 0.12),
-                  shape: BoxShape.circle,
-                ),
-                child: const Icon(
-                  Icons.play_arrow_rounded,
-                  color: MiloColors.primary,
-                ),
+              const Icon(
+                Icons.play_circle_outline_rounded,
+                color: MiloColors.primary,
+                size: 22,
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: 10),
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Next Up',
-                      style: Theme.of(context).textTheme.titleSmall
-                          ?.copyWith(fontWeight: FontWeight.w700),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      'Pick up your next episode',
-                      style: Theme.of(context).textTheme.bodySmall
-                          ?.copyWith(color: MiloColors.onSurfaceVariant),
-                    ),
-                  ],
+                child: Text(
+                  'Next Up',
+                  style: Theme.of(context).textTheme.titleSmall
+                      ?.copyWith(fontWeight: FontWeight.w700),
                 ),
               ),
               const Icon(
                 Icons.arrow_forward_rounded,
-                size: 18,
+                size: 16,
                 color: MiloColors.primary,
               ),
             ],
@@ -476,6 +406,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
 
   Widget _itemRow(BuildContext context, LibraryItem item) {
     final selection = parseNextUpSelection(item.type, item.id);
+    final key = parseCatalogKey(item.type, item.id);
     final icon = switch (item.type) {
       'movie' => Icons.movie_outlined,
       'anime' => Icons.animation_outlined,
@@ -576,10 +507,21 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
       hint: 'Open ${item.title} details',
       child: InkWell(
         borderRadius: BorderRadius.circular(16),
-        onTap: () => context.pushNamed(
-          'title-details',
-          pathParameters: {'type': item.type, 'id': item.id},
-        ),
+        onTap: key == null
+            ? () => context.pushNamed(
+                'title-details',
+                pathParameters: {'type': item.type, 'id': item.id},
+              )
+            : () => openCatalogPreview(
+                context,
+                summary: (
+                  key: key,
+                  title: item.title,
+                  year: null,
+                  status: item.status,
+                  poster: item.poster,
+                ),
+              ),
         child: body,
       ),
     );
