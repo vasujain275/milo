@@ -14,6 +14,7 @@ import 'package:milo/app/app.dart';
 import 'package:milo/app/router.dart';
 import 'package:milo/core/api/api_client.dart';
 import 'package:milo/core/auth/token_storage.dart';
+import 'package:milo/features/catalog/presentation/title_details_screen.dart';
 import 'package:milo/features/commands/data/voice_input.dart';
 import 'package:milo/features/conversation/data/conversation_proposal.dart';
 import 'package:milo/features/conversation/presentation/conversation_action_card.dart';
@@ -733,16 +734,16 @@ void main() {
         find.text('Based on 2 completed or currently watching anime titles.'),
         findsNothing,
       );
-      await _tap(tester, 'Based on SIMKL charts');
-      await _visible(tester, 'Feed source');
+      expect(find.text('Based on SIMKL charts'), findsNothing);
+      await _tapFinder(tester, find.byTooltip('Recommendation sources'));
+      await _visible(tester, 'Based on SIMKL charts');
       expect(find.textContaining('Library synced'), findsOneWidget);
+      await _capture(tester, '20b-recommendation-source');
       await _tap(tester, 'Done');
-      await _waitUntil(
-        tester,
-        () => find
-            .text('Based on 2 completed or currently watching anime titles.')
-            .evaluate()
-            .isNotEmpty,
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Based on 2 completed or currently watching anime titles.'),
+        findsNothing,
       );
       await _capture(tester, '20-recommendations');
       final detailsBeforeRecommendation =
@@ -760,9 +761,9 @@ void main() {
         detailsBeforeRecommendation,
         reason: 'Selecting a recommendation must not fetch title details.',
       );
-      await _tapFinder(
-        tester,
-        find.byKey(const ValueKey('catalog-expand-details')),
+      await tester.drag(
+        find.bySemanticsLabel('Open title details'),
+        const Offset(0, -115),
       );
       await tester.pumpAndSettle();
       await _visible(tester, 'Title details');
@@ -773,8 +774,21 @@ void main() {
         recommendationDetailReads + 1,
       );
       await _visible(tester, 'Plan to watch');
-      expect(find.text('Anime · 2022'), findsOneWidget);
-      expect(find.text('Movie · 2024'), findsNothing);
+      final expandedTitleDetails = find.byType(TitleDetailsScreen);
+      expect(
+        find.descendant(
+          of: expandedTitleDetails,
+          matching: find.text('Anime · 2022'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: expandedTitleDetails,
+          matching: find.text('Movie · 2024'),
+        ),
+        findsNothing,
+      );
       await tester.pumpAndSettle();
       await _tapFinder(tester, find.byTooltip('Back').last);
       await _visible(tester, 'Trending');
@@ -1064,14 +1078,33 @@ Future<void> _verifyConversation(
   await tester.tap(card);
   await _visible(tester, 'Title details');
   await tester.pumpAndSettle();
-  await _visible(tester, 'TV show · 2023');
-  expect(find.text('Movie · 2024'), findsNothing);
+  final conversationTitlePreview = _catalogPreview();
+  expect(
+    find.descendant(
+      of: conversationTitlePreview,
+      matching: find.text('TV show · 2023'),
+    ),
+    findsOneWidget,
+  );
+  expect(
+    find.descendant(
+      of: conversationTitlePreview,
+      matching: find.text('Movie · 2024'),
+    ),
+    findsNothing,
+  );
   await _capture(tester, '28b-conversation-title-preview');
   await _tapFinder(
     tester,
     find.byKey(const ValueKey('catalog-expand-details')),
   );
-  await _visible(tester, 'TV show · 2023');
+  expect(
+    find.descendant(
+      of: find.byType(TitleDetailsScreen),
+      matching: find.text('TV show · 2023'),
+    ),
+    findsOneWidget,
+  );
   await _capture(tester, '28c-conversation-title-details');
   await _tapFinder(tester, find.byTooltip('Back').last);
   await tester.pumpAndSettle();
@@ -1193,10 +1226,19 @@ Future<void> _verifyConversation(
 Future<void> _openRecommendations(WidgetTester tester) async {
   await tester.tap(find.byTooltip('Discovery'));
   await _tap(tester, 'Recommendations');
-  await _visible(tester, 'Based on SIMKL charts');
+  final sources = find.byTooltip('Recommendation sources');
+  await _waitUntil(tester, () => sources.evaluate().isNotEmpty);
   await tester.pumpAndSettle();
+  expect(sources, findsOneWidget);
   expect(find.byType(BackButton), findsOneWidget);
 }
+
+Finder _catalogPreview() => find
+    .ancestor(
+      of: find.byKey(const ValueKey('catalog-expand-details')),
+      matching: find.byType(SingleChildScrollView),
+    )
+    .first;
 
 Future<void> _verifyCatalogJourney(
   WidgetTester tester, {
@@ -1240,7 +1282,13 @@ Future<void> _verifyCatalogJourney(
   await _visible(tester, 'Title details');
   await tester.pumpAndSettle();
   await _capture(tester, '23-title-preview');
-  expect(find.text(_collisionTitle), findsOneWidget);
+  expect(
+    find.descendant(
+      of: _catalogPreview(),
+      matching: find.text(_collisionTitle),
+    ),
+    findsOneWidget,
+  );
   final beforeDetails =
       (await fixtureStats('654321'))['requests'] as Map<String, Object?>;
   expect(beforeDetails['movies/9111'], isNull);
@@ -1248,20 +1296,37 @@ Future<void> _verifyCatalogJourney(
     tester,
     find.byKey(const ValueKey('catalog-expand-details')),
   );
-  await _visible(tester, _collisionTitle);
+  await tester.pumpAndSettle();
+  expect(find.byType(TitleDetailsScreen), findsOneWidget);
   final afterDetails =
       (await fixtureStats('654321'))['requests'] as Map<String, Object?>;
   expect(afterDetails['movies/9111'], 1);
-  await _visible(tester, _collisionTitle);
-  expect(find.text('Movie · 2024'), findsOneWidget);
-  expect(find.text('TV show · 2023'), findsNothing);
+  final titleDetails = find.byType(TitleDetailsScreen);
+  expect(
+    find.descendant(of: titleDetails, matching: find.text('Movie · 2024')),
+    findsOneWidget,
+  );
+  expect(
+    find.descendant(of: titleDetails, matching: find.text('TV show · 2023')),
+    findsNothing,
+  );
   await _capture(tester, '23-title-details');
   await _tap(tester, 'Plan to watch');
   await _visible(tester, 'Confirm SIMKL status change');
   await _capture(tester, '24-title-status-confirmation');
+  final confirmation = find.byType(AlertDialog);
   expect(
-    find.text(
-      '$_collisionTitle\n$_collisionMovie\n\nNew status: Plan to watch',
+    find.descendant(of: confirmation, matching: find.text(_collisionTitle)),
+    findsOneWidget,
+  );
+  expect(
+    find.descendant(of: confirmation, matching: find.text(_collisionMovie)),
+    findsOneWidget,
+  );
+  expect(
+    find.descendant(
+      of: confirmation,
+      matching: find.text('Plan to watch'),
     ),
     findsOneWidget,
   );
@@ -1273,6 +1338,7 @@ Future<void> _verifyCatalogJourney(
   expect(find.text('SIMKL · Plan to watch'), findsNothing);
   await _tap(tester, 'Check SIMKL status');
   await _visible(tester, 'SIMKL verified this status.');
+  await _visible(tester, 'SIMKL · Plan to watch');
   expect(find.text('SIMKL · Plan to watch'), findsOneWidget);
   await _capture(tester, '24a-title-status-verified');
   await _tapFinder(tester, find.byTooltip('Back').last);
