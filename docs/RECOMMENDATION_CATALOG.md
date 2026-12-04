@@ -40,6 +40,21 @@ Production requests continue to use only the fields already returned by SIMKL Tr
 
 If a source is approved in a later decision, every stored field must retain its provider, provider identifier, fetch/update time, and field-level availability. Identity must map unambiguously to `(media_type, simkl_id)` for `movie`, `show`, or `anime`. Unknown values stay null and cannot support a ranking claim. The source decision must state permitted storage duration, refresh behavior, attribution placement, request quotas, cost or license, and outage handling before production integration.
 
+## Slice 2.2 fixture evidence
+
+The fixture at [`catalog_fixture_v1.json`](../api/internal/auth/testdata/catalog_fixture_v1.json) contains three synthetic records. Each has `source: synthetic-v1`, a typed SIMKL identity, a `source_id`, and an ISO-8601 `fetched_at`; movie and show deliberately share numeric ID `101`, while absent movie runtime and genres remain null. The unit test validates these required provenance fields, typed collision, and null handling ([`recommendation_catalog_fixture_test.go:25-50`](../api/internal/auth/recommendation_catalog_fixture_test.go:25), [`catalog_fixture_v1.json:1-6`](../api/internal/auth/testdata/catalog_fixture_v1.json:1)).
+
+The tagged PostgreSQL test creates a session-scoped TEMP table, not a migration or durable catalog. It checks `(media_type, simkl_id)` as the key, inserts and updates a fixture while retaining `source_id` and `fetched_at`, preserves null metadata, and limits a read. Its fallback case simulates a source failure by skipping the next upsert, then confirms the prior row remains readable; it does not exercise a network failure, apply a production freshness threshold, or prove that serving stale metadata is permitted ([`recommendation_catalog_fixture_integration_test.go:11-64`](../api/internal/auth/recommendation_catalog_fixture_integration_test.go:11)).
+
+Reproduce from `api/`:
+
+```sh
+go test ./internal/auth -run '^TestRecommendationCatalogFixtureTypedIdentity$' -count=1
+MILO_TEST_DATABASE_URL="$DISPOSABLE_POSTGRES_URL" go test -tags=integration ./internal/auth -run '^TestRecommendationCatalogFixturePostgres$' -count=1
+```
+
+Set `DISPOSABLE_POSTGRES_URL` to a PostgreSQL cluster reserved for tests. `flowDatabase` provisions the test database from that cluster; the recommendation-catalog test's own table is temporary. These checks prove only fixture validation and PostgreSQL behavior for the modeled schema. They make no claim about provider metadata, field rights, real source availability, persistent production storage, or production refresh and stale-serving policy. The application fallback remains the existing SIMKL Trending feed until the evidence in this decision permits a production catalog.
+
 ## Evidence required to change this decision
 
 Reopen source selection only with current official evidence that applies to Milo's actual account and use. It must establish:
