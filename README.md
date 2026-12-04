@@ -16,7 +16,7 @@
 
 ## App screenshots
 
-Setup and member-access screens are local-fixture captures. SIMKL-backed screens are live captures from a disposable account. Invite codes and account identifiers are excluded.
+Setup and screenshots marked “fixture” use synthetic data. The other signed-in screenshots come from a disposable live SIMKL account. Invite codes and account identifiers are excluded.
 
 ### Setup and access
 
@@ -25,7 +25,7 @@ Setup and member-access screens are local-fixture captures. SIMKL-backed screens
     <td align="center"><a href="docs/images/screenshots/welcome.webp"><img src="docs/images/screenshots/welcome.webp" width="190" alt="Milo welcome screen with cinematic artwork and a Connect to Milo button" /></a><br /><strong>Connect to Milo</strong><br /><sub>Start with the instance you host.</sub></td>
     <td align="center"><a href="docs/images/screenshots/instance-connect.webp"><img src="docs/images/screenshots/instance-connect.webp" width="190" alt="Your Milo server dialog with a blank instance URL field" /></a><br /><strong>Connect to your server</strong><br /><sub>Enter the hosted HTTPS address.</sub></td>
     <td align="center"><a href="docs/images/screenshots/instance-setup.webp"><img src="docs/images/screenshots/instance-setup.webp" width="190" alt="Set up Milo dialog with an empty setup credential field" /></a><br /><strong>First-time setup</strong><br /><sub>Create the first admin account.</sub></td>
-    <td align="center"><a href="docs/images/screenshots/member-access-settings.webp"><img src="docs/images/screenshots/member-access-settings.webp" width="190" alt="Local fixture empty state for member access with no members or invites" /></a><br /><strong>Member access · fixture</strong><br /><sub>Start by generating a one-time invite.</sub></td>
+    <td align="center"><a href="docs/images/screenshots/member-access-settings.webp"><img src="docs/images/screenshots/member-access-settings.webp" width="190" alt="Member access with a centered Generate invite button above the empty members and invites lists" /></a><br /><strong>Member access · fixture</strong><br /><sub>Create a one-time invitation.</sub></td>
   </tr>
 </table>
 
@@ -34,7 +34,8 @@ Setup and member-access screens are local-fixture captures. SIMKL-backed screens
 <table>
   <tr>
     <td align="center"><a href="docs/images/screenshots/discovery-trending.webp"><img src="docs/images/screenshots/discovery-trending.webp" width="190" alt="SIMKL Trending screen with cinematic movie and television posters" /></a><br /><strong>Trending</strong><br /><sub>Shared SIMKL charts across movies and shows.</sub></td>
-    <td align="center"><a href="docs/images/screenshots/recommendations-personalized.webp"><img src="docs/images/screenshots/recommendations-personalized.webp" width="190" alt="Live SIMKL recommendation feed with chart-based title candidates" /></a><br /><strong>Recommendations</strong><br /><sub>Browse account-aware picks from SIMKL charts.</sub></td>
+    <td align="center"><a href="docs/images/screenshots/recommendations-personalized.webp"><img src="docs/images/screenshots/recommendations-personalized.webp" width="190" alt="Recommendations tab showing title rows and an info icon" /></a><br /><strong>Recommendations · fixture</strong><br /><sub>Browse account-aware picks from SIMKL charts.</sub></td>
+    <td align="center"><a href="docs/images/screenshots/recommendation-source.webp"><img src="docs/images/screenshots/recommendation-source.webp" width="190" alt="Recommendation sources dialog showing when charts were updated and the library last synced" /></a><br /><strong>Recommendation sources · fixture</strong><br /><sub>Tap the info icon to see chart and library freshness.</sub></td>
     <td align="center"><a href="docs/images/screenshots/recommendation-explanation.webp"><img src="docs/images/screenshots/recommendation-explanation.webp" width="190" alt="Recommendation preview explains a match from one completed or currently watching show" /></a><br /><strong>Why this pick?</strong><br /><sub>Open a recommendation to see its library match reason.</sub></td>
   </tr>
 </table>

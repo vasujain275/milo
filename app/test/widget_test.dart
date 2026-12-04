@@ -669,9 +669,12 @@ void main() {
     await tester.pumpAndSettle();
     expect(reads, 0);
     final recommendations = find.text('Recommendations');
+    final sources = find.byTooltip('Recommendation sources');
+    expect(sources, findsNothing);
     await tester.tap(recommendations);
     await tester.pumpAndSettle();
     expect(find.text('SIMKL recommendations are unavailable.'), findsOneWidget);
+    expect(sources, findsNothing);
     await tester.tap(find.text('Try again'));
     await tester.pumpAndSettle();
     final coldStart = find.textContaining(
@@ -683,6 +686,7 @@ void main() {
       findsOneWidget,
     );
     expect(find.textContaining('Library synced'), findsNothing);
+    expect(sources, findsOneWidget);
     await tester.tap(find.text('Trending'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Try again'));
@@ -699,8 +703,13 @@ void main() {
     expect(find.text('Using your last synced SIMKL library.'), findsOneWidget);
     expect(find.text(reason), findsNothing);
     expect(detailReads, 0);
-    await tester.tap(find.text('Based on SIMKL charts'));
+    expect(find.text('Based on SIMKL charts'), findsNothing);
+    expect(find.textContaining('Source updated'), findsNothing);
+    expect(find.textContaining('Library synced'), findsNothing);
+    await tester.tap(sources);
     await tester.pumpAndSettle();
+    expect(find.text('Based on SIMKL charts'), findsOneWidget);
+    expect(find.textContaining('Source updated'), findsOneWidget);
     expect(
       find.textContaining('Library synced Tuesday, January 6, 2026'),
       findsOneWidget,
@@ -722,7 +731,8 @@ void main() {
     expect(find.text('Anime · 2025'), findsWidgets);
     await tester.tap(find.byTooltip('Back').last);
     await tester.pumpAndSettle();
-    expect(find.text('Based on SIMKL charts'), findsOneWidget);
+    expect(sources, findsOneWidget);
+    expect(find.text('Based on SIMKL charts'), findsNothing);
     expect(reads, 3);
   });
 
@@ -817,9 +827,11 @@ void main() {
       ));
       const savedId = '0c430e94-5f3e-4feb-ae20-ef10f7f6d277';
       final requests = <RequestOptions>[];
+      final checkResponse = Completer<void>();
+      final retryResponse = Completer<void>();
       var checked = false;
       var verified = false;
-      await _open(tester, requests, [], (request) {
+      await _open(tester, requests, [], (request) async {
         switch ((request.method, request.path)) {
           case ('GET', '/api/v1/session'):
             return (200, {'role': 'member'});
@@ -859,6 +871,7 @@ void main() {
             });
             if (!checked) {
               checked = true;
+              await checkResponse.future;
               return (
                 200,
                 {
@@ -871,6 +884,7 @@ void main() {
                 },
               );
             }
+            await retryResponse.future;
             verified = true;
             return (
               200,
@@ -902,7 +916,11 @@ void main() {
       expect(find.text('Retry status change'), findsNothing);
       expect(requests.where((request) => request.method == 'POST'), isEmpty);
       await tester.tap(find.text('Check SIMKL status'));
-      await tester.pumpAndSettle();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      checkResponse.complete();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 16));
       expect(
         find.textContaining('the requested status is absent'),
         findsOneWidget,
@@ -913,6 +931,10 @@ void main() {
         '/api/v1/watchlist/operations',
       );
       await tester.tap(find.text('Retry status change'));
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      expect(find.byType(LinearProgressIndicator), findsNWidgets(2));
+      retryResponse.complete();
       await tester.pumpAndSettle();
       expect(find.text('SIMKL verified this status.'), findsOneWidget);
       expect(find.text('SIMKL · Plan to watch'), findsOneWidget);

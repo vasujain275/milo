@@ -167,7 +167,7 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
 
   String _shortId(String id) => id.length > 8 ? id.substring(0, 8) : id;
 
-  Widget _section(String title, List<Widget> rows) => Column(
+  Widget _section(String title, String empty, List<Widget> rows) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
       Padding(
@@ -177,23 +177,21 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
           child: Text(title, style: Theme.of(context).textTheme.titleMedium),
         ),
       ),
-      Card(
-        clipBehavior: Clip.antiAlias,
-        child: Column(
-          children: [
-            for (var index = 0; index < rows.length; index++) ...[
-              if (index > 0)
-                Divider(
-                  height: 1,
-                  indent: 58,
-                  endIndent: 16,
-                  color: Theme.of(context).colorScheme.outlineVariant,
-                ),
-              rows[index],
-            ],
-          ],
+      if (rows.isEmpty)
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4),
+          child: Text(empty, style: Theme.of(context).textTheme.bodySmall),
         ),
-      ),
+      for (var index = 0; index < rows.length; index++) ...[
+        if (index > 0)
+          Divider(
+            height: 1,
+            indent: 51,
+            endIndent: 4,
+            color: Theme.of(context).colorScheme.outlineVariant,
+          ),
+        rows[index],
+      ],
     ],
   );
 
@@ -208,7 +206,7 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
     final colors = theme.colorScheme;
     final active = status == 'Active';
     return Padding(
-      padding: EdgeInsets.fromLTRB(12, 9, action == null ? 14 : 6, 9),
+      padding: EdgeInsets.fromLTRB(4, 8, action == null ? 4 : 0, 8),
       child: Row(
         children: [
           _AccessIcon(icon: icon, size: 36),
@@ -317,64 +315,28 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
                     ),
                   ],
                   data: (data) => [
-                    DecoratedBox(
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(24),
-                        border: Border.all(color: colors.outlineVariant),
-                        gradient: LinearGradient(
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
-                          colors: [
-                            Color.alphaBlend(
-                              colors.primary.withValues(alpha: .11),
-                              colors.surfaceContainerLow,
-                            ),
-                            colors.surfaceContainerLow,
-                            colors.surfaceContainerLowest,
-                          ],
-                        ),
-                      ),
-                      child: Padding(
-                        padding: const EdgeInsets.all(18),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const _AccessIcon(
-                              icon: Icons.group_add_outlined,
-                              size: 46,
-                              accent: true,
-                            ),
-                            const SizedBox(height: 12),
-                            Text(
-                              'Invite someone',
-                              style: theme.textTheme.headlineSmall?.copyWith(
-                                fontWeight: FontWeight.w700,
-                                letterSpacing: -.5,
+                    Center(
+                      child: FilledButton.icon(
+                        icon: const Icon(Icons.add_rounded, size: 18),
+                        onPressed: _busy
+                            ? null
+                            : () => _mutate(
+                                (api, token) => api.issueInvite(token),
+                                onSuccess: _showInvite,
                               ),
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              'Share a one-time code to give someone access.',
-                              style: theme.textTheme.bodySmall,
-                            ),
-                            const SizedBox(height: 14),
-                            FilledButton.icon(
-                              icon: const Icon(Icons.add_rounded, size: 17),
-                              onPressed: _busy
-                                  ? null
-                                  : () => _mutate(
-                                      (api, token) => api.issueInvite(token),
-                                      onSuccess: _showInvite,
-                                    ),
-                              label: const Text('Generate invite'),
-                            ),
-                          ],
+                        style: FilledButton.styleFrom(
+                          minimumSize: const Size(168, 48),
                         ),
+                        label: const Text('Generate invite'),
                       ),
                     ),
-                    _section('Members', [
-                      if (data.members.isEmpty)
-                        _entry('No members yet.', Icons.group_outlined),
+                    const SizedBox(height: 8),
+                    Text(
+                      'Share a one-time code.',
+                      textAlign: TextAlign.center,
+                      style: theme.textTheme.bodySmall,
+                    ),
+                    _section('Members', 'No members yet.', [
                       for (final member in data.members)
                         _entry(
                           _memberName(member),
@@ -406,9 +368,7 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
                               : null,
                         ),
                     ]),
-                    _section('Invites', [
-                      if (data.invites.isEmpty)
-                        _entry('No invites yet.', Icons.key_rounded),
+                    _section('Invites', 'No invites yet.', [
                       for (final invite in data.invites)
                         _entry(
                           'Invite ${_shortId(invite.id)}',

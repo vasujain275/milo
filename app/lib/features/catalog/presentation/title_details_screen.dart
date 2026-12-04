@@ -313,6 +313,9 @@ class _OperationFeedback extends StatelessWidget {
       duration: MediaQuery.disableAnimationsOf(context)
           ? Duration.zero
           : const Duration(milliseconds: 230),
+      // A retry can return to an outgoing state's key before its fade ends.
+      transitionBuilder: (child, animation) =>
+          FadeTransition(opacity: animation, child: child),
       child: Semantics(
         key: ValueKey(outcome?.state),
         liveRegion: true,

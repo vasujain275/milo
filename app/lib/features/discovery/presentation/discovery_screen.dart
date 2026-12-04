@@ -24,6 +24,12 @@ class _DiscoveryScreenState extends ConsumerState<DiscoveryScreen> {
     final session = ref.watch(
       instanceControllerProvider.select((state) => state.verifiedSession),
     );
+    final recommendationRequest = session != null && _showRecommendations
+        ? recommendationsProvider(session)
+        : null;
+    final recommendations = recommendationRequest == null
+        ? null
+        : ref.watch(recommendationRequest).valueOrNull;
     return Scaffold(
       extendBody: true,
       appBar: const MiloTopBar(),
@@ -53,6 +59,17 @@ class _DiscoveryScreenState extends ConsumerState<DiscoveryScreen> {
                             Expanded(
                               child: _tab(context, 'Recommendations', true),
                             ),
+                            if (recommendations case final feed?)
+                              _FeedSource(
+                                label: 'Based on SIMKL charts',
+                                tooltip: 'Recommendation sources',
+                                details: [
+                                  'Source updated ${_formatUpdatedAt(context, feed.updatedAt)}',
+                                  if (feed.libraryUpdatedAt
+                                      case final updatedAt?)
+                                    'Library synced ${_formatUpdatedAt(context, updatedAt)}',
+                                ],
+                              ),
                           ],
                         ),
                       ),
@@ -61,9 +78,9 @@ class _DiscoveryScreenState extends ConsumerState<DiscoveryScreen> {
                 ),
                 if (session != null)
                   Expanded(
-                    child: _showRecommendations
+                    child: recommendationRequest != null
                         ? _feed(
-                            recommendationsProvider(session),
+                            recommendationRequest,
                             'SIMKL recommendations',
                             'SIMKL recommendations are unavailable.',
                             (feed) => _RecommendationsList(feed: feed),
@@ -259,15 +276,6 @@ class _RecommendationsList extends StatelessWidget {
   Widget build(BuildContext context) {
     final libraryUpdatedAt = feed.libraryUpdatedAt;
     final lead = <Widget>[
-      _FeedSource(
-        label: 'Based on SIMKL charts',
-        leading: true,
-        details: [
-          'Source updated ${_formatUpdatedAt(context, feed.updatedAt)}',
-          if (libraryUpdatedAt != null)
-            'Library synced ${_formatUpdatedAt(context, libraryUpdatedAt)}',
-        ],
-      ),
       if (feed.coldStart)
         const _FeedStatus('SIMKL picks until you have enough viewing history.'),
       if (feed.stale)
@@ -278,7 +286,6 @@ class _RecommendationsList extends StatelessWidget {
               ? 'Your SIMKL library has not been synced yet.'
               : 'Using your last synced SIMKL library.',
         ),
-      const SizedBox(height: 8),
       if (feed.items.isEmpty)
         const Text('There are no recommendations to show right now.'),
     ];
@@ -297,58 +304,61 @@ class _RecommendationsList extends StatelessWidget {
 }
 
 class _FeedSource extends StatelessWidget {
-  const _FeedSource({
-    required this.label,
-    required this.details,
-    this.leading = false,
-  });
+  const _FeedSource({required this.label, required this.details, this.tooltip});
 
   final String label;
   final List<String> details;
-  final bool leading;
+  final String? tooltip;
 
   @override
-  Widget build(BuildContext context) => Align(
-    alignment: leading ? AlignmentDirectional.centerStart : Alignment.center,
-    child: TextButton(
-      style: TextButton.styleFrom(foregroundColor: MiloColors.onSurfaceVariant),
-      onPressed: () => showDialog<void>(
-        context: context,
-        builder: (context) => AlertDialog(
-          scrollable: true,
-          backgroundColor: MiloColors.surfaceContainer,
-          title: const Text('Feed source', textAlign: TextAlign.center),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              for (final detail in details)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 4),
-                  child: Text(detail, textAlign: TextAlign.center),
-                ),
-            ],
-          ),
-          actionsAlignment: MainAxisAlignment.center,
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(),
-              child: const Text('Done'),
-            ),
+  Widget build(BuildContext context) {
+    void showSource() => showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        scrollable: true,
+        backgroundColor: MiloColors.surfaceContainer,
+        title: Text(
+          tooltip == null ? 'Feed source' : label,
+          textAlign: TextAlign.center,
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (final detail in details)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: Text(detail, textAlign: TextAlign.center),
+              ),
           ],
         ),
+        actionsAlignment: MainAxisAlignment.center,
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Done'),
+          ),
+        ],
       ),
-      child: leading
-          ? Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Icon(Icons.info_outline_rounded, size: 16),
-                const SizedBox(width: 7),
-                Flexible(child: Text(label)),
-              ],
-            )
-          : Text(label, textAlign: TextAlign.center),
-    ),
-  );
+    );
+
+    if (tooltip case final message?) {
+      return IconButton(
+        tooltip: message,
+        color: MiloColors.onSurfaceVariant,
+        onPressed: showSource,
+        icon: const Icon(Icons.info_outline_rounded, size: 19),
+      );
+    }
+    return Center(
+      child: TextButton(
+        style: TextButton.styleFrom(
+          foregroundColor: MiloColors.onSurfaceVariant,
+        ),
+        onPressed: showSource,
+        child: Text(label, textAlign: TextAlign.center),
+      ),
+    );
+  }
 }
 
 class _FeedStatus extends StatelessWidget {
