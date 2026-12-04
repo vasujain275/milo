@@ -52,6 +52,9 @@ flutter:
 
 flutter_launcher_icons:
   android: true
+  image_path_android: assets/images/milo_appicon_round.png
+  adaptive_icon_background: "#000000"
+  adaptive_icon_foreground: assets/images/milo_appicon.png
   ios: true
   web:
     generate: true
