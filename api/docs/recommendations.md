@@ -119,6 +119,8 @@ The Library's Discovery screen defaults to **Trending** and offers a separate **
 
 This first ranker uses media-type counts as a weak taste signal and SIMKL Trending as its only candidate source. It can miss interests that do not appear in the bounded charts, and category counts do not establish that any individual title is a good match. Local fixture evaluation can verify deterministic behavior and explanations against the seeded inputs; it cannot establish recommendation quality for real people or live SIMKL data.
 
+Production recommendations use only the fields already supplied by SIMKL Trending. Catalog metadata enrichment and durable metadata storage remain fixture-only until provider rights, attribution, and typed SIMKL identity mapping are verified. See the [catalog source decision](../../docs/RECOMMENDATION_CATALOG.md) for the reviewed providers and the evidence required to revisit this fallback.
+
 ## 9. Tests
 
 - `TestRankRecommendationsColdStartBalancesTypesAndExcludesTypedIDs` checks cold-start round-robin output, exact typed-ID behavior, stale flags and fallback explanation ([`recommendations_test.go:10-28`](../internal/auth/recommendations_test.go:10)).
