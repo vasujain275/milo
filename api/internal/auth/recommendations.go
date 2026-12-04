@@ -2,7 +2,6 @@ package auth
 
 import (
 	"net/http"
-	"sort"
 	"strconv"
 	"time"
 )
@@ -63,34 +62,20 @@ func rankRecommendations(discovery discoveryResponse, library []libraryItem, lib
 			counts[item.Type]++
 		}
 	}
+	return rankRecommendationsWithCounts(discovery, seen, counts, libraryUpdatedAt, libraryStale)
+}
+
+func rankRecommendationsWithCounts(discovery discoveryResponse, excluded map[string]struct{}, counts map[string]int, libraryUpdatedAt *time.Time, libraryStale bool) recommendationsResponse {
 	coldStart := counts["movie"]+counts["show"]+counts["anime"] == 0
 	items := make([]recommendationItem, 0, recommendationLimit)
-	if coldStart {
-		items = coldStartRecommendations(discovery.Sections, seen)
-	} else {
-		type ranked struct {
-			item  discoveryItem
-			score int
-		}
-		candidates := make([]ranked, 0)
-		seenCandidates := make(map[string]struct{})
-		for _, section := range discovery.Sections {
-			for _, candidate := range section.Items {
-				key := candidate.Type + ":" + candidate.ID
-				if _, exists := seen[key]; !exists {
-					if _, duplicate := seenCandidates[key]; !duplicate {
-						candidates = append(candidates, ranked{item: candidate, score: counts[candidate.Type]})
-						seenCandidates[key] = struct{}{}
-					}
-				}
-			}
-		}
-		sort.SliceStable(candidates, func(i, j int) bool { return candidates[i].score > candidates[j].score })
-		for _, candidate := range candidates {
-			items = append(items, recommendationItem{discoveryItem: candidate.item, Reason: recommendationReason(candidate.item.Type, candidate.score)})
-			if len(items) == recommendationLimit {
-				break
-			}
+	candidates := make([]discoveryItem, 0)
+	for _, section := range discovery.Sections {
+		candidates = append(candidates, section.Items...)
+	}
+	for _, candidate := range rankCandidates(rankingRequest{Candidates: candidates, Excluded: excluded, TypeCounts: counts}) {
+		items = append(items, recommendationItem{discoveryItem: candidate.Item, Reason: candidate.Reason})
+		if len(items) == recommendationLimit {
+			break
 		}
 	}
 	return recommendationsResponse{
@@ -98,44 +83,6 @@ func rankRecommendations(discovery discoveryResponse, library []libraryItem, lib
 		LibraryUpdatedAt: libraryUpdatedAt, LibraryStale: libraryStale,
 		ColdStart: coldStart, Items: items,
 	}
-}
-
-func coldStartRecommendations(sections []discoverySection, excluded map[string]struct{}) []recommendationItem {
-	byType := make(map[string][]discoveryItem, len(sections))
-	for _, section := range sections {
-		for _, item := range section.Items {
-			key := item.Type + ":" + item.ID
-			if _, exists := excluded[key]; !exists {
-				byType[section.Type] = append(byType[section.Type], item)
-			}
-		}
-	}
-	items := make([]recommendationItem, 0, recommendationLimit)
-	seen := make(map[string]struct{})
-	for offset := 0; len(items) < recommendationLimit; offset++ {
-		added := false
-		for _, section := range sections {
-			rows := byType[section.Type]
-			if offset >= len(rows) {
-				continue
-			}
-			candidate := rows[offset]
-			key := candidate.Type + ":" + candidate.ID
-			if _, duplicate := seen[key]; duplicate {
-				continue
-			}
-			seen[key] = struct{}{}
-			items = append(items, recommendationItem{discoveryItem: candidate, Reason: "A trending pick to get you started."})
-			added = true
-			if len(items) == recommendationLimit {
-				break
-			}
-		}
-		if !added {
-			break
-		}
-	}
-	return items
 }
 
 func recommendationReason(mediaType string, count int) string {

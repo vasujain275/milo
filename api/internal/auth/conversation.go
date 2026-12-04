@@ -226,7 +226,7 @@ func (h *Handler) runConversation(ctx context.Context, userID int64, accessToken
 	if discoveryErr != nil && !searchAvailable && !contextEpisodeCandidate {
 		return conversation.Response{State: "unavailable", Recommendations: []conversation.Recommendation{}}, http.StatusServiceUnavailable, ""
 	}
-	base := rankRecommendations(discovery, nil, nil, false).Items
+	base := rankRecommendationsWithCounts(discovery, nil, signals, nil, false).Items
 	for _, item := range base {
 		poster := safeConversationPoster(item.Poster)
 		page := safeConversationURL(&item.URL)
@@ -263,6 +263,7 @@ func (h *Handler) runConversation(ctx context.Context, userID int64, accessToken
 			}
 		}
 	}
+	candidates = rankConversationCandidates(candidates, signals)
 
 	ctx, cancel := context.WithTimeout(ctx, 25*time.Second)
 	defer cancel()
@@ -287,6 +288,26 @@ func (h *Handler) runConversation(ctx context.Context, userID int64, accessToken
 	default:
 		return response, http.StatusInternalServerError, ""
 	}
+}
+
+func rankConversationCandidates(candidates []conversation.Candidate, signals map[string]int) []conversation.Candidate {
+	byID := make(map[string]conversation.Candidate, len(candidates))
+	items := make([]discoveryItem, 0, len(candidates))
+	ordered := make([]conversation.Candidate, 0, len(candidates))
+	for _, candidate := range candidates {
+		if candidate.Offer != nil {
+			ordered = append(ordered, candidate)
+			continue
+		}
+		key := candidate.Type + ":" + candidate.ID
+		byID[key] = candidate
+		items = append(items, discoveryItem{ID: candidate.ID, Type: candidate.Type, Title: candidate.Title, Year: candidate.Year, Poster: candidate.Poster})
+	}
+	for _, ranked := range rankCandidates(rankingRequest{Candidates: items, TypeCounts: signals}) {
+		key := ranked.Item.Type + ":" + ranked.Item.ID
+		ordered = append(ordered, byID[key])
+	}
+	return ordered
 }
 
 func fallbackConversationAction(req conversation.Request, intent conversationActionIntent, candidates []conversation.Candidate) *conversation.ActionProposal {

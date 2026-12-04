@@ -3,6 +3,8 @@ package auth
 import (
 	"testing"
 	"time"
+
+	"github.com/vasujain275/milo/internal/conversation"
 )
 
 func TestRankRecommendationsColdStartBalancesTypesAndExcludesTypedIDs(t *testing.T) {
@@ -23,6 +25,18 @@ func TestRankRecommendationsColdStartBalancesTypesAndExcludesTypedIDs(t *testing
 	}
 	if got.Items[0].Reason != "A trending pick to get you started." {
 		t.Fatalf("cold-start reason = %q", got.Items[0].Reason)
+	}
+}
+
+func TestRankConversationCandidatesUsesConsentSignalsAndKeepsActionFirst(t *testing.T) {
+	offer := &conversation.ActionOffer{Action: "watchlist"}
+	got := rankConversationCandidates([]conversation.Candidate{
+		{ID: "1", Type: "movie", Title: "Movie"},
+		{ID: "2", Type: "show", Title: "Show"},
+		{ID: "3", Type: "anime", Title: "Action", Offer: offer},
+	}, map[string]int{"show": 2})
+	if len(got) != 3 || got[0].Offer != offer || got[1].Type != "show" || got[2].Type != "movie" {
+		t.Fatalf("ranked conversation candidates = %#v", got)
 	}
 }
 
@@ -56,6 +70,21 @@ func TestRankRecommendationsUsesPositiveTypeCountsAndStableTies(t *testing.T) {
 	}
 	if show43 != 1 {
 		t.Fatalf("duplicate typed discovery ID appeared %d times", show43)
+	}
+}
+
+func TestRankCandidatesUsesTypedExclusionsAndEvidence(t *testing.T) {
+	candidates := []discoveryItem{{ID: "42", Type: "movie"}, {ID: "42", Type: "show"}, {ID: "43", Type: "movie"}}
+	got := rankCandidates(rankingRequest{
+		Candidates: candidates,
+		Excluded:   map[string]struct{}{"show:42": {}},
+		TypeCounts: map[string]int{"movie": 2},
+	})
+	if len(got) != 2 || got[0].Item.ID != "42" || got[0].Score != 2 || len(got[0].Evidence) != 1 || got[0].Evidence[0].Kind != "library_type_count" {
+		t.Fatalf("ranked candidates = %#v", got)
+	}
+	if got[1].Item.ID != "43" || got[1].Reason != got[0].Reason {
+		t.Fatalf("stable same-type ranking = %#v", got)
 	}
 }
 

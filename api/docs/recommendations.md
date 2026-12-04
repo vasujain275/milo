@@ -1,22 +1,23 @@
 # Recommendations — bounded, account-aware ranking of SIMKL Trending
 
-> `GET /api/v1/recommendations` ranks candidates from the shared SIMKL Trending feed against the authenticated account's existing library snapshot. It returns a short explanation and explicit source/library freshness fields. It does not call a recommendation provider, use an LLM, or retain a taste profile.
+> `GET /api/v1/recommendations` ranks candidates from the shared SIMKL Trending feed against the authenticated account's library snapshot. Conversation reuses the same pure candidate ranker for its discovery candidates. The ranker returns internal score/evidence/reason metadata; the legacy GET DTO exposes only its existing `reason` field, and chat receives candidate ordering and consented coarse counts. No ranker metadata is persisted.
 > Status: active authenticated route registered in `api/cmd/api.go`.
 
 ## 1. Overview
 
-Recommendations reuse the public candidate set and process-local cache described in [discovery.md](./discovery.md). The request reads the current account's PostgreSQL library projection and sync timestamps together, derives library freshness from that snapshot, commits the read transaction, then obtains the shared discovery snapshot. It does not reread the sync row. This keeps account-specific signals private while avoiding a separate provider request or recommendation cache ([`recommendations.go:27-50`](../internal/auth/recommendations.go:27), [`library.go:435-458`](../internal/auth/library.go:435), [`discovery.go:112-180`](../internal/auth/discovery.go:112)).
+Recommendations reuse the public candidate set and process-local cache described in [discovery.md](./discovery.md). The GET handler reads the current account's PostgreSQL library projection and sync timestamps together, derives library freshness from that snapshot, commits the read transaction, then obtains the shared discovery snapshot. It does not reread the sync row. This keeps account-specific signals private while avoiding a separate provider request or recommendation cache ([`recommendations.go:27-50`](../internal/auth/recommendations.go:27), [`library.go:435-458`](../internal/auth/library.go:435), [`discovery.go:112-180`](../internal/auth/discovery.go:112)).
 
-The initial ranker is intentionally simple and deterministic. For each media type it counts library rows whose status is `completed` or `watching`; candidates of types with larger counts sort first, while equal scores retain SIMKL chart order. Candidates already present in the user's library are excluded by the exact type and SIMKL ID, regardless of status. The response explains the count behind each positive score ([`recommendations.go:59-103`](../internal/auth/recommendations.go:59)).
+The pure `rankCandidates` function accepts candidate rows, an optional set of exact typed exclusions, and media-type counts. It creates internal integer scores from counts of `completed` and `watching` rows, preserves input order for ties, deduplicates by `type:id`, and attaches evidence only when a positive count supports the score. The GET caller supplies all typed IDs present in the library as exclusions, including other statuses; the chat caller supplies no ranker exclusion set because its candidate assembly applies consent-dependent watched filtering first. Score and evidence are internal and are not part of either public response DTO ([`ranking.go:6-52`](../internal/auth/ranking.go:6), [`recommendations.go:59-65`](../internal/auth/recommendations.go:59), [`conversation.go:112-153`](../internal/auth/conversation.go:112)).
 
-When there are no `completed` or `watching` rows, `cold_start` is true. The API cycles through the chart sections in their original order to keep movie, show, and anime candidates mixed, excludes titles already in the library, and labels each result as a trending pick to get started ([`recommendations.go:68-71`](../internal/auth/recommendations.go:68), [`recommendations.go:105-141`](../internal/auth/recommendations.go:105)). This is a transparent chart-based fallback, not a claim that Milo has inferred a person's taste.
+With no positive counts, the ranker interleaves available media types in their first-seen input order. The GET response sets `cold_start` and explains each item as “A trending pick to get you started.” The explanation is deliberately generic: Milo has no completed/currently-watching history from which to infer a preference. Chat calls the ranker with empty counts when library consent is absent, so it gets the same generic cold-start treatment without loading the account library ([`ranking.go:27-52`](../internal/auth/ranking.go:27), [`recommendations.go:59-65`](../internal/auth/recommendations.go:59), [`conversation.go:51-73`](../internal/auth/conversation.go:51)).
 
 ## 2. Files
 
 | File | Lines | Purpose |
 |---|---:|---|
-| `api/internal/auth/recommendations.go` | 157 | Authenticated account snapshot read, freshness calculation, ranking and response DTO. |
-| `api/internal/auth/recommendations_test.go` | 72 | Deterministic ranking, typed-ID exclusion, cold-start mix and explanation checks. |
+| `api/internal/auth/recommendations.go` | 106 | Authenticated account snapshot read, freshness calculation, ranking and response DTO. |
+| `api/internal/auth/ranking.go` | 92 | Pure typed-ID deduplication/exclusion, count scoring, internal evidence/reasons and cold-start ordering shared by GET and chat. |
+| `api/internal/auth/recommendations_test.go` | 101 | Deterministic ranking, typed-ID exclusion, cold-start mix and explanation checks. |
 | `api/internal/auth/recommendations_integration_test.go` | 120 | PostgreSQL account isolation, freshness, cold-start, empty-candidate and cache-use checks. |
 | `api/cmd/api.go` | 95 | Registers `GET /api/v1/recommendations` alongside discovery. |
 
@@ -37,7 +38,9 @@ The handler returns the existing session/auth error for an invalid, expired, or 
 
 ### Ranking and explanation
 
-The library is reduced to three counts and a set of exact typed IDs. Candidates are already bounded and normalized by Discovery (at most 12 per media section); ranking keeps at most 12 total. Stable sorting means equal category scores preserve upstream section/item order. Reasons are generated from the same counts used for ranking ([`recommendations.go:59-103`](../internal/auth/recommendations.go:59), [`discovery.go:201-271`](../internal/auth/discovery.go:201)).
+The GET caller reduces the library to counts and exact typed IDs, then passes these separately to the pure ranker. Discovery candidates are flattened in section order. Stable sorting means equal category scores preserve that order; cold start interleaves media types in their first-seen order. The GET DTO keeps its existing shape and includes `reason`, but does not expose the ranker's `Score` or `Evidence` fields ([`recommendations.go:59-88`](../internal/auth/recommendations.go:59), [`ranking.go:6-52`](../internal/auth/ranking.go:6), [`discovery.go:201-271`](../internal/auth/discovery.go:201)).
+
+Chat assembles SIMKL search and discovery candidates, applies its own typed deduplication and consent-dependent watched-title handling, then reorders non-action candidates with the shared ranker. Server-owned action offers stay ahead of ranked candidates. Library projection reads and count derivation happen only when `library_consent=true`; the account transaction is committed before discovery or model work. Without consent, chat does not read library data and ranks with empty counts, so it cannot claim personalized evidence ([`conversation.go:51-73`](../internal/auth/conversation.go:51), [`conversation.go:112-153`](../internal/auth/conversation.go:112), [`conversation.go:220-237`](../internal/auth/conversation.go:220), [`conversation.go:293-312`](../internal/auth/conversation.go:293)).
 
 ## 4. Key types and response
 
@@ -80,23 +83,33 @@ Example:
 |---|---|---|---|---|
 | `(*Handler).Recommendations` | `(w http.ResponseWriter, r *http.Request)` | Authenticates the local Milo session and active membership under account/session locks, reads the account library and sync metadata, derives freshness from that snapshot, commits the read transaction, loads the shared feed, and writes the response. It does not revalidate the SIMKL grant for this cached GET or reread sync metadata. | Existing session errors; HTTP 503 `recommendations_unavailable` for database or unusable-feed failures. | `api/cmd/api.go:70` |
 | `rankRecommendations` | `(discovery discoveryResponse, library []libraryItem, libraryUpdatedAt *time.Time, libraryStale bool) recommendationsResponse` | Builds the typed exclusion set and media-type counts, ranks regular candidates or applies cold-start interleaving, and returns the response. | None. | `(*Handler).Recommendations` |
-| `coldStartRecommendations` | `(sections []discoverySection, excluded map[string]struct{}) []recommendationItem` | Interleaves eligible chart rows by source section until the response limit is reached. | None. | `rankRecommendations` |
-| `recommendationReason` | `(mediaType string, count int) string` | Produces the positive-count explanation with singular `title` for a count of one, or the generic trending reason when the count is zero. | None. | `rankRecommendations` |
+| `rankRecommendationsWithCounts` | `(discovery discoveryResponse, excluded map[string]struct{}, counts map[string]int, libraryUpdatedAt *time.Time, libraryStale bool) recommendationsResponse` | Flattens Discovery sections, delegates ranking to `rankCandidates`, and maps results into the unchanged GET response DTO. | None. | `rankRecommendations`, `Handler.runConversation` |
+| `recommendationReason` | `(mediaType string, count int) string` | Produces a count-based explanation, or a generic trending explanation when there is no positive count. | None. | `rankCandidates` in `ranking.go` |
+
+### `api/internal/auth/ranking.go`
+
+| Function / type | Signature / fields | What it does | Errors | Called by |
+|---|---|---|---|---|
+| `rankingRequest` | `Candidates []discoveryItem`, `Excluded map[string]struct{}`, `TypeCounts map[string]int` | Supplies candidates, exact `type:id` exclusions, and count signals to the pure ranker. | None. | GET and conversation callers |
+| `rankingEvidence` | `Kind string`, `Value int` | Internal evidence; currently `library_type_count` for a positive media-type count. Not serialized. | None. | `rankCandidates` |
+| `rankedCandidate` | `Item discoveryItem`, `Score int`, `Evidence []rankingEvidence`, `Reason string` | Internal ranked result; not serialized as an API object. | None. | GET and conversation callers |
+| `rankCandidates` | `(req rankingRequest) []rankedCandidate` | Deduplicates typed IDs, filters supplied exclusions, scores by media-type count, preserves stable tie order, generates reasons/evidence, and uses round-robin ordering when all counts are zero. | None. | `rankRecommendationsWithCounts`, `rankConversationCandidates` |
+| `roundRobinCandidates` | `(candidates []discoveryItem, excluded map[string]struct{}) []discoveryItem` | Deduplicates and interleaves the candidate media types by their first appearance. | None. | `rankCandidates` |
 
 ## 6. Ranking signals and limits
 
 - Signals used: counts of `completed` and `watching` library rows for each of `movie`, `show`, and `anime` ([`recommendations.go:59-68`](../internal/auth/recommendations.go:59)).
 - Eligibility: any exact typed SIMKL ID already in the library is excluded, including rows in other statuses. The type is part of identity, so the same numeric ID in a different media category is not treated as a collision ([`recommendations.go:61-64`](../internal/auth/recommendations.go:61), [`recommendations.go:79-88`](../internal/auth/recommendations.go:79)).
 - Ordering: descending count by candidate media type; stable SIMKL chart order for ties. The API returns at most 12 items from the bounded Discovery snapshot ([`recommendations.go:11`](../internal/auth/recommendations.go:11), [`recommendations.go:77-96`](../internal/auth/recommendations.go:77)).
-- Explanation: positive counts are repeated in the reason string, with singular `title` for a count of one and plural `titles` otherwise. A candidate from a category with no positive count says “A trending SIMKL pick.” Cold-start entries say “A trending pick to get you started” ([`recommendations.go:141-161`](../internal/auth/recommendations.go:141)).
-- Cold start: zero total positive counts triggers round-robin chart ordering across the available media sections. Existing library entries are still excluded ([`recommendations.go:105-141`](../internal/auth/recommendations.go:105)).
+- Explanation: the GET response retains its legacy-compatible `reason` string. A positive type count is named in the reason; zero-count candidates say “A trending SIMKL pick.” When all counts are zero, every ranked candidate says “A trending pick to get you started.” Internal evidence is not returned by the DTO ([`ranking.go:27-52`](../internal/auth/ranking.go:27), [`recommendations.go:96-106`](../internal/auth/recommendations.go:96)).
+- Cold start: zero total counts triggers round-robin ordering across media types in first-seen candidate order. The GET caller still excludes every exact typed library ID before ranking ([`ranking.go:27-85`](../internal/auth/ranking.go:27), [`recommendations.go:59-65`](../internal/auth/recommendations.go:59)).
 
 Ratings, genres, title similarity, custom lists, long-term taste memory and external model processing are not used. There is no recommendation-specific environment setting, database table, or provider call.
 
 ## 7. Privacy and dependencies
 
-- The Milo session identifies one SIMKL account. The handler reads only that account's `simkl_library_items` and `simkl_library_sync` rows through the locally validated, account-locked session path; it does not need provider tokens for cached reads ([`recommendations.go:28-45`](../internal/auth/recommendations.go:28), [`library.go:419-495`](../internal/auth/library.go:203)).
-- The account transaction is committed before Discovery is loaded. The Discovery cache is shared process-local chart data and contains no library data; recommendations and taste counts are computed in the request and are not persisted ([`recommendations.go:45-55`](../internal/auth/recommendations.go:45), [`discovery.go:51-59`](../internal/auth/discovery.go:51)).
+- The GET handler reads only that account's `simkl_library_items` and `simkl_library_sync` rows through the locally validated, account-locked session path; it does not need provider tokens for cached reads. Chat uses the library only when the request includes `library_consent=true`; that read derives coarse completed/currently-watching type counts and is committed before external calls ([`recommendations.go:27-50`](../internal/auth/recommendations.go:27), [`conversation.go:49-73`](../internal/auth/conversation.go:49)).
+- The account transaction is committed before Discovery is loaded or conversation runs. Discovery cache contains shared chart data, while exclusions/counts are request-local and are not persisted ([`recommendations.go:45-55`](../internal/auth/recommendations.go:45), [`conversation.go:65-73`](../internal/auth/conversation.go:65), [`discovery.go:51-59`](../internal/auth/discovery.go:51)).
 - Discovery calls the public feed without account credentials. Recommendation ranking makes no additional SIMKL request and sends no library details to an external provider ([`discovery.go:127-140`](../internal/auth/discovery.go:127), [`recommendations.go:49-56`](../internal/auth/recommendations.go:49)).
 - Internal dependencies: session/library helpers and the Discovery snapshot in `internal/auth`; route registration in `api/cmd/api.go`. There is no new schema or migration.
 
@@ -108,10 +121,11 @@ This first ranker uses media-type counts as a weak taste signal and SIMKL Trendi
 
 ## 9. Tests
 
-- `TestRankRecommendationsColdStartBalancesTypesAndExcludesTypedIDs` checks cold-start round-robin output, exact typed-ID behavior, stale flags and fallback explanation ([`recommendations_test.go:8-27`](../internal/auth/recommendations_test.go:8)).
-- `TestRankRecommendationsUsesPositiveTypeCountsAndStableTies` checks completed/watching counts, stable ties, exclusion across statuses and generated explanations ([`recommendations_test.go:29-60`](../internal/auth/recommendations_test.go:29)).
-- `TestRecommendationsPostgresAccountScopedRankingAndColdStart` checks separate show-heavy, anime-heavy and empty accounts, stale sync metadata, typed-ID behavior, empty candidates, no library refresh calls, reuse of the shared feed cache, and 503 when there is no usable feed ([`recommendations_integration_test.go:14-119`](../internal/auth/recommendations_integration_test.go:14)).
-- Run focused unit tests from `api/` with `go test ./internal/auth -run Recommendations -count=1`.
+- `TestRankRecommendationsColdStartBalancesTypesAndExcludesTypedIDs` checks cold-start round-robin output, exact typed-ID behavior, stale flags and fallback explanation ([`recommendations_test.go:10-28`](../internal/auth/recommendations_test.go:10)).
+- `TestRankConversationCandidatesUsesConsentSignalsAndKeepsActionFirst` checks conversation ordering from consented counts and preserves action-offer priority ([`recommendations_test.go:31-41`](../internal/auth/recommendations_test.go:31)).
+- `TestRankRecommendationsUsesPositiveTypeCountsAndStableTies` checks completed/watching counts and stable ties; `TestRankCandidatesUsesTypedExclusionsAndEvidence` checks typed filtering and internal score evidence ([`recommendations_test.go:43-99`](../internal/auth/recommendations_test.go:43)).
+- `TestRecommendationsPostgresAccountScopedRankingAndColdStart` checks separate show-heavy, anime-heavy and empty accounts, stale sync metadata, typed-ID behavior, empty candidates, no library refresh calls, reuse of the shared feed cache, and 503 when there is no usable feed ([`recommendations_integration_test.go:15-119`](../internal/auth/recommendations_integration_test.go:15)).
+- Run focused unit tests from `api/` with `go test ./internal/auth -run 'Rank|Recommendations' -count=1`.
 - The API worker reports `task test`, `task lint`, `task sqlc:generate`, and `MILO_TEST_DATABASE_URL=<disposable PostgreSQL URL> go test -tags=integration ./... -count=1` passed. These tests use local fixtures and verify deterministic behavior and account isolation, not real-world usefulness or live SIMKL compatibility.
 
 The app worker reports `flutter analyze` and `flutter test` passed. The widget test checks unavailable, cold-start, stale-source/library, explanation and title-detail states ([`widget_test.dart:154-249`](../../app/test/widget_test.dart:154)). The opt-in Android fixture journey (`MILO_TEST_RECOMMENDATIONS`) passed on emulator-5564 using a fresh local SIMKL simulator and disposable PostgreSQL database; it checked a cold account, a member-specific reason, and title-detail handoff ([`simkl_sign_in_test.dart:318-330`](../../app/integration_test/simkl_sign_in_test.dart:318), [`simkl_sign_in_test.dart:585-610`](../../app/integration_test/simkl_sign_in_test.dart:585)). The log is `/var/tmp/milo-app13-integration-r2.log`. This is local fixture evidence only; it does not verify live SIMKL or physical-device behavior.
