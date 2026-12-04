@@ -8,6 +8,8 @@ A push to `main` that changes `VERSION` starts [Release from VERSION](../.github
 
 The signing job reads `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, and `ANDROID_KEY_PASSWORD` from repository secrets. Reuse the established release signing key so Android can install upgrades.
 
+After the APK is attached to a stable GitHub release, the workflow promotes the same `linux/amd64` and `linux/arm64` API image digest to `ghcr.io/vasujain275/milo:latest`. Prereleases publish a versioned image only. Use the versioned tag to pin a deployment or the `latest` tag to follow stable releases.
+
 ## Integrated acceptance status
 
 Run the integrated local fixture from the checkout root:

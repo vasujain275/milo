@@ -23,6 +23,7 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.value }}
       version_name: ${{ steps.version.outputs.name }}
+      stable: ${{ steps.version.outputs.stable }}
       image: ${{ steps.version.outputs.image }}
     steps:
       - name: Checkout
@@ -45,11 +46,18 @@ jobs:
           echo "value=$version" >> "$GITHUB_OUTPUT"
           name="${version#v}"
           echo "name=${name%%-*}" >> "$GITHUB_OUTPUT"
+          if [[ "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "stable=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "stable=false" >> "$GITHUB_OUTPUT"
+          fi
           echo "image=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
 
   api-image:
     runs-on: ubuntu-latest
     needs: [validate-version, android-apk]
+    outputs:
+      digest: ${{ steps.build.outputs.digest }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -82,6 +90,7 @@ jobs:
             org.opencontainers.image.revision=${{ github.sha }}
 
       - name: Build and push multi-arch image
+        id: build
         uses: docker/build-push-action@v6
         with:
           context: .
@@ -213,12 +222,13 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION: ${{ needs.validate-version.outputs.version }}
+          STABLE: ${{ needs.validate-version.outputs.stable }}
           IMAGE: ${{ needs.validate-version.outputs.image }}
           APK_NAME: ${{ needs.android-apk.outputs.apk_name }}
         shell: bash
         run: |
           set -euo pipefail
-          if [[ "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+          if [[ "$STABLE" == true ]]; then
             release_flags=(--prerelease=false --latest)
           else
             release_flags=(--prerelease --latest=false)
@@ -252,3 +262,33 @@ jobs:
           fi
 
           gh release upload "$VERSION" "dist/$APK_NAME" --clobber
+
+      - name: Set up Docker Buildx for stable promotion
+        if: needs.validate-version.outputs.stable == 'true'
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR for stable promotion
+        if: needs.validate-version.outputs.stable == 'true'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Promote the stable API image to latest
+        if: needs.validate-version.outputs.stable == 'true'
+        env:
+          VERSION: ${{ needs.validate-version.outputs.version }}
+          IMAGE: ${{ needs.validate-version.outputs.image }}
+          DIGEST: ${{ needs.api-image.outputs.digest }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          version_digest="$(docker buildx imagetools inspect --format '{{.Manifest.Digest}}' "$IMAGE:$VERSION")"
+          test "$version_digest" = "$DIGEST"
+          docker buildx imagetools inspect --raw "$IMAGE@$DIGEST" \
+            | jq -e '[.manifests[].platform | select(.os == "linux") | .architecture] | sort == ["amd64", "arm64"]'
+          docker buildx imagetools create --prefer-index=false --tag "$IMAGE:latest" "$IMAGE@$DIGEST"
+          latest_digest="$(docker buildx imagetools inspect --format '{{.Manifest.Digest}}' "$IMAGE:latest")"
+          test "$latest_digest" = "$DIGEST"
+          echo "Verified $IMAGE:$VERSION and $IMAGE:latest at $DIGEST (linux/amd64, linux/arm64)"
