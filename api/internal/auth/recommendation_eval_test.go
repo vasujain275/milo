@@ -55,7 +55,9 @@ func TestRecommendationEvaluationCorpus(t *testing.T) {
 	counts := map[string]int{}
 	seenSparseTaste, seenMissingRuntime, seenMissingGenres, seenNoMatch, seenGenreConstraint := false, false, false, false, false
 	var trendTop1, rankTop1, trendNDCG, rankNDCG float64
-	hardViolations := 0
+	var rankTop1Feasible, attainableTop1 float64
+	feasibleScenarios, feasibleRelevantScenarios, noMatchScenarios := 0, 0, 0
+	hardViolations, trendingHardViolations := 0, 0
 	for _, s := range corpus.Scenarios {
 		counts[s.MediaType]++
 		if s.Constraints.MediaType != s.MediaType || len(s.Candidates) != 20 || len(s.Relevant) == 0 {
@@ -73,13 +75,15 @@ func TestRecommendationEvaluationCorpus(t *testing.T) {
 			}
 		}
 		items := make([]discoveryItem, len(s.Candidates))
+		facts := make(map[string]verifiedCandidateFacts, len(s.Candidates))
 		byID := make(map[string]evaluationCandidate, len(s.Candidates))
-		feasible := false
+		fullPoolFeasible := false
 		for i, c := range s.Candidates {
 			if c.Type != s.MediaType || c.Position != i {
 				t.Fatalf("%s candidate %s has invalid type/order", s.ID, c.ID)
 			}
 			items[i] = discoveryItem{ID: c.ID, Type: c.Type, Title: c.Title}
+			facts[c.Type+":"+c.ID] = verifiedCandidateFacts{RuntimeMinutes: c.Runtime, Genres: c.Genres}
 			byID[c.ID] = c
 			if c.Runtime == nil {
 				seenMissingRuntime = true
@@ -87,41 +91,86 @@ func TestRecommendationEvaluationCorpus(t *testing.T) {
 			if c.Genres == nil {
 				seenMissingGenres = true
 			}
-			feasible = feasible || meetsEvaluationConstraints(c, s.Constraints)
+			fullPoolFeasible = fullPoolFeasible || meetsEvaluationConstraints(c, s.Constraints)
 		}
 		for _, id := range s.Relevant {
 			if _, ok := byID[id]; !ok {
 				t.Fatalf("%s relevant ID %q is outside candidate pool", s.ID, id)
 			}
 		}
-		if feasible == s.NoMatch {
-			t.Fatalf("%s expected_no_feasible_match=%t but feasibility=%t", s.ID, s.NoMatch, feasible)
+		if fullPoolFeasible == s.NoMatch {
+			t.Fatalf("%s expected_no_feasible_match=%t but 20-candidate feasibility=%t", s.ID, s.NoMatch, fullPoolFeasible)
 		}
 		seenNoMatch = seenNoMatch || s.NoMatch
-		// Both paths receive the same trending-ordered pool and the production response cap.
+		// Historical v1 compares identical first-12 candidate inputs. All 20
+		// authored records remain validated above; wider-pool evaluation is deferred.
 		trending := items[:recommendationLimit]
-		base := evaluateOrder(ids(trending), s.Relevant)
-		got := rankRecommendations(discoveryResponse{Sections: []discoverySection{{Type: s.MediaType, Items: items}}}, nil, nil, false)
-		if len(got.Items) > recommendationLimit {
-			t.Fatalf("%s returned %d items", s.ID, len(got.Items))
+		poolFeasible := false
+		poolFeasibleRelevant := false
+		for _, item := range trending {
+			candidate := byID[item.ID]
+			if meetsEvaluationConstraints(candidate, s.Constraints) {
+				poolFeasible = true
+				if containsString(s.Relevant, candidate.ID) {
+					poolFeasibleRelevant = true
+				}
+			}
 		}
-		again := rankRecommendations(discoveryResponse{Sections: []discoverySection{{Type: s.MediaType, Items: items}}}, nil, nil, false)
-		if !equalItems(got.Items, again.Items) {
+		if poolFeasible {
+			feasibleScenarios++
+			if poolFeasibleRelevant {
+				feasibleRelevantScenarios++
+				attainableTop1++
+			}
+		} else {
+			noMatchScenarios++
+		}
+		base := evaluateOrder(ids(trending), s.Relevant)
+		for _, item := range trending {
+			if !meetsEvaluationConstraints(byID[item.ID], s.Constraints) {
+				trendingHardViolations++
+			}
+		}
+		constraints := rankingConstraints{MediaType: s.Constraints.MediaType, MaxRuntime: s.Constraints.MaxRuntime}
+		if s.Constraints.Genre != nil {
+			constraints.RequiredGenre = *s.Constraints.Genre
+		}
+		taste := make([]tasteSignal, len(s.Taste))
+		for i, signal := range s.Taste {
+			taste[i] = tasteSignal(signal)
+		}
+		ranked := rankCandidates(rankingRequest{Candidates: trending, Facts: facts, Constraints: constraints, Taste: taste})
+		if len(ranked) > recommendationLimit {
+			ranked = ranked[:recommendationLimit]
+		}
+		again := rankCandidates(rankingRequest{Candidates: trending, Facts: facts, Constraints: constraints, Taste: taste})
+		if len(again) > recommendationLimit {
+			again = again[:recommendationLimit]
+		}
+		if len(ranked) != len(again) {
 			t.Fatalf("%s ranking is not deterministic", s.ID)
 		}
-		ordered := make([]string, len(got.Items))
-		for i, item := range got.Items {
-			ordered[i] = item.ID
-			c := byID[item.ID]
+		ordered := make([]string, len(ranked))
+		for i, candidate := range ranked {
+			ordered[i] = candidate.Item.ID
+			if candidate.Item != again[i].Item || candidate.Score != again[i].Score {
+				t.Fatalf("%s ranking changed on replay", s.ID)
+			}
+			c := byID[candidate.Item.ID]
 			if !meetsEvaluationConstraints(c, s.Constraints) {
 				hardViolations++
 			}
 		}
-		ranked := evaluateOrder(ordered, s.Relevant)
+		metrics := evaluateOrder(ordered, s.Relevant)
+		if poolFeasible {
+			if len(ordered) > 0 && containsString(s.Relevant, ordered[0]) {
+				rankTop1Feasible++
+			}
+		}
 		trendTop1 += base.top1
-		rankTop1 += ranked.top1
+		rankTop1 += metrics.top1
 		trendNDCG += base.ndcg
-		rankNDCG += ranked.ndcg
+		rankNDCG += metrics.ndcg
 	}
 	if !seenSparseTaste || !seenMissingRuntime || !seenMissingGenres || !seenNoMatch || !seenGenreConstraint {
 		t.Fatal("corpus lacks sparse taste, missing runtime/genre, no-match, or genre-constraint coverage")
@@ -132,7 +181,12 @@ func TestRecommendationEvaluationCorpus(t *testing.T) {
 		}
 	}
 	n := float64(len(corpus.Scenarios))
-	t.Logf("synthetic trending baseline top1=%.2f NDCG@5=%.3f; current ranker top1=%.2f NDCG@5=%.3f; hard violations=%d; reason/evidence agreement=n/a (current API has no evidence)", trendTop1/n, trendNDCG/n, rankTop1/n, rankNDCG/n, hardViolations)
+	t.Logf("synthetic 12-scenario top1/NDCG@5 (same first 12 of 20 candidates; no-match-in-prefix scenarios count as misses): trending=%.2f/%.3f; ranker=%.2f/%.3f; hard violations: trending=%d ranker=%d", trendTop1/n, trendNDCG/n, rankTop1/n, rankNDCG/n, trendingHardViolations, hardViolations)
+	feasibleDenominator := float64(feasibleScenarios)
+	if feasibleDenominator == 0 {
+		feasibleDenominator = 1
+	}
+	t.Logf("first-12 hard-constraint oracle: no-match=%d, feasible=%d, feasible with any relevant candidate=%d/%d; attainable top1 ceiling=%.2f over all 12; ranker top1 among feasible prefixes=%.2f over %d", noMatchScenarios, feasibleScenarios, feasibleRelevantScenarios, feasibleScenarios, attainableTop1/n, rankTop1Feasible/feasibleDenominator, feasibleScenarios)
 }
 
 func containsString(values []string, target string) bool {
@@ -191,15 +245,4 @@ func ids(items []discoveryItem) []string {
 		out[i] = item.ID
 	}
 	return out
-}
-func equalItems(a, b []recommendationItem) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range a {
-		if a[i] != b[i] {
-			return false
-		}
-	}
-	return true
 }

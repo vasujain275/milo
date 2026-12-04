@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"math"
 	"testing"
 	"time"
 
@@ -80,13 +81,127 @@ func TestRankCandidatesUsesTypedExclusionsAndEvidence(t *testing.T) {
 		Excluded:   map[string]struct{}{"show:42": {}},
 		TypeCounts: map[string]int{"movie": 2},
 	})
-	if len(got) != 2 || got[0].Item.ID != "42" || got[0].Score != 2 || len(got[0].Evidence) != 1 || got[0].Evidence[0].Kind != "library_type_count" {
+	if len(got) != 2 || got[0].Item.ID != "42" || got[0].Score != 0.05 || len(got[0].Evidence) != 1 || got[0].Evidence[0].Kind != "library_type_count" {
 		t.Fatalf("ranked candidates = %#v", got)
 	}
 	if got[1].Item.ID != "43" || got[1].Reason != got[0].Reason {
 		t.Fatalf("stable same-type ranking = %#v", got)
 	}
 }
+
+func TestRankCandidatesRequiresVerifiedHardConstraintFacts(t *testing.T) {
+	maxRuntime, releaseFrom := 100, 2000
+	candidates := []discoveryItem{{ID: "unknown", Type: "movie"}, {ID: "known", Type: "movie"}}
+	facts := map[string]verifiedCandidateFacts{
+		"movie:known": {RuntimeMinutes: ptrInt(90), Genres: []string{"Drama"}, ReleaseYear: ptrInt(2005)},
+	}
+	got := rankCandidates(rankingRequest{
+		Candidates:  candidates,
+		Facts:       facts,
+		Constraints: rankingConstraints{MediaType: "movie", MaxRuntime: &maxRuntime, RequiredGenre: "drama", ReleaseFrom: &releaseFrom},
+	})
+	if len(got) != 1 || got[0].Item.ID != "known" {
+		t.Fatalf("unknown facts passed hard constraints: %#v", got)
+	}
+	if got := rankCandidates(rankingRequest{Candidates: candidates, Constraints: rankingConstraints{MediaType: "show"}}); len(got) != 0 {
+		t.Fatalf("wrong media type passed hard constraint: %#v", got)
+	}
+}
+
+func TestRankCandidatesRejectsKnownHardViolations(t *testing.T) {
+	candidate := discoveryItem{ID: "known", Type: "movie"}
+	known := verifiedCandidateFacts{RuntimeMinutes: ptrInt(150), Genres: []string{"Comedy"}, ReleaseYear: ptrInt(1990)}
+	for name, constraints := range map[string]rankingConstraints{
+		"runtime": {MaxRuntime: ptrInt(100)},
+		"genre":   {RequiredGenre: "drama"},
+		"release": {ReleaseFrom: ptrInt(2000)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := rankCandidates(rankingRequest{Candidates: []discoveryItem{candidate}, Facts: map[string]verifiedCandidateFacts{"movie:known": known}, Constraints: constraints}); len(got) != 0 {
+				t.Fatalf("known %s violation ranked: %#v", name, got)
+			}
+		})
+	}
+}
+
+func TestRankCandidatesUnknownRuntimeGenreAndReleaseFailClosed(t *testing.T) {
+	candidate := discoveryItem{ID: "1", Type: "movie"}
+	for name, constraints := range map[string]rankingConstraints{
+		"runtime": {MaxRuntime: ptrInt(100)},
+		"genre":   {RequiredGenre: "drama"},
+		"release": {ReleaseFrom: ptrInt(2000)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := rankCandidates(rankingRequest{Candidates: []discoveryItem{candidate}, Constraints: constraints}); len(got) != 0 {
+				t.Fatalf("unknown %s ranked: %#v", name, got)
+			}
+		})
+	}
+}
+
+func TestRankCandidatesSoftTasteReordersWithoutFilteringAndIsOptIn(t *testing.T) {
+	candidates := []discoveryItem{{ID: "first", Type: "movie"}, {ID: "second", Type: "movie"}}
+	facts := map[string]verifiedCandidateFacts{
+		"movie:first":  {Genres: []string{"Comedy"}},
+		"movie:second": {Genres: []string{"Drama"}},
+	}
+	constraints := rankingConstraints{MediaType: "movie"}
+	withoutTaste := rankCandidates(rankingRequest{Candidates: candidates, Facts: facts, Constraints: constraints})
+	withTaste := rankCandidates(rankingRequest{Candidates: candidates, Facts: facts, Constraints: constraints, Taste: []tasteSignal{{Kind: "genre", Value: "drama", Weight: 1}}})
+	if len(withoutTaste) != 2 || withoutTaste[0].Item.ID != "first" || len(withTaste) != 2 || withTaste[0].Item.ID != "second" {
+		t.Fatalf("opt-in taste ranking = %#v / %#v", withoutTaste, withTaste)
+	}
+	if withTaste[0].Score > maxTasteScore || withTaste[1].Score > maxTasteScore {
+		t.Fatalf("taste score exceeded documented bound: %#v", withTaste)
+	}
+}
+
+func TestRankCandidatesRejectsNonFiniteTasteWeightsAndBoundsScores(t *testing.T) {
+	candidates := []discoveryItem{{ID: "match", Type: "movie"}, {ID: "no-match", Type: "movie"}}
+	facts := map[string]verifiedCandidateFacts{
+		"movie:match":    {Genres: []string{"Drama"}},
+		"movie:no-match": {Genres: []string{"Comedy"}},
+	}
+	for _, weight := range []float64{math.NaN(), math.Inf(1), math.Inf(-1)} {
+		got := rankCandidates(rankingRequest{
+			Candidates: candidates,
+			Facts:      facts,
+			TypeCounts: map[string]int{"movie": 10},
+			Taste:      []tasteSignal{{Kind: "genre", Value: "drama", Weight: weight}},
+		})
+		if len(got) != 2 || got[0].Item.ID != "match" {
+			t.Fatalf("non-finite weight changed stable order: weight=%v ranking=%#v", weight, got)
+		}
+		for _, candidate := range got {
+			if math.IsNaN(candidate.Score) || math.IsInf(candidate.Score, 0) || candidate.Score != maxLibraryScore {
+				t.Fatalf("non-finite or excessive score for weight %v: %#v", weight, candidate)
+			}
+		}
+	}
+
+	got := rankCandidates(rankingRequest{
+		Candidates: candidates,
+		Facts:      facts,
+		TypeCounts: map[string]int{"movie": 10},
+		Taste:      []tasteSignal{{Kind: "genre", Value: "drama", Weight: 10}},
+	})
+	if len(got) != 2 || got[0].Item.ID != "match" {
+		t.Fatalf("valid finite taste weight did not rank match first: %#v", got)
+	}
+	for _, candidate := range got {
+		if math.IsNaN(candidate.Score) || math.IsInf(candidate.Score, 0) || candidate.Score < 0 || candidate.Score > maxLibraryScore+maxTasteScore {
+			t.Fatalf("valid score outside documented bounds: %#v", candidate)
+		}
+	}
+}
+
+func TestRankCandidatesEmptyInput(t *testing.T) {
+	if got := rankCandidates(rankingRequest{}); len(got) != 0 {
+		t.Fatalf("empty ranking = %#v", got)
+	}
+}
+
+func ptrInt(value int) *int { return &value }
 
 func recommendationFixture() discoveryResponse {
 	sections := make([]discoverySection, 0, 3)
