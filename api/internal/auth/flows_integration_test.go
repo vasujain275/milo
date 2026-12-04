@@ -60,7 +60,7 @@ func testStatePKCEAndReplay(t *testing.T) {
 	if got := flowAttemptStatus(t, db, attempt.AttemptID); got != "pending" {
 		t.Fatalf("wrong-state callback changed attempt status to %q", got)
 	}
-	if got := callbackFlow(h, location.RawQuery).Body.String(); !strings.Contains(got, "Sign-in complete") {
+	if got := callbackFlow(h, location.RawQuery).Body.String(); !strings.Contains(got, "SIMKL approved access") {
 		t.Fatalf("valid callback result = %q", got)
 	}
 
@@ -204,7 +204,7 @@ func testRecoveryRetryAndSessionInvalidation(t *testing.T) {
 		t.Fatalf("retry recovery after failed attempt: %v", err)
 	}
 	successfulCallback := fixture.getAuthorizationCallback(t, retryURL)
-	if got := callbackFlow(h, successfulCallback.RawQuery).Body.String(); !strings.Contains(got, "Sign-in complete") {
+	if got := callbackFlow(h, successfulCallback.RawQuery).Body.String(); !strings.Contains(got, "SIMKL approved access") {
 		t.Fatalf("successful recovery callback result = %q", got)
 	}
 	if got := flowAdminID(t, db); got != 400 {

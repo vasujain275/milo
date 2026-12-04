@@ -26,6 +26,7 @@ class LibraryController
   Object? _generation;
   Timer? _retryTimer;
   bool _automaticRefreshPending = false;
+  bool _initialAutomaticRefreshAttempted = false;
 
   @override
   LibraryState build(Object session) {
@@ -53,15 +54,21 @@ class LibraryController
   Future<void> checkAutomaticRefresh() async {
     final snapshot = state.snapshot;
     final dueAt = snapshot?.autoRefreshAt;
+    final initialImportDue = snapshot != null &&
+        snapshot.lastSuccessAt == null &&
+        snapshot.lastAttemptAt == null &&
+        dueAt == null;
     if (_generation == null ||
         _automaticRefreshPending ||
         state.loading ||
         state.retryBlocked ||
-        snapshot?.lastSuccessAt == null ||
-        dueAt == null ||
-        dueAt.isAfter(DateTime.now())) {
+        snapshot == null ||
+        (initialImportDue
+            ? _initialAutomaticRefreshAttempted
+            : dueAt == null || dueAt.isAfter(DateTime.now()))) {
       return;
     }
+    if (initialImportDue) _initialAutomaticRefreshAttempted = true;
     _automaticRefreshPending = true;
     try {
       await load(refresh: true, automatic: true);

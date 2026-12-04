@@ -29,7 +29,12 @@ class DiscoveryCard extends StatelessWidget {
     final identity = catalogTitleIdentity(item.title, includeId: false);
     void open() {
       onOpen?.call();
-      openCatalogPreview(context, summary: item.title, reason: reason);
+      openCatalogPreview(
+        context,
+        summary: item.title,
+        reason: reason,
+        loadMetadata: hero || posterTile,
+      );
     }
 
     if (conversationPreview) {

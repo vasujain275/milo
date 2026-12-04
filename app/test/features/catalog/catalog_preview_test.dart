@@ -30,7 +30,7 @@ class _Session extends InstanceController {
 void main() {
   for (final swipe in [false, true]) {
     testWidgets(
-      'Preview reads details only after expanding by ${swipe ? 'swipe' : 'button'}',
+      'Preview shares details when ${swipe ? 'swiping both ways' : 'expanding lazily'}',
       (tester) async {
         tester.view.physicalSize = const Size(390, 820);
         tester.view.devicePixelRatio = 1;
@@ -52,7 +52,7 @@ void main() {
                   overview: 'A journey across the mountains.',
                   genres: ['Drama'],
                   runtime: 118,
-                  episodes: null,
+                  episodes: 1,
                 );
               }),
             ],
@@ -64,6 +64,7 @@ void main() {
                       context,
                       summary: _title,
                       reason: 'Similar to your favorite dramas.',
+                      loadMetadata: swipe,
                     ),
                     child: const Text('Open preview'),
                   ),
@@ -75,7 +76,8 @@ void main() {
 
         await tester.tap(find.text('Open preview'));
         await tester.pumpAndSettle();
-        expect(detailReads, 0);
+        expect(detailReads, swipe ? 1 : 0);
+        expect(find.text('8.3 / 10'), swipe ? findsOneWidget : findsNothing);
         expect(find.text('The Long Way Home'), findsOneWidget);
         expect(find.text('Movie · 2024'), findsOneWidget);
         expect(find.text('Similar to your favorite dramas.'), findsOneWidget);
@@ -94,8 +96,24 @@ void main() {
         await tester.pumpAndSettle();
         expect(detailReads, 1);
         expect(find.text('8.3 / 10 · 118 min · Drama'), findsOneWidget);
+        expect(find.textContaining('1 episode'), findsNothing);
         expect(find.text('A journey across the mountains.'), findsOneWidget);
 
+        if (swipe) {
+          await tester.drag(
+            find.byType(CinematicArtwork),
+            const Offset(0, 100),
+          );
+          await tester.pumpAndSettle();
+          expect(find.text('8.3 / 10'), findsOneWidget);
+          expect(find.text('A journey across the mountains.'), findsNothing);
+          await tester.tap(
+            find.byKey(const ValueKey('catalog-expand-details')),
+          );
+          await tester.pumpAndSettle();
+          expect(find.text('A journey across the mountains.'), findsOneWidget);
+          expect(detailReads, 1);
+        }
         await tester.pageBack();
         await tester.pumpAndSettle();
         expect(find.text('Open preview'), findsOneWidget);

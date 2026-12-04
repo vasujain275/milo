@@ -14,6 +14,7 @@ import 'package:milo/app/app.dart';
 import 'package:milo/app/router.dart';
 import 'package:milo/core/api/api_client.dart';
 import 'package:milo/core/auth/token_storage.dart';
+import 'package:milo/features/catalog/presentation/cinematic_artwork.dart';
 import 'package:milo/features/catalog/presentation/title_details_screen.dart';
 import 'package:milo/features/commands/data/voice_input.dart';
 import 'package:milo/features/conversation/data/conversation_proposal.dart';
@@ -357,6 +358,23 @@ void main() {
 
     await tester.tap(find.text('Continue with SIMKL'));
     await _visible(tester, 'Trending');
+    if (recommendationsJourney) {
+      await _tap(tester, 'Recommendations');
+      await _visible(
+        tester,
+        'SIMKL picks until you have enough viewing history.',
+      );
+      expect(
+        find.text('A trending pick to get you started.'),
+        findsNothing,
+      );
+      await _tapFinder(tester, find.byType(DiscoveryCard).first);
+      await _visible(tester, 'A trending pick to get you started.');
+      await _tapFinder(tester, find.byType(CloseButton));
+      expect(find.textContaining('Library synced'), findsNothing);
+      await _tap(tester, 'Trending');
+      await _visible(tester, 'SIMKL charts');
+    }
     await _openProfile(tester, 'Instance Admin');
     expect(completedCallbacks, 2);
     final second = await adminStorage.read();
@@ -369,34 +387,16 @@ void main() {
     final adminBefore = await syncRequests(adminId);
     await _tap(tester, 'Library');
     await _visibleLibrary(tester);
-    await _capture(tester, '05-library-before-sync');
-    expect(await syncRequests(adminId), adminBefore);
+    await _visible(tester, adminTitle);
+    final firstLibrarySync = await syncRequests(adminId);
+    expect(firstLibrarySync, isNot(equals(adminBefore)));
+    await _capture(tester, '05-library-first-load');
     await _tap(tester, 'Next Up');
+    await _visible(tester, adminEpisode);
     await _capture(tester, '05a-library-next-up-action');
-    await _visible(
-      tester,
-      'Refresh your library to check for the next episode.',
-    );
-    await _tap(tester, 'Back to Library');
+    await tester.pageBack();
     await _visibleLibrary(tester);
-    expect(await syncRequests(adminId), adminBefore);
-    if (recommendationsJourney) {
-      await _openRecommendations(tester);
-      expect(
-        find.textContaining('until you have enough viewing history'),
-        findsOneWidget,
-      );
-      await _waitUntil(
-        tester,
-        () => find
-            .text('A trending pick to get you started.')
-            .evaluate()
-            .isNotEmpty,
-      );
-      expect(find.textContaining('Library synced'), findsNothing);
-      await tester.pageBack();
-      await _visibleLibrary(tester);
-    }
+    expect(await syncRequests(adminId), firstLibrarySync);
     await _refreshLibrary(tester);
     await _visible(tester, adminTitle);
     expect(find.text('Completed').evaluate(), isNotEmpty);
@@ -515,15 +515,14 @@ void main() {
     final memberBefore = await syncRequests(memberId);
     await _tap(tester, 'Library');
     await _visibleLibrary(tester);
-    expect(find.text(adminTitle), findsNothing);
-    expect(await syncRequests(memberId), memberBefore);
-    await _refreshLibrary(tester);
     await _selectLibraryCategory(tester, 'Anime');
     await _visible(tester, memberTitle);
+    expect(find.text(adminTitle), findsNothing);
+    final memberFirstSync = await syncRequests(memberId);
+    expect(memberFirstSync, isNot(equals(memberBefore)));
     expect(find.text('Watching').evaluate(), isNotEmpty);
     expect(find.text(adminTitle), findsNothing);
-    final memberSync = await syncRequests(memberId);
-    expect(memberSync, isNot(equals(memberBefore)));
+    final memberSync = memberFirstSync;
     await _selectLibraryCategory(tester, 'TV Shows');
     await _visible(tester, sharedSeries);
     await _capture(tester, '14a-library-tv-shows');
@@ -1280,6 +1279,7 @@ Future<void> _verifyCatalogJourney(
     await _tap(tester, _collisionMovie);
   }
   await _visible(tester, 'Title details');
+  if (discovery) await _visible(tester, '8.1 / 10');
   await tester.pumpAndSettle();
   await _capture(tester, '23-title-preview');
   expect(
@@ -1291,11 +1291,15 @@ Future<void> _verifyCatalogJourney(
   );
   final beforeDetails =
       (await fixtureStats('654321'))['requests'] as Map<String, Object?>;
-  expect(beforeDetails['movies/9111'], isNull);
-  await _tapFinder(
-    tester,
-    find.byKey(const ValueKey('catalog-expand-details')),
-  );
+  expect(beforeDetails['movies/9111'], discovery ? 1 : null);
+  if (discovery) {
+    await tester.drag(_catalogPreview(), const Offset(0, -100));
+  } else {
+    await _tapFinder(
+      tester,
+      find.byKey(const ValueKey('catalog-expand-details')),
+    );
+  }
   await tester.pumpAndSettle();
   expect(find.byType(TitleDetailsScreen), findsOneWidget);
   final afterDetails =
@@ -1311,6 +1315,27 @@ Future<void> _verifyCatalogJourney(
     findsNothing,
   );
   await _capture(tester, '23-title-details');
+  if (discovery) {
+    await tester.drag(
+      find.descendant(
+        of: titleDetails,
+        matching: find.byType(CinematicArtwork),
+      ),
+      const Offset(0, 100),
+    );
+    await _visible(tester, '8.1 / 10');
+    await tester.pumpAndSettle();
+    expect(titleDetails, findsNothing);
+    await _capture(tester, '23a-title-preview-collapsed');
+    await _tapFinder(
+      tester,
+      find.byKey(const ValueKey('catalog-expand-details')),
+    );
+    await tester.pumpAndSettle();
+    final reopened =
+        (await fixtureStats('654321'))['requests'] as Map<String, Object?>;
+    expect(reopened['movies/9111'], 1);
+  }
   await _tap(tester, 'Plan to watch');
   await _visible(tester, 'Confirm SIMKL status change');
   await _capture(tester, '24-title-status-confirmation');

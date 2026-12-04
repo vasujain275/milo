@@ -388,12 +388,48 @@ func (h *Handler) writeCallbackResult(w http.ResponseWriter, ok bool) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	w.WriteHeader(http.StatusOK)
+	result := callbackFailurePage
 	if ok {
-		_, _ = w.Write([]byte("<!doctype html><title>Milo</title><p>Sign-in complete. Return to Milo.</p>"))
-	} else {
-		_, _ = w.Write([]byte("<!doctype html><title>Milo</title><p>Sign-in could not be completed. Return to Milo.</p>"))
+		result = callbackSuccessPage
 	}
+	_, _ = io.WriteString(w, result)
 }
+
+const callbackPageStyles = `
+<style>
+:root{color-scheme:dark;font-family:Inter,"Segoe UI",sans-serif;background:#0e0e0e;color:#fff;font-synthesis:none;text-rendering:optimizeLegibility;-webkit-font-smoothing:antialiased}
+*{box-sizing:border-box}
+body{min-height:100vh;margin:0;display:grid;place-items:center;padding:24px;background:radial-gradient(ellipse at 50% 40%,#182335 0%,#101114 35%,#0e0e0e 70%)}
+main{width:min(100%,440px);padding:48px 36px 40px;text-align:center;border:1px solid #292a2d;border-radius:28px;background:linear-gradient(160deg,#171819eF,#111213f5);box-shadow:0 32px 100px #0009;animation:arrive .65s cubic-bezier(.2,.8,.2,1) both}
+.wordmark{margin:0 0 42px;font-size:20px;font-weight:700;letter-spacing:.15em}.dot{color:#4ade80}
+.mark{width:76px;height:76px;margin:0 auto 25px;display:grid;place-items:center;border:1px solid #84adff55;border-radius:50%;color:#84adff;background:radial-gradient(circle,#84adff20,#84adff05 68%);box-shadow:0 0 42px #84adff15;animation:glow 2.8s ease-in-out infinite alternate}
+.mark svg{width:33px;height:33px}
+.failure .mark{border-color:#ff9c8255;color:#ff9c82;background:radial-gradient(circle,#ff9c8218,#ff9c8205 68%);box-shadow:0 0 42px #ff9c8212}
+h1{margin:0;font-size:25px;font-weight:650;letter-spacing:-.035em;line-height:1.25}
+.message{margin:12px 0 0;color:#adadad;font-size:15px;line-height:1.65}
+.return{display:flex;align-items:center;justify-content:center;gap:10px;margin:29px 0 0;color:#d7e3ff;font-size:14px;font-weight:600}
+.return svg{width:18px;height:18px;color:#84adff}
+.hint{margin:12px 0 0;color:#929292;font-size:13px;line-height:1.55}
+@keyframes arrive{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:translateY(0)}}
+@keyframes glow{from{filter:brightness(.85)}to{filter:brightness(1.15)}}
+@media(max-width:480px){main{padding:39px 24px 32px;border-radius:24px}.wordmark{margin-bottom:35px}h1{font-size:23px}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;scroll-behavior:auto!important;transition-duration:.01ms!important}}
+</style>`
+
+const callbackSuccessPage = `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#0e0e0e"><title>SIMKL approved · Milo</title>` + callbackPageStyles + `</head>
+<body><main aria-labelledby="title"><p class="wordmark">milo<span class="dot">.</span></p>
+<div class="mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="m6 12.5 4 4 8-9" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+<h1 id="title">SIMKL approved access</h1><p class="message">Milo is finishing your sign-in.</p>
+<div class="return"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 5v14m-6-6 6 6 6-6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Switch back to Milo</span></div>
+<p class="hint">Your account will connect when sign-in finishes in the app.</p></main></body></html>`
+
+const callbackFailurePage = `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#0e0e0e"><title>Sign-in incomplete · Milo</title>` + callbackPageStyles + `</head>
+<body><main class="failure" aria-labelledby="title"><p class="wordmark">milo<span class="dot">.</span></p>
+<div class="mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M12 8v5m0 3.5v.01M10.3 3.9 2.7 17a2 2 0 0 0 1.7 3h15.2a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+<h1 id="title">Sign-in could not be completed</h1><p class="message">Milo couldn’t confirm your SIMKL sign-in.</p>
+<p class="hint">Return to Milo and try signing in again.</p></main></body></html>`
 
 type completeRequest struct {
 	DeviceVerifier string `json:"device_verifier"`

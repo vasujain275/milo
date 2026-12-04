@@ -58,6 +58,7 @@ void main() {
               },
             );
           case '/api/v1/library':
+          case '/api/v1/library/refresh':
             return (200, _libraryData());
           case '/api/v1/conversation/threads':
             if (request.method == 'POST') {
@@ -459,6 +460,7 @@ void main() {
           case '/api/v1/session':
             return (200, {'role': 'member'});
           case '/api/v1/library':
+          case '/api/v1/library/refresh':
             return (200, _libraryData());
           case '/api/v1/discovery':
             expect(
@@ -619,6 +621,7 @@ void main() {
         case '/api/v1/session':
           return (200, {'role': 'member'});
         case '/api/v1/library':
+        case '/api/v1/library/refresh':
           return (200, _libraryData());
         case '/api/v1/discovery':
           return (
@@ -750,7 +753,7 @@ void main() {
         case '/api/v1/session':
           return (200, {'role': 'member'});
         case '/api/v1/library':
-          return (200, _libraryData());
+          return (200, _libraryData(synced: '2026-11-02T10:00:00Z'));
         case '/api/v1/search':
           expect(request.headers['Authorization'], 'Bearer catalog-session');
           expect(request.queryParameters['page'], '1');
@@ -1525,7 +1528,9 @@ void main() {
           case ('GET', '/api/v1/session'):
             return (200, {'role': 'member'});
           case ('GET', '/api/v1/library'):
-            return reads++ == 0 ? initial.future : (200, _libraryData());
+            return reads++ == 0
+                ? initial.future
+                : (200, _libraryData(synced: '2026-11-02T10:00:00Z'));
           case ('POST', '/api/v1/library/refresh'):
             return switch (refreshes++) {
               0 => (
@@ -1762,6 +1767,7 @@ void main() {
         case '/api/v1/session':
           return (200, {'role': 'member'});
         case '/api/v1/library':
+          // This test covers cached Next Up details, not a first-time import.
           return (
             200,
             _libraryData(
@@ -1769,6 +1775,7 @@ void main() {
                 ('91', 'show', 'TV with the same title', 'watching'),
                 ('91', 'anime', 'TV with the same title', 'watching'),
               ],
+              synced: '2026-11-02T10:00:00Z',
             ),
           );
         case '/api/v1/next-up':
@@ -1979,6 +1986,7 @@ void main() {
                     projectionAdvanced ? 'completed' : 'watching',
                   ),
                 ],
+                synced: '2026-11-02T10:00:00Z',
               ),
             );
           case '/api/v1/next-up':
@@ -2220,6 +2228,7 @@ void main() {
           case ('GET', '/api/v1/session'):
             return (200, {'role': 'member'});
           case ('GET', '/api/v1/library'):
+            return (200, _libraryData(synced: '2026-11-02T10:00:00Z'));
           case ('POST', '/api/v1/library/refresh'):
             return (200, _libraryData());
           case ('GET', '/api/v1/next-up'):

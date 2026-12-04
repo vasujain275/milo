@@ -25,18 +25,41 @@ func TestAutomaticLibraryRefreshUsesTierCadenceAndSkipsIdentityValidationPostgre
 	}
 	db := flowDatabase(t)
 	fixture := newLibraryFixture(t)
-	h, tokens := libraryTestHandler(t, db, fixture, 894, 895)
+	h, tokens := libraryTestHandler(t, db, fixture, 894, 895, 896)
+	fixture.accounts[895] = libraryAccount{activity: "2026-01-01T00:00:00Z"}
 	base := time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC)
 	h.now = func() time.Time { return base }
 
 	first := libraryRequest(h, http.MethodPost, "/api/v1/library/refresh?automatic=true", tokens[895])
 	var empty librarySnapshot
-	if first.Code != http.StatusOK || json.Unmarshal(first.Body.Bytes(), &empty) != nil || empty.LastSuccessAt != nil || empty.AutoRefreshAt != nil {
-		t.Fatalf("automatic first import = %d %s; want empty cached snapshot without an import", first.Code, first.Body.String())
+	if first.Code != http.StatusOK || json.Unmarshal(first.Body.Bytes(), &empty) != nil || len(empty.Items) != 0 || empty.LastSuccessAt == nil || empty.LastAttemptAt == nil || empty.AutoRefreshAt == nil {
+		t.Fatalf("automatic first import = %d %s; want fresh empty snapshot with persisted cadence", first.Code, first.Body.String())
 	}
-	if counts := fixture.counts(895); counts["users/settings"] != 0 || counts["activities"] != 0 {
-		t.Fatalf("automatic first import called SIMKL: %#v", counts)
+	if counts := fixture.counts(895); counts["users/settings"] != 0 || counts["activities"] != 1 {
+		t.Fatalf("automatic first import request counts = %#v; want one activity read without identity validation", counts)
 	}
+	secondFirst := libraryRequest(h, http.MethodPost, "/api/v1/library/refresh?automatic=true", tokens[895])
+	if secondFirst.Code != http.StatusOK || fixture.counts(895)["activities"] != 1 {
+		t.Fatalf("automatic first import was not coalesced by persisted cadence: %d %s counts=%#v", secondFirst.Code, secondFirst.Body.String(), fixture.counts(895))
+	}
+	fixture.failNext("activities", 896, http.StatusServiceUnavailable)
+	failedFirst := libraryRequest(h, http.MethodPost, "/api/v1/library/refresh?automatic=true", tokens[896])
+	var failedBody struct {
+		Snapshot librarySnapshot `json:"snapshot"`
+	}
+	if failedFirst.Code != http.StatusServiceUnavailable || json.Unmarshal(failedFirst.Body.Bytes(), &failedBody) != nil || failedBody.Snapshot.LastSuccessAt != nil || failedBody.Snapshot.LastAttemptAt == nil || failedBody.Snapshot.AutoRefreshAt == nil || !failedBody.Snapshot.AutoRefreshAt.Equal(base.Add(30*time.Minute)) {
+		t.Fatalf("failed automatic first import = %d %s; want persisted attempt cadence", failedFirst.Code, failedFirst.Body.String())
+	}
+	blockedFirstRetry := libraryRequest(h, http.MethodPost, "/api/v1/library/refresh?automatic=true", tokens[896])
+	if blockedFirstRetry.Code != http.StatusTooManyRequests || fixture.counts(896)["activities"] != 1 {
+		t.Fatalf("failed automatic first import retried too soon: %d %s counts=%#v", blockedFirstRetry.Code, blockedFirstRetry.Body.String(), fixture.counts(896))
+	}
+	h.now = func() time.Time { return base.Add(30 * time.Minute) }
+	dueFirstRetry := libraryRequest(h, http.MethodPost, "/api/v1/library/refresh?automatic=true", tokens[896])
+	if dueFirstRetry.Code != http.StatusOK || fixture.counts(896)["activities"] != 2 {
+		t.Fatalf("failed automatic first import did not retry at cadence: %d %s counts=%#v", dueFirstRetry.Code, dueFirstRetry.Body.String(), fixture.counts(896))
+	}
+	h.now = func() time.Time { return base }
 
 	seed := libraryRequest(h, http.MethodPost, "/api/v1/library/refresh", tokens[894])
 	if seed.Code != http.StatusOK {

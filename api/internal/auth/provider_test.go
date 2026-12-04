@@ -108,6 +108,16 @@ func TestLibraryAutoRefreshIntervalsAndFirstImport(t *testing.T) {
 	if at := libraryAutoRefreshAt(sql.NullTime{}, sql.NullTime{}, "vip"); at != nil {
 		t.Fatalf("first import auto-refresh time = %v, want nil", at)
 	}
+	firstAttempt := sql.NullTime{Time: now, Valid: true}
+	if at := libraryAutoRefreshAt(sql.NullTime{}, firstAttempt, "free"); at == nil || !at.Equal(now.Add(30*time.Minute)) {
+		t.Fatalf("failed first-import cadence = %v, want %s", at, now.Add(30*time.Minute))
+	}
+	if libraryAutomaticEligible(sql.NullTime{}, firstAttempt, sql.NullTime{}, false, "free", now.Add(time.Minute)) {
+		t.Fatal("automatic import retried a failed first attempt before its tier cadence")
+	}
+	if !libraryAutomaticEligible(sql.NullTime{}, firstAttempt, sql.NullTime{}, false, "free", now.Add(30*time.Minute)) {
+		t.Fatal("automatic import did not become eligible after the first-attempt cadence")
+	}
 	failedAttempt := sql.NullTime{Time: now.Add(2 * time.Minute), Valid: true}
 	if at := libraryAutoRefreshAt(success, failedAttempt, "vip"); at == nil || !at.Equal(failedAttempt.Time.Add(5*time.Minute)) {
 		t.Fatalf("failed-attempt freshness = %v, want based on last attempt", at)

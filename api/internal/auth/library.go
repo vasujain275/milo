@@ -326,7 +326,12 @@ func libraryAutomaticEligible(success, attempt, retry sql.NullTime, dirty bool, 
 		return false
 	}
 	if !success.Valid {
-		return false
+		// A foreground visit may make one initial import. Persisted attempts
+		// suppress another one until the normal tier cadence has elapsed.
+		if !attempt.Valid {
+			return true
+		}
+		return !libraryAutoRefreshAt(success, attempt, tier).After(now)
 	}
 	if dirty {
 		return true
@@ -335,11 +340,17 @@ func libraryAutomaticEligible(success, attempt, retry sql.NullTime, dirty bool, 
 }
 
 func libraryAutoRefreshAt(success, attempt sql.NullTime, tier string) *time.Time {
-	if !success.Valid {
+	var base time.Time
+	if success.Valid {
+		base = success.Time
+	} else if attempt.Valid {
+		// A failed first import has no success timestamp, but clients still need
+		// the next eligible automatic attempt to avoid retrying on every visit.
+		base = attempt.Time
+	} else {
 		return nil
 	}
-	base := success.Time
-	if attempt.Valid && attempt.Time.After(base) {
+	if success.Valid && attempt.Valid && attempt.Time.After(base) {
 		base = attempt.Time
 	}
 	interval := 30 * time.Minute

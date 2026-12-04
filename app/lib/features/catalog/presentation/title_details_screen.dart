@@ -8,10 +8,18 @@ import 'catalog_retry_button.dart';
 import 'cinematic_artwork.dart';
 
 class TitleDetailsScreen extends ConsumerWidget {
-  const TitleDetailsScreen({super.key, required this.titleKey, this.summary});
+  const TitleDetailsScreen({
+    super.key,
+    required this.titleKey,
+    this.summary,
+    this.scrollController,
+    this.onCollapse,
+  });
 
   final CatalogKey titleKey;
   final CatalogTitle? summary;
+  final ScrollController? scrollController;
+  final VoidCallback? onCollapse;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -19,23 +27,40 @@ class TitleDetailsScreen extends ConsumerWidget {
       instanceControllerProvider.select((state) => state.verifiedSession),
     );
     return Scaffold(
-      appBar: AppBar(title: const Text('Title details')),
+      appBar: AppBar(
+        title: const Text('Title details'),
+        actions: [
+          if (onCollapse != null)
+            IconButton(
+              tooltip: 'Collapse title details',
+              onPressed: onCollapse,
+              icon: const Icon(Icons.keyboard_arrow_down_rounded),
+            ),
+        ],
+      ),
       body: session == null
           ? null
           : _Details(
               key: ValueKey((session, titleKey)),
               detailKey: (session: session, title: titleKey),
               summary: summary,
+              scrollController: scrollController,
             ),
     );
   }
 }
 
 class _Details extends ConsumerStatefulWidget {
-  const _Details({required super.key, required this.detailKey, this.summary});
+  const _Details({
+    required super.key,
+    required this.detailKey,
+    this.summary,
+    this.scrollController,
+  });
 
   final CatalogDetailKey detailKey;
   final CatalogTitle? summary;
+  final ScrollController? scrollController;
 
   @override
   ConsumerState<_Details> createState() => _DetailsState();
@@ -136,6 +161,10 @@ class _DetailsState extends ConsumerState<_Details> {
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 640),
           child: ListView(
+            controller: widget.scrollController,
+            physics: widget.scrollController == null
+                ? null
+                : const ClampingScrollPhysics(),
             padding: const EdgeInsets.fromLTRB(22, 8, 22, 24),
             children: [
               CinematicArtwork(
@@ -261,7 +290,7 @@ class _TitleMetadata extends StatelessWidget {
     final facts = [
       if (rating != null) '${rating.toStringAsFixed(1)} / 10',
       if (runtime != null) '$runtime min',
-      if (episodes != null)
+      if (episodes != null && details.title.key.type != CatalogMedia.movie)
         '$episodes ${episodes == 1 ? 'episode' : 'episodes'}',
       ...details.genres,
     ];
