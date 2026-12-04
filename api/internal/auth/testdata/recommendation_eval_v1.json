@@ -1,0 +1,2581 @@
+{
+  "version": 1,
+  "seed": 417,
+  "provenance": "Synthetic fixture generator uses Python random.Random(417); no user/provider data.",
+  "scenarios": [
+    {
+      "id": "movie-scenario-1",
+      "media_type": "movie",
+      "candidates": [
+        {
+          "id": "movie-0-00",
+          "type": "movie",
+          "title": "Synthetic movie 0 candidate 00",
+          "runtime_minutes": null,
+          "genres": null,
+          "trending_position": 0
+        },
+        {
+          "id": "movie-0-01",
+          "type": "movie",
+          "title": "Synthetic movie 0 candidate 01",
+          "runtime_minutes": 75,
+          "genres": [
+            "drama"
+          ],
+          "trending_position": 1
+        },
+        {
+          "id": "movie-0-02",
+          "type": "movie",
+          "title": "Synthetic movie 0 candidate 02",
+          "runtime_minutes": 80,
+          "genres": [
+            "science fiction"
+          ],
+          "trending_position": 2
+        },
+        {
+          "id": "movie-0-03",
+          "type": "movie",
+          "title": "Synthetic movie 0 candidate 03",
+          "runtime_minutes": 85,
+          "genres": [
+            "comedy"
+          ],
+          "trending_position": 3
+        },
+        {
+          "id": "movie-0-04",
+          "type": "movie",
+          "title": "Synthetic movie 0 candidate 04",
+          "runtime_minutes": 90,
+          "genres": [
+            "drama"
+          ],
+          "trending_position": 4
+        },
+        {
+          "id": "movie-0-05",
+          "type": "movie",
+          "title": "Synthetic movie 0 candidate 05",
+          "runtime_minutes": null,
+          "genres": [
+            "science fiction"
+          ],
+          "trending_position": 5
+        },
+        {
+          "id": "movie-0-06",
+          "type": "movie",
+          "title": "Synthetic movie 0 candidate 06",
+          "runtime_minutes": 100,
+          "genres": null,
+          "trending_position": 6
+        },
+        {
+          "id": "movie-0-07",
+          "type": "movie",
+          "title": "Synthetic movie 0 candidate 07",
+          "runtime_minutes": 105,
+          "genres": [
+            "drama"
+          ],
+          "trending_position": 7
+        },
+        {
+          "id": "movie-0-08",
+          "type": "movie",
+          "title": "Synthetic movie 0 candidate 08",
+          "runtime_minutes": 110,
+          "genres": [
+            "science fiction"
+          ],
+          "trending_position": 8
+        },
+        {
+          "id": "movie-0-09",
+          "type": "movie",
+          "title": "Synthetic movie 0 candidate 09",
+          "runtime_minutes": 115,
+          "genres": [
+            "comedy"
+          ],
+          "trending_position": 9
+        },
+        {
+          "id": "movie-0-10",
+          "type": "movie",
+          "title": "Synthetic movie 0 candidate 10",
+          "runtime_minutes": null,
+          "genres": [
+            "drama"
+          ],
+          "trending_position": 10
+        },
+        {
+          "id": "movie-0-11",
+          "type": "movie",
+          "title": "Synthetic movie 0 candidate 11",
+          "runtime_minutes": 125,
+          "genres": [
+            "science fiction"
+          ],
+          "trending_position": 11
+        },
+        {
+          "id": "movie-0-12",
+          "type": "movie",
+          "title": "Synthetic movie 0 candidate 12",
+          "runtime_minutes": 130,
+          "genres": null,
+          "trending_position": 12
+        },
+        {
+          "id": "movie-0-13",
+          "type": "movie",
+          "title": "Synthetic movie 0 candidate 13",
+          "runtime_minutes": 135,
+          "genres": [
+            "drama"
+          ],
+          "trending_position": 13
+        },
+        {
+          "id": "movie-0-14",
+          "type": "movie",
+          "title": "Synthetic movie 0 candidate 14",
+          "runtime_minutes": 140,
+          "genres": [
+            "science fiction"
+          ],
+          "trending_position": 14
+        },
+        {
+          "id": "movie-0-15",
+          "type": "movie",
+          "title": "Synthetic movie 0 candidate 15",
+          "runtime_minutes": null,
+          "genres": [
+            "comedy"
+          ],
+          "trending_position": 15
+        },
+        {
+          "id": "movie-0-16",
+          "type": "movie",
+          "title": "Synthetic movie 0 candidate 16",
+          "runtime_minutes": 150,
+          "genres": [
+            "drama"
+          ],
+          "trending_position": 16
+        },
+        {
+          "id": "movie-0-17",
+          "type": "movie",
+          "title": "Synthetic movie 0 candidate 17",
+          "runtime_minutes": 155,
+          "genres": [
+            "science fiction"
+          ],
+          "trending_position": 17
+        },
+        {
+          "id": "movie-0-18",
+          "type": "movie",
+          "title": "Synthetic movie 0 candidate 18",
+          "runtime_minutes": 160,
+          "genres": null,
+          "trending_position": 18
+        },
+        {
+          "id": "movie-0-19",
+          "type": "movie",
+          "title": "Synthetic movie 0 candidate 19",
+          "runtime_minutes": 165,
+          "genres": [
+            "drama"
+          ],
+          "trending_position": 19
+        }
+      ],
+      "relevant_ids": [
+        "movie-0-00",
+        "movie-0-03",
+        "movie-0-08"
+      ],
+      "constraints": {
+        "media_type": "movie",
+        "max_runtime_minutes": 120,
+        "genre": null
+      },
+      "taste_signals": [
+        {
+          "kind": "genre",
+          "value": "drama",
+          "weight": 1.0
+        }
+      ],
+      "expected_no_feasible_match": false
+    },
+    {
+      "id": "movie-scenario-2",
+      "media_type": "movie",
+      "candidates": [
+        {
+          "id": "movie-1-00",
+          "type": "movie",
+          "title": "Synthetic movie 1 candidate 00",
+          "runtime_minutes": null,
+          "genres": null,
+          "trending_position": 0
+        },
+        {
+          "id": "movie-1-01",
+          "type": "movie",
+          "title": "Synthetic movie 1 candidate 01",
+          "runtime_minutes": 75,
+          "genres": [
+            "drama"
+          ],
+          "trending_position": 1
+        },
+        {
+          "id": "movie-1-02",
+          "type": "movie",
+          "title": "Synthetic movie 1 candidate 02",
+          "runtime_minutes": 80,
+          "genres": [
+            "science fiction"
+          ],
+          "trending_position": 2
+        },
+        {
+          "id": "movie-1-03",
+          "type": "movie",
+          "title": "Synthetic movie 1 candidate 03",
+          "runtime_minutes": 85,
+          "genres": [
+            "comedy"
+          ],
+          "trending_position": 3
+        },
+        {
+          "id": "movie-1-04",
+          "type": "movie",
+          "title": "Synthetic movie 1 candidate 04",
+          "runtime_minutes": 90,
+          "genres": [
+            "drama"
+          ],
+          "trending_position": 4
+        },
+        {
+          "id": "movie-1-05",
+          "type": "movie",
+          "title": "Synthetic movie 1 candidate 05",
+          "runtime_minutes": null,
+          "genres": [
+            "science fiction"
+          ],
+          "trending_position": 5
+        },
+        {
+          "id": "movie-1-06",
+          "type": "movie",
+          "title": "Synthetic movie 1 candidate 06",
+          "runtime_minutes": 100,
+          "genres": null,
+          "trending_position": 6
+        },
+        {
+          "id": "movie-1-07",
+          "type": "movie",
+          "title": "Synthetic movie 1 candidate 07",
+          "runtime_minutes": 105,
+          "genres": [
+            "drama"
+          ],
+          "trending_position": 7
+        },
+        {
+          "id": "movie-1-08",
+          "type": "movie",
+          "title": "Synthetic movie 1 candidate 08",
+          "runtime_minutes": 110,
+          "genres": [
+            "science fiction"
+          ],
+          "trending_position": 8
+        },
+        {
+          "id": "movie-1-09",
+          "type": "movie",
+          "title": "Synthetic movie 1 candidate 09",
+          "runtime_minutes": 115,
+          "genres": [
+            "comedy"
+          ],
+          "trending_position": 9
+        },
+        {
+          "id": "movie-1-10",
+          "type": "movie",
+          "title": "Synthetic movie 1 candidate 10",
+          "runtime_minutes": null,
+          "genres": [
+            "drama"
+          ],
+          "trending_position": 10
+        },
+        {
+          "id": "movie-1-11",
+          "type": "movie",
+          "title": "Synthetic movie 1 candidate 11",
+          "runtime_minutes": 125,
+          "genres": [
+            "science fiction"
+          ],
+          "trending_position": 11
+        },
+        {
+          "id": "movie-1-12",
+          "type": "movie",
+          "title": "Synthetic movie 1 candidate 12",
+          "runtime_minutes": 130,
+          "genres": null,
+          "trending_position": 12
+        },
+        {
+          "id": "movie-1-13",
+          "type": "movie",
+          "title": "Synthetic movie 1 candidate 13",
+          "runtime_minutes": 135,
+          "genres": [
+            "drama"
+          ],
+          "trending_position": 13
+        },
+        {
+          "id": "movie-1-14",
+          "type": "movie",
+          "title": "Synthetic movie 1 candidate 14",
+          "runtime_minutes": 140,
+          "genres": [
+            "science fiction"
+          ],
+          "trending_position": 14
+        },
+        {
+          "id": "movie-1-15",
+          "type": "movie",
+          "title": "Synthetic movie 1 candidate 15",
+          "runtime_minutes": null,
+          "genres": [
+            "comedy"
+          ],
+          "trending_position": 15
+        },
+        {
+          "id": "movie-1-16",
+          "type": "movie",
+          "title": "Synthetic movie 1 candidate 16",
+          "runtime_minutes": 150,
+          "genres": [
+            "drama"
+          ],
+          "trending_position": 16
+        },
+        {
+          "id": "movie-1-17",
+          "type": "movie",
+          "title": "Synthetic movie 1 candidate 17",
+          "runtime_minutes": 155,
+          "genres": [
+            "science fiction"
+          ],
+          "trending_position": 17
+        },
+        {
+          "id": "movie-1-18",
+          "type": "movie",
+          "title": "Synthetic movie 1 candidate 18",
+          "runtime_minutes": 160,
+          "genres": null,
+          "trending_position": 18
+        },
+        {
+          "id": "movie-1-19",
+          "type": "movie",
+          "title": "Synthetic movie 1 candidate 19",
+          "runtime_minutes": 165,
+          "genres": [
+            "drama"
+          ],
+          "trending_position": 19
+        }
+      ],
+      "relevant_ids": [
+        "movie-1-02",
+        "movie-1-06",
+        "movie-1-11"
+      ],
+      "constraints": {
+        "media_type": "movie",
+        "max_runtime_minutes": null,
+        "genre": "comedy"
+      },
+      "taste_signals": [
+        {
+          "kind": "genre",
+          "value": "drama",
+          "weight": 1.0
+        }
+      ],
+      "expected_no_feasible_match": false
+    },
+    {
+      "id": "movie-scenario-3",
+      "media_type": "movie",
+      "candidates": [
+        {
+          "id": "movie-2-00",
+          "type": "movie",
+          "title": "Synthetic movie 2 candidate 00",
+          "runtime_minutes": null,
+          "genres": null,
+          "trending_position": 0
+        },
+        {
+          "id": "movie-2-01",
+          "type": "movie",
+          "title": "Synthetic movie 2 candidate 01",
+          "runtime_minutes": 75,
+          "genres": [
+            "drama"
+          ],
+          "trending_position": 1
+        },
+        {
+          "id": "movie-2-02",
+          "type": "movie",
+          "title": "Synthetic movie 2 candidate 02",
+          "runtime_minutes": 80,
+          "genres": [
+            "science fiction"
+          ],
+          "trending_position": 2
+        },
+        {
+          "id": "movie-2-03",
+          "type": "movie",
+          "title": "Synthetic movie 2 candidate 03",
+          "runtime_minutes": 85,
+          "genres": [
+            "comedy"
+          ],
+          "trending_position": 3
+        },
+        {
+          "id": "movie-2-04",
+          "type": "movie",
+          "title": "Synthetic movie 2 candidate 04",
+          "runtime_minutes": 90,
+          "genres": [
+            "drama"
+          ],
+          "trending_position": 4
+        },
+        {
+          "id": "movie-2-05",
+          "type": "movie",
+          "title": "Synthetic movie 2 candidate 05",
+          "runtime_minutes": null,
+          "genres": [
+            "science fiction"
+          ],
+          "trending_position": 5
+        },
+        {
+          "id": "movie-2-06",
+          "type": "movie",
+          "title": "Synthetic movie 2 candidate 06",
+          "runtime_minutes": 100,
+          "genres": null,
+          "trending_position": 6
+        },
+        {
+          "id": "movie-2-07",
+          "type": "movie",
+          "title": "Synthetic movie 2 candidate 07",
+          "runtime_minutes": 105,
+          "genres": [
+            "drama"
+          ],
+          "trending_position": 7
+        },
+        {
+          "id": "movie-2-08",
+          "type": "movie",
+          "title": "Synthetic movie 2 candidate 08",
+          "runtime_minutes": 110,
+          "genres": [
+            "science fiction"
+          ],
+          "trending_position": 8
+        },
+        {
+          "id": "movie-2-09",
+          "type": "movie",
+          "title": "Synthetic movie 2 candidate 09",
+          "runtime_minutes": 115,
+          "genres": [
+            "comedy"
+          ],
+          "trending_position": 9
+        },
+        {
+          "id": "movie-2-10",
+          "type": "movie",
+          "title": "Synthetic movie 2 candidate 10",
+          "runtime_minutes": null,
+          "genres": [
+            "drama"
+          ],
+          "trending_position": 10
+        },
+        {
+          "id": "movie-2-11",
+          "type": "movie",
+          "title": "Synthetic movie 2 candidate 11",
+          "runtime_minutes": 125,
+          "genres": [
+            "science fiction"
+          ],
+          "trending_position": 11
+        },
+        {
+          "id": "movie-2-12",
+          "type": "movie",
+          "title": "Synthetic movie 2 candidate 12",
+          "runtime_minutes": 130,
+          "genres": null,
+          "trending_position": 12
+        },
+        {
+          "id": "movie-2-13",
+          "type": "movie",
+          "title": "Synthetic movie 2 candidate 13",
+          "runtime_minutes": 135,
+          "genres": [
+            "drama"
+          ],
+          "trending_position": 13
+        },
+        {
+          "id": "movie-2-14",
+          "type": "movie",
+          "title": "Synthetic movie 2 candidate 14",
+          "runtime_minutes": 140,
+          "genres": [
+            "science fiction"
+          ],
+          "trending_position": 14
+        },
+        {
+          "id": "movie-2-15",
+          "type": "movie",
+          "title": "Synthetic movie 2 candidate 15",
+          "runtime_minutes": null,
+          "genres": [
+            "comedy"
+          ],
+          "trending_position": 15
+        },
+        {
+          "id": "movie-2-16",
+          "type": "movie",
+          "title": "Synthetic movie 2 candidate 16",
+          "runtime_minutes": 150,
+          "genres": [
+            "drama"
+          ],
+          "trending_position": 16
+        },
+        {
+          "id": "movie-2-17",
+          "type": "movie",
+          "title": "Synthetic movie 2 candidate 17",
+          "runtime_minutes": 155,
+          "genres": [
+            "science fiction"
+          ],
+          "trending_position": 17
+        },
+        {
+          "id": "movie-2-18",
+          "type": "movie",
+          "title": "Synthetic movie 2 candidate 18",
+          "runtime_minutes": 160,
+          "genres": null,
+          "trending_position": 18
+        },
+        {
+          "id": "movie-2-19",
+          "type": "movie",
+          "title": "Synthetic movie 2 candidate 19",
+          "runtime_minutes": 165,
+          "genres": [
+            "drama"
+          ],
+          "trending_position": 19
+        }
+      ],
+      "relevant_ids": [
+        "movie-2-04",
+        "movie-2-09",
+        "movie-2-15"
+      ],
+      "constraints": {
+        "media_type": "movie",
+        "max_runtime_minutes": 40,
+        "genre": null
+      },
+      "taste_signals": [
+        {
+          "kind": "genre",
+          "value": "drama",
+          "weight": 1.0
+        }
+      ],
+      "expected_no_feasible_match": true
+    },
+    {
+      "id": "movie-scenario-4",
+      "media_type": "movie",
+      "candidates": [
+        {
+          "id": "movie-3-00",
+          "type": "movie",
+          "title": "Synthetic movie 3 candidate 00",
+          "runtime_minutes": null,
+          "genres": null,
+          "trending_position": 0
+        },
+        {
+          "id": "movie-3-01",
+          "type": "movie",
+          "title": "Synthetic movie 3 candidate 01",
+          "runtime_minutes": 75,
+          "genres": [
+            "drama"
+          ],
+          "trending_position": 1
+        },
+        {
+          "id": "movie-3-02",
+          "type": "movie",
+          "title": "Synthetic movie 3 candidate 02",
+          "runtime_minutes": 80,
+          "genres": [
+            "science fiction"
+          ],
+          "trending_position": 2
+        },
+        {
+          "id": "movie-3-03",
+          "type": "movie",
+          "title": "Synthetic movie 3 candidate 03",
+          "runtime_minutes": 85,
+          "genres": [
+            "comedy"
+          ],
+          "trending_position": 3
+        },
+        {
+          "id": "movie-3-04",
+          "type": "movie",
+          "title": "Synthetic movie 3 candidate 04",
+          "runtime_minutes": 90,
+          "genres": [
+            "drama"
+          ],
+          "trending_position": 4
+        },
+        {
+          "id": "movie-3-05",
+          "type": "movie",
+          "title": "Synthetic movie 3 candidate 05",
+          "runtime_minutes": null,
+          "genres": [
+            "science fiction"
+          ],
+          "trending_position": 5
+        },
+        {
+          "id": "movie-3-06",
+          "type": "movie",
+          "title": "Synthetic movie 3 candidate 06",
+          "runtime_minutes": 100,
+          "genres": null,
+          "trending_position": 6
+        },
+        {
+          "id": "movie-3-07",
+          "type": "movie",
+          "title": "Synthetic movie 3 candidate 07",
+          "runtime_minutes": 105,
+          "genres": [
+            "drama"
+          ],
+          "trending_position": 7
+        },
+        {
+          "id": "movie-3-08",
+          "type": "movie",
+          "title": "Synthetic movie 3 candidate 08",
+          "runtime_minutes": 110,
+          "genres": [
+            "science fiction"
+          ],
+          "trending_position": 8
+        },
+        {
+          "id": "movie-3-09",
+          "type": "movie",
+          "title": "Synthetic movie 3 candidate 09",
+          "runtime_minutes": 115,
+          "genres": [
+            "comedy"
+          ],
+          "trending_position": 9
+        },
+        {
+          "id": "movie-3-10",
+          "type": "movie",
+          "title": "Synthetic movie 3 candidate 10",
+          "runtime_minutes": null,
+          "genres": [
+            "drama"
+          ],
+          "trending_position": 10
+        },
+        {
+          "id": "movie-3-11",
+          "type": "movie",
+          "title": "Synthetic movie 3 candidate 11",
+          "runtime_minutes": 125,
+          "genres": [
+            "science fiction"
+          ],
+          "trending_position": 11
+        },
+        {
+          "id": "movie-3-12",
+          "type": "movie",
+          "title": "Synthetic movie 3 candidate 12",
+          "runtime_minutes": 130,
+          "genres": null,
+          "trending_position": 12
+        },
+        {
+          "id": "movie-3-13",
+          "type": "movie",
+          "title": "Synthetic movie 3 candidate 13",
+          "runtime_minutes": 135,
+          "genres": [
+            "drama"
+          ],
+          "trending_position": 13
+        },
+        {
+          "id": "movie-3-14",
+          "type": "movie",
+          "title": "Synthetic movie 3 candidate 14",
+          "runtime_minutes": 140,
+          "genres": [
+            "science fiction"
+          ],
+          "trending_position": 14
+        },
+        {
+          "id": "movie-3-15",
+          "type": "movie",
+          "title": "Synthetic movie 3 candidate 15",
+          "runtime_minutes": null,
+          "genres": [
+            "comedy"
+          ],
+          "trending_position": 15
+        },
+        {
+          "id": "movie-3-16",
+          "type": "movie",
+          "title": "Synthetic movie 3 candidate 16",
+          "runtime_minutes": 150,
+          "genres": [
+            "drama"
+          ],
+          "trending_position": 16
+        },
+        {
+          "id": "movie-3-17",
+          "type": "movie",
+          "title": "Synthetic movie 3 candidate 17",
+          "runtime_minutes": 155,
+          "genres": [
+            "science fiction"
+          ],
+          "trending_position": 17
+        },
+        {
+          "id": "movie-3-18",
+          "type": "movie",
+          "title": "Synthetic movie 3 candidate 18",
+          "runtime_minutes": 160,
+          "genres": null,
+          "trending_position": 18
+        },
+        {
+          "id": "movie-3-19",
+          "type": "movie",
+          "title": "Synthetic movie 3 candidate 19",
+          "runtime_minutes": 165,
+          "genres": [
+            "drama"
+          ],
+          "trending_position": 19
+        }
+      ],
+      "relevant_ids": [
+        "movie-3-01",
+        "movie-3-07",
+        "movie-3-13"
+      ],
+      "constraints": {
+        "media_type": "movie",
+        "max_runtime_minutes": null,
+        "genre": null
+      },
+      "taste_signals": [],
+      "expected_no_feasible_match": false
+    },
+    {
+      "id": "show-scenario-1",
+      "media_type": "show",
+      "candidates": [
+        {
+          "id": "show-0-00",
+          "type": "show",
+          "title": "Synthetic show 0 candidate 00",
+          "runtime_minutes": null,
+          "genres": null,
+          "trending_position": 0
+        },
+        {
+          "id": "show-0-01",
+          "type": "show",
+          "title": "Synthetic show 0 candidate 01",
+          "runtime_minutes": 75,
+          "genres": [
+            "drama"
+          ],
+          "trending_position": 1
+        },
+        {
+          "id": "show-0-02",
+          "type": "show",
+          "title": "Synthetic show 0 candidate 02",
+          "runtime_minutes": 80,
+          "genres": [
+            "science fiction"
+          ],
+          "trending_position": 2
+        },
+        {
+          "id": "show-0-03",
+          "type": "show",
+          "title": "Synthetic show 0 candidate 03",
+          "runtime_minutes": 85,
+          "genres": [
+            "comedy"
+          ],
+          "trending_position": 3
+        },
+        {
+          "id": "show-0-04",
+          "type": "show",
+          "title": "Synthetic show 0 candidate 04",
+          "runtime_minutes": 90,
+          "genres": [
+            "drama"
+          ],
+          "trending_position": 4
+        },
+        {
+          "id": "show-0-05",
+          "type": "show",
+          "title": "Synthetic show 0 candidate 05",
+          "runtime_minutes": null,
+          "genres": [
+            "science fiction"
+          ],
+          "trending_position": 5
+        },
+        {
+          "id": "show-0-06",
+          "type": "show",
+          "title": "Synthetic show 0 candidate 06",
+          "runtime_minutes": 100,
+          "genres": null,
+          "trending_position": 6
+        },
+        {
+          "id": "show-0-07",
+          "type": "show",
+          "title": "Synthetic show 0 candidate 07",
+          "runtime_minutes": 105,
+          "genres": [
+            "drama"
+          ],
+          "trending_position": 7
+        },
+        {
+          "id": "show-0-08",
+          "type": "show",
+          "title": "Synthetic show 0 candidate 08",
+          "runtime_minutes": 110,
+          "genres": [
+            "science fiction"
+          ],
+          "trending_position": 8
+        },
+        {
+          "id": "show-0-09",
+          "type": "show",
+          "title": "Synthetic show 0 candidate 09",
+          "runtime_minutes": 115,
+          "genres": [
+            "comedy"
+          ],
+          "trending_position": 9
+        },
+        {
+          "id": "show-0-10",
+          "type": "show",
+          "title": "Synthetic show 0 candidate 10",
+          "runtime_minutes": null,
+          "genres": [
+            "drama"
+          ],
+          "trending_position": 10
+        },
+        {
+          "id": "show-0-11",
+          "type": "show",
+          "title": "Synthetic show 0 candidate 11",
+          "runtime_minutes": 125,
+          "genres": [
+            "science fiction"
+          ],
+          "trending_position": 11
+        },
+        {
+          "id": "show-0-12",
+          "type": "show",
+          "title": "Synthetic show 0 candidate 12",
+          "runtime_minutes": 130,
+          "genres": null,
+          "trending_position": 12
+        },
+        {
+          "id": "show-0-13",
+          "type": "show",
+          "title": "Synthetic show 0 candidate 13",
+          "runtime_minutes": 135,
+          "genres": [
+            "drama"
+          ],
+          "trending_position": 13
+        },
+        {
+          "id": "show-0-14",
+          "type": "show",
+          "title": "Synthetic show 0 candidate 14",
+          "runtime_minutes": 140,
+          "genres": [
+            "science fiction"
+          ],
+          "trending_position": 14
+        },
+        {
+          "id": "show-0-15",
+          "type": "show",
+          "title": "Synthetic show 0 candidate 15",
+          "runtime_minutes": null,
+          "genres": [
+            "comedy"
+          ],
+          "trending_position": 15
+        },
+        {
+          "id": "show-0-16",
+          "type": "show",
+          "title": "Synthetic show 0 candidate 16",
+          "runtime_minutes": 150,
+          "genres": [
+            "drama"
+          ],
+          "trending_position": 16
+        },
+        {
+          "id": "show-0-17",
+          "type": "show",
+          "title": "Synthetic show 0 candidate 17",
+          "runtime_minutes": 155,
+          "genres": [
+            "science fiction"
+          ],
+          "trending_position": 17
+        },
+        {
+          "id": "show-0-18",
+          "type": "show",
+          "title": "Synthetic show 0 candidate 18",
+          "runtime_minutes": 160,
+          "genres": null,
+          "trending_position": 18
+        },
+        {
+          "id": "show-0-19",
+          "type": "show",
+          "title": "Synthetic show 0 candidate 19",
+          "runtime_minutes": 165,
+          "genres": [
+            "drama"
+          ],
+          "trending_position": 19
+        }
+      ],
+      "relevant_ids": [
+        "show-0-00",
+        "show-0-03",
+        "show-0-08"
+      ],
+      "constraints": {
+        "media_type": "show",
+        "max_runtime_minutes": 120,
+        "genre": null
+      },
+      "taste_signals": [
+        {
+          "kind": "genre",
+          "value": "drama",
+          "weight": 1.0
+        }
+      ],
+      "expected_no_feasible_match": false
+    },
+    {
+      "id": "show-scenario-2",
+      "media_type": "show",
+      "candidates": [
+        {
+          "id": "show-1-00",
+          "type": "show",
+          "title": "Synthetic show 1 candidate 00",
+          "runtime_minutes": null,
+          "genres": null,
+          "trending_position": 0
+        },
+        {
+          "id": "show-1-01",
+          "type": "show",
+          "title": "Synthetic show 1 candidate 01",
+          "runtime_minutes": 75,
+          "genres": [
+            "drama"
+          ],
+          "trending_position": 1
+        },
+        {
+          "id": "show-1-02",
+          "type": "show",
+          "title": "Synthetic show 1 candidate 02",
+          "runtime_minutes": 80,
+          "genres": [
+            "science fiction"
+          ],
+          "trending_position": 2
+        },
+        {
+          "id": "show-1-03",
+          "type": "show",
+          "title": "Synthetic show 1 candidate 03",
+          "runtime_minutes": 85,
+          "genres": [
+            "comedy"
+          ],
+          "trending_position": 3
+        },
+        {
+          "id": "show-1-04",
+          "type": "show",
+          "title": "Synthetic show 1 candidate 04",
+          "runtime_minutes": 90,
+          "genres": [
+            "drama"
+          ],
+          "trending_position": 4
+        },
+        {
+          "id": "show-1-05",
+          "type": "show",
+          "title": "Synthetic show 1 candidate 05",
+          "runtime_minutes": null,
+          "genres": [
+            "science fiction"
+          ],
+          "trending_position": 5
+        },
+        {
+          "id": "show-1-06",
+          "type": "show",
+          "title": "Synthetic show 1 candidate 06",
+          "runtime_minutes": 100,
+          "genres": null,
+          "trending_position": 6
+        },
+        {
+          "id": "show-1-07",
+          "type": "show",
+          "title": "Synthetic show 1 candidate 07",
+          "runtime_minutes": 105,
+          "genres": [
+            "drama"
+          ],
+          "trending_position": 7
+        },
+        {
+          "id": "show-1-08",
+          "type": "show",
+          "title": "Synthetic show 1 candidate 08",
+          "runtime_minutes": 110,
+          "genres": [
+            "science fiction"
+          ],
+          "trending_position": 8
+        },
+        {
+          "id": "show-1-09",
+          "type": "show",
+          "title": "Synthetic show 1 candidate 09",
+          "runtime_minutes": 115,
+          "genres": [
+            "comedy"
+          ],
+          "trending_position": 9
+        },
+        {
+          "id": "show-1-10",
+          "type": "show",
+          "title": "Synthetic show 1 candidate 10",
+          "runtime_minutes": null,
+          "genres": [
+            "drama"
+          ],
+          "trending_position": 10
+        },
+        {
+          "id": "show-1-11",
+          "type": "show",
+          "title": "Synthetic show 1 candidate 11",
+          "runtime_minutes": 125,
+          "genres": [
+            "science fiction"
+          ],
+          "trending_position": 11
+        },
+        {
+          "id": "show-1-12",
+          "type": "show",
+          "title": "Synthetic show 1 candidate 12",
+          "runtime_minutes": 130,
+          "genres": null,
+          "trending_position": 12
+        },
+        {
+          "id": "show-1-13",
+          "type": "show",
+          "title": "Synthetic show 1 candidate 13",
+          "runtime_minutes": 135,
+          "genres": [
+            "drama"
+          ],
+          "trending_position": 13
+        },
+        {
+          "id": "show-1-14",
+          "type": "show",
+          "title": "Synthetic show 1 candidate 14",
+          "runtime_minutes": 140,
+          "genres": [
+            "science fiction"
+          ],
+          "trending_position": 14
+        },
+        {
+          "id": "show-1-15",
+          "type": "show",
+          "title": "Synthetic show 1 candidate 15",
+          "runtime_minutes": null,
+          "genres": [
+            "comedy"
+          ],
+          "trending_position": 15
+        },
+        {
+          "id": "show-1-16",
+          "type": "show",
+          "title": "Synthetic show 1 candidate 16",
+          "runtime_minutes": 150,
+          "genres": [
+            "drama"
+          ],
+          "trending_position": 16
+        },
+        {
+          "id": "show-1-17",
+          "type": "show",
+          "title": "Synthetic show 1 candidate 17",
+          "runtime_minutes": 155,
+          "genres": [
+            "science fiction"
+          ],
+          "trending_position": 17
+        },
+        {
+          "id": "show-1-18",
+          "type": "show",
+          "title": "Synthetic show 1 candidate 18",
+          "runtime_minutes": 160,
+          "genres": null,
+          "trending_position": 18
+        },
+        {
+          "id": "show-1-19",
+          "type": "show",
+          "title": "Synthetic show 1 candidate 19",
+          "runtime_minutes": 165,
+          "genres": [
+            "drama"
+          ],
+          "trending_position": 19
+        }
+      ],
+      "relevant_ids": [
+        "show-1-02",
+        "show-1-06",
+        "show-1-11"
+      ],
+      "constraints": {
+        "media_type": "show",
+        "max_runtime_minutes": null,
+        "genre": "comedy"
+      },
+      "taste_signals": [
+        {
+          "kind": "genre",
+          "value": "drama",
+          "weight": 1.0
+        }
+      ],
+      "expected_no_feasible_match": false
+    },
+    {
+      "id": "show-scenario-3",
+      "media_type": "show",
+      "candidates": [
+        {
+          "id": "show-2-00",
+          "type": "show",
+          "title": "Synthetic show 2 candidate 00",
+          "runtime_minutes": null,
+          "genres": null,
+          "trending_position": 0
+        },
+        {
+          "id": "show-2-01",
+          "type": "show",
+          "title": "Synthetic show 2 candidate 01",
+          "runtime_minutes": 75,
+          "genres": [
+            "drama"
+          ],
+          "trending_position": 1
+        },
+        {
+          "id": "show-2-02",
+          "type": "show",
+          "title": "Synthetic show 2 candidate 02",
+          "runtime_minutes": 80,
+          "genres": [
+            "science fiction"
+          ],
+          "trending_position": 2
+        },
+        {
+          "id": "show-2-03",
+          "type": "show",
+          "title": "Synthetic show 2 candidate 03",
+          "runtime_minutes": 85,
+          "genres": [
+            "comedy"
+          ],
+          "trending_position": 3
+        },
+        {
+          "id": "show-2-04",
+          "type": "show",
+          "title": "Synthetic show 2 candidate 04",
+          "runtime_minutes": 90,
+          "genres": [
+            "drama"
+          ],
+          "trending_position": 4
+        },
+        {
+          "id": "show-2-05",
+          "type": "show",
+          "title": "Synthetic show 2 candidate 05",
+          "runtime_minutes": null,
+          "genres": [
+            "science fiction"
+          ],
+          "trending_position": 5
+        },
+        {
+          "id": "show-2-06",
+          "type": "show",
+          "title": "Synthetic show 2 candidate 06",
+          "runtime_minutes": 100,
+          "genres": null,
+          "trending_position": 6
+        },
+        {
+          "id": "show-2-07",
+          "type": "show",
+          "title": "Synthetic show 2 candidate 07",
+          "runtime_minutes": 105,
+          "genres": [
+            "drama"
+          ],
+          "trending_position": 7
+        },
+        {
+          "id": "show-2-08",
+          "type": "show",
+          "title": "Synthetic show 2 candidate 08",
+          "runtime_minutes": 110,
+          "genres": [
+            "science fiction"
+          ],
+          "trending_position": 8
+        },
+        {
+          "id": "show-2-09",
+          "type": "show",
+          "title": "Synthetic show 2 candidate 09",
+          "runtime_minutes": 115,
+          "genres": [
+            "comedy"
+          ],
+          "trending_position": 9
+        },
+        {
+          "id": "show-2-10",
+          "type": "show",
+          "title": "Synthetic show 2 candidate 10",
+          "runtime_minutes": null,
+          "genres": [
+            "drama"
+          ],
+          "trending_position": 10
+        },
+        {
+          "id": "show-2-11",
+          "type": "show",
+          "title": "Synthetic show 2 candidate 11",
+          "runtime_minutes": 125,
+          "genres": [
+            "science fiction"
+          ],
+          "trending_position": 11
+        },
+        {
+          "id": "show-2-12",
+          "type": "show",
+          "title": "Synthetic show 2 candidate 12",
+          "runtime_minutes": 130,
+          "genres": null,
+          "trending_position": 12
+        },
+        {
+          "id": "show-2-13",
+          "type": "show",
+          "title": "Synthetic show 2 candidate 13",
+          "runtime_minutes": 135,
+          "genres": [
+            "drama"
+          ],
+          "trending_position": 13
+        },
+        {
+          "id": "show-2-14",
+          "type": "show",
+          "title": "Synthetic show 2 candidate 14",
+          "runtime_minutes": 140,
+          "genres": [
+            "science fiction"
+          ],
+          "trending_position": 14
+        },
+        {
+          "id": "show-2-15",
+          "type": "show",
+          "title": "Synthetic show 2 candidate 15",
+          "runtime_minutes": null,
+          "genres": [
+            "comedy"
+          ],
+          "trending_position": 15
+        },
+        {
+          "id": "show-2-16",
+          "type": "show",
+          "title": "Synthetic show 2 candidate 16",
+          "runtime_minutes": 150,
+          "genres": [
+            "drama"
+          ],
+          "trending_position": 16
+        },
+        {
+          "id": "show-2-17",
+          "type": "show",
+          "title": "Synthetic show 2 candidate 17",
+          "runtime_minutes": 155,
+          "genres": [
+            "science fiction"
+          ],
+          "trending_position": 17
+        },
+        {
+          "id": "show-2-18",
+          "type": "show",
+          "title": "Synthetic show 2 candidate 18",
+          "runtime_minutes": 160,
+          "genres": null,
+          "trending_position": 18
+        },
+        {
+          "id": "show-2-19",
+          "type": "show",
+          "title": "Synthetic show 2 candidate 19",
+          "runtime_minutes": 165,
+          "genres": [
+            "drama"
+          ],
+          "trending_position": 19
+        }
+      ],
+      "relevant_ids": [
+        "show-2-04",
+        "show-2-09",
+        "show-2-15"
+      ],
+      "constraints": {
+        "media_type": "show",
+        "max_runtime_minutes": 40,
+        "genre": null
+      },
+      "taste_signals": [
+        {
+          "kind": "genre",
+          "value": "drama",
+          "weight": 1.0
+        }
+      ],
+      "expected_no_feasible_match": true
+    },
+    {
+      "id": "show-scenario-4",
+      "media_type": "show",
+      "candidates": [
+        {
+          "id": "show-3-00",
+          "type": "show",
+          "title": "Synthetic show 3 candidate 00",
+          "runtime_minutes": null,
+          "genres": null,
+          "trending_position": 0
+        },
+        {
+          "id": "show-3-01",
+          "type": "show",
+          "title": "Synthetic show 3 candidate 01",
+          "runtime_minutes": 75,
+          "genres": [
+            "drama"
+          ],
+          "trending_position": 1
+        },
+        {
+          "id": "show-3-02",
+          "type": "show",
+          "title": "Synthetic show 3 candidate 02",
+          "runtime_minutes": 80,
+          "genres": [
+            "science fiction"
+          ],
+          "trending_position": 2
+        },
+        {
+          "id": "show-3-03",
+          "type": "show",
+          "title": "Synthetic show 3 candidate 03",
+          "runtime_minutes": 85,
+          "genres": [
+            "comedy"
+          ],
+          "trending_position": 3
+        },
+        {
+          "id": "show-3-04",
+          "type": "show",
+          "title": "Synthetic show 3 candidate 04",
+          "runtime_minutes": 90,
+          "genres": [
+            "drama"
+          ],
+          "trending_position": 4
+        },
+        {
+          "id": "show-3-05",
+          "type": "show",
+          "title": "Synthetic show 3 candidate 05",
+          "runtime_minutes": null,
+          "genres": [
+            "science fiction"
+          ],
+          "trending_position": 5
+        },
+        {
+          "id": "show-3-06",
+          "type": "show",
+          "title": "Synthetic show 3 candidate 06",
+          "runtime_minutes": 100,
+          "genres": null,
+          "trending_position": 6
+        },
+        {
+          "id": "show-3-07",
+          "type": "show",
+          "title": "Synthetic show 3 candidate 07",
+          "runtime_minutes": 105,
+          "genres": [
+            "drama"
+          ],
+          "trending_position": 7
+        },
+        {
+          "id": "show-3-08",
+          "type": "show",
+          "title": "Synthetic show 3 candidate 08",
+          "runtime_minutes": 110,
+          "genres": [
+            "science fiction"
+          ],
+          "trending_position": 8
+        },
+        {
+          "id": "show-3-09",
+          "type": "show",
+          "title": "Synthetic show 3 candidate 09",
+          "runtime_minutes": 115,
+          "genres": [
+            "comedy"
+          ],
+          "trending_position": 9
+        },
+        {
+          "id": "show-3-10",
+          "type": "show",
+          "title": "Synthetic show 3 candidate 10",
+          "runtime_minutes": null,
+          "genres": [
+            "drama"
+          ],
+          "trending_position": 10
+        },
+        {
+          "id": "show-3-11",
+          "type": "show",
+          "title": "Synthetic show 3 candidate 11",
+          "runtime_minutes": 125,
+          "genres": [
+            "science fiction"
+          ],
+          "trending_position": 11
+        },
+        {
+          "id": "show-3-12",
+          "type": "show",
+          "title": "Synthetic show 3 candidate 12",
+          "runtime_minutes": 130,
+          "genres": null,
+          "trending_position": 12
+        },
+        {
+          "id": "show-3-13",
+          "type": "show",
+          "title": "Synthetic show 3 candidate 13",
+          "runtime_minutes": 135,
+          "genres": [
+            "drama"
+          ],
+          "trending_position": 13
+        },
+        {
+          "id": "show-3-14",
+          "type": "show",
+          "title": "Synthetic show 3 candidate 14",
+          "runtime_minutes": 140,
+          "genres": [
+            "science fiction"
+          ],
+          "trending_position": 14
+        },
+        {
+          "id": "show-3-15",
+          "type": "show",
+          "title": "Synthetic show 3 candidate 15",
+          "runtime_minutes": null,
+          "genres": [
+            "comedy"
+          ],
+          "trending_position": 15
+        },
+        {
+          "id": "show-3-16",
+          "type": "show",
+          "title": "Synthetic show 3 candidate 16",
+          "runtime_minutes": 150,
+          "genres": [
+            "drama"
+          ],
+          "trending_position": 16
+        },
+        {
+          "id": "show-3-17",
+          "type": "show",
+          "title": "Synthetic show 3 candidate 17",
+          "runtime_minutes": 155,
+          "genres": [
+            "science fiction"
+          ],
+          "trending_position": 17
+        },
+        {
+          "id": "show-3-18",
+          "type": "show",
+          "title": "Synthetic show 3 candidate 18",
+          "runtime_minutes": 160,
+          "genres": null,
+          "trending_position": 18
+        },
+        {
+          "id": "show-3-19",
+          "type": "show",
+          "title": "Synthetic show 3 candidate 19",
+          "runtime_minutes": 165,
+          "genres": [
+            "drama"
+          ],
+          "trending_position": 19
+        }
+      ],
+      "relevant_ids": [
+        "show-3-01",
+        "show-3-07",
+        "show-3-13"
+      ],
+      "constraints": {
+        "media_type": "show",
+        "max_runtime_minutes": null,
+        "genre": null
+      },
+      "taste_signals": [],
+      "expected_no_feasible_match": false
+    },
+    {
+      "id": "anime-scenario-1",
+      "media_type": "anime",
+      "candidates": [
+        {
+          "id": "anime-0-00",
+          "type": "anime",
+          "title": "Synthetic anime 0 candidate 00",
+          "runtime_minutes": null,
+          "genres": null,
+          "trending_position": 0
+        },
+        {
+          "id": "anime-0-01",
+          "type": "anime",
+          "title": "Synthetic anime 0 candidate 01",
+          "runtime_minutes": 75,
+          "genres": [
+            "drama"
+          ],
+          "trending_position": 1
+        },
+        {
+          "id": "anime-0-02",
+          "type": "anime",
+          "title": "Synthetic anime 0 candidate 02",
+          "runtime_minutes": 80,
+          "genres": [
+            "science fiction"
+          ],
+          "trending_position": 2
+        },
+        {
+          "id": "anime-0-03",
+          "type": "anime",
+          "title": "Synthetic anime 0 candidate 03",
+          "runtime_minutes": 85,
+          "genres": [
+            "comedy"
+          ],
+          "trending_position": 3
+        },
+        {
+          "id": "anime-0-04",
+          "type": "anime",
+          "title": "Synthetic anime 0 candidate 04",
+          "runtime_minutes": 90,
+          "genres": [
+            "drama"
+          ],
+          "trending_position": 4
+        },
+        {
+          "id": "anime-0-05",
+          "type": "anime",
+          "title": "Synthetic anime 0 candidate 05",
+          "runtime_minutes": null,
+          "genres": [
+            "science fiction"
+          ],
+          "trending_position": 5
+        },
+        {
+          "id": "anime-0-06",
+          "type": "anime",
+          "title": "Synthetic anime 0 candidate 06",
+          "runtime_minutes": 100,
+          "genres": null,
+          "trending_position": 6
+        },
+        {
+          "id": "anime-0-07",
+          "type": "anime",
+          "title": "Synthetic anime 0 candidate 07",
+          "runtime_minutes": 105,
+          "genres": [
+            "drama"
+          ],
+          "trending_position": 7
+        },
+        {
+          "id": "anime-0-08",
+          "type": "anime",
+          "title": "Synthetic anime 0 candidate 08",
+          "runtime_minutes": 110,
+          "genres": [
+            "science fiction"
+          ],
+          "trending_position": 8
+        },
+        {
+          "id": "anime-0-09",
+          "type": "anime",
+          "title": "Synthetic anime 0 candidate 09",
+          "runtime_minutes": 115,
+          "genres": [
+            "comedy"
+          ],
+          "trending_position": 9
+        },
+        {
+          "id": "anime-0-10",
+          "type": "anime",
+          "title": "Synthetic anime 0 candidate 10",
+          "runtime_minutes": null,
+          "genres": [
+            "drama"
+          ],
+          "trending_position": 10
+        },
+        {
+          "id": "anime-0-11",
+          "type": "anime",
+          "title": "Synthetic anime 0 candidate 11",
+          "runtime_minutes": 125,
+          "genres": [
+            "science fiction"
+          ],
+          "trending_position": 11
+        },
+        {
+          "id": "anime-0-12",
+          "type": "anime",
+          "title": "Synthetic anime 0 candidate 12",
+          "runtime_minutes": 130,
+          "genres": null,
+          "trending_position": 12
+        },
+        {
+          "id": "anime-0-13",
+          "type": "anime",
+          "title": "Synthetic anime 0 candidate 13",
+          "runtime_minutes": 135,
+          "genres": [
+            "drama"
+          ],
+          "trending_position": 13
+        },
+        {
+          "id": "anime-0-14",
+          "type": "anime",
+          "title": "Synthetic anime 0 candidate 14",
+          "runtime_minutes": 140,
+          "genres": [
+            "science fiction"
+          ],
+          "trending_position": 14
+        },
+        {
+          "id": "anime-0-15",
+          "type": "anime",
+          "title": "Synthetic anime 0 candidate 15",
+          "runtime_minutes": null,
+          "genres": [
+            "comedy"
+          ],
+          "trending_position": 15
+        },
+        {
+          "id": "anime-0-16",
+          "type": "anime",
+          "title": "Synthetic anime 0 candidate 16",
+          "runtime_minutes": 150,
+          "genres": [
+            "drama"
+          ],
+          "trending_position": 16
+        },
+        {
+          "id": "anime-0-17",
+          "type": "anime",
+          "title": "Synthetic anime 0 candidate 17",
+          "runtime_minutes": 155,
+          "genres": [
+            "science fiction"
+          ],
+          "trending_position": 17
+        },
+        {
+          "id": "anime-0-18",
+          "type": "anime",
+          "title": "Synthetic anime 0 candidate 18",
+          "runtime_minutes": 160,
+          "genres": null,
+          "trending_position": 18
+        },
+        {
+          "id": "anime-0-19",
+          "type": "anime",
+          "title": "Synthetic anime 0 candidate 19",
+          "runtime_minutes": 165,
+          "genres": [
+            "drama"
+          ],
+          "trending_position": 19
+        }
+      ],
+      "relevant_ids": [
+        "anime-0-00",
+        "anime-0-03",
+        "anime-0-08"
+      ],
+      "constraints": {
+        "media_type": "anime",
+        "max_runtime_minutes": 120,
+        "genre": null
+      },
+      "taste_signals": [
+        {
+          "kind": "genre",
+          "value": "drama",
+          "weight": 1.0
+        }
+      ],
+      "expected_no_feasible_match": false
+    },
+    {
+      "id": "anime-scenario-2",
+      "media_type": "anime",
+      "candidates": [
+        {
+          "id": "anime-1-00",
+          "type": "anime",
+          "title": "Synthetic anime 1 candidate 00",
+          "runtime_minutes": null,
+          "genres": null,
+          "trending_position": 0
+        },
+        {
+          "id": "anime-1-01",
+          "type": "anime",
+          "title": "Synthetic anime 1 candidate 01",
+          "runtime_minutes": 75,
+          "genres": [
+            "drama"
+          ],
+          "trending_position": 1
+        },
+        {
+          "id": "anime-1-02",
+          "type": "anime",
+          "title": "Synthetic anime 1 candidate 02",
+          "runtime_minutes": 80,
+          "genres": [
+            "science fiction"
+          ],
+          "trending_position": 2
+        },
+        {
+          "id": "anime-1-03",
+          "type": "anime",
+          "title": "Synthetic anime 1 candidate 03",
+          "runtime_minutes": 85,
+          "genres": [
+            "comedy"
+          ],
+          "trending_position": 3
+        },
+        {
+          "id": "anime-1-04",
+          "type": "anime",
+          "title": "Synthetic anime 1 candidate 04",
+          "runtime_minutes": 90,
+          "genres": [
+            "drama"
+          ],
+          "trending_position": 4
+        },
+        {
+          "id": "anime-1-05",
+          "type": "anime",
+          "title": "Synthetic anime 1 candidate 05",
+          "runtime_minutes": null,
+          "genres": [
+            "science fiction"
+          ],
+          "trending_position": 5
+        },
+        {
+          "id": "anime-1-06",
+          "type": "anime",
+          "title": "Synthetic anime 1 candidate 06",
+          "runtime_minutes": 100,
+          "genres": null,
+          "trending_position": 6
+        },
+        {
+          "id": "anime-1-07",
+          "type": "anime",
+          "title": "Synthetic anime 1 candidate 07",
+          "runtime_minutes": 105,
+          "genres": [
+            "drama"
+          ],
+          "trending_position": 7
+        },
+        {
+          "id": "anime-1-08",
+          "type": "anime",
+          "title": "Synthetic anime 1 candidate 08",
+          "runtime_minutes": 110,
+          "genres": [
+            "science fiction"
+          ],
+          "trending_position": 8
+        },
+        {
+          "id": "anime-1-09",
+          "type": "anime",
+          "title": "Synthetic anime 1 candidate 09",
+          "runtime_minutes": 115,
+          "genres": [
+            "comedy"
+          ],
+          "trending_position": 9
+        },
+        {
+          "id": "anime-1-10",
+          "type": "anime",
+          "title": "Synthetic anime 1 candidate 10",
+          "runtime_minutes": null,
+          "genres": [
+            "drama"
+          ],
+          "trending_position": 10
+        },
+        {
+          "id": "anime-1-11",
+          "type": "anime",
+          "title": "Synthetic anime 1 candidate 11",
+          "runtime_minutes": 125,
+          "genres": [
+            "science fiction"
+          ],
+          "trending_position": 11
+        },
+        {
+          "id": "anime-1-12",
+          "type": "anime",
+          "title": "Synthetic anime 1 candidate 12",
+          "runtime_minutes": 130,
+          "genres": null,
+          "trending_position": 12
+        },
+        {
+          "id": "anime-1-13",
+          "type": "anime",
+          "title": "Synthetic anime 1 candidate 13",
+          "runtime_minutes": 135,
+          "genres": [
+            "drama"
+          ],
+          "trending_position": 13
+        },
+        {
+          "id": "anime-1-14",
+          "type": "anime",
+          "title": "Synthetic anime 1 candidate 14",
+          "runtime_minutes": 140,
+          "genres": [
+            "science fiction"
+          ],
+          "trending_position": 14
+        },
+        {
+          "id": "anime-1-15",
+          "type": "anime",
+          "title": "Synthetic anime 1 candidate 15",
+          "runtime_minutes": null,
+          "genres": [
+            "comedy"
+          ],
+          "trending_position": 15
+        },
+        {
+          "id": "anime-1-16",
+          "type": "anime",
+          "title": "Synthetic anime 1 candidate 16",
+          "runtime_minutes": 150,
+          "genres": [
+            "drama"
+          ],
+          "trending_position": 16
+        },
+        {
+          "id": "anime-1-17",
+          "type": "anime",
+          "title": "Synthetic anime 1 candidate 17",
+          "runtime_minutes": 155,
+          "genres": [
+            "science fiction"
+          ],
+          "trending_position": 17
+        },
+        {
+          "id": "anime-1-18",
+          "type": "anime",
+          "title": "Synthetic anime 1 candidate 18",
+          "runtime_minutes": 160,
+          "genres": null,
+          "trending_position": 18
+        },
+        {
+          "id": "anime-1-19",
+          "type": "anime",
+          "title": "Synthetic anime 1 candidate 19",
+          "runtime_minutes": 165,
+          "genres": [
+            "drama"
+          ],
+          "trending_position": 19
+        }
+      ],
+      "relevant_ids": [
+        "anime-1-02",
+        "anime-1-06",
+        "anime-1-11"
+      ],
+      "constraints": {
+        "media_type": "anime",
+        "max_runtime_minutes": null,
+        "genre": "comedy"
+      },
+      "taste_signals": [
+        {
+          "kind": "genre",
+          "value": "drama",
+          "weight": 1.0
+        }
+      ],
+      "expected_no_feasible_match": false
+    },
+    {
+      "id": "anime-scenario-3",
+      "media_type": "anime",
+      "candidates": [
+        {
+          "id": "anime-2-00",
+          "type": "anime",
+          "title": "Synthetic anime 2 candidate 00",
+          "runtime_minutes": null,
+          "genres": null,
+          "trending_position": 0
+        },
+        {
+          "id": "anime-2-01",
+          "type": "anime",
+          "title": "Synthetic anime 2 candidate 01",
+          "runtime_minutes": 75,
+          "genres": [
+            "drama"
+          ],
+          "trending_position": 1
+        },
+        {
+          "id": "anime-2-02",
+          "type": "anime",
+          "title": "Synthetic anime 2 candidate 02",
+          "runtime_minutes": 80,
+          "genres": [
+            "science fiction"
+          ],
+          "trending_position": 2
+        },
+        {
+          "id": "anime-2-03",
+          "type": "anime",
+          "title": "Synthetic anime 2 candidate 03",
+          "runtime_minutes": 85,
+          "genres": [
+            "comedy"
+          ],
+          "trending_position": 3
+        },
+        {
+          "id": "anime-2-04",
+          "type": "anime",
+          "title": "Synthetic anime 2 candidate 04",
+          "runtime_minutes": 90,
+          "genres": [
+            "drama"
+          ],
+          "trending_position": 4
+        },
+        {
+          "id": "anime-2-05",
+          "type": "anime",
+          "title": "Synthetic anime 2 candidate 05",
+          "runtime_minutes": null,
+          "genres": [
+            "science fiction"
+          ],
+          "trending_position": 5
+        },
+        {
+          "id": "anime-2-06",
+          "type": "anime",
+          "title": "Synthetic anime 2 candidate 06",
+          "runtime_minutes": 100,
+          "genres": null,
+          "trending_position": 6
+        },
+        {
+          "id": "anime-2-07",
+          "type": "anime",
+          "title": "Synthetic anime 2 candidate 07",
+          "runtime_minutes": 105,
+          "genres": [
+            "drama"
+          ],
+          "trending_position": 7
+        },
+        {
+          "id": "anime-2-08",
+          "type": "anime",
+          "title": "Synthetic anime 2 candidate 08",
+          "runtime_minutes": 110,
+          "genres": [
+            "science fiction"
+          ],
+          "trending_position": 8
+        },
+        {
+          "id": "anime-2-09",
+          "type": "anime",
+          "title": "Synthetic anime 2 candidate 09",
+          "runtime_minutes": 115,
+          "genres": [
+            "comedy"
+          ],
+          "trending_position": 9
+        },
+        {
+          "id": "anime-2-10",
+          "type": "anime",
+          "title": "Synthetic anime 2 candidate 10",
+          "runtime_minutes": null,
+          "genres": [
+            "drama"
+          ],
+          "trending_position": 10
+        },
+        {
+          "id": "anime-2-11",
+          "type": "anime",
+          "title": "Synthetic anime 2 candidate 11",
+          "runtime_minutes": 125,
+          "genres": [
+            "science fiction"
+          ],
+          "trending_position": 11
+        },
+        {
+          "id": "anime-2-12",
+          "type": "anime",
+          "title": "Synthetic anime 2 candidate 12",
+          "runtime_minutes": 130,
+          "genres": null,
+          "trending_position": 12
+        },
+        {
+          "id": "anime-2-13",
+          "type": "anime",
+          "title": "Synthetic anime 2 candidate 13",
+          "runtime_minutes": 135,
+          "genres": [
+            "drama"
+          ],
+          "trending_position": 13
+        },
+        {
+          "id": "anime-2-14",
+          "type": "anime",
+          "title": "Synthetic anime 2 candidate 14",
+          "runtime_minutes": 140,
+          "genres": [
+            "science fiction"
+          ],
+          "trending_position": 14
+        },
+        {
+          "id": "anime-2-15",
+          "type": "anime",
+          "title": "Synthetic anime 2 candidate 15",
+          "runtime_minutes": null,
+          "genres": [
+            "comedy"
+          ],
+          "trending_position": 15
+        },
+        {
+          "id": "anime-2-16",
+          "type": "anime",
+          "title": "Synthetic anime 2 candidate 16",
+          "runtime_minutes": 150,
+          "genres": [
+            "drama"
+          ],
+          "trending_position": 16
+        },
+        {
+          "id": "anime-2-17",
+          "type": "anime",
+          "title": "Synthetic anime 2 candidate 17",
+          "runtime_minutes": 155,
+          "genres": [
+            "science fiction"
+          ],
+          "trending_position": 17
+        },
+        {
+          "id": "anime-2-18",
+          "type": "anime",
+          "title": "Synthetic anime 2 candidate 18",
+          "runtime_minutes": 160,
+          "genres": null,
+          "trending_position": 18
+        },
+        {
+          "id": "anime-2-19",
+          "type": "anime",
+          "title": "Synthetic anime 2 candidate 19",
+          "runtime_minutes": 165,
+          "genres": [
+            "drama"
+          ],
+          "trending_position": 19
+        }
+      ],
+      "relevant_ids": [
+        "anime-2-04",
+        "anime-2-09",
+        "anime-2-15"
+      ],
+      "constraints": {
+        "media_type": "anime",
+        "max_runtime_minutes": 40,
+        "genre": null
+      },
+      "taste_signals": [
+        {
+          "kind": "genre",
+          "value": "drama",
+          "weight": 1.0
+        }
+      ],
+      "expected_no_feasible_match": true
+    },
+    {
+      "id": "anime-scenario-4",
+      "media_type": "anime",
+      "candidates": [
+        {
+          "id": "anime-3-00",
+          "type": "anime",
+          "title": "Synthetic anime 3 candidate 00",
+          "runtime_minutes": null,
+          "genres": null,
+          "trending_position": 0
+        },
+        {
+          "id": "anime-3-01",
+          "type": "anime",
+          "title": "Synthetic anime 3 candidate 01",
+          "runtime_minutes": 75,
+          "genres": [
+            "drama"
+          ],
+          "trending_position": 1
+        },
+        {
+          "id": "anime-3-02",
+          "type": "anime",
+          "title": "Synthetic anime 3 candidate 02",
+          "runtime_minutes": 80,
+          "genres": [
+            "science fiction"
+          ],
+          "trending_position": 2
+        },
+        {
+          "id": "anime-3-03",
+          "type": "anime",
+          "title": "Synthetic anime 3 candidate 03",
+          "runtime_minutes": 85,
+          "genres": [
+            "comedy"
+          ],
+          "trending_position": 3
+        },
+        {
+          "id": "anime-3-04",
+          "type": "anime",
+          "title": "Synthetic anime 3 candidate 04",
+          "runtime_minutes": 90,
+          "genres": [
+            "drama"
+          ],
+          "trending_position": 4
+        },
+        {
+          "id": "anime-3-05",
+          "type": "anime",
+          "title": "Synthetic anime 3 candidate 05",
+          "runtime_minutes": null,
+          "genres": [
+            "science fiction"
+          ],
+          "trending_position": 5
+        },
+        {
+          "id": "anime-3-06",
+          "type": "anime",
+          "title": "Synthetic anime 3 candidate 06",
+          "runtime_minutes": 100,
+          "genres": null,
+          "trending_position": 6
+        },
+        {
+          "id": "anime-3-07",
+          "type": "anime",
+          "title": "Synthetic anime 3 candidate 07",
+          "runtime_minutes": 105,
+          "genres": [
+            "drama"
+          ],
+          "trending_position": 7
+        },
+        {
+          "id": "anime-3-08",
+          "type": "anime",
+          "title": "Synthetic anime 3 candidate 08",
+          "runtime_minutes": 110,
+          "genres": [
+            "science fiction"
+          ],
+          "trending_position": 8
+        },
+        {
+          "id": "anime-3-09",
+          "type": "anime",
+          "title": "Synthetic anime 3 candidate 09",
+          "runtime_minutes": 115,
+          "genres": [
+            "comedy"
+          ],
+          "trending_position": 9
+        },
+        {
+          "id": "anime-3-10",
+          "type": "anime",
+          "title": "Synthetic anime 3 candidate 10",
+          "runtime_minutes": null,
+          "genres": [
+            "drama"
+          ],
+          "trending_position": 10
+        },
+        {
+          "id": "anime-3-11",
+          "type": "anime",
+          "title": "Synthetic anime 3 candidate 11",
+          "runtime_minutes": 125,
+          "genres": [
+            "science fiction"
+          ],
+          "trending_position": 11
+        },
+        {
+          "id": "anime-3-12",
+          "type": "anime",
+          "title": "Synthetic anime 3 candidate 12",
+          "runtime_minutes": 130,
+          "genres": null,
+          "trending_position": 12
+        },
+        {
+          "id": "anime-3-13",
+          "type": "anime",
+          "title": "Synthetic anime 3 candidate 13",
+          "runtime_minutes": 135,
+          "genres": [
+            "drama"
+          ],
+          "trending_position": 13
+        },
+        {
+          "id": "anime-3-14",
+          "type": "anime",
+          "title": "Synthetic anime 3 candidate 14",
+          "runtime_minutes": 140,
+          "genres": [
+            "science fiction"
+          ],
+          "trending_position": 14
+        },
+        {
+          "id": "anime-3-15",
+          "type": "anime",
+          "title": "Synthetic anime 3 candidate 15",
+          "runtime_minutes": null,
+          "genres": [
+            "comedy"
+          ],
+          "trending_position": 15
+        },
+        {
+          "id": "anime-3-16",
+          "type": "anime",
+          "title": "Synthetic anime 3 candidate 16",
+          "runtime_minutes": 150,
+          "genres": [
+            "drama"
+          ],
+          "trending_position": 16
+        },
+        {
+          "id": "anime-3-17",
+          "type": "anime",
+          "title": "Synthetic anime 3 candidate 17",
+          "runtime_minutes": 155,
+          "genres": [
+            "science fiction"
+          ],
+          "trending_position": 17
+        },
+        {
+          "id": "anime-3-18",
+          "type": "anime",
+          "title": "Synthetic anime 3 candidate 18",
+          "runtime_minutes": 160,
+          "genres": null,
+          "trending_position": 18
+        },
+        {
+          "id": "anime-3-19",
+          "type": "anime",
+          "title": "Synthetic anime 3 candidate 19",
+          "runtime_minutes": 165,
+          "genres": [
+            "drama"
+          ],
+          "trending_position": 19
+        }
+      ],
+      "relevant_ids": [
+        "anime-3-01",
+        "anime-3-07",
+        "anime-3-13"
+      ],
+      "constraints": {
+        "media_type": "anime",
+        "max_runtime_minutes": null,
+        "genre": null
+      },
+      "taste_signals": [],
+      "expected_no_feasible_match": false
+    }
+  ]
+}
