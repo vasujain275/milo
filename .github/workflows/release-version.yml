@@ -219,6 +219,7 @@ jobs:
           git push origin "$VERSION"
 
       - name: Create or update GitHub release
+        id: release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION: ${{ needs.validate-version.outputs.version }}
@@ -228,11 +229,21 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          promote=false
           if [[ "$STABLE" == true ]]; then
-            release_flags=(--prerelease=false --latest)
+            git fetch --no-tags origin refs/heads/main
+            current_version="$(git show FETCH_HEAD:VERSION | tr -d '[:space:]')"
+            if [[ "$VERSION" == "$current_version" ]]; then
+              release_flags=(--prerelease=false --latest)
+              promote=true
+            else
+              echo "Leaving latest unchanged for $VERSION because main is on $current_version"
+              release_flags=(--prerelease=false --latest=false)
+            fi
           else
             release_flags=(--prerelease --latest=false)
           fi
+          echo "promote=$promote" >> "$GITHUB_OUTPUT"
           notes_file="$(mktemp)"
           {
             echo "Release $VERSION"
@@ -248,6 +259,9 @@ jobs:
           } > "$notes_file"
 
           if gh release view "$VERSION" >/dev/null 2>&1; then
+            if [[ "$STABLE" == true && "$promote" == false ]]; then
+              exit 0
+            fi
             gh release edit "$VERSION" \
               --title "$VERSION" \
               --notes-file "$notes_file" \
@@ -264,11 +278,11 @@ jobs:
           gh release upload "$VERSION" "dist/$APK_NAME" --clobber
 
       - name: Set up Docker Buildx for stable promotion
-        if: needs.validate-version.outputs.stable == 'true'
+        if: steps.release.outputs.promote == 'true'
         uses: docker/setup-buildx-action@v3
 
       - name: Log in to GHCR for stable promotion
-        if: needs.validate-version.outputs.stable == 'true'
+        if: steps.release.outputs.promote == 'true'
         uses: docker/login-action@v3
         with:
           registry: ghcr.io
@@ -276,7 +290,7 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Promote the stable API image to latest
-        if: needs.validate-version.outputs.stable == 'true'
+        if: steps.release.outputs.promote == 'true'
         env:
           VERSION: ${{ needs.validate-version.outputs.version }}
           IMAGE: ${{ needs.validate-version.outputs.image }}
@@ -288,6 +302,12 @@ jobs:
           test "$version_digest" = "$DIGEST"
           docker buildx imagetools inspect --raw "$IMAGE@$DIGEST" \
             | jq -e '[.manifests[].platform | select(.os == "linux") | .architecture] | sort == ["amd64", "arm64"]'
+          git fetch --no-tags origin refs/heads/main
+          current_version="$(git show FETCH_HEAD:VERSION | tr -d '[:space:]')"
+          if [[ "$VERSION" != "$current_version" ]]; then
+            echo "Leaving latest unchanged for $VERSION because main is on $current_version"
+            exit 0
+          fi
           docker buildx imagetools create --prefer-index=false --tag "$IMAGE:latest" "$IMAGE@$DIGEST"
           latest_digest="$(docker buildx imagetools inspect --format '{{.Manifest.Digest}}' "$IMAGE:latest")"
           test "$latest_digest" = "$DIGEST"
