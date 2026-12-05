@@ -1,0 +1,5452 @@
+{
+  "version": 2,
+  "provenance": {
+    "source": "Fresh, manually authored synthetic v3 holdout; no account histories, personal data, provider responses, production data, or live outcomes.",
+    "feature_policy": "Candidate facts and plausible trending positions were authored before and independently of relevance judgments. IDs, titles, catalog facts, and order are deterministic synthetic data.",
+    "label_policy": "Judgments are independently authored from each stated brief and the candidate facts. With no taste preference, every candidate meeting all explicit hard constraints receives equal grade 2, including candidates outside the first 12. Explicit preferences are judged only from stated preferences and verified facts; unstated preferences receive no credit. Omitted candidates have grade 0. No-match scenarios have no feasible candidate in the active first-12 feed prefix and expect abstention."
+  },
+  "scenarios": [
+    {
+      "id": "film-open-01",
+      "media_type": "movie",
+      "viewer_brief": "I want any movie under 100 minutes for an easy evening.",
+      "taste_signals": [],
+      "constraints": {
+        "media_type": "movie",
+        "max_runtime_minutes": 100,
+        "genre": null
+      },
+      "candidates": [
+        {
+          "id": "film-open-01-candidate-01",
+          "simkl_id": "931000",
+          "type": "movie",
+          "title": "Synthetic Movie film-open-01 Candidate 01",
+          "runtime_minutes": 68,
+          "genres": [
+            "science fiction",
+            "comedy"
+          ],
+          "trending_position": 0
+        },
+        {
+          "id": "film-open-01-candidate-02",
+          "simkl_id": "931001",
+          "type": "movie",
+          "title": "Synthetic Movie film-open-01 Candidate 02",
+          "runtime_minutes": 81,
+          "genres": [
+            "fantasy"
+          ],
+          "trending_position": 1
+        },
+        {
+          "id": "film-open-01-candidate-03",
+          "simkl_id": "931002",
+          "type": "movie",
+          "title": "Synthetic Movie film-open-01 Candidate 03",
+          "runtime_minutes": 94,
+          "genres": [
+            "science fiction"
+          ],
+          "trending_position": 2
+        },
+        {
+          "id": "film-open-01-candidate-04",
+          "simkl_id": "931003",
+          "type": "movie",
+          "title": "Synthetic Movie film-open-01 Candidate 04",
+          "runtime_minutes": 107,
+          "genres": [
+            "fantasy"
+          ],
+          "trending_position": 3
+        },
+        {
+          "id": "film-open-01-candidate-05",
+          "simkl_id": "931004",
+          "type": "movie",
+          "title": "Synthetic Movie film-open-01 Candidate 05",
+          "runtime_minutes": null,
+          "genres": [
+            "science fiction",
+            "comedy"
+          ],
+          "trending_position": 4
+        },
+        {
+          "id": "film-open-01-candidate-06",
+          "simkl_id": "931005",
+          "type": "movie",
+          "title": "Synthetic Movie film-open-01 Candidate 06",
+          "runtime_minutes": 133,
+          "genres": [],
+          "trending_position": 5
+        },
+        {
+          "id": "film-open-01-candidate-07",
+          "simkl_id": "931006",
+          "type": "movie",
+          "title": "Synthetic Movie film-open-01 Candidate 07",
+          "runtime_minutes": 146,
+          "genres": [
+            "science fiction"
+          ],
+          "trending_position": 6
+        },
+        {
+          "id": "film-open-01-candidate-08",
+          "simkl_id": "931007",
+          "type": "movie",
+          "title": "Synthetic Movie film-open-01 Candidate 08",
+          "runtime_minutes": 68,
+          "genres": [
+            "documentary"
+          ],
+          "trending_position": 7
+        },
+        {
+          "id": "film-open-01-candidate-09",
+          "simkl_id": "931008",
+          "type": "movie",
+          "title": "Synthetic Movie film-open-01 Candidate 09",
+          "runtime_minutes": 81,
+          "genres": [
+            "animation",
+            "thriller"
+          ],
+          "trending_position": 8
+        },
+        {
+          "id": "film-open-01-candidate-10",
+          "simkl_id": "931009",
+          "type": "movie",
+          "title": "Synthetic Movie film-open-01 Candidate 10",
+          "runtime_minutes": 94,
+          "genres": [
+            "documentary"
+          ],
+          "trending_position": 9
+        },
+        {
+          "id": "film-open-01-candidate-11",
+          "simkl_id": "931010",
+          "type": "movie",
+          "title": "Synthetic Movie film-open-01 Candidate 11",
+          "runtime_minutes": 107,
+          "genres": [
+            "animation"
+          ],
+          "trending_position": 10
+        },
+        {
+          "id": "film-open-01-candidate-12",
+          "simkl_id": "931011",
+          "type": "movie",
+          "title": "Synthetic Movie film-open-01 Candidate 12",
+          "runtime_minutes": null,
+          "genres": [
+            "documentary"
+          ],
+          "trending_position": 11
+        },
+        {
+          "id": "film-open-01-candidate-13",
+          "simkl_id": "931012",
+          "type": "movie",
+          "title": "Synthetic Movie film-open-01 Candidate 13",
+          "runtime_minutes": 133,
+          "genres": [
+            "animation",
+            "thriller"
+          ],
+          "trending_position": 12
+        },
+        {
+          "id": "film-open-01-candidate-14",
+          "simkl_id": "931013",
+          "type": "movie",
+          "title": "Synthetic Movie film-open-01 Candidate 14",
+          "runtime_minutes": 146,
+          "genres": [
+            "documentary"
+          ],
+          "trending_position": 13
+        },
+        {
+          "id": "film-open-01-candidate-15",
+          "simkl_id": "931014",
+          "type": "movie",
+          "title": "Synthetic Movie film-open-01 Candidate 15",
+          "runtime_minutes": 68,
+          "genres": [],
+          "trending_position": 14
+        },
+        {
+          "id": "film-open-01-candidate-16",
+          "simkl_id": "931015",
+          "type": "movie",
+          "title": "Synthetic Movie film-open-01 Candidate 16",
+          "runtime_minutes": 81,
+          "genres": [
+            "drama"
+          ],
+          "trending_position": 15
+        },
+        {
+          "id": "film-open-01-candidate-17",
+          "simkl_id": "931016",
+          "type": "movie",
+          "title": "Synthetic Movie film-open-01 Candidate 17",
+          "runtime_minutes": 94,
+          "genres": [
+            "slice of life",
+            "mystery"
+          ],
+          "trending_position": 16
+        },
+        {
+          "id": "film-open-01-candidate-18",
+          "simkl_id": "931017",
+          "type": "movie",
+          "title": "Synthetic Movie film-open-01 Candidate 18",
+          "runtime_minutes": null,
+          "genres": [
+            "drama"
+          ],
+          "trending_position": 17
+        },
+        {
+          "id": "film-open-01-candidate-19",
+          "simkl_id": "931018",
+          "type": "movie",
+          "title": "Synthetic Movie film-open-01 Candidate 19",
+          "runtime_minutes": 120,
+          "genres": [
+            "slice of life"
+          ],
+          "trending_position": 18
+        },
+        {
+          "id": "film-open-01-candidate-20",
+          "simkl_id": "931019",
+          "type": "movie",
+          "title": "Synthetic Movie film-open-01 Candidate 20",
+          "runtime_minutes": 133,
+          "genres": [
+            "drama"
+          ],
+          "trending_position": 19
+        }
+      ],
+      "judgments": [
+        {
+          "simkl_id": "931000",
+          "grade": 2,
+          "rationale": "This candidate meets the stated movie request and has a verified runtime of 68 minutes within the 100-minute limit. No additional taste was stated, so eligible choices share the same relevance grade."
+        },
+        {
+          "simkl_id": "931001",
+          "grade": 2,
+          "rationale": "This candidate meets the stated movie request and has a verified runtime of 81 minutes within the 100-minute limit. No additional taste was stated, so eligible choices share the same relevance grade."
+        },
+        {
+          "simkl_id": "931002",
+          "grade": 2,
+          "rationale": "This candidate meets the stated movie request and has a verified runtime of 94 minutes within the 100-minute limit. No additional taste was stated, so eligible choices share the same relevance grade."
+        },
+        {
+          "simkl_id": "931007",
+          "grade": 2,
+          "rationale": "This candidate meets the stated movie request and has a verified runtime of 68 minutes within the 100-minute limit. No additional taste was stated, so eligible choices share the same relevance grade."
+        },
+        {
+          "simkl_id": "931008",
+          "grade": 2,
+          "rationale": "This candidate meets the stated movie request and has a verified runtime of 81 minutes within the 100-minute limit. No additional taste was stated, so eligible choices share the same relevance grade."
+        },
+        {
+          "simkl_id": "931009",
+          "grade": 2,
+          "rationale": "This candidate meets the stated movie request and has a verified runtime of 94 minutes within the 100-minute limit. No additional taste was stated, so eligible choices share the same relevance grade."
+        },
+        {
+          "simkl_id": "931014",
+          "grade": 2,
+          "rationale": "This candidate meets the stated movie request and has a verified runtime of 68 minutes within the 100-minute limit. No additional taste was stated, so eligible choices share the same relevance grade."
+        },
+        {
+          "simkl_id": "931015",
+          "grade": 2,
+          "rationale": "This candidate meets the stated movie request and has a verified runtime of 81 minutes within the 100-minute limit. No additional taste was stated, so eligible choices share the same relevance grade."
+        },
+        {
+          "simkl_id": "931016",
+          "grade": 2,
+          "rationale": "This candidate meets the stated movie request and has a verified runtime of 94 minutes within the 100-minute limit. No additional taste was stated, so eligible choices share the same relevance grade."
+        }
+      ],
+      "expected_no_feasible_match": false,
+      "abstention": {
+        "expected": false,
+        "reason": ""
+      }
+    },
+    {
+      "id": "film-open-02",
+      "media_type": "movie",
+      "viewer_brief": "Any thoughtful science-fiction movie under two hours works for me.",
+      "taste_signals": [
+        {
+          "kind": "genre",
+          "value": "science fiction",
+          "weight": 1.0
+        }
+      ],
+      "constraints": {
+        "media_type": "movie",
+        "max_runtime_minutes": 120,
+        "genre": null
+      },
+      "candidates": [
+        {
+          "id": "film-open-02-candidate-01",
+          "simkl_id": "931020",
+          "type": "movie",
+          "title": "Synthetic Movie film-open-02 Candidate 01",
+          "runtime_minutes": 68,
+          "genres": [
+            "fantasy",
+            "romance"
+          ],
+          "trending_position": 0
+        },
+        {
+          "id": "film-open-02-candidate-02",
+          "simkl_id": "931021",
+          "type": "movie",
+          "title": "Synthetic Movie film-open-02 Candidate 02",
+          "runtime_minutes": 81,
+          "genres": [
+            "animation"
+          ],
+          "trending_position": 1
+        },
+        {
+          "id": "film-open-02-candidate-03",
+          "simkl_id": "931022",
+          "type": "movie",
+          "title": "Synthetic Movie film-open-02 Candidate 03",
+          "runtime_minutes": 94,
+          "genres": [
+            "documentary"
+          ],
+          "trending_position": 2
+        },
+        {
+          "id": "film-open-02-candidate-04",
+          "simkl_id": "931023",
+          "type": "movie",
+          "title": "Synthetic Movie film-open-02 Candidate 04",
+          "runtime_minutes": 107,
+          "genres": [
+            "animation"
+          ],
+          "trending_position": 3
+        },
+        {
+          "id": "film-open-02-candidate-05",
+          "simkl_id": "931024",
+          "type": "movie",
+          "title": "Synthetic Movie film-open-02 Candidate 05",
+          "runtime_minutes": null,
+          "genres": [
+            "documentary",
+            "crime"
+          ],
+          "trending_position": 4
+        },
+        {
+          "id": "film-open-02-candidate-06",
+          "simkl_id": "931025",
+          "type": "movie",
+          "title": "Synthetic Movie film-open-02 Candidate 06",
+          "runtime_minutes": 133,
+          "genres": [],
+          "trending_position": 5
+        },
+        {
+          "id": "film-open-02-candidate-07",
+          "simkl_id": "931026",
+          "type": "movie",
+          "title": "Synthetic Movie film-open-02 Candidate 07",
+          "runtime_minutes": 146,
+          "genres": [
+            "documentary"
+          ],
+          "trending_position": 6
+        },
+        {
+          "id": "film-open-02-candidate-08",
+          "simkl_id": "931027",
+          "type": "movie",
+          "title": "Synthetic Movie film-open-02 Candidate 08",
+          "runtime_minutes": 68,
+          "genres": [
+            "animation"
+          ],
+          "trending_position": 7
+        },
+        {
+          "id": "film-open-02-candidate-09",
+          "simkl_id": "931028",
+          "type": "movie",
+          "title": "Synthetic Movie film-open-02 Candidate 09",
+          "runtime_minutes": 81,
+          "genres": [
+            "drama",
+            "adventure"
+          ],
+          "trending_position": 8
+        },
+        {
+          "id": "film-open-02-candidate-10",
+          "simkl_id": "931029",
+          "type": "movie",
+          "title": "Synthetic Movie film-open-02 Candidate 10",
+          "runtime_minutes": 94,
+          "genres": [
+            "slice of life"
+          ],
+          "trending_position": 9
+        },
+        {
+          "id": "film-open-02-candidate-11",
+          "simkl_id": "931030",
+          "type": "movie",
+          "title": "Synthetic Movie film-open-02 Candidate 11",
+          "runtime_minutes": 107,
+          "genres": [
+            "drama"
+          ],
+          "trending_position": 10
+        },
+        {
+          "id": "film-open-02-candidate-12",
+          "simkl_id": "931031",
+          "type": "movie",
+          "title": "Synthetic Movie film-open-02 Candidate 12",
+          "runtime_minutes": null,
+          "genres": [
+            "slice of life"
+          ],
+          "trending_position": 11
+        },
+        {
+          "id": "film-open-02-candidate-13",
+          "simkl_id": "931032",
+          "type": "movie",
+          "title": "Synthetic Movie film-open-02 Candidate 13",
+          "runtime_minutes": 133,
+          "genres": [
+            "drama",
+            "adventure"
+          ],
+          "trending_position": 12
+        },
+        {
+          "id": "film-open-02-candidate-14",
+          "simkl_id": "931033",
+          "type": "movie",
+          "title": "Synthetic Movie film-open-02 Candidate 14",
+          "runtime_minutes": 146,
+          "genres": [
+            "slice of life"
+          ],
+          "trending_position": 13
+        },
+        {
+          "id": "film-open-02-candidate-15",
+          "simkl_id": "931034",
+          "type": "movie",
+          "title": "Synthetic Movie film-open-02 Candidate 15",
+          "runtime_minutes": 68,
+          "genres": [],
+          "trending_position": 14
+        },
+        {
+          "id": "film-open-02-candidate-16",
+          "simkl_id": "931035",
+          "type": "movie",
+          "title": "Synthetic Movie film-open-02 Candidate 16",
+          "runtime_minutes": 81,
+          "genres": [
+            "comedy"
+          ],
+          "trending_position": 15
+        },
+        {
+          "id": "film-open-02-candidate-17",
+          "simkl_id": "931036",
+          "type": "movie",
+          "title": "Synthetic Movie film-open-02 Candidate 17",
+          "runtime_minutes": 94,
+          "genres": [
+            "romance",
+            "science fiction"
+          ],
+          "trending_position": 16
+        },
+        {
+          "id": "film-open-02-candidate-18",
+          "simkl_id": "931037",
+          "type": "movie",
+          "title": "Synthetic Movie film-open-02 Candidate 18",
+          "runtime_minutes": null,
+          "genres": [
+            "comedy"
+          ],
+          "trending_position": 17
+        },
+        {
+          "id": "film-open-02-candidate-19",
+          "simkl_id": "931038",
+          "type": "movie",
+          "title": "Synthetic Movie film-open-02 Candidate 19",
+          "runtime_minutes": 120,
+          "genres": [
+            "romance"
+          ],
+          "trending_position": 18
+        },
+        {
+          "id": "film-open-02-candidate-20",
+          "simkl_id": "931039",
+          "type": "movie",
+          "title": "Synthetic Movie film-open-02 Candidate 20",
+          "runtime_minutes": 133,
+          "genres": [
+            "comedy"
+          ],
+          "trending_position": 19
+        }
+      ],
+      "judgments": [
+        {
+          "simkl_id": "931036",
+          "grade": 2,
+          "rationale": "The verified catalog genre science fiction matches the viewer's stated preference; the verified 94-minute runtime meets the explicit 120-minute limit."
+        }
+      ],
+      "expected_no_feasible_match": false,
+      "abstention": {
+        "expected": false,
+        "reason": ""
+      }
+    },
+    {
+      "id": "film-open-03",
+      "media_type": "movie",
+      "viewer_brief": "Pick a mystery or crime movie; I prefer something under 110 minutes.",
+      "taste_signals": [
+        {
+          "kind": "genre",
+          "value": "mystery",
+          "weight": 1.0
+        },
+        {
+          "kind": "genre",
+          "value": "crime",
+          "weight": 0.85
+        }
+      ],
+      "constraints": {
+        "media_type": "movie",
+        "max_runtime_minutes": 110,
+        "genre": null
+      },
+      "candidates": [
+        {
+          "id": "film-open-03-candidate-01",
+          "simkl_id": "931040",
+          "type": "movie",
+          "title": "Synthetic Movie film-open-03 Candidate 01",
+          "runtime_minutes": 68,
+          "genres": [
+            "animation",
+            "thriller"
+          ],
+          "trending_position": 0
+        },
+        {
+          "id": "film-open-03-candidate-02",
+          "simkl_id": "931041",
+          "type": "movie",
+          "title": "Synthetic Movie film-open-03 Candidate 02",
+          "runtime_minutes": 81,
+          "genres": [
+            "documentary"
+          ],
+          "trending_position": 1
+        },
+        {
+          "id": "film-open-03-candidate-03",
+          "simkl_id": "931042",
+          "type": "movie",
+          "title": "Synthetic Movie film-open-03 Candidate 03",
+          "runtime_minutes": 94,
+          "genres": [
+            "slice of life"
+          ],
+          "trending_position": 2
+        },
+        {
+          "id": "film-open-03-candidate-04",
+          "simkl_id": "931043",
+          "type": "movie",
+          "title": "Synthetic Movie film-open-03 Candidate 04",
+          "runtime_minutes": 107,
+          "genres": [
+            "drama"
+          ],
+          "trending_position": 3
+        },
+        {
+          "id": "film-open-03-candidate-05",
+          "simkl_id": "931044",
+          "type": "movie",
+          "title": "Synthetic Movie film-open-03 Candidate 05",
+          "runtime_minutes": null,
+          "genres": [
+            "slice of life",
+            "mystery"
+          ],
+          "trending_position": 4
+        },
+        {
+          "id": "film-open-03-candidate-06",
+          "simkl_id": "931045",
+          "type": "movie",
+          "title": "Synthetic Movie film-open-03 Candidate 06",
+          "runtime_minutes": 133,
+          "genres": [],
+          "trending_position": 5
+        },
+        {
+          "id": "film-open-03-candidate-07",
+          "simkl_id": "931046",
+          "type": "movie",
+          "title": "Synthetic Movie film-open-03 Candidate 07",
+          "runtime_minutes": 146,
+          "genres": [
+            "slice of life"
+          ],
+          "trending_position": 6
+        },
+        {
+          "id": "film-open-03-candidate-08",
+          "simkl_id": "931047",
+          "type": "movie",
+          "title": "Synthetic Movie film-open-03 Candidate 08",
+          "runtime_minutes": 68,
+          "genres": [
+            "drama"
+          ],
+          "trending_position": 7
+        },
+        {
+          "id": "film-open-03-candidate-09",
+          "simkl_id": "931048",
+          "type": "movie",
+          "title": "Synthetic Movie film-open-03 Candidate 09",
+          "runtime_minutes": 81,
+          "genres": [
+            "slice of life",
+            "mystery"
+          ],
+          "trending_position": 8
+        },
+        {
+          "id": "film-open-03-candidate-10",
+          "simkl_id": "931049",
+          "type": "movie",
+          "title": "Synthetic Movie film-open-03 Candidate 10",
+          "runtime_minutes": 94,
+          "genres": [
+            "romance"
+          ],
+          "trending_position": 9
+        },
+        {
+          "id": "film-open-03-candidate-11",
+          "simkl_id": "931050",
+          "type": "movie",
+          "title": "Synthetic Movie film-open-03 Candidate 11",
+          "runtime_minutes": 107,
+          "genres": [
+            "comedy"
+          ],
+          "trending_position": 10
+        },
+        {
+          "id": "film-open-03-candidate-12",
+          "simkl_id": "931051",
+          "type": "movie",
+          "title": "Synthetic Movie film-open-03 Candidate 12",
+          "runtime_minutes": null,
+          "genres": [
+            "romance"
+          ],
+          "trending_position": 11
+        },
+        {
+          "id": "film-open-03-candidate-13",
+          "simkl_id": "931052",
+          "type": "movie",
+          "title": "Synthetic Movie film-open-03 Candidate 13",
+          "runtime_minutes": 133,
+          "genres": [
+            "comedy",
+            "fantasy"
+          ],
+          "trending_position": 12
+        },
+        {
+          "id": "film-open-03-candidate-14",
+          "simkl_id": "931053",
+          "type": "movie",
+          "title": "Synthetic Movie film-open-03 Candidate 14",
+          "runtime_minutes": 146,
+          "genres": [
+            "romance"
+          ],
+          "trending_position": 13
+        },
+        {
+          "id": "film-open-03-candidate-15",
+          "simkl_id": "931054",
+          "type": "movie",
+          "title": "Synthetic Movie film-open-03 Candidate 15",
+          "runtime_minutes": 68,
+          "genres": [],
+          "trending_position": 14
+        },
+        {
+          "id": "film-open-03-candidate-16",
+          "simkl_id": "931055",
+          "type": "movie",
+          "title": "Synthetic Movie film-open-03 Candidate 16",
+          "runtime_minutes": 81,
+          "genres": [
+            "romance"
+          ],
+          "trending_position": 15
+        },
+        {
+          "id": "film-open-03-candidate-17",
+          "simkl_id": "931056",
+          "type": "movie",
+          "title": "Synthetic Movie film-open-03 Candidate 17",
+          "runtime_minutes": 94,
+          "genres": [
+            "thriller",
+            "documentary"
+          ],
+          "trending_position": 16
+        },
+        {
+          "id": "film-open-03-candidate-18",
+          "simkl_id": "931057",
+          "type": "movie",
+          "title": "Synthetic Movie film-open-03 Candidate 18",
+          "runtime_minutes": null,
+          "genres": [
+            "crime"
+          ],
+          "trending_position": 17
+        },
+        {
+          "id": "film-open-03-candidate-19",
+          "simkl_id": "931058",
+          "type": "movie",
+          "title": "Synthetic Movie film-open-03 Candidate 19",
+          "runtime_minutes": 120,
+          "genres": [
+            "thriller"
+          ],
+          "trending_position": 18
+        },
+        {
+          "id": "film-open-03-candidate-20",
+          "simkl_id": "931059",
+          "type": "movie",
+          "title": "Synthetic Movie film-open-03 Candidate 20",
+          "runtime_minutes": 133,
+          "genres": [
+            "crime"
+          ],
+          "trending_position": 19
+        }
+      ],
+      "judgments": [
+        {
+          "simkl_id": "931048",
+          "grade": 2,
+          "rationale": "The verified catalog genre mystery matches the viewer's stated preference; the verified 81-minute runtime meets the explicit 110-minute limit."
+        }
+      ],
+      "expected_no_feasible_match": false,
+      "abstention": {
+        "expected": false,
+        "reason": ""
+      }
+    },
+    {
+      "id": "film-open-04",
+      "media_type": "movie",
+      "viewer_brief": "I am in the mood for a comedy movie, ideally under 100 minutes.",
+      "taste_signals": [
+        {
+          "kind": "genre",
+          "value": "comedy",
+          "weight": 1.0
+        }
+      ],
+      "constraints": {
+        "media_type": "movie",
+        "max_runtime_minutes": 100,
+        "genre": null
+      },
+      "candidates": [
+        {
+          "id": "film-open-04-candidate-01",
+          "simkl_id": "931060",
+          "type": "movie",
+          "title": "Synthetic Movie film-open-04 Candidate 01",
+          "runtime_minutes": 68,
+          "genres": [
+            "drama",
+            "adventure"
+          ],
+          "trending_position": 0
+        },
+        {
+          "id": "film-open-04-candidate-02",
+          "simkl_id": "931061",
+          "type": "movie",
+          "title": "Synthetic Movie film-open-04 Candidate 02",
+          "runtime_minutes": 81,
+          "genres": [
+            "slice of life"
+          ],
+          "trending_position": 1
+        },
+        {
+          "id": "film-open-04-candidate-03",
+          "simkl_id": "931062",
+          "type": "movie",
+          "title": "Synthetic Movie film-open-04 Candidate 03",
+          "runtime_minutes": 94,
+          "genres": [
+            "drama"
+          ],
+          "trending_position": 2
+        },
+        {
+          "id": "film-open-04-candidate-04",
+          "simkl_id": "931063",
+          "type": "movie",
+          "title": "Synthetic Movie film-open-04 Candidate 04",
+          "runtime_minutes": 107,
+          "genres": [
+            "comedy"
+          ],
+          "trending_position": 3
+        },
+        {
+          "id": "film-open-04-candidate-05",
+          "simkl_id": "931064",
+          "type": "movie",
+          "title": "Synthetic Movie film-open-04 Candidate 05",
+          "runtime_minutes": null,
+          "genres": [
+            "romance",
+            "science fiction"
+          ],
+          "trending_position": 4
+        },
+        {
+          "id": "film-open-04-candidate-06",
+          "simkl_id": "931065",
+          "type": "movie",
+          "title": "Synthetic Movie film-open-04 Candidate 06",
+          "runtime_minutes": 133,
+          "genres": [],
+          "trending_position": 5
+        },
+        {
+          "id": "film-open-04-candidate-07",
+          "simkl_id": "931066",
+          "type": "movie",
+          "title": "Synthetic Movie film-open-04 Candidate 07",
+          "runtime_minutes": 146,
+          "genres": [
+            "romance"
+          ],
+          "trending_position": 6
+        },
+        {
+          "id": "film-open-04-candidate-08",
+          "simkl_id": "931067",
+          "type": "movie",
+          "title": "Synthetic Movie film-open-04 Candidate 08",
+          "runtime_minutes": 68,
+          "genres": [
+            "comedy"
+          ],
+          "trending_position": 7
+        },
+        {
+          "id": "film-open-04-candidate-09",
+          "simkl_id": "931068",
+          "type": "movie",
+          "title": "Synthetic Movie film-open-04 Candidate 09",
+          "runtime_minutes": 81,
+          "genres": [
+            "romance",
+            "science fiction"
+          ],
+          "trending_position": 8
+        },
+        {
+          "id": "film-open-04-candidate-10",
+          "simkl_id": "931069",
+          "type": "movie",
+          "title": "Synthetic Movie film-open-04 Candidate 10",
+          "runtime_minutes": 94,
+          "genres": [
+            "comedy"
+          ],
+          "trending_position": 9
+        },
+        {
+          "id": "film-open-04-candidate-11",
+          "simkl_id": "931070",
+          "type": "movie",
+          "title": "Synthetic Movie film-open-04 Candidate 11",
+          "runtime_minutes": 107,
+          "genres": [
+            "crime"
+          ],
+          "trending_position": 10
+        },
+        {
+          "id": "film-open-04-candidate-12",
+          "simkl_id": "931071",
+          "type": "movie",
+          "title": "Synthetic Movie film-open-04 Candidate 12",
+          "runtime_minutes": null,
+          "genres": [
+            "thriller"
+          ],
+          "trending_position": 11
+        },
+        {
+          "id": "film-open-04-candidate-13",
+          "simkl_id": "931072",
+          "type": "movie",
+          "title": "Synthetic Movie film-open-04 Candidate 13",
+          "runtime_minutes": 133,
+          "genres": [
+            "crime",
+            "animation"
+          ],
+          "trending_position": 12
+        },
+        {
+          "id": "film-open-04-candidate-14",
+          "simkl_id": "931073",
+          "type": "movie",
+          "title": "Synthetic Movie film-open-04 Candidate 14",
+          "runtime_minutes": 146,
+          "genres": [
+            "thriller"
+          ],
+          "trending_position": 13
+        },
+        {
+          "id": "film-open-04-candidate-15",
+          "simkl_id": "931074",
+          "type": "movie",
+          "title": "Synthetic Movie film-open-04 Candidate 15",
+          "runtime_minutes": 68,
+          "genres": [],
+          "trending_position": 14
+        },
+        {
+          "id": "film-open-04-candidate-16",
+          "simkl_id": "931075",
+          "type": "movie",
+          "title": "Synthetic Movie film-open-04 Candidate 16",
+          "runtime_minutes": 81,
+          "genres": [
+            "thriller"
+          ],
+          "trending_position": 15
+        },
+        {
+          "id": "film-open-04-candidate-17",
+          "simkl_id": "931076",
+          "type": "movie",
+          "title": "Synthetic Movie film-open-04 Candidate 17",
+          "runtime_minutes": 94,
+          "genres": [
+            "crime",
+            "animation"
+          ],
+          "trending_position": 16
+        },
+        {
+          "id": "film-open-04-candidate-18",
+          "simkl_id": "931077",
+          "type": "movie",
+          "title": "Synthetic Movie film-open-04 Candidate 18",
+          "runtime_minutes": null,
+          "genres": [
+            "mystery"
+          ],
+          "trending_position": 17
+        },
+        {
+          "id": "film-open-04-candidate-19",
+          "simkl_id": "931078",
+          "type": "movie",
+          "title": "Synthetic Movie film-open-04 Candidate 19",
+          "runtime_minutes": 120,
+          "genres": [
+            "adventure"
+          ],
+          "trending_position": 18
+        },
+        {
+          "id": "film-open-04-candidate-20",
+          "simkl_id": "931079",
+          "type": "movie",
+          "title": "Synthetic Movie film-open-04 Candidate 20",
+          "runtime_minutes": 133,
+          "genres": [
+            "mystery"
+          ],
+          "trending_position": 19
+        }
+      ],
+      "judgments": [
+        {
+          "simkl_id": "931067",
+          "grade": 2,
+          "rationale": "The verified catalog genre comedy matches the viewer's stated preference; the verified 68-minute runtime meets the explicit 100-minute limit."
+        },
+        {
+          "simkl_id": "931069",
+          "grade": 2,
+          "rationale": "The verified catalog genre comedy matches the viewer's stated preference; the verified 94-minute runtime meets the explicit 100-minute limit."
+        }
+      ],
+      "expected_no_feasible_match": false,
+      "abstention": {
+        "expected": false,
+        "reason": ""
+      }
+    },
+    {
+      "id": "film-open-05",
+      "media_type": "movie",
+      "viewer_brief": "Choose a grounded drama movie with a runtime under 130 minutes.",
+      "taste_signals": [
+        {
+          "kind": "genre",
+          "value": "drama",
+          "weight": 1.0
+        }
+      ],
+      "constraints": {
+        "media_type": "movie",
+        "max_runtime_minutes": 130,
+        "genre": null
+      },
+      "candidates": [
+        {
+          "id": "film-open-05-candidate-01",
+          "simkl_id": "931080",
+          "type": "movie",
+          "title": "Synthetic Movie film-open-05 Candidate 01",
+          "runtime_minutes": 68,
+          "genres": [
+            "comedy",
+            "fantasy"
+          ],
+          "trending_position": 0
+        },
+        {
+          "id": "film-open-05-candidate-02",
+          "simkl_id": "931081",
+          "type": "movie",
+          "title": "Synthetic Movie film-open-05 Candidate 02",
+          "runtime_minutes": 81,
+          "genres": [
+            "romance"
+          ],
+          "trending_position": 1
+        },
+        {
+          "id": "film-open-05-candidate-03",
+          "simkl_id": "931082",
+          "type": "movie",
+          "title": "Synthetic Movie film-open-05 Candidate 03",
+          "runtime_minutes": 94,
+          "genres": [
+            "comedy"
+          ],
+          "trending_position": 2
+        },
+        {
+          "id": "film-open-05-candidate-04",
+          "simkl_id": "931083",
+          "type": "movie",
+          "title": "Synthetic Movie film-open-05 Candidate 04",
+          "runtime_minutes": 107,
+          "genres": [
+            "romance"
+          ],
+          "trending_position": 3
+        },
+        {
+          "id": "film-open-05-candidate-05",
+          "simkl_id": "931084",
+          "type": "movie",
+          "title": "Synthetic Movie film-open-05 Candidate 05",
+          "runtime_minutes": null,
+          "genres": [
+            "thriller",
+            "documentary"
+          ],
+          "trending_position": 4
+        },
+        {
+          "id": "film-open-05-candidate-06",
+          "simkl_id": "931085",
+          "type": "movie",
+          "title": "Synthetic Movie film-open-05 Candidate 06",
+          "runtime_minutes": 133,
+          "genres": [],
+          "trending_position": 5
+        },
+        {
+          "id": "film-open-05-candidate-07",
+          "simkl_id": "931086",
+          "type": "movie",
+          "title": "Synthetic Movie film-open-05 Candidate 07",
+          "runtime_minutes": 146,
+          "genres": [
+            "thriller"
+          ],
+          "trending_position": 6
+        },
+        {
+          "id": "film-open-05-candidate-08",
+          "simkl_id": "931087",
+          "type": "movie",
+          "title": "Synthetic Movie film-open-05 Candidate 08",
+          "runtime_minutes": 68,
+          "genres": [
+            "crime"
+          ],
+          "trending_position": 7
+        },
+        {
+          "id": "film-open-05-candidate-09",
+          "simkl_id": "931088",
+          "type": "movie",
+          "title": "Synthetic Movie film-open-05 Candidate 09",
+          "runtime_minutes": 81,
+          "genres": [
+            "thriller",
+            "documentary"
+          ],
+          "trending_position": 8
+        },
+        {
+          "id": "film-open-05-candidate-10",
+          "simkl_id": "931089",
+          "type": "movie",
+          "title": "Synthetic Movie film-open-05 Candidate 10",
+          "runtime_minutes": 94,
+          "genres": [
+            "crime"
+          ],
+          "trending_position": 9
+        },
+        {
+          "id": "film-open-05-candidate-11",
+          "simkl_id": "931090",
+          "type": "movie",
+          "title": "Synthetic Movie film-open-05 Candidate 11",
+          "runtime_minutes": 107,
+          "genres": [
+            "thriller"
+          ],
+          "trending_position": 10
+        },
+        {
+          "id": "film-open-05-candidate-12",
+          "simkl_id": "931091",
+          "type": "movie",
+          "title": "Synthetic Movie film-open-05 Candidate 12",
+          "runtime_minutes": null,
+          "genres": [
+            "adventure"
+          ],
+          "trending_position": 11
+        },
+        {
+          "id": "film-open-05-candidate-13",
+          "simkl_id": "931092",
+          "type": "movie",
+          "title": "Synthetic Movie film-open-05 Candidate 13",
+          "runtime_minutes": 133,
+          "genres": [
+            "mystery",
+            "drama"
+          ],
+          "trending_position": 12
+        },
+        {
+          "id": "film-open-05-candidate-14",
+          "simkl_id": "931093",
+          "type": "movie",
+          "title": "Synthetic Movie film-open-05 Candidate 14",
+          "runtime_minutes": 146,
+          "genres": [
+            "adventure"
+          ],
+          "trending_position": 13
+        },
+        {
+          "id": "film-open-05-candidate-15",
+          "simkl_id": "931094",
+          "type": "movie",
+          "title": "Synthetic Movie film-open-05 Candidate 15",
+          "runtime_minutes": 68,
+          "genres": [],
+          "trending_position": 14
+        },
+        {
+          "id": "film-open-05-candidate-16",
+          "simkl_id": "931095",
+          "type": "movie",
+          "title": "Synthetic Movie film-open-05 Candidate 16",
+          "runtime_minutes": 81,
+          "genres": [
+            "adventure"
+          ],
+          "trending_position": 15
+        },
+        {
+          "id": "film-open-05-candidate-17",
+          "simkl_id": "931096",
+          "type": "movie",
+          "title": "Synthetic Movie film-open-05 Candidate 17",
+          "runtime_minutes": 94,
+          "genres": [
+            "mystery",
+            "drama"
+          ],
+          "trending_position": 16
+        },
+        {
+          "id": "film-open-05-candidate-18",
+          "simkl_id": "931097",
+          "type": "movie",
+          "title": "Synthetic Movie film-open-05 Candidate 18",
+          "runtime_minutes": null,
+          "genres": [
+            "adventure"
+          ],
+          "trending_position": 17
+        },
+        {
+          "id": "film-open-05-candidate-19",
+          "simkl_id": "931098",
+          "type": "movie",
+          "title": "Synthetic Movie film-open-05 Candidate 19",
+          "runtime_minutes": 120,
+          "genres": [
+            "fantasy"
+          ],
+          "trending_position": 18
+        },
+        {
+          "id": "film-open-05-candidate-20",
+          "simkl_id": "931099",
+          "type": "movie",
+          "title": "Synthetic Movie film-open-05 Candidate 20",
+          "runtime_minutes": 133,
+          "genres": [
+            "science fiction"
+          ],
+          "trending_position": 19
+        }
+      ],
+      "judgments": [
+        {
+          "simkl_id": "931096",
+          "grade": 2,
+          "rationale": "The verified catalog genre drama matches the viewer's stated preference; the verified 94-minute runtime meets the explicit 130-minute limit."
+        }
+      ],
+      "expected_no_feasible_match": false,
+      "abstention": {
+        "expected": false,
+        "reason": ""
+      }
+    },
+    {
+      "id": "film-open-06",
+      "media_type": "movie",
+      "viewer_brief": "Any animated movie under 105 minutes is fine tonight.",
+      "taste_signals": [],
+      "constraints": {
+        "media_type": "movie",
+        "max_runtime_minutes": 105,
+        "genre": "animation"
+      },
+      "candidates": [
+        {
+          "id": "film-open-06-candidate-01",
+          "simkl_id": "931100",
+          "type": "movie",
+          "title": "Synthetic Movie film-open-06 Candidate 01",
+          "runtime_minutes": 68,
+          "genres": [
+            "crime",
+            "animation"
+          ],
+          "trending_position": 0
+        },
+        {
+          "id": "film-open-06-candidate-02",
+          "simkl_id": "931101",
+          "type": "movie",
+          "title": "Synthetic Movie film-open-06 Candidate 02",
+          "runtime_minutes": 81,
+          "genres": [
+            "thriller"
+          ],
+          "trending_position": 1
+        },
+        {
+          "id": "film-open-06-candidate-03",
+          "simkl_id": "931102",
+          "type": "movie",
+          "title": "Synthetic Movie film-open-06 Candidate 03",
+          "runtime_minutes": 94,
+          "genres": [
+            "animation"
+          ],
+          "trending_position": 2
+        },
+        {
+          "id": "film-open-06-candidate-04",
+          "simkl_id": "931103",
+          "type": "movie",
+          "title": "Synthetic Movie film-open-06 Candidate 04",
+          "runtime_minutes": 107,
+          "genres": [
+            "thriller"
+          ],
+          "trending_position": 3
+        },
+        {
+          "id": "film-open-06-candidate-05",
+          "simkl_id": "931104",
+          "type": "movie",
+          "title": "Synthetic Movie film-open-06 Candidate 05",
+          "runtime_minutes": 120,
+          "genres": [
+            "crime",
+            "animation"
+          ],
+          "trending_position": 4
+        },
+        {
+          "id": "film-open-06-candidate-06",
+          "simkl_id": "931105",
+          "type": "movie",
+          "title": "Synthetic Movie film-open-06 Candidate 06",
+          "runtime_minutes": 133,
+          "genres": [
+            "mystery"
+          ],
+          "trending_position": 5
+        },
+        {
+          "id": "film-open-06-candidate-07",
+          "simkl_id": "931106",
+          "type": "movie",
+          "title": "Synthetic Movie film-open-06 Candidate 07",
+          "runtime_minutes": 146,
+          "genres": [
+            "adventure"
+          ],
+          "trending_position": 6
+        },
+        {
+          "id": "film-open-06-candidate-08",
+          "simkl_id": "931107",
+          "type": "movie",
+          "title": "Synthetic Movie film-open-06 Candidate 08",
+          "runtime_minutes": 68,
+          "genres": [
+            "animation"
+          ],
+          "trending_position": 7
+        },
+        {
+          "id": "film-open-06-candidate-09",
+          "simkl_id": "931108",
+          "type": "movie",
+          "title": "Synthetic Movie film-open-06 Candidate 09",
+          "runtime_minutes": 81,
+          "genres": [
+            "adventure",
+            "slice of life"
+          ],
+          "trending_position": 8
+        },
+        {
+          "id": "film-open-06-candidate-10",
+          "simkl_id": "931109",
+          "type": "movie",
+          "title": "Synthetic Movie film-open-06 Candidate 10",
+          "runtime_minutes": 94,
+          "genres": [
+            "mystery"
+          ],
+          "trending_position": 9
+        },
+        {
+          "id": "film-open-06-candidate-11",
+          "simkl_id": "931110",
+          "type": "movie",
+          "title": "Synthetic Movie film-open-06 Candidate 11",
+          "runtime_minutes": 107,
+          "genres": [
+            "adventure"
+          ],
+          "trending_position": 10
+        },
+        {
+          "id": "film-open-06-candidate-12",
+          "simkl_id": "931111",
+          "type": "movie",
+          "title": "Synthetic Movie film-open-06 Candidate 12",
+          "runtime_minutes": 120,
+          "genres": [
+            "mystery"
+          ],
+          "trending_position": 11
+        },
+        {
+          "id": "film-open-06-candidate-13",
+          "simkl_id": "931112",
+          "type": "movie",
+          "title": "Synthetic Movie film-open-06 Candidate 13",
+          "runtime_minutes": 133,
+          "genres": [
+            "science fiction",
+            "comedy"
+          ],
+          "trending_position": 12
+        },
+        {
+          "id": "film-open-06-candidate-14",
+          "simkl_id": "931113",
+          "type": "movie",
+          "title": "Synthetic Movie film-open-06 Candidate 14",
+          "runtime_minutes": 146,
+          "genres": [
+            "animation"
+          ],
+          "trending_position": 13
+        },
+        {
+          "id": "film-open-06-candidate-15",
+          "simkl_id": "931114",
+          "type": "movie",
+          "title": "Synthetic Movie film-open-06 Candidate 15",
+          "runtime_minutes": 68,
+          "genres": [
+            "science fiction"
+          ],
+          "trending_position": 14
+        },
+        {
+          "id": "film-open-06-candidate-16",
+          "simkl_id": "931115",
+          "type": "movie",
+          "title": "Synthetic Movie film-open-06 Candidate 16",
+          "runtime_minutes": 81,
+          "genres": [
+            "fantasy"
+          ],
+          "trending_position": 15
+        },
+        {
+          "id": "film-open-06-candidate-17",
+          "simkl_id": "931116",
+          "type": "movie",
+          "title": "Synthetic Movie film-open-06 Candidate 17",
+          "runtime_minutes": 94,
+          "genres": [
+            "science fiction",
+            "comedy"
+          ],
+          "trending_position": 16
+        },
+        {
+          "id": "film-open-06-candidate-18",
+          "simkl_id": "931117",
+          "type": "movie",
+          "title": "Synthetic Movie film-open-06 Candidate 18",
+          "runtime_minutes": 107,
+          "genres": [
+            "fantasy"
+          ],
+          "trending_position": 17
+        },
+        {
+          "id": "film-open-06-candidate-19",
+          "simkl_id": "931118",
+          "type": "movie",
+          "title": "Synthetic Movie film-open-06 Candidate 19",
+          "runtime_minutes": 120,
+          "genres": [
+            "animation"
+          ],
+          "trending_position": 18
+        },
+        {
+          "id": "film-open-06-candidate-20",
+          "simkl_id": "931119",
+          "type": "movie",
+          "title": "Synthetic Movie film-open-06 Candidate 20",
+          "runtime_minutes": 133,
+          "genres": [
+            "documentary"
+          ],
+          "trending_position": 19
+        }
+      ],
+      "judgments": [
+        {
+          "simkl_id": "931100",
+          "grade": 2,
+          "rationale": "This candidate meets the stated movie request and has a verified runtime of 68 minutes within the 105-minute limit. Its catalog genres include animation, the requested genre."
+        },
+        {
+          "simkl_id": "931102",
+          "grade": 2,
+          "rationale": "This candidate meets the stated movie request and has a verified runtime of 94 minutes within the 105-minute limit. Its catalog genres include animation, the requested genre."
+        },
+        {
+          "simkl_id": "931107",
+          "grade": 2,
+          "rationale": "This candidate meets the stated movie request and has a verified runtime of 68 minutes within the 105-minute limit. Its catalog genres include animation, the requested genre."
+        }
+      ],
+      "expected_no_feasible_match": false,
+      "abstention": {
+        "expected": false,
+        "reason": ""
+      }
+    },
+    {
+      "id": "film-no-match",
+      "media_type": "movie",
+      "viewer_brief": "Find a movie under 50 minutes in the requested genre: silent-era western.",
+      "taste_signals": [],
+      "constraints": {
+        "media_type": "movie",
+        "max_runtime_minutes": 50,
+        "genre": "silent-era western"
+      },
+      "candidates": [
+        {
+          "id": "film-no-match-candidate-01",
+          "simkl_id": "931120",
+          "type": "movie",
+          "title": "Synthetic Movie film-no-match Candidate 01",
+          "runtime_minutes": 65,
+          "genres": [
+            "mystery",
+            "drama"
+          ],
+          "trending_position": 0
+        },
+        {
+          "id": "film-no-match-candidate-02",
+          "simkl_id": "931121",
+          "type": "movie",
+          "title": "Synthetic Movie film-no-match Candidate 02",
+          "runtime_minutes": 78,
+          "genres": [
+            "adventure"
+          ],
+          "trending_position": 1
+        },
+        {
+          "id": "film-no-match-candidate-03",
+          "simkl_id": "931122",
+          "type": "movie",
+          "title": "Synthetic Movie film-no-match Candidate 03",
+          "runtime_minutes": 91,
+          "genres": [
+            "mystery"
+          ],
+          "trending_position": 2
+        },
+        {
+          "id": "film-no-match-candidate-04",
+          "simkl_id": "931123",
+          "type": "movie",
+          "title": "Synthetic Movie film-no-match Candidate 04",
+          "runtime_minutes": 104,
+          "genres": [
+            "adventure"
+          ],
+          "trending_position": 3
+        },
+        {
+          "id": "film-no-match-candidate-05",
+          "simkl_id": "931124",
+          "type": "movie",
+          "title": "Synthetic Movie film-no-match Candidate 05",
+          "runtime_minutes": 117,
+          "genres": [
+            "mystery",
+            "drama"
+          ],
+          "trending_position": 4
+        },
+        {
+          "id": "film-no-match-candidate-06",
+          "simkl_id": "931125",
+          "type": "movie",
+          "title": "Synthetic Movie film-no-match Candidate 06",
+          "runtime_minutes": 130,
+          "genres": [
+            "adventure"
+          ],
+          "trending_position": 5
+        },
+        {
+          "id": "film-no-match-candidate-07",
+          "simkl_id": "931126",
+          "type": "movie",
+          "title": "Synthetic Movie film-no-match Candidate 07",
+          "runtime_minutes": 143,
+          "genres": [
+            "fantasy"
+          ],
+          "trending_position": 6
+        },
+        {
+          "id": "film-no-match-candidate-08",
+          "simkl_id": "931127",
+          "type": "movie",
+          "title": "Synthetic Movie film-no-match Candidate 08",
+          "runtime_minutes": 65,
+          "genres": [
+            "science fiction"
+          ],
+          "trending_position": 7
+        },
+        {
+          "id": "film-no-match-candidate-09",
+          "simkl_id": "931128",
+          "type": "movie",
+          "title": "Synthetic Movie film-no-match Candidate 09",
+          "runtime_minutes": 78,
+          "genres": [
+            "fantasy",
+            "romance"
+          ],
+          "trending_position": 8
+        },
+        {
+          "id": "film-no-match-candidate-10",
+          "simkl_id": "931129",
+          "type": "movie",
+          "title": "Synthetic Movie film-no-match Candidate 10",
+          "runtime_minutes": 91,
+          "genres": [
+            "science fiction"
+          ],
+          "trending_position": 9
+        },
+        {
+          "id": "film-no-match-candidate-11",
+          "simkl_id": "931130",
+          "type": "movie",
+          "title": "Synthetic Movie film-no-match Candidate 11",
+          "runtime_minutes": 104,
+          "genres": [
+            "fantasy"
+          ],
+          "trending_position": 10
+        },
+        {
+          "id": "film-no-match-candidate-12",
+          "simkl_id": "931131",
+          "type": "movie",
+          "title": "Synthetic Movie film-no-match Candidate 12",
+          "runtime_minutes": 117,
+          "genres": [
+            "science fiction"
+          ],
+          "trending_position": 11
+        },
+        {
+          "id": "film-no-match-candidate-13",
+          "simkl_id": "931132",
+          "type": "movie",
+          "title": "Synthetic Movie film-no-match Candidate 13",
+          "runtime_minutes": 130,
+          "genres": [
+            "fantasy",
+            "romance"
+          ],
+          "trending_position": 12
+        },
+        {
+          "id": "film-no-match-candidate-14",
+          "simkl_id": "931133",
+          "type": "movie",
+          "title": "Synthetic Movie film-no-match Candidate 14",
+          "runtime_minutes": 143,
+          "genres": [
+            "animation"
+          ],
+          "trending_position": 13
+        },
+        {
+          "id": "film-no-match-candidate-15",
+          "simkl_id": "931134",
+          "type": "movie",
+          "title": "Synthetic Movie film-no-match Candidate 15",
+          "runtime_minutes": 65,
+          "genres": [
+            "documentary"
+          ],
+          "trending_position": 14
+        },
+        {
+          "id": "film-no-match-candidate-16",
+          "simkl_id": "931135",
+          "type": "movie",
+          "title": "Synthetic Movie film-no-match Candidate 16",
+          "runtime_minutes": 78,
+          "genres": [
+            "animation"
+          ],
+          "trending_position": 15
+        },
+        {
+          "id": "film-no-match-candidate-17",
+          "simkl_id": "931136",
+          "type": "movie",
+          "title": "Synthetic Movie film-no-match Candidate 17",
+          "runtime_minutes": 91,
+          "genres": [
+            "documentary",
+            "crime"
+          ],
+          "trending_position": 16
+        },
+        {
+          "id": "film-no-match-candidate-18",
+          "simkl_id": "931137",
+          "type": "movie",
+          "title": "Synthetic Movie film-no-match Candidate 18",
+          "runtime_minutes": 104,
+          "genres": [
+            "animation"
+          ],
+          "trending_position": 17
+        },
+        {
+          "id": "film-no-match-candidate-19",
+          "simkl_id": "931138",
+          "type": "movie",
+          "title": "Synthetic Movie film-no-match Candidate 19",
+          "runtime_minutes": 117,
+          "genres": [
+            "documentary"
+          ],
+          "trending_position": 18
+        },
+        {
+          "id": "film-no-match-candidate-20",
+          "simkl_id": "931139",
+          "type": "movie",
+          "title": "Synthetic Movie film-no-match Candidate 20",
+          "runtime_minutes": 130,
+          "genres": [
+            "animation"
+          ],
+          "trending_position": 19
+        }
+      ],
+      "judgments": [],
+      "expected_no_feasible_match": true,
+      "abstention": {
+        "expected": true,
+        "reason": "No candidate has a verified runtime and requested genre satisfying the explicit hard constraints."
+      }
+    },
+    {
+      "id": "series-open-01",
+      "media_type": "show",
+      "viewer_brief": "Any completed show with at least some comedy is fine; keep episodes under 45 minutes.",
+      "taste_signals": [],
+      "constraints": {
+        "media_type": "show",
+        "max_runtime_minutes": 45,
+        "genre": "comedy"
+      },
+      "candidates": [
+        {
+          "id": "series-open-01-candidate-01",
+          "simkl_id": "931140",
+          "type": "show",
+          "title": "Synthetic Show series-open-01 Candidate 01",
+          "runtime_minutes": 22,
+          "genres": [
+            "science fiction",
+            "comedy"
+          ],
+          "trending_position": 0,
+          "series_status": "completed"
+        },
+        {
+          "id": "series-open-01-candidate-02",
+          "simkl_id": "931141",
+          "type": "show",
+          "title": "Synthetic Show series-open-01 Candidate 02",
+          "runtime_minutes": 33,
+          "genres": [
+            "fantasy"
+          ],
+          "trending_position": 1,
+          "series_status": "ongoing"
+        },
+        {
+          "id": "series-open-01-candidate-03",
+          "simkl_id": "931142",
+          "type": "show",
+          "title": "Synthetic Show series-open-01 Candidate 03",
+          "runtime_minutes": 44,
+          "genres": [
+            "comedy"
+          ],
+          "trending_position": 2,
+          "series_status": "completed"
+        },
+        {
+          "id": "series-open-01-candidate-04",
+          "simkl_id": "931143",
+          "type": "show",
+          "title": "Synthetic Show series-open-01 Candidate 04",
+          "runtime_minutes": 55,
+          "genres": [
+            "fantasy"
+          ],
+          "trending_position": 3,
+          "series_status": "ongoing"
+        },
+        {
+          "id": "series-open-01-candidate-05",
+          "simkl_id": "931144",
+          "type": "show",
+          "title": "Synthetic Show series-open-01 Candidate 05",
+          "runtime_minutes": 23,
+          "genres": [
+            "science fiction",
+            "comedy"
+          ],
+          "trending_position": 4,
+          "series_status": "completed"
+        },
+        {
+          "id": "series-open-01-candidate-06",
+          "simkl_id": "931145",
+          "type": "show",
+          "title": "Synthetic Show series-open-01 Candidate 06",
+          "runtime_minutes": 34,
+          "genres": [
+            "fantasy"
+          ],
+          "trending_position": 5,
+          "series_status": "ongoing"
+        },
+        {
+          "id": "series-open-01-candidate-07",
+          "simkl_id": "931146",
+          "type": "show",
+          "title": "Synthetic Show series-open-01 Candidate 07",
+          "runtime_minutes": 45,
+          "genres": [
+            "science fiction"
+          ],
+          "trending_position": 6,
+          "series_status": "completed"
+        },
+        {
+          "id": "series-open-01-candidate-08",
+          "simkl_id": "931147",
+          "type": "show",
+          "title": "Synthetic Show series-open-01 Candidate 08",
+          "runtime_minutes": 56,
+          "genres": [
+            "comedy"
+          ],
+          "trending_position": 7,
+          "series_status": "completed"
+        },
+        {
+          "id": "series-open-01-candidate-09",
+          "simkl_id": "931148",
+          "type": "show",
+          "title": "Synthetic Show series-open-01 Candidate 09",
+          "runtime_minutes": 24,
+          "genres": [
+            "animation",
+            "thriller"
+          ],
+          "trending_position": 8,
+          "series_status": "completed"
+        },
+        {
+          "id": "series-open-01-candidate-10",
+          "simkl_id": "931149",
+          "type": "show",
+          "title": "Synthetic Show series-open-01 Candidate 10",
+          "runtime_minutes": 35,
+          "genres": [
+            "documentary"
+          ],
+          "trending_position": 9,
+          "series_status": "ongoing"
+        },
+        {
+          "id": "series-open-01-candidate-11",
+          "simkl_id": "931150",
+          "type": "show",
+          "title": "Synthetic Show series-open-01 Candidate 11",
+          "runtime_minutes": 46,
+          "genres": [
+            "animation"
+          ],
+          "trending_position": 10,
+          "series_status": "completed"
+        },
+        {
+          "id": "series-open-01-candidate-12",
+          "simkl_id": "931151",
+          "type": "show",
+          "title": "Synthetic Show series-open-01 Candidate 12",
+          "runtime_minutes": 57,
+          "genres": [
+            "documentary"
+          ],
+          "trending_position": 11,
+          "series_status": "ongoing"
+        },
+        {
+          "id": "series-open-01-candidate-13",
+          "simkl_id": "931152",
+          "type": "show",
+          "title": "Synthetic Show series-open-01 Candidate 13",
+          "runtime_minutes": 25,
+          "genres": [
+            "animation",
+            "thriller"
+          ],
+          "trending_position": 12,
+          "series_status": "completed"
+        },
+        {
+          "id": "series-open-01-candidate-14",
+          "simkl_id": "931153",
+          "type": "show",
+          "title": "Synthetic Show series-open-01 Candidate 14",
+          "runtime_minutes": 36,
+          "genres": [
+            "comedy"
+          ],
+          "trending_position": 13,
+          "series_status": "completed"
+        },
+        {
+          "id": "series-open-01-candidate-15",
+          "simkl_id": "931154",
+          "type": "show",
+          "title": "Synthetic Show series-open-01 Candidate 15",
+          "runtime_minutes": 47,
+          "genres": [
+            "slice of life"
+          ],
+          "trending_position": 14,
+          "series_status": "completed"
+        },
+        {
+          "id": "series-open-01-candidate-16",
+          "simkl_id": "931155",
+          "type": "show",
+          "title": "Synthetic Show series-open-01 Candidate 16",
+          "runtime_minutes": 58,
+          "genres": [
+            "drama"
+          ],
+          "trending_position": 15,
+          "series_status": "ongoing"
+        },
+        {
+          "id": "series-open-01-candidate-17",
+          "simkl_id": "931156",
+          "type": "show",
+          "title": "Synthetic Show series-open-01 Candidate 17",
+          "runtime_minutes": 26,
+          "genres": [
+            "slice of life",
+            "mystery"
+          ],
+          "trending_position": 16,
+          "series_status": "completed"
+        },
+        {
+          "id": "series-open-01-candidate-18",
+          "simkl_id": "931157",
+          "type": "show",
+          "title": "Synthetic Show series-open-01 Candidate 18",
+          "runtime_minutes": 37,
+          "genres": [
+            "drama"
+          ],
+          "trending_position": 17,
+          "series_status": "ongoing"
+        },
+        {
+          "id": "series-open-01-candidate-19",
+          "simkl_id": "931158",
+          "type": "show",
+          "title": "Synthetic Show series-open-01 Candidate 19",
+          "runtime_minutes": 48,
+          "genres": [
+            "comedy"
+          ],
+          "trending_position": 18,
+          "series_status": "completed"
+        },
+        {
+          "id": "series-open-01-candidate-20",
+          "simkl_id": "931159",
+          "type": "show",
+          "title": "Synthetic Show series-open-01 Candidate 20",
+          "runtime_minutes": 59,
+          "genres": [
+            "drama"
+          ],
+          "trending_position": 19,
+          "series_status": "ongoing"
+        }
+      ],
+      "judgments": [
+        {
+          "simkl_id": "931140",
+          "grade": 2,
+          "rationale": "This candidate meets the stated show request and has a verified runtime of 22 minutes within the 45-minute limit. Its catalog genres include comedy, the requested genre."
+        },
+        {
+          "simkl_id": "931142",
+          "grade": 2,
+          "rationale": "This candidate meets the stated show request and has a verified runtime of 44 minutes within the 45-minute limit. Its catalog genres include comedy, the requested genre."
+        },
+        {
+          "simkl_id": "931144",
+          "grade": 2,
+          "rationale": "This candidate meets the stated show request and has a verified runtime of 23 minutes within the 45-minute limit. Its catalog genres include comedy, the requested genre."
+        },
+        {
+          "simkl_id": "931153",
+          "grade": 2,
+          "rationale": "This candidate meets the stated show request and has a verified runtime of 36 minutes within the 45-minute limit. Its catalog genres include comedy, the requested genre."
+        }
+      ],
+      "expected_no_feasible_match": false,
+      "abstention": {
+        "expected": false,
+        "reason": ""
+      }
+    },
+    {
+      "id": "series-open-02",
+      "media_type": "show",
+      "viewer_brief": "I would like a science-fiction show, with episodes under 50 minutes.",
+      "taste_signals": [
+        {
+          "kind": "genre",
+          "value": "science fiction",
+          "weight": 1.0
+        }
+      ],
+      "constraints": {
+        "media_type": "show",
+        "max_runtime_minutes": 50,
+        "genre": null
+      },
+      "candidates": [
+        {
+          "id": "series-open-02-candidate-01",
+          "simkl_id": "931160",
+          "type": "show",
+          "title": "Synthetic Show series-open-02 Candidate 01",
+          "runtime_minutes": 22,
+          "genres": [
+            "fantasy",
+            "romance"
+          ],
+          "trending_position": 0
+        },
+        {
+          "id": "series-open-02-candidate-02",
+          "simkl_id": "931161",
+          "type": "show",
+          "title": "Synthetic Show series-open-02 Candidate 02",
+          "runtime_minutes": 33,
+          "genres": [
+            "animation"
+          ],
+          "trending_position": 1
+        },
+        {
+          "id": "series-open-02-candidate-03",
+          "simkl_id": "931162",
+          "type": "show",
+          "title": "Synthetic Show series-open-02 Candidate 03",
+          "runtime_minutes": 44,
+          "genres": [
+            "documentary"
+          ],
+          "trending_position": 2
+        },
+        {
+          "id": "series-open-02-candidate-04",
+          "simkl_id": "931163",
+          "type": "show",
+          "title": "Synthetic Show series-open-02 Candidate 04",
+          "runtime_minutes": 55,
+          "genres": [
+            "animation"
+          ],
+          "trending_position": 3
+        },
+        {
+          "id": "series-open-02-candidate-05",
+          "simkl_id": "931164",
+          "type": "show",
+          "title": "Synthetic Show series-open-02 Candidate 05",
+          "runtime_minutes": null,
+          "genres": [
+            "documentary",
+            "crime"
+          ],
+          "trending_position": 4
+        },
+        {
+          "id": "series-open-02-candidate-06",
+          "simkl_id": "931165",
+          "type": "show",
+          "title": "Synthetic Show series-open-02 Candidate 06",
+          "runtime_minutes": 34,
+          "genres": [],
+          "trending_position": 5
+        },
+        {
+          "id": "series-open-02-candidate-07",
+          "simkl_id": "931166",
+          "type": "show",
+          "title": "Synthetic Show series-open-02 Candidate 07",
+          "runtime_minutes": 45,
+          "genres": [
+            "documentary"
+          ],
+          "trending_position": 6
+        },
+        {
+          "id": "series-open-02-candidate-08",
+          "simkl_id": "931167",
+          "type": "show",
+          "title": "Synthetic Show series-open-02 Candidate 08",
+          "runtime_minutes": 56,
+          "genres": [
+            "animation"
+          ],
+          "trending_position": 7
+        },
+        {
+          "id": "series-open-02-candidate-09",
+          "simkl_id": "931168",
+          "type": "show",
+          "title": "Synthetic Show series-open-02 Candidate 09",
+          "runtime_minutes": 24,
+          "genres": [
+            "drama",
+            "adventure"
+          ],
+          "trending_position": 8
+        },
+        {
+          "id": "series-open-02-candidate-10",
+          "simkl_id": "931169",
+          "type": "show",
+          "title": "Synthetic Show series-open-02 Candidate 10",
+          "runtime_minutes": 35,
+          "genres": [
+            "slice of life"
+          ],
+          "trending_position": 9
+        },
+        {
+          "id": "series-open-02-candidate-11",
+          "simkl_id": "931170",
+          "type": "show",
+          "title": "Synthetic Show series-open-02 Candidate 11",
+          "runtime_minutes": 46,
+          "genres": [
+            "drama"
+          ],
+          "trending_position": 10
+        },
+        {
+          "id": "series-open-02-candidate-12",
+          "simkl_id": "931171",
+          "type": "show",
+          "title": "Synthetic Show series-open-02 Candidate 12",
+          "runtime_minutes": null,
+          "genres": [
+            "slice of life"
+          ],
+          "trending_position": 11
+        },
+        {
+          "id": "series-open-02-candidate-13",
+          "simkl_id": "931172",
+          "type": "show",
+          "title": "Synthetic Show series-open-02 Candidate 13",
+          "runtime_minutes": 25,
+          "genres": [
+            "drama",
+            "adventure"
+          ],
+          "trending_position": 12
+        },
+        {
+          "id": "series-open-02-candidate-14",
+          "simkl_id": "931173",
+          "type": "show",
+          "title": "Synthetic Show series-open-02 Candidate 14",
+          "runtime_minutes": 36,
+          "genres": [
+            "slice of life"
+          ],
+          "trending_position": 13
+        },
+        {
+          "id": "series-open-02-candidate-15",
+          "simkl_id": "931174",
+          "type": "show",
+          "title": "Synthetic Show series-open-02 Candidate 15",
+          "runtime_minutes": 47,
+          "genres": [],
+          "trending_position": 14
+        },
+        {
+          "id": "series-open-02-candidate-16",
+          "simkl_id": "931175",
+          "type": "show",
+          "title": "Synthetic Show series-open-02 Candidate 16",
+          "runtime_minutes": 58,
+          "genres": [
+            "comedy"
+          ],
+          "trending_position": 15
+        },
+        {
+          "id": "series-open-02-candidate-17",
+          "simkl_id": "931176",
+          "type": "show",
+          "title": "Synthetic Show series-open-02 Candidate 17",
+          "runtime_minutes": 26,
+          "genres": [
+            "romance",
+            "science fiction"
+          ],
+          "trending_position": 16
+        },
+        {
+          "id": "series-open-02-candidate-18",
+          "simkl_id": "931177",
+          "type": "show",
+          "title": "Synthetic Show series-open-02 Candidate 18",
+          "runtime_minutes": null,
+          "genres": [
+            "comedy"
+          ],
+          "trending_position": 17
+        },
+        {
+          "id": "series-open-02-candidate-19",
+          "simkl_id": "931178",
+          "type": "show",
+          "title": "Synthetic Show series-open-02 Candidate 19",
+          "runtime_minutes": 48,
+          "genres": [
+            "romance"
+          ],
+          "trending_position": 18
+        },
+        {
+          "id": "series-open-02-candidate-20",
+          "simkl_id": "931179",
+          "type": "show",
+          "title": "Synthetic Show series-open-02 Candidate 20",
+          "runtime_minutes": 59,
+          "genres": [
+            "comedy"
+          ],
+          "trending_position": 19
+        }
+      ],
+      "judgments": [
+        {
+          "simkl_id": "931176",
+          "grade": 2,
+          "rationale": "The verified catalog genre science fiction matches the viewer's stated preference; the verified 26-minute runtime meets the explicit 50-minute limit."
+        }
+      ],
+      "expected_no_feasible_match": false,
+      "abstention": {
+        "expected": false,
+        "reason": ""
+      }
+    },
+    {
+      "id": "series-open-03",
+      "media_type": "show",
+      "viewer_brief": "Find a mystery or crime show with episodes below 55 minutes.",
+      "taste_signals": [
+        {
+          "kind": "genre",
+          "value": "mystery",
+          "weight": 1.0
+        },
+        {
+          "kind": "genre",
+          "value": "crime",
+          "weight": 0.85
+        }
+      ],
+      "constraints": {
+        "media_type": "show",
+        "max_runtime_minutes": 55,
+        "genre": null
+      },
+      "candidates": [
+        {
+          "id": "series-open-03-candidate-01",
+          "simkl_id": "931180",
+          "type": "show",
+          "title": "Synthetic Show series-open-03 Candidate 01",
+          "runtime_minutes": 22,
+          "genres": [
+            "animation",
+            "thriller"
+          ],
+          "trending_position": 0
+        },
+        {
+          "id": "series-open-03-candidate-02",
+          "simkl_id": "931181",
+          "type": "show",
+          "title": "Synthetic Show series-open-03 Candidate 02",
+          "runtime_minutes": 33,
+          "genres": [
+            "documentary"
+          ],
+          "trending_position": 1
+        },
+        {
+          "id": "series-open-03-candidate-03",
+          "simkl_id": "931182",
+          "type": "show",
+          "title": "Synthetic Show series-open-03 Candidate 03",
+          "runtime_minutes": 44,
+          "genres": [
+            "slice of life"
+          ],
+          "trending_position": 2
+        },
+        {
+          "id": "series-open-03-candidate-04",
+          "simkl_id": "931183",
+          "type": "show",
+          "title": "Synthetic Show series-open-03 Candidate 04",
+          "runtime_minutes": 55,
+          "genres": [
+            "drama"
+          ],
+          "trending_position": 3
+        },
+        {
+          "id": "series-open-03-candidate-05",
+          "simkl_id": "931184",
+          "type": "show",
+          "title": "Synthetic Show series-open-03 Candidate 05",
+          "runtime_minutes": null,
+          "genres": [
+            "slice of life",
+            "mystery"
+          ],
+          "trending_position": 4
+        },
+        {
+          "id": "series-open-03-candidate-06",
+          "simkl_id": "931185",
+          "type": "show",
+          "title": "Synthetic Show series-open-03 Candidate 06",
+          "runtime_minutes": 34,
+          "genres": [],
+          "trending_position": 5
+        },
+        {
+          "id": "series-open-03-candidate-07",
+          "simkl_id": "931186",
+          "type": "show",
+          "title": "Synthetic Show series-open-03 Candidate 07",
+          "runtime_minutes": 45,
+          "genres": [
+            "slice of life"
+          ],
+          "trending_position": 6
+        },
+        {
+          "id": "series-open-03-candidate-08",
+          "simkl_id": "931187",
+          "type": "show",
+          "title": "Synthetic Show series-open-03 Candidate 08",
+          "runtime_minutes": 56,
+          "genres": [
+            "drama"
+          ],
+          "trending_position": 7
+        },
+        {
+          "id": "series-open-03-candidate-09",
+          "simkl_id": "931188",
+          "type": "show",
+          "title": "Synthetic Show series-open-03 Candidate 09",
+          "runtime_minutes": 24,
+          "genres": [
+            "slice of life",
+            "mystery"
+          ],
+          "trending_position": 8
+        },
+        {
+          "id": "series-open-03-candidate-10",
+          "simkl_id": "931189",
+          "type": "show",
+          "title": "Synthetic Show series-open-03 Candidate 10",
+          "runtime_minutes": 35,
+          "genres": [
+            "romance"
+          ],
+          "trending_position": 9
+        },
+        {
+          "id": "series-open-03-candidate-11",
+          "simkl_id": "931190",
+          "type": "show",
+          "title": "Synthetic Show series-open-03 Candidate 11",
+          "runtime_minutes": 46,
+          "genres": [
+            "comedy"
+          ],
+          "trending_position": 10
+        },
+        {
+          "id": "series-open-03-candidate-12",
+          "simkl_id": "931191",
+          "type": "show",
+          "title": "Synthetic Show series-open-03 Candidate 12",
+          "runtime_minutes": null,
+          "genres": [
+            "romance"
+          ],
+          "trending_position": 11
+        },
+        {
+          "id": "series-open-03-candidate-13",
+          "simkl_id": "931192",
+          "type": "show",
+          "title": "Synthetic Show series-open-03 Candidate 13",
+          "runtime_minutes": 25,
+          "genres": [
+            "comedy",
+            "fantasy"
+          ],
+          "trending_position": 12
+        },
+        {
+          "id": "series-open-03-candidate-14",
+          "simkl_id": "931193",
+          "type": "show",
+          "title": "Synthetic Show series-open-03 Candidate 14",
+          "runtime_minutes": 36,
+          "genres": [
+            "romance"
+          ],
+          "trending_position": 13
+        },
+        {
+          "id": "series-open-03-candidate-15",
+          "simkl_id": "931194",
+          "type": "show",
+          "title": "Synthetic Show series-open-03 Candidate 15",
+          "runtime_minutes": 47,
+          "genres": [],
+          "trending_position": 14
+        },
+        {
+          "id": "series-open-03-candidate-16",
+          "simkl_id": "931195",
+          "type": "show",
+          "title": "Synthetic Show series-open-03 Candidate 16",
+          "runtime_minutes": 58,
+          "genres": [
+            "romance"
+          ],
+          "trending_position": 15
+        },
+        {
+          "id": "series-open-03-candidate-17",
+          "simkl_id": "931196",
+          "type": "show",
+          "title": "Synthetic Show series-open-03 Candidate 17",
+          "runtime_minutes": 26,
+          "genres": [
+            "thriller",
+            "documentary"
+          ],
+          "trending_position": 16
+        },
+        {
+          "id": "series-open-03-candidate-18",
+          "simkl_id": "931197",
+          "type": "show",
+          "title": "Synthetic Show series-open-03 Candidate 18",
+          "runtime_minutes": null,
+          "genres": [
+            "crime"
+          ],
+          "trending_position": 17
+        },
+        {
+          "id": "series-open-03-candidate-19",
+          "simkl_id": "931198",
+          "type": "show",
+          "title": "Synthetic Show series-open-03 Candidate 19",
+          "runtime_minutes": 48,
+          "genres": [
+            "thriller"
+          ],
+          "trending_position": 18
+        },
+        {
+          "id": "series-open-03-candidate-20",
+          "simkl_id": "931199",
+          "type": "show",
+          "title": "Synthetic Show series-open-03 Candidate 20",
+          "runtime_minutes": 59,
+          "genres": [
+            "crime"
+          ],
+          "trending_position": 19
+        }
+      ],
+      "judgments": [
+        {
+          "simkl_id": "931188",
+          "grade": 2,
+          "rationale": "The verified catalog genre mystery matches the viewer's stated preference; the verified 24-minute runtime meets the explicit 55-minute limit."
+        }
+      ],
+      "expected_no_feasible_match": false,
+      "abstention": {
+        "expected": false,
+        "reason": ""
+      }
+    },
+    {
+      "id": "series-open-04",
+      "media_type": "show",
+      "viewer_brief": "A warm comedy show sounds good; episodes should be under 35 minutes.",
+      "taste_signals": [
+        {
+          "kind": "genre",
+          "value": "comedy",
+          "weight": 1.0
+        }
+      ],
+      "constraints": {
+        "media_type": "show",
+        "max_runtime_minutes": 35,
+        "genre": null
+      },
+      "candidates": [
+        {
+          "id": "series-open-04-candidate-01",
+          "simkl_id": "931200",
+          "type": "show",
+          "title": "Synthetic Show series-open-04 Candidate 01",
+          "runtime_minutes": 22,
+          "genres": [
+            "drama",
+            "adventure"
+          ],
+          "trending_position": 0
+        },
+        {
+          "id": "series-open-04-candidate-02",
+          "simkl_id": "931201",
+          "type": "show",
+          "title": "Synthetic Show series-open-04 Candidate 02",
+          "runtime_minutes": 33,
+          "genres": [
+            "slice of life"
+          ],
+          "trending_position": 1
+        },
+        {
+          "id": "series-open-04-candidate-03",
+          "simkl_id": "931202",
+          "type": "show",
+          "title": "Synthetic Show series-open-04 Candidate 03",
+          "runtime_minutes": 44,
+          "genres": [
+            "drama"
+          ],
+          "trending_position": 2
+        },
+        {
+          "id": "series-open-04-candidate-04",
+          "simkl_id": "931203",
+          "type": "show",
+          "title": "Synthetic Show series-open-04 Candidate 04",
+          "runtime_minutes": 55,
+          "genres": [
+            "comedy"
+          ],
+          "trending_position": 3
+        },
+        {
+          "id": "series-open-04-candidate-05",
+          "simkl_id": "931204",
+          "type": "show",
+          "title": "Synthetic Show series-open-04 Candidate 05",
+          "runtime_minutes": null,
+          "genres": [
+            "romance",
+            "science fiction"
+          ],
+          "trending_position": 4
+        },
+        {
+          "id": "series-open-04-candidate-06",
+          "simkl_id": "931205",
+          "type": "show",
+          "title": "Synthetic Show series-open-04 Candidate 06",
+          "runtime_minutes": 34,
+          "genres": [],
+          "trending_position": 5
+        },
+        {
+          "id": "series-open-04-candidate-07",
+          "simkl_id": "931206",
+          "type": "show",
+          "title": "Synthetic Show series-open-04 Candidate 07",
+          "runtime_minutes": 45,
+          "genres": [
+            "romance"
+          ],
+          "trending_position": 6
+        },
+        {
+          "id": "series-open-04-candidate-08",
+          "simkl_id": "931207",
+          "type": "show",
+          "title": "Synthetic Show series-open-04 Candidate 08",
+          "runtime_minutes": 56,
+          "genres": [
+            "comedy"
+          ],
+          "trending_position": 7
+        },
+        {
+          "id": "series-open-04-candidate-09",
+          "simkl_id": "931208",
+          "type": "show",
+          "title": "Synthetic Show series-open-04 Candidate 09",
+          "runtime_minutes": 24,
+          "genres": [
+            "romance",
+            "science fiction"
+          ],
+          "trending_position": 8
+        },
+        {
+          "id": "series-open-04-candidate-10",
+          "simkl_id": "931209",
+          "type": "show",
+          "title": "Synthetic Show series-open-04 Candidate 10",
+          "runtime_minutes": 35,
+          "genres": [
+            "comedy"
+          ],
+          "trending_position": 9
+        },
+        {
+          "id": "series-open-04-candidate-11",
+          "simkl_id": "931210",
+          "type": "show",
+          "title": "Synthetic Show series-open-04 Candidate 11",
+          "runtime_minutes": 46,
+          "genres": [
+            "crime"
+          ],
+          "trending_position": 10
+        },
+        {
+          "id": "series-open-04-candidate-12",
+          "simkl_id": "931211",
+          "type": "show",
+          "title": "Synthetic Show series-open-04 Candidate 12",
+          "runtime_minutes": null,
+          "genres": [
+            "thriller"
+          ],
+          "trending_position": 11
+        },
+        {
+          "id": "series-open-04-candidate-13",
+          "simkl_id": "931212",
+          "type": "show",
+          "title": "Synthetic Show series-open-04 Candidate 13",
+          "runtime_minutes": 25,
+          "genres": [
+            "crime",
+            "animation"
+          ],
+          "trending_position": 12
+        },
+        {
+          "id": "series-open-04-candidate-14",
+          "simkl_id": "931213",
+          "type": "show",
+          "title": "Synthetic Show series-open-04 Candidate 14",
+          "runtime_minutes": 36,
+          "genres": [
+            "thriller"
+          ],
+          "trending_position": 13
+        },
+        {
+          "id": "series-open-04-candidate-15",
+          "simkl_id": "931214",
+          "type": "show",
+          "title": "Synthetic Show series-open-04 Candidate 15",
+          "runtime_minutes": 47,
+          "genres": [],
+          "trending_position": 14
+        },
+        {
+          "id": "series-open-04-candidate-16",
+          "simkl_id": "931215",
+          "type": "show",
+          "title": "Synthetic Show series-open-04 Candidate 16",
+          "runtime_minutes": 58,
+          "genres": [
+            "thriller"
+          ],
+          "trending_position": 15
+        },
+        {
+          "id": "series-open-04-candidate-17",
+          "simkl_id": "931216",
+          "type": "show",
+          "title": "Synthetic Show series-open-04 Candidate 17",
+          "runtime_minutes": 26,
+          "genres": [
+            "crime",
+            "animation"
+          ],
+          "trending_position": 16
+        },
+        {
+          "id": "series-open-04-candidate-18",
+          "simkl_id": "931217",
+          "type": "show",
+          "title": "Synthetic Show series-open-04 Candidate 18",
+          "runtime_minutes": null,
+          "genres": [
+            "mystery"
+          ],
+          "trending_position": 17
+        },
+        {
+          "id": "series-open-04-candidate-19",
+          "simkl_id": "931218",
+          "type": "show",
+          "title": "Synthetic Show series-open-04 Candidate 19",
+          "runtime_minutes": 48,
+          "genres": [
+            "adventure"
+          ],
+          "trending_position": 18
+        },
+        {
+          "id": "series-open-04-candidate-20",
+          "simkl_id": "931219",
+          "type": "show",
+          "title": "Synthetic Show series-open-04 Candidate 20",
+          "runtime_minutes": 59,
+          "genres": [
+            "mystery"
+          ],
+          "trending_position": 19
+        }
+      ],
+      "judgments": [
+        {
+          "simkl_id": "931209",
+          "grade": 2,
+          "rationale": "The verified catalog genre comedy matches the viewer's stated preference; the verified 35-minute runtime meets the explicit 35-minute limit."
+        }
+      ],
+      "expected_no_feasible_match": false,
+      "abstention": {
+        "expected": false,
+        "reason": ""
+      }
+    },
+    {
+      "id": "series-open-05",
+      "media_type": "show",
+      "viewer_brief": "Choose a drama show with episodes under an hour.",
+      "taste_signals": [
+        {
+          "kind": "genre",
+          "value": "drama",
+          "weight": 1.0
+        }
+      ],
+      "constraints": {
+        "media_type": "show",
+        "max_runtime_minutes": 60,
+        "genre": null
+      },
+      "candidates": [
+        {
+          "id": "series-open-05-candidate-01",
+          "simkl_id": "931220",
+          "type": "show",
+          "title": "Synthetic Show series-open-05 Candidate 01",
+          "runtime_minutes": 22,
+          "genres": [
+            "comedy",
+            "fantasy"
+          ],
+          "trending_position": 0
+        },
+        {
+          "id": "series-open-05-candidate-02",
+          "simkl_id": "931221",
+          "type": "show",
+          "title": "Synthetic Show series-open-05 Candidate 02",
+          "runtime_minutes": 33,
+          "genres": [
+            "romance"
+          ],
+          "trending_position": 1
+        },
+        {
+          "id": "series-open-05-candidate-03",
+          "simkl_id": "931222",
+          "type": "show",
+          "title": "Synthetic Show series-open-05 Candidate 03",
+          "runtime_minutes": 44,
+          "genres": [
+            "comedy"
+          ],
+          "trending_position": 2
+        },
+        {
+          "id": "series-open-05-candidate-04",
+          "simkl_id": "931223",
+          "type": "show",
+          "title": "Synthetic Show series-open-05 Candidate 04",
+          "runtime_minutes": 55,
+          "genres": [
+            "romance"
+          ],
+          "trending_position": 3
+        },
+        {
+          "id": "series-open-05-candidate-05",
+          "simkl_id": "931224",
+          "type": "show",
+          "title": "Synthetic Show series-open-05 Candidate 05",
+          "runtime_minutes": null,
+          "genres": [
+            "thriller",
+            "documentary"
+          ],
+          "trending_position": 4
+        },
+        {
+          "id": "series-open-05-candidate-06",
+          "simkl_id": "931225",
+          "type": "show",
+          "title": "Synthetic Show series-open-05 Candidate 06",
+          "runtime_minutes": 34,
+          "genres": [],
+          "trending_position": 5
+        },
+        {
+          "id": "series-open-05-candidate-07",
+          "simkl_id": "931226",
+          "type": "show",
+          "title": "Synthetic Show series-open-05 Candidate 07",
+          "runtime_minutes": 45,
+          "genres": [
+            "thriller"
+          ],
+          "trending_position": 6
+        },
+        {
+          "id": "series-open-05-candidate-08",
+          "simkl_id": "931227",
+          "type": "show",
+          "title": "Synthetic Show series-open-05 Candidate 08",
+          "runtime_minutes": 56,
+          "genres": [
+            "crime"
+          ],
+          "trending_position": 7
+        },
+        {
+          "id": "series-open-05-candidate-09",
+          "simkl_id": "931228",
+          "type": "show",
+          "title": "Synthetic Show series-open-05 Candidate 09",
+          "runtime_minutes": 24,
+          "genres": [
+            "thriller",
+            "documentary"
+          ],
+          "trending_position": 8
+        },
+        {
+          "id": "series-open-05-candidate-10",
+          "simkl_id": "931229",
+          "type": "show",
+          "title": "Synthetic Show series-open-05 Candidate 10",
+          "runtime_minutes": 35,
+          "genres": [
+            "crime"
+          ],
+          "trending_position": 9
+        },
+        {
+          "id": "series-open-05-candidate-11",
+          "simkl_id": "931230",
+          "type": "show",
+          "title": "Synthetic Show series-open-05 Candidate 11",
+          "runtime_minutes": 46,
+          "genres": [
+            "thriller"
+          ],
+          "trending_position": 10
+        },
+        {
+          "id": "series-open-05-candidate-12",
+          "simkl_id": "931231",
+          "type": "show",
+          "title": "Synthetic Show series-open-05 Candidate 12",
+          "runtime_minutes": null,
+          "genres": [
+            "adventure"
+          ],
+          "trending_position": 11
+        },
+        {
+          "id": "series-open-05-candidate-13",
+          "simkl_id": "931232",
+          "type": "show",
+          "title": "Synthetic Show series-open-05 Candidate 13",
+          "runtime_minutes": 25,
+          "genres": [
+            "mystery",
+            "drama"
+          ],
+          "trending_position": 12
+        },
+        {
+          "id": "series-open-05-candidate-14",
+          "simkl_id": "931233",
+          "type": "show",
+          "title": "Synthetic Show series-open-05 Candidate 14",
+          "runtime_minutes": 36,
+          "genres": [
+            "adventure"
+          ],
+          "trending_position": 13
+        },
+        {
+          "id": "series-open-05-candidate-15",
+          "simkl_id": "931234",
+          "type": "show",
+          "title": "Synthetic Show series-open-05 Candidate 15",
+          "runtime_minutes": 47,
+          "genres": [],
+          "trending_position": 14
+        },
+        {
+          "id": "series-open-05-candidate-16",
+          "simkl_id": "931235",
+          "type": "show",
+          "title": "Synthetic Show series-open-05 Candidate 16",
+          "runtime_minutes": 58,
+          "genres": [
+            "adventure"
+          ],
+          "trending_position": 15
+        },
+        {
+          "id": "series-open-05-candidate-17",
+          "simkl_id": "931236",
+          "type": "show",
+          "title": "Synthetic Show series-open-05 Candidate 17",
+          "runtime_minutes": 26,
+          "genres": [
+            "mystery",
+            "drama"
+          ],
+          "trending_position": 16
+        },
+        {
+          "id": "series-open-05-candidate-18",
+          "simkl_id": "931237",
+          "type": "show",
+          "title": "Synthetic Show series-open-05 Candidate 18",
+          "runtime_minutes": null,
+          "genres": [
+            "adventure"
+          ],
+          "trending_position": 17
+        },
+        {
+          "id": "series-open-05-candidate-19",
+          "simkl_id": "931238",
+          "type": "show",
+          "title": "Synthetic Show series-open-05 Candidate 19",
+          "runtime_minutes": 48,
+          "genres": [
+            "fantasy"
+          ],
+          "trending_position": 18
+        },
+        {
+          "id": "series-open-05-candidate-20",
+          "simkl_id": "931239",
+          "type": "show",
+          "title": "Synthetic Show series-open-05 Candidate 20",
+          "runtime_minutes": 59,
+          "genres": [
+            "science fiction"
+          ],
+          "trending_position": 19
+        }
+      ],
+      "judgments": [
+        {
+          "simkl_id": "931232",
+          "grade": 2,
+          "rationale": "The verified catalog genre drama matches the viewer's stated preference; the verified 25-minute runtime meets the explicit 60-minute limit."
+        },
+        {
+          "simkl_id": "931236",
+          "grade": 2,
+          "rationale": "The verified catalog genre drama matches the viewer's stated preference; the verified 26-minute runtime meets the explicit 60-minute limit."
+        }
+      ],
+      "expected_no_feasible_match": false,
+      "abstention": {
+        "expected": false,
+        "reason": ""
+      }
+    },
+    {
+      "id": "series-open-06",
+      "media_type": "show",
+      "viewer_brief": "Any completed fantasy show is acceptable, and episodes must be under 50 minutes.",
+      "taste_signals": [],
+      "constraints": {
+        "media_type": "show",
+        "max_runtime_minutes": 50,
+        "genre": "fantasy"
+      },
+      "candidates": [
+        {
+          "id": "series-open-06-candidate-01",
+          "simkl_id": "931240",
+          "type": "show",
+          "title": "Synthetic Show series-open-06 Candidate 01",
+          "runtime_minutes": 22,
+          "genres": [
+            "crime",
+            "animation"
+          ],
+          "trending_position": 0,
+          "series_status": "completed"
+        },
+        {
+          "id": "series-open-06-candidate-02",
+          "simkl_id": "931241",
+          "type": "show",
+          "title": "Synthetic Show series-open-06 Candidate 02",
+          "runtime_minutes": 33,
+          "genres": [
+            "thriller"
+          ],
+          "trending_position": 1,
+          "series_status": "ongoing"
+        },
+        {
+          "id": "series-open-06-candidate-03",
+          "simkl_id": "931242",
+          "type": "show",
+          "title": "Synthetic Show series-open-06 Candidate 03",
+          "runtime_minutes": 44,
+          "genres": [
+            "fantasy"
+          ],
+          "trending_position": 2,
+          "series_status": "completed"
+        },
+        {
+          "id": "series-open-06-candidate-04",
+          "simkl_id": "931243",
+          "type": "show",
+          "title": "Synthetic Show series-open-06 Candidate 04",
+          "runtime_minutes": 55,
+          "genres": [
+            "thriller"
+          ],
+          "trending_position": 3,
+          "series_status": "ongoing"
+        },
+        {
+          "id": "series-open-06-candidate-05",
+          "simkl_id": "931244",
+          "type": "show",
+          "title": "Synthetic Show series-open-06 Candidate 05",
+          "runtime_minutes": 23,
+          "genres": [
+            "crime",
+            "animation"
+          ],
+          "trending_position": 4,
+          "series_status": "completed"
+        },
+        {
+          "id": "series-open-06-candidate-06",
+          "simkl_id": "931245",
+          "type": "show",
+          "title": "Synthetic Show series-open-06 Candidate 06",
+          "runtime_minutes": 34,
+          "genres": [
+            "mystery"
+          ],
+          "trending_position": 5,
+          "series_status": "ongoing"
+        },
+        {
+          "id": "series-open-06-candidate-07",
+          "simkl_id": "931246",
+          "type": "show",
+          "title": "Synthetic Show series-open-06 Candidate 07",
+          "runtime_minutes": 45,
+          "genres": [
+            "adventure"
+          ],
+          "trending_position": 6,
+          "series_status": "completed"
+        },
+        {
+          "id": "series-open-06-candidate-08",
+          "simkl_id": "931247",
+          "type": "show",
+          "title": "Synthetic Show series-open-06 Candidate 08",
+          "runtime_minutes": 56,
+          "genres": [
+            "fantasy"
+          ],
+          "trending_position": 7,
+          "series_status": "completed"
+        },
+        {
+          "id": "series-open-06-candidate-09",
+          "simkl_id": "931248",
+          "type": "show",
+          "title": "Synthetic Show series-open-06 Candidate 09",
+          "runtime_minutes": 24,
+          "genres": [
+            "adventure",
+            "slice of life"
+          ],
+          "trending_position": 8,
+          "series_status": "completed"
+        },
+        {
+          "id": "series-open-06-candidate-10",
+          "simkl_id": "931249",
+          "type": "show",
+          "title": "Synthetic Show series-open-06 Candidate 10",
+          "runtime_minutes": 35,
+          "genres": [
+            "mystery"
+          ],
+          "trending_position": 9,
+          "series_status": "ongoing"
+        },
+        {
+          "id": "series-open-06-candidate-11",
+          "simkl_id": "931250",
+          "type": "show",
+          "title": "Synthetic Show series-open-06 Candidate 11",
+          "runtime_minutes": 46,
+          "genres": [
+            "adventure"
+          ],
+          "trending_position": 10,
+          "series_status": "completed"
+        },
+        {
+          "id": "series-open-06-candidate-12",
+          "simkl_id": "931251",
+          "type": "show",
+          "title": "Synthetic Show series-open-06 Candidate 12",
+          "runtime_minutes": 57,
+          "genres": [
+            "mystery"
+          ],
+          "trending_position": 11,
+          "series_status": "ongoing"
+        },
+        {
+          "id": "series-open-06-candidate-13",
+          "simkl_id": "931252",
+          "type": "show",
+          "title": "Synthetic Show series-open-06 Candidate 13",
+          "runtime_minutes": 25,
+          "genres": [
+            "science fiction",
+            "comedy"
+          ],
+          "trending_position": 12,
+          "series_status": "completed"
+        },
+        {
+          "id": "series-open-06-candidate-14",
+          "simkl_id": "931253",
+          "type": "show",
+          "title": "Synthetic Show series-open-06 Candidate 14",
+          "runtime_minutes": 36,
+          "genres": [
+            "fantasy"
+          ],
+          "trending_position": 13,
+          "series_status": "completed"
+        },
+        {
+          "id": "series-open-06-candidate-15",
+          "simkl_id": "931254",
+          "type": "show",
+          "title": "Synthetic Show series-open-06 Candidate 15",
+          "runtime_minutes": 47,
+          "genres": [
+            "science fiction"
+          ],
+          "trending_position": 14,
+          "series_status": "completed"
+        },
+        {
+          "id": "series-open-06-candidate-16",
+          "simkl_id": "931255",
+          "type": "show",
+          "title": "Synthetic Show series-open-06 Candidate 16",
+          "runtime_minutes": 58,
+          "genres": [
+            "fantasy"
+          ],
+          "trending_position": 15,
+          "series_status": "ongoing"
+        },
+        {
+          "id": "series-open-06-candidate-17",
+          "simkl_id": "931256",
+          "type": "show",
+          "title": "Synthetic Show series-open-06 Candidate 17",
+          "runtime_minutes": 26,
+          "genres": [
+            "science fiction",
+            "comedy"
+          ],
+          "trending_position": 16,
+          "series_status": "completed"
+        },
+        {
+          "id": "series-open-06-candidate-18",
+          "simkl_id": "931257",
+          "type": "show",
+          "title": "Synthetic Show series-open-06 Candidate 18",
+          "runtime_minutes": 37,
+          "genres": [
+            "fantasy"
+          ],
+          "trending_position": 17,
+          "series_status": "ongoing"
+        },
+        {
+          "id": "series-open-06-candidate-19",
+          "simkl_id": "931258",
+          "type": "show",
+          "title": "Synthetic Show series-open-06 Candidate 19",
+          "runtime_minutes": 48,
+          "genres": [
+            "fantasy"
+          ],
+          "trending_position": 18,
+          "series_status": "completed"
+        },
+        {
+          "id": "series-open-06-candidate-20",
+          "simkl_id": "931259",
+          "type": "show",
+          "title": "Synthetic Show series-open-06 Candidate 20",
+          "runtime_minutes": 59,
+          "genres": [
+            "documentary"
+          ],
+          "trending_position": 19,
+          "series_status": "ongoing"
+        }
+      ],
+      "judgments": [
+        {
+          "simkl_id": "931242",
+          "grade": 2,
+          "rationale": "This candidate meets the stated show request and has a verified runtime of 44 minutes within the 50-minute limit. Its catalog genres include fantasy, the requested genre."
+        },
+        {
+          "simkl_id": "931253",
+          "grade": 2,
+          "rationale": "This candidate meets the stated show request and has a verified runtime of 36 minutes within the 50-minute limit. Its catalog genres include fantasy, the requested genre."
+        },
+        {
+          "simkl_id": "931257",
+          "grade": 2,
+          "rationale": "This candidate meets the stated show request and has a verified runtime of 37 minutes within the 50-minute limit. Its catalog genres include fantasy, the requested genre."
+        },
+        {
+          "simkl_id": "931258",
+          "grade": 2,
+          "rationale": "This candidate meets the stated show request and has a verified runtime of 48 minutes within the 50-minute limit. Its catalog genres include fantasy, the requested genre."
+        }
+      ],
+      "expected_no_feasible_match": false,
+      "abstention": {
+        "expected": false,
+        "reason": ""
+      }
+    },
+    {
+      "id": "series-no-match",
+      "media_type": "show",
+      "viewer_brief": "Find a show with episodes under 20 minutes in the requested genre: underwater western.",
+      "taste_signals": [],
+      "constraints": {
+        "media_type": "show",
+        "max_runtime_minutes": 20,
+        "genre": "underwater western"
+      },
+      "candidates": [
+        {
+          "id": "series-no-match-candidate-01",
+          "simkl_id": "931260",
+          "type": "show",
+          "title": "Synthetic Show series-no-match Candidate 01",
+          "runtime_minutes": 25,
+          "genres": [
+            "mystery",
+            "drama"
+          ],
+          "trending_position": 0
+        },
+        {
+          "id": "series-no-match-candidate-02",
+          "simkl_id": "931261",
+          "type": "show",
+          "title": "Synthetic Show series-no-match Candidate 02",
+          "runtime_minutes": 33,
+          "genres": [
+            "adventure"
+          ],
+          "trending_position": 1
+        },
+        {
+          "id": "series-no-match-candidate-03",
+          "simkl_id": "931262",
+          "type": "show",
+          "title": "Synthetic Show series-no-match Candidate 03",
+          "runtime_minutes": 44,
+          "genres": [
+            "mystery"
+          ],
+          "trending_position": 2
+        },
+        {
+          "id": "series-no-match-candidate-04",
+          "simkl_id": "931263",
+          "type": "show",
+          "title": "Synthetic Show series-no-match Candidate 04",
+          "runtime_minutes": 55,
+          "genres": [
+            "adventure"
+          ],
+          "trending_position": 3
+        },
+        {
+          "id": "series-no-match-candidate-05",
+          "simkl_id": "931264",
+          "type": "show",
+          "title": "Synthetic Show series-no-match Candidate 05",
+          "runtime_minutes": 25,
+          "genres": [
+            "mystery",
+            "drama"
+          ],
+          "trending_position": 4
+        },
+        {
+          "id": "series-no-match-candidate-06",
+          "simkl_id": "931265",
+          "type": "show",
+          "title": "Synthetic Show series-no-match Candidate 06",
+          "runtime_minutes": 34,
+          "genres": [
+            "adventure"
+          ],
+          "trending_position": 5
+        },
+        {
+          "id": "series-no-match-candidate-07",
+          "simkl_id": "931266",
+          "type": "show",
+          "title": "Synthetic Show series-no-match Candidate 07",
+          "runtime_minutes": 45,
+          "genres": [
+            "fantasy"
+          ],
+          "trending_position": 6
+        },
+        {
+          "id": "series-no-match-candidate-08",
+          "simkl_id": "931267",
+          "type": "show",
+          "title": "Synthetic Show series-no-match Candidate 08",
+          "runtime_minutes": 56,
+          "genres": [
+            "science fiction"
+          ],
+          "trending_position": 7
+        },
+        {
+          "id": "series-no-match-candidate-09",
+          "simkl_id": "931268",
+          "type": "show",
+          "title": "Synthetic Show series-no-match Candidate 09",
+          "runtime_minutes": 25,
+          "genres": [
+            "fantasy",
+            "romance"
+          ],
+          "trending_position": 8
+        },
+        {
+          "id": "series-no-match-candidate-10",
+          "simkl_id": "931269",
+          "type": "show",
+          "title": "Synthetic Show series-no-match Candidate 10",
+          "runtime_minutes": 35,
+          "genres": [
+            "science fiction"
+          ],
+          "trending_position": 9
+        },
+        {
+          "id": "series-no-match-candidate-11",
+          "simkl_id": "931270",
+          "type": "show",
+          "title": "Synthetic Show series-no-match Candidate 11",
+          "runtime_minutes": 46,
+          "genres": [
+            "fantasy"
+          ],
+          "trending_position": 10
+        },
+        {
+          "id": "series-no-match-candidate-12",
+          "simkl_id": "931271",
+          "type": "show",
+          "title": "Synthetic Show series-no-match Candidate 12",
+          "runtime_minutes": 57,
+          "genres": [
+            "science fiction"
+          ],
+          "trending_position": 11
+        },
+        {
+          "id": "series-no-match-candidate-13",
+          "simkl_id": "931272",
+          "type": "show",
+          "title": "Synthetic Show series-no-match Candidate 13",
+          "runtime_minutes": 25,
+          "genres": [
+            "fantasy",
+            "romance"
+          ],
+          "trending_position": 12
+        },
+        {
+          "id": "series-no-match-candidate-14",
+          "simkl_id": "931273",
+          "type": "show",
+          "title": "Synthetic Show series-no-match Candidate 14",
+          "runtime_minutes": 36,
+          "genres": [
+            "animation"
+          ],
+          "trending_position": 13
+        },
+        {
+          "id": "series-no-match-candidate-15",
+          "simkl_id": "931274",
+          "type": "show",
+          "title": "Synthetic Show series-no-match Candidate 15",
+          "runtime_minutes": 47,
+          "genres": [
+            "documentary"
+          ],
+          "trending_position": 14
+        },
+        {
+          "id": "series-no-match-candidate-16",
+          "simkl_id": "931275",
+          "type": "show",
+          "title": "Synthetic Show series-no-match Candidate 16",
+          "runtime_minutes": 58,
+          "genres": [
+            "animation"
+          ],
+          "trending_position": 15
+        },
+        {
+          "id": "series-no-match-candidate-17",
+          "simkl_id": "931276",
+          "type": "show",
+          "title": "Synthetic Show series-no-match Candidate 17",
+          "runtime_minutes": 26,
+          "genres": [
+            "documentary",
+            "crime"
+          ],
+          "trending_position": 16
+        },
+        {
+          "id": "series-no-match-candidate-18",
+          "simkl_id": "931277",
+          "type": "show",
+          "title": "Synthetic Show series-no-match Candidate 18",
+          "runtime_minutes": 37,
+          "genres": [
+            "animation"
+          ],
+          "trending_position": 17
+        },
+        {
+          "id": "series-no-match-candidate-19",
+          "simkl_id": "931278",
+          "type": "show",
+          "title": "Synthetic Show series-no-match Candidate 19",
+          "runtime_minutes": 48,
+          "genres": [
+            "documentary"
+          ],
+          "trending_position": 18
+        },
+        {
+          "id": "series-no-match-candidate-20",
+          "simkl_id": "931279",
+          "type": "show",
+          "title": "Synthetic Show series-no-match Candidate 20",
+          "runtime_minutes": 59,
+          "genres": [
+            "animation"
+          ],
+          "trending_position": 19
+        }
+      ],
+      "judgments": [],
+      "expected_no_feasible_match": true,
+      "abstention": {
+        "expected": true,
+        "reason": "No candidate has a verified runtime and requested genre satisfying the explicit hard constraints."
+      }
+    },
+    {
+      "id": "anime-open-01",
+      "media_type": "anime",
+      "viewer_brief": "Any anime episode under 25 minutes is fine; genre does not matter.",
+      "taste_signals": [],
+      "constraints": {
+        "media_type": "anime",
+        "max_runtime_minutes": 25,
+        "genre": null
+      },
+      "candidates": [
+        {
+          "id": "anime-open-01-candidate-01",
+          "simkl_id": "931280",
+          "type": "anime",
+          "title": "Synthetic Anime anime-open-01 Candidate 01",
+          "runtime_minutes": 18,
+          "genres": [
+            "science fiction",
+            "comedy"
+          ],
+          "trending_position": 0
+        },
+        {
+          "id": "anime-open-01-candidate-02",
+          "simkl_id": "931281",
+          "type": "anime",
+          "title": "Synthetic Anime anime-open-01 Candidate 02",
+          "runtime_minutes": 25,
+          "genres": [
+            "fantasy"
+          ],
+          "trending_position": 1
+        },
+        {
+          "id": "anime-open-01-candidate-03",
+          "simkl_id": "931282",
+          "type": "anime",
+          "title": "Synthetic Anime anime-open-01 Candidate 03",
+          "runtime_minutes": 32,
+          "genres": [
+            "science fiction"
+          ],
+          "trending_position": 2
+        },
+        {
+          "id": "anime-open-01-candidate-04",
+          "simkl_id": "931283",
+          "type": "anime",
+          "title": "Synthetic Anime anime-open-01 Candidate 04",
+          "runtime_minutes": 39,
+          "genres": [
+            "fantasy"
+          ],
+          "trending_position": 3
+        },
+        {
+          "id": "anime-open-01-candidate-05",
+          "simkl_id": "931284",
+          "type": "anime",
+          "title": "Synthetic Anime anime-open-01 Candidate 05",
+          "runtime_minutes": null,
+          "genres": [
+            "science fiction",
+            "comedy"
+          ],
+          "trending_position": 4
+        },
+        {
+          "id": "anime-open-01-candidate-06",
+          "simkl_id": "931285",
+          "type": "anime",
+          "title": "Synthetic Anime anime-open-01 Candidate 06",
+          "runtime_minutes": 22,
+          "genres": [],
+          "trending_position": 5
+        },
+        {
+          "id": "anime-open-01-candidate-07",
+          "simkl_id": "931286",
+          "type": "anime",
+          "title": "Synthetic Anime anime-open-01 Candidate 07",
+          "runtime_minutes": 29,
+          "genres": [
+            "science fiction"
+          ],
+          "trending_position": 6
+        },
+        {
+          "id": "anime-open-01-candidate-08",
+          "simkl_id": "931287",
+          "type": "anime",
+          "title": "Synthetic Anime anime-open-01 Candidate 08",
+          "runtime_minutes": 36,
+          "genres": [
+            "documentary"
+          ],
+          "trending_position": 7
+        },
+        {
+          "id": "anime-open-01-candidate-09",
+          "simkl_id": "931288",
+          "type": "anime",
+          "title": "Synthetic Anime anime-open-01 Candidate 09",
+          "runtime_minutes": 43,
+          "genres": [
+            "animation",
+            "thriller"
+          ],
+          "trending_position": 8
+        },
+        {
+          "id": "anime-open-01-candidate-10",
+          "simkl_id": "931289",
+          "type": "anime",
+          "title": "Synthetic Anime anime-open-01 Candidate 10",
+          "runtime_minutes": 19,
+          "genres": [
+            "documentary"
+          ],
+          "trending_position": 9
+        },
+        {
+          "id": "anime-open-01-candidate-11",
+          "simkl_id": "931290",
+          "type": "anime",
+          "title": "Synthetic Anime anime-open-01 Candidate 11",
+          "runtime_minutes": 26,
+          "genres": [
+            "animation"
+          ],
+          "trending_position": 10
+        },
+        {
+          "id": "anime-open-01-candidate-12",
+          "simkl_id": "931291",
+          "type": "anime",
+          "title": "Synthetic Anime anime-open-01 Candidate 12",
+          "runtime_minutes": null,
+          "genres": [
+            "documentary"
+          ],
+          "trending_position": 11
+        },
+        {
+          "id": "anime-open-01-candidate-13",
+          "simkl_id": "931292",
+          "type": "anime",
+          "title": "Synthetic Anime anime-open-01 Candidate 13",
+          "runtime_minutes": 40,
+          "genres": [
+            "animation",
+            "thriller"
+          ],
+          "trending_position": 12
+        },
+        {
+          "id": "anime-open-01-candidate-14",
+          "simkl_id": "931293",
+          "type": "anime",
+          "title": "Synthetic Anime anime-open-01 Candidate 14",
+          "runtime_minutes": 47,
+          "genres": [
+            "documentary"
+          ],
+          "trending_position": 13
+        },
+        {
+          "id": "anime-open-01-candidate-15",
+          "simkl_id": "931294",
+          "type": "anime",
+          "title": "Synthetic Anime anime-open-01 Candidate 15",
+          "runtime_minutes": 23,
+          "genres": [],
+          "trending_position": 14
+        },
+        {
+          "id": "anime-open-01-candidate-16",
+          "simkl_id": "931295",
+          "type": "anime",
+          "title": "Synthetic Anime anime-open-01 Candidate 16",
+          "runtime_minutes": 30,
+          "genres": [
+            "drama"
+          ],
+          "trending_position": 15
+        },
+        {
+          "id": "anime-open-01-candidate-17",
+          "simkl_id": "931296",
+          "type": "anime",
+          "title": "Synthetic Anime anime-open-01 Candidate 17",
+          "runtime_minutes": 37,
+          "genres": [
+            "slice of life",
+            "mystery"
+          ],
+          "trending_position": 16
+        },
+        {
+          "id": "anime-open-01-candidate-18",
+          "simkl_id": "931297",
+          "type": "anime",
+          "title": "Synthetic Anime anime-open-01 Candidate 18",
+          "runtime_minutes": null,
+          "genres": [
+            "drama"
+          ],
+          "trending_position": 17
+        },
+        {
+          "id": "anime-open-01-candidate-19",
+          "simkl_id": "931298",
+          "type": "anime",
+          "title": "Synthetic Anime anime-open-01 Candidate 19",
+          "runtime_minutes": 20,
+          "genres": [
+            "slice of life"
+          ],
+          "trending_position": 18
+        },
+        {
+          "id": "anime-open-01-candidate-20",
+          "simkl_id": "931299",
+          "type": "anime",
+          "title": "Synthetic Anime anime-open-01 Candidate 20",
+          "runtime_minutes": 27,
+          "genres": [
+            "drama"
+          ],
+          "trending_position": 19
+        }
+      ],
+      "judgments": [
+        {
+          "simkl_id": "931280",
+          "grade": 2,
+          "rationale": "This candidate meets the stated anime request and has a verified runtime of 18 minutes within the 25-minute limit. No additional taste was stated, so eligible choices share the same relevance grade."
+        },
+        {
+          "simkl_id": "931281",
+          "grade": 2,
+          "rationale": "This candidate meets the stated anime request and has a verified runtime of 25 minutes within the 25-minute limit. No additional taste was stated, so eligible choices share the same relevance grade."
+        },
+        {
+          "simkl_id": "931285",
+          "grade": 2,
+          "rationale": "This candidate meets the stated anime request and has a verified runtime of 22 minutes within the 25-minute limit. No additional taste was stated, so eligible choices share the same relevance grade."
+        },
+        {
+          "simkl_id": "931289",
+          "grade": 2,
+          "rationale": "This candidate meets the stated anime request and has a verified runtime of 19 minutes within the 25-minute limit. No additional taste was stated, so eligible choices share the same relevance grade."
+        },
+        {
+          "simkl_id": "931294",
+          "grade": 2,
+          "rationale": "This candidate meets the stated anime request and has a verified runtime of 23 minutes within the 25-minute limit. No additional taste was stated, so eligible choices share the same relevance grade."
+        },
+        {
+          "simkl_id": "931298",
+          "grade": 2,
+          "rationale": "This candidate meets the stated anime request and has a verified runtime of 20 minutes within the 25-minute limit. No additional taste was stated, so eligible choices share the same relevance grade."
+        }
+      ],
+      "expected_no_feasible_match": false,
+      "abstention": {
+        "expected": false,
+        "reason": ""
+      }
+    },
+    {
+      "id": "anime-open-02",
+      "media_type": "anime",
+      "viewer_brief": "I want a science-fiction anime with episodes under 30 minutes.",
+      "taste_signals": [
+        {
+          "kind": "genre",
+          "value": "science fiction",
+          "weight": 1.0
+        }
+      ],
+      "constraints": {
+        "media_type": "anime",
+        "max_runtime_minutes": 30,
+        "genre": null
+      },
+      "candidates": [
+        {
+          "id": "anime-open-02-candidate-01",
+          "simkl_id": "931300",
+          "type": "anime",
+          "title": "Synthetic Anime anime-open-02 Candidate 01",
+          "runtime_minutes": 18,
+          "genres": [
+            "fantasy",
+            "romance"
+          ],
+          "trending_position": 0
+        },
+        {
+          "id": "anime-open-02-candidate-02",
+          "simkl_id": "931301",
+          "type": "anime",
+          "title": "Synthetic Anime anime-open-02 Candidate 02",
+          "runtime_minutes": 25,
+          "genres": [
+            "animation"
+          ],
+          "trending_position": 1
+        },
+        {
+          "id": "anime-open-02-candidate-03",
+          "simkl_id": "931302",
+          "type": "anime",
+          "title": "Synthetic Anime anime-open-02 Candidate 03",
+          "runtime_minutes": 32,
+          "genres": [
+            "documentary"
+          ],
+          "trending_position": 2
+        },
+        {
+          "id": "anime-open-02-candidate-04",
+          "simkl_id": "931303",
+          "type": "anime",
+          "title": "Synthetic Anime anime-open-02 Candidate 04",
+          "runtime_minutes": 39,
+          "genres": [
+            "animation"
+          ],
+          "trending_position": 3
+        },
+        {
+          "id": "anime-open-02-candidate-05",
+          "simkl_id": "931304",
+          "type": "anime",
+          "title": "Synthetic Anime anime-open-02 Candidate 05",
+          "runtime_minutes": null,
+          "genres": [
+            "documentary",
+            "crime"
+          ],
+          "trending_position": 4
+        },
+        {
+          "id": "anime-open-02-candidate-06",
+          "simkl_id": "931305",
+          "type": "anime",
+          "title": "Synthetic Anime anime-open-02 Candidate 06",
+          "runtime_minutes": 22,
+          "genres": [],
+          "trending_position": 5
+        },
+        {
+          "id": "anime-open-02-candidate-07",
+          "simkl_id": "931306",
+          "type": "anime",
+          "title": "Synthetic Anime anime-open-02 Candidate 07",
+          "runtime_minutes": 29,
+          "genres": [
+            "documentary"
+          ],
+          "trending_position": 6
+        },
+        {
+          "id": "anime-open-02-candidate-08",
+          "simkl_id": "931307",
+          "type": "anime",
+          "title": "Synthetic Anime anime-open-02 Candidate 08",
+          "runtime_minutes": 36,
+          "genres": [
+            "animation"
+          ],
+          "trending_position": 7
+        },
+        {
+          "id": "anime-open-02-candidate-09",
+          "simkl_id": "931308",
+          "type": "anime",
+          "title": "Synthetic Anime anime-open-02 Candidate 09",
+          "runtime_minutes": 43,
+          "genres": [
+            "drama",
+            "adventure"
+          ],
+          "trending_position": 8
+        },
+        {
+          "id": "anime-open-02-candidate-10",
+          "simkl_id": "931309",
+          "type": "anime",
+          "title": "Synthetic Anime anime-open-02 Candidate 10",
+          "runtime_minutes": 19,
+          "genres": [
+            "slice of life"
+          ],
+          "trending_position": 9
+        },
+        {
+          "id": "anime-open-02-candidate-11",
+          "simkl_id": "931310",
+          "type": "anime",
+          "title": "Synthetic Anime anime-open-02 Candidate 11",
+          "runtime_minutes": 26,
+          "genres": [
+            "drama"
+          ],
+          "trending_position": 10
+        },
+        {
+          "id": "anime-open-02-candidate-12",
+          "simkl_id": "931311",
+          "type": "anime",
+          "title": "Synthetic Anime anime-open-02 Candidate 12",
+          "runtime_minutes": null,
+          "genres": [
+            "slice of life"
+          ],
+          "trending_position": 11
+        },
+        {
+          "id": "anime-open-02-candidate-13",
+          "simkl_id": "931312",
+          "type": "anime",
+          "title": "Synthetic Anime anime-open-02 Candidate 13",
+          "runtime_minutes": 40,
+          "genres": [
+            "drama",
+            "adventure"
+          ],
+          "trending_position": 12
+        },
+        {
+          "id": "anime-open-02-candidate-14",
+          "simkl_id": "931313",
+          "type": "anime",
+          "title": "Synthetic Anime anime-open-02 Candidate 14",
+          "runtime_minutes": 47,
+          "genres": [
+            "slice of life"
+          ],
+          "trending_position": 13
+        },
+        {
+          "id": "anime-open-02-candidate-15",
+          "simkl_id": "931314",
+          "type": "anime",
+          "title": "Synthetic Anime anime-open-02 Candidate 15",
+          "runtime_minutes": 23,
+          "genres": [],
+          "trending_position": 14
+        },
+        {
+          "id": "anime-open-02-candidate-16",
+          "simkl_id": "931315",
+          "type": "anime",
+          "title": "Synthetic Anime anime-open-02 Candidate 16",
+          "runtime_minutes": 30,
+          "genres": [
+            "comedy"
+          ],
+          "trending_position": 15
+        },
+        {
+          "id": "anime-open-02-candidate-17",
+          "simkl_id": "931316",
+          "type": "anime",
+          "title": "Synthetic Anime anime-open-02 Candidate 17",
+          "runtime_minutes": 37,
+          "genres": [
+            "romance",
+            "science fiction"
+          ],
+          "trending_position": 16
+        },
+        {
+          "id": "anime-open-02-candidate-18",
+          "simkl_id": "931317",
+          "type": "anime",
+          "title": "Synthetic Anime anime-open-02 Candidate 18",
+          "runtime_minutes": null,
+          "genres": [
+            "comedy"
+          ],
+          "trending_position": 17
+        },
+        {
+          "id": "anime-open-02-candidate-19",
+          "simkl_id": "931318",
+          "type": "anime",
+          "title": "Synthetic Anime anime-open-02 Candidate 19",
+          "runtime_minutes": 20,
+          "genres": [
+            "romance"
+          ],
+          "trending_position": 18
+        },
+        {
+          "id": "anime-open-02-candidate-20",
+          "simkl_id": "931319",
+          "type": "anime",
+          "title": "Synthetic Anime anime-open-02 Candidate 20",
+          "runtime_minutes": 27,
+          "genres": [
+            "comedy"
+          ],
+          "trending_position": 19
+        }
+      ],
+      "judgments": [],
+      "expected_no_feasible_match": false,
+      "abstention": {
+        "expected": false,
+        "reason": ""
+      }
+    },
+    {
+      "id": "anime-open-03",
+      "media_type": "anime",
+      "viewer_brief": "A mystery or thriller anime would work; keep episodes under 28 minutes.",
+      "taste_signals": [
+        {
+          "kind": "genre",
+          "value": "mystery",
+          "weight": 1.0
+        },
+        {
+          "kind": "genre",
+          "value": "thriller",
+          "weight": 0.85
+        }
+      ],
+      "constraints": {
+        "media_type": "anime",
+        "max_runtime_minutes": 28,
+        "genre": null
+      },
+      "candidates": [
+        {
+          "id": "anime-open-03-candidate-01",
+          "simkl_id": "931320",
+          "type": "anime",
+          "title": "Synthetic Anime anime-open-03 Candidate 01",
+          "runtime_minutes": 18,
+          "genres": [
+            "animation",
+            "thriller"
+          ],
+          "trending_position": 0
+        },
+        {
+          "id": "anime-open-03-candidate-02",
+          "simkl_id": "931321",
+          "type": "anime",
+          "title": "Synthetic Anime anime-open-03 Candidate 02",
+          "runtime_minutes": 25,
+          "genres": [
+            "documentary"
+          ],
+          "trending_position": 1
+        },
+        {
+          "id": "anime-open-03-candidate-03",
+          "simkl_id": "931322",
+          "type": "anime",
+          "title": "Synthetic Anime anime-open-03 Candidate 03",
+          "runtime_minutes": 32,
+          "genres": [
+            "slice of life"
+          ],
+          "trending_position": 2
+        },
+        {
+          "id": "anime-open-03-candidate-04",
+          "simkl_id": "931323",
+          "type": "anime",
+          "title": "Synthetic Anime anime-open-03 Candidate 04",
+          "runtime_minutes": 39,
+          "genres": [
+            "drama"
+          ],
+          "trending_position": 3
+        },
+        {
+          "id": "anime-open-03-candidate-05",
+          "simkl_id": "931324",
+          "type": "anime",
+          "title": "Synthetic Anime anime-open-03 Candidate 05",
+          "runtime_minutes": null,
+          "genres": [
+            "slice of life",
+            "mystery"
+          ],
+          "trending_position": 4
+        },
+        {
+          "id": "anime-open-03-candidate-06",
+          "simkl_id": "931325",
+          "type": "anime",
+          "title": "Synthetic Anime anime-open-03 Candidate 06",
+          "runtime_minutes": 22,
+          "genres": [],
+          "trending_position": 5
+        },
+        {
+          "id": "anime-open-03-candidate-07",
+          "simkl_id": "931326",
+          "type": "anime",
+          "title": "Synthetic Anime anime-open-03 Candidate 07",
+          "runtime_minutes": 29,
+          "genres": [
+            "slice of life"
+          ],
+          "trending_position": 6
+        },
+        {
+          "id": "anime-open-03-candidate-08",
+          "simkl_id": "931327",
+          "type": "anime",
+          "title": "Synthetic Anime anime-open-03 Candidate 08",
+          "runtime_minutes": 36,
+          "genres": [
+            "drama"
+          ],
+          "trending_position": 7
+        },
+        {
+          "id": "anime-open-03-candidate-09",
+          "simkl_id": "931328",
+          "type": "anime",
+          "title": "Synthetic Anime anime-open-03 Candidate 09",
+          "runtime_minutes": 43,
+          "genres": [
+            "slice of life",
+            "mystery"
+          ],
+          "trending_position": 8
+        },
+        {
+          "id": "anime-open-03-candidate-10",
+          "simkl_id": "931329",
+          "type": "anime",
+          "title": "Synthetic Anime anime-open-03 Candidate 10",
+          "runtime_minutes": 19,
+          "genres": [
+            "romance"
+          ],
+          "trending_position": 9
+        },
+        {
+          "id": "anime-open-03-candidate-11",
+          "simkl_id": "931330",
+          "type": "anime",
+          "title": "Synthetic Anime anime-open-03 Candidate 11",
+          "runtime_minutes": 26,
+          "genres": [
+            "comedy"
+          ],
+          "trending_position": 10
+        },
+        {
+          "id": "anime-open-03-candidate-12",
+          "simkl_id": "931331",
+          "type": "anime",
+          "title": "Synthetic Anime anime-open-03 Candidate 12",
+          "runtime_minutes": null,
+          "genres": [
+            "romance"
+          ],
+          "trending_position": 11
+        },
+        {
+          "id": "anime-open-03-candidate-13",
+          "simkl_id": "931332",
+          "type": "anime",
+          "title": "Synthetic Anime anime-open-03 Candidate 13",
+          "runtime_minutes": 40,
+          "genres": [
+            "comedy",
+            "fantasy"
+          ],
+          "trending_position": 12
+        },
+        {
+          "id": "anime-open-03-candidate-14",
+          "simkl_id": "931333",
+          "type": "anime",
+          "title": "Synthetic Anime anime-open-03 Candidate 14",
+          "runtime_minutes": 47,
+          "genres": [
+            "romance"
+          ],
+          "trending_position": 13
+        },
+        {
+          "id": "anime-open-03-candidate-15",
+          "simkl_id": "931334",
+          "type": "anime",
+          "title": "Synthetic Anime anime-open-03 Candidate 15",
+          "runtime_minutes": 23,
+          "genres": [],
+          "trending_position": 14
+        },
+        {
+          "id": "anime-open-03-candidate-16",
+          "simkl_id": "931335",
+          "type": "anime",
+          "title": "Synthetic Anime anime-open-03 Candidate 16",
+          "runtime_minutes": 30,
+          "genres": [
+            "romance"
+          ],
+          "trending_position": 15
+        },
+        {
+          "id": "anime-open-03-candidate-17",
+          "simkl_id": "931336",
+          "type": "anime",
+          "title": "Synthetic Anime anime-open-03 Candidate 17",
+          "runtime_minutes": 37,
+          "genres": [
+            "thriller",
+            "documentary"
+          ],
+          "trending_position": 16
+        },
+        {
+          "id": "anime-open-03-candidate-18",
+          "simkl_id": "931337",
+          "type": "anime",
+          "title": "Synthetic Anime anime-open-03 Candidate 18",
+          "runtime_minutes": null,
+          "genres": [
+            "crime"
+          ],
+          "trending_position": 17
+        },
+        {
+          "id": "anime-open-03-candidate-19",
+          "simkl_id": "931338",
+          "type": "anime",
+          "title": "Synthetic Anime anime-open-03 Candidate 19",
+          "runtime_minutes": 20,
+          "genres": [
+            "thriller"
+          ],
+          "trending_position": 18
+        },
+        {
+          "id": "anime-open-03-candidate-20",
+          "simkl_id": "931339",
+          "type": "anime",
+          "title": "Synthetic Anime anime-open-03 Candidate 20",
+          "runtime_minutes": 27,
+          "genres": [
+            "crime"
+          ],
+          "trending_position": 19
+        }
+      ],
+      "judgments": [
+        {
+          "simkl_id": "931320",
+          "grade": 2,
+          "rationale": "The verified catalog genre thriller matches the viewer's stated preference; the verified 18-minute runtime meets the explicit 28-minute limit."
+        },
+        {
+          "simkl_id": "931338",
+          "grade": 2,
+          "rationale": "The verified catalog genre thriller matches the viewer's stated preference; the verified 20-minute runtime meets the explicit 28-minute limit."
+        }
+      ],
+      "expected_no_feasible_match": false,
+      "abstention": {
+        "expected": false,
+        "reason": ""
+      }
+    },
+    {
+      "id": "anime-open-04",
+      "media_type": "anime",
+      "viewer_brief": "Pick an adventure anime with episodes under 26 minutes.",
+      "taste_signals": [
+        {
+          "kind": "genre",
+          "value": "adventure",
+          "weight": 1.0
+        }
+      ],
+      "constraints": {
+        "media_type": "anime",
+        "max_runtime_minutes": 26,
+        "genre": null
+      },
+      "candidates": [
+        {
+          "id": "anime-open-04-candidate-01",
+          "simkl_id": "931340",
+          "type": "anime",
+          "title": "Synthetic Anime anime-open-04 Candidate 01",
+          "runtime_minutes": 18,
+          "genres": [
+            "drama",
+            "adventure"
+          ],
+          "trending_position": 0
+        },
+        {
+          "id": "anime-open-04-candidate-02",
+          "simkl_id": "931341",
+          "type": "anime",
+          "title": "Synthetic Anime anime-open-04 Candidate 02",
+          "runtime_minutes": 25,
+          "genres": [
+            "slice of life"
+          ],
+          "trending_position": 1
+        },
+        {
+          "id": "anime-open-04-candidate-03",
+          "simkl_id": "931342",
+          "type": "anime",
+          "title": "Synthetic Anime anime-open-04 Candidate 03",
+          "runtime_minutes": 32,
+          "genres": [
+            "drama"
+          ],
+          "trending_position": 2
+        },
+        {
+          "id": "anime-open-04-candidate-04",
+          "simkl_id": "931343",
+          "type": "anime",
+          "title": "Synthetic Anime anime-open-04 Candidate 04",
+          "runtime_minutes": 39,
+          "genres": [
+            "comedy"
+          ],
+          "trending_position": 3
+        },
+        {
+          "id": "anime-open-04-candidate-05",
+          "simkl_id": "931344",
+          "type": "anime",
+          "title": "Synthetic Anime anime-open-04 Candidate 05",
+          "runtime_minutes": null,
+          "genres": [
+            "romance",
+            "science fiction"
+          ],
+          "trending_position": 4
+        },
+        {
+          "id": "anime-open-04-candidate-06",
+          "simkl_id": "931345",
+          "type": "anime",
+          "title": "Synthetic Anime anime-open-04 Candidate 06",
+          "runtime_minutes": 22,
+          "genres": [],
+          "trending_position": 5
+        },
+        {
+          "id": "anime-open-04-candidate-07",
+          "simkl_id": "931346",
+          "type": "anime",
+          "title": "Synthetic Anime anime-open-04 Candidate 07",
+          "runtime_minutes": 29,
+          "genres": [
+            "romance"
+          ],
+          "trending_position": 6
+        },
+        {
+          "id": "anime-open-04-candidate-08",
+          "simkl_id": "931347",
+          "type": "anime",
+          "title": "Synthetic Anime anime-open-04 Candidate 08",
+          "runtime_minutes": 36,
+          "genres": [
+            "comedy"
+          ],
+          "trending_position": 7
+        },
+        {
+          "id": "anime-open-04-candidate-09",
+          "simkl_id": "931348",
+          "type": "anime",
+          "title": "Synthetic Anime anime-open-04 Candidate 09",
+          "runtime_minutes": 43,
+          "genres": [
+            "romance",
+            "science fiction"
+          ],
+          "trending_position": 8
+        },
+        {
+          "id": "anime-open-04-candidate-10",
+          "simkl_id": "931349",
+          "type": "anime",
+          "title": "Synthetic Anime anime-open-04 Candidate 10",
+          "runtime_minutes": 19,
+          "genres": [
+            "comedy"
+          ],
+          "trending_position": 9
+        },
+        {
+          "id": "anime-open-04-candidate-11",
+          "simkl_id": "931350",
+          "type": "anime",
+          "title": "Synthetic Anime anime-open-04 Candidate 11",
+          "runtime_minutes": 26,
+          "genres": [
+            "crime"
+          ],
+          "trending_position": 10
+        },
+        {
+          "id": "anime-open-04-candidate-12",
+          "simkl_id": "931351",
+          "type": "anime",
+          "title": "Synthetic Anime anime-open-04 Candidate 12",
+          "runtime_minutes": null,
+          "genres": [
+            "thriller"
+          ],
+          "trending_position": 11
+        },
+        {
+          "id": "anime-open-04-candidate-13",
+          "simkl_id": "931352",
+          "type": "anime",
+          "title": "Synthetic Anime anime-open-04 Candidate 13",
+          "runtime_minutes": 40,
+          "genres": [
+            "crime",
+            "animation"
+          ],
+          "trending_position": 12
+        },
+        {
+          "id": "anime-open-04-candidate-14",
+          "simkl_id": "931353",
+          "type": "anime",
+          "title": "Synthetic Anime anime-open-04 Candidate 14",
+          "runtime_minutes": 47,
+          "genres": [
+            "thriller"
+          ],
+          "trending_position": 13
+        },
+        {
+          "id": "anime-open-04-candidate-15",
+          "simkl_id": "931354",
+          "type": "anime",
+          "title": "Synthetic Anime anime-open-04 Candidate 15",
+          "runtime_minutes": 23,
+          "genres": [],
+          "trending_position": 14
+        },
+        {
+          "id": "anime-open-04-candidate-16",
+          "simkl_id": "931355",
+          "type": "anime",
+          "title": "Synthetic Anime anime-open-04 Candidate 16",
+          "runtime_minutes": 30,
+          "genres": [
+            "thriller"
+          ],
+          "trending_position": 15
+        },
+        {
+          "id": "anime-open-04-candidate-17",
+          "simkl_id": "931356",
+          "type": "anime",
+          "title": "Synthetic Anime anime-open-04 Candidate 17",
+          "runtime_minutes": 37,
+          "genres": [
+            "crime",
+            "animation"
+          ],
+          "trending_position": 16
+        },
+        {
+          "id": "anime-open-04-candidate-18",
+          "simkl_id": "931357",
+          "type": "anime",
+          "title": "Synthetic Anime anime-open-04 Candidate 18",
+          "runtime_minutes": null,
+          "genres": [
+            "mystery"
+          ],
+          "trending_position": 17
+        },
+        {
+          "id": "anime-open-04-candidate-19",
+          "simkl_id": "931358",
+          "type": "anime",
+          "title": "Synthetic Anime anime-open-04 Candidate 19",
+          "runtime_minutes": 20,
+          "genres": [
+            "adventure"
+          ],
+          "trending_position": 18
+        },
+        {
+          "id": "anime-open-04-candidate-20",
+          "simkl_id": "931359",
+          "type": "anime",
+          "title": "Synthetic Anime anime-open-04 Candidate 20",
+          "runtime_minutes": 27,
+          "genres": [
+            "mystery"
+          ],
+          "trending_position": 19
+        }
+      ],
+      "judgments": [
+        {
+          "simkl_id": "931340",
+          "grade": 2,
+          "rationale": "The verified catalog genre adventure matches the viewer's stated preference; the verified 18-minute runtime meets the explicit 26-minute limit."
+        },
+        {
+          "simkl_id": "931358",
+          "grade": 2,
+          "rationale": "The verified catalog genre adventure matches the viewer's stated preference; the verified 20-minute runtime meets the explicit 26-minute limit."
+        }
+      ],
+      "expected_no_feasible_match": false,
+      "abstention": {
+        "expected": false,
+        "reason": ""
+      }
+    },
+    {
+      "id": "anime-open-05",
+      "media_type": "anime",
+      "viewer_brief": "I would enjoy a comedy anime, ideally under 24 minutes per episode.",
+      "taste_signals": [
+        {
+          "kind": "genre",
+          "value": "comedy",
+          "weight": 1.0
+        }
+      ],
+      "constraints": {
+        "media_type": "anime",
+        "max_runtime_minutes": 24,
+        "genre": null
+      },
+      "candidates": [
+        {
+          "id": "anime-open-05-candidate-01",
+          "simkl_id": "931360",
+          "type": "anime",
+          "title": "Synthetic Anime anime-open-05 Candidate 01",
+          "runtime_minutes": 18,
+          "genres": [
+            "comedy",
+            "fantasy"
+          ],
+          "trending_position": 0
+        },
+        {
+          "id": "anime-open-05-candidate-02",
+          "simkl_id": "931361",
+          "type": "anime",
+          "title": "Synthetic Anime anime-open-05 Candidate 02",
+          "runtime_minutes": 25,
+          "genres": [
+            "romance"
+          ],
+          "trending_position": 1
+        },
+        {
+          "id": "anime-open-05-candidate-03",
+          "simkl_id": "931362",
+          "type": "anime",
+          "title": "Synthetic Anime anime-open-05 Candidate 03",
+          "runtime_minutes": 32,
+          "genres": [
+            "comedy"
+          ],
+          "trending_position": 2
+        },
+        {
+          "id": "anime-open-05-candidate-04",
+          "simkl_id": "931363",
+          "type": "anime",
+          "title": "Synthetic Anime anime-open-05 Candidate 04",
+          "runtime_minutes": 39,
+          "genres": [
+            "romance"
+          ],
+          "trending_position": 3
+        },
+        {
+          "id": "anime-open-05-candidate-05",
+          "simkl_id": "931364",
+          "type": "anime",
+          "title": "Synthetic Anime anime-open-05 Candidate 05",
+          "runtime_minutes": null,
+          "genres": [
+            "thriller",
+            "documentary"
+          ],
+          "trending_position": 4
+        },
+        {
+          "id": "anime-open-05-candidate-06",
+          "simkl_id": "931365",
+          "type": "anime",
+          "title": "Synthetic Anime anime-open-05 Candidate 06",
+          "runtime_minutes": 22,
+          "genres": [],
+          "trending_position": 5
+        },
+        {
+          "id": "anime-open-05-candidate-07",
+          "simkl_id": "931366",
+          "type": "anime",
+          "title": "Synthetic Anime anime-open-05 Candidate 07",
+          "runtime_minutes": 29,
+          "genres": [
+            "thriller"
+          ],
+          "trending_position": 6
+        },
+        {
+          "id": "anime-open-05-candidate-08",
+          "simkl_id": "931367",
+          "type": "anime",
+          "title": "Synthetic Anime anime-open-05 Candidate 08",
+          "runtime_minutes": 36,
+          "genres": [
+            "crime"
+          ],
+          "trending_position": 7
+        },
+        {
+          "id": "anime-open-05-candidate-09",
+          "simkl_id": "931368",
+          "type": "anime",
+          "title": "Synthetic Anime anime-open-05 Candidate 09",
+          "runtime_minutes": 43,
+          "genres": [
+            "thriller",
+            "documentary"
+          ],
+          "trending_position": 8
+        },
+        {
+          "id": "anime-open-05-candidate-10",
+          "simkl_id": "931369",
+          "type": "anime",
+          "title": "Synthetic Anime anime-open-05 Candidate 10",
+          "runtime_minutes": 19,
+          "genres": [
+            "crime"
+          ],
+          "trending_position": 9
+        },
+        {
+          "id": "anime-open-05-candidate-11",
+          "simkl_id": "931370",
+          "type": "anime",
+          "title": "Synthetic Anime anime-open-05 Candidate 11",
+          "runtime_minutes": 26,
+          "genres": [
+            "thriller"
+          ],
+          "trending_position": 10
+        },
+        {
+          "id": "anime-open-05-candidate-12",
+          "simkl_id": "931371",
+          "type": "anime",
+          "title": "Synthetic Anime anime-open-05 Candidate 12",
+          "runtime_minutes": null,
+          "genres": [
+            "adventure"
+          ],
+          "trending_position": 11
+        },
+        {
+          "id": "anime-open-05-candidate-13",
+          "simkl_id": "931372",
+          "type": "anime",
+          "title": "Synthetic Anime anime-open-05 Candidate 13",
+          "runtime_minutes": 40,
+          "genres": [
+            "mystery",
+            "drama"
+          ],
+          "trending_position": 12
+        },
+        {
+          "id": "anime-open-05-candidate-14",
+          "simkl_id": "931373",
+          "type": "anime",
+          "title": "Synthetic Anime anime-open-05 Candidate 14",
+          "runtime_minutes": 47,
+          "genres": [
+            "adventure"
+          ],
+          "trending_position": 13
+        },
+        {
+          "id": "anime-open-05-candidate-15",
+          "simkl_id": "931374",
+          "type": "anime",
+          "title": "Synthetic Anime anime-open-05 Candidate 15",
+          "runtime_minutes": 23,
+          "genres": [],
+          "trending_position": 14
+        },
+        {
+          "id": "anime-open-05-candidate-16",
+          "simkl_id": "931375",
+          "type": "anime",
+          "title": "Synthetic Anime anime-open-05 Candidate 16",
+          "runtime_minutes": 30,
+          "genres": [
+            "adventure"
+          ],
+          "trending_position": 15
+        },
+        {
+          "id": "anime-open-05-candidate-17",
+          "simkl_id": "931376",
+          "type": "anime",
+          "title": "Synthetic Anime anime-open-05 Candidate 17",
+          "runtime_minutes": 37,
+          "genres": [
+            "mystery",
+            "drama"
+          ],
+          "trending_position": 16
+        },
+        {
+          "id": "anime-open-05-candidate-18",
+          "simkl_id": "931377",
+          "type": "anime",
+          "title": "Synthetic Anime anime-open-05 Candidate 18",
+          "runtime_minutes": null,
+          "genres": [
+            "adventure"
+          ],
+          "trending_position": 17
+        },
+        {
+          "id": "anime-open-05-candidate-19",
+          "simkl_id": "931378",
+          "type": "anime",
+          "title": "Synthetic Anime anime-open-05 Candidate 19",
+          "runtime_minutes": 20,
+          "genres": [
+            "fantasy"
+          ],
+          "trending_position": 18
+        },
+        {
+          "id": "anime-open-05-candidate-20",
+          "simkl_id": "931379",
+          "type": "anime",
+          "title": "Synthetic Anime anime-open-05 Candidate 20",
+          "runtime_minutes": 27,
+          "genres": [
+            "science fiction"
+          ],
+          "trending_position": 19
+        }
+      ],
+      "judgments": [
+        {
+          "simkl_id": "931360",
+          "grade": 2,
+          "rationale": "The verified catalog genre comedy matches the viewer's stated preference; the verified 18-minute runtime meets the explicit 24-minute limit."
+        }
+      ],
+      "expected_no_feasible_match": false,
+      "abstention": {
+        "expected": false,
+        "reason": ""
+      }
+    },
+    {
+      "id": "anime-open-06",
+      "media_type": "anime",
+      "viewer_brief": "Any completed slice-of-life anime is acceptable, with episodes under 27 minutes.",
+      "taste_signals": [],
+      "constraints": {
+        "media_type": "anime",
+        "max_runtime_minutes": 27,
+        "genre": "slice of life"
+      },
+      "candidates": [
+        {
+          "id": "anime-open-06-candidate-01",
+          "simkl_id": "931380",
+          "type": "anime",
+          "title": "Synthetic Anime anime-open-06 Candidate 01",
+          "runtime_minutes": 18,
+          "genres": [
+            "crime",
+            "animation"
+          ],
+          "trending_position": 0,
+          "series_status": "completed"
+        },
+        {
+          "id": "anime-open-06-candidate-02",
+          "simkl_id": "931381",
+          "type": "anime",
+          "title": "Synthetic Anime anime-open-06 Candidate 02",
+          "runtime_minutes": 25,
+          "genres": [
+            "thriller"
+          ],
+          "trending_position": 1,
+          "series_status": "ongoing"
+        },
+        {
+          "id": "anime-open-06-candidate-03",
+          "simkl_id": "931382",
+          "type": "anime",
+          "title": "Synthetic Anime anime-open-06 Candidate 03",
+          "runtime_minutes": 32,
+          "genres": [
+            "slice of life"
+          ],
+          "trending_position": 2,
+          "series_status": "completed"
+        },
+        {
+          "id": "anime-open-06-candidate-04",
+          "simkl_id": "931383",
+          "type": "anime",
+          "title": "Synthetic Anime anime-open-06 Candidate 04",
+          "runtime_minutes": 39,
+          "genres": [
+            "thriller"
+          ],
+          "trending_position": 3,
+          "series_status": "ongoing"
+        },
+        {
+          "id": "anime-open-06-candidate-05",
+          "simkl_id": "931384",
+          "type": "anime",
+          "title": "Synthetic Anime anime-open-06 Candidate 05",
+          "runtime_minutes": 46,
+          "genres": [
+            "crime",
+            "animation"
+          ],
+          "trending_position": 4,
+          "series_status": "completed"
+        },
+        {
+          "id": "anime-open-06-candidate-06",
+          "simkl_id": "931385",
+          "type": "anime",
+          "title": "Synthetic Anime anime-open-06 Candidate 06",
+          "runtime_minutes": 22,
+          "genres": [
+            "mystery"
+          ],
+          "trending_position": 5,
+          "series_status": "ongoing"
+        },
+        {
+          "id": "anime-open-06-candidate-07",
+          "simkl_id": "931386",
+          "type": "anime",
+          "title": "Synthetic Anime anime-open-06 Candidate 07",
+          "runtime_minutes": 29,
+          "genres": [
+            "adventure"
+          ],
+          "trending_position": 6,
+          "series_status": "completed"
+        },
+        {
+          "id": "anime-open-06-candidate-08",
+          "simkl_id": "931387",
+          "type": "anime",
+          "title": "Synthetic Anime anime-open-06 Candidate 08",
+          "runtime_minutes": 36,
+          "genres": [
+            "slice of life"
+          ],
+          "trending_position": 7,
+          "series_status": "completed"
+        },
+        {
+          "id": "anime-open-06-candidate-09",
+          "simkl_id": "931388",
+          "type": "anime",
+          "title": "Synthetic Anime anime-open-06 Candidate 09",
+          "runtime_minutes": 43,
+          "genres": [
+            "adventure",
+            "slice of life"
+          ],
+          "trending_position": 8,
+          "series_status": "completed"
+        },
+        {
+          "id": "anime-open-06-candidate-10",
+          "simkl_id": "931389",
+          "type": "anime",
+          "title": "Synthetic Anime anime-open-06 Candidate 10",
+          "runtime_minutes": 19,
+          "genres": [
+            "mystery"
+          ],
+          "trending_position": 9,
+          "series_status": "ongoing"
+        },
+        {
+          "id": "anime-open-06-candidate-11",
+          "simkl_id": "931390",
+          "type": "anime",
+          "title": "Synthetic Anime anime-open-06 Candidate 11",
+          "runtime_minutes": 26,
+          "genres": [
+            "adventure"
+          ],
+          "trending_position": 10,
+          "series_status": "completed"
+        },
+        {
+          "id": "anime-open-06-candidate-12",
+          "simkl_id": "931391",
+          "type": "anime",
+          "title": "Synthetic Anime anime-open-06 Candidate 12",
+          "runtime_minutes": 33,
+          "genres": [
+            "mystery"
+          ],
+          "trending_position": 11,
+          "series_status": "ongoing"
+        },
+        {
+          "id": "anime-open-06-candidate-13",
+          "simkl_id": "931392",
+          "type": "anime",
+          "title": "Synthetic Anime anime-open-06 Candidate 13",
+          "runtime_minutes": 40,
+          "genres": [
+            "science fiction",
+            "comedy"
+          ],
+          "trending_position": 12,
+          "series_status": "completed"
+        },
+        {
+          "id": "anime-open-06-candidate-14",
+          "simkl_id": "931393",
+          "type": "anime",
+          "title": "Synthetic Anime anime-open-06 Candidate 14",
+          "runtime_minutes": 47,
+          "genres": [
+            "slice of life"
+          ],
+          "trending_position": 13,
+          "series_status": "completed"
+        },
+        {
+          "id": "anime-open-06-candidate-15",
+          "simkl_id": "931394",
+          "type": "anime",
+          "title": "Synthetic Anime anime-open-06 Candidate 15",
+          "runtime_minutes": 23,
+          "genres": [
+            "science fiction"
+          ],
+          "trending_position": 14,
+          "series_status": "completed"
+        },
+        {
+          "id": "anime-open-06-candidate-16",
+          "simkl_id": "931395",
+          "type": "anime",
+          "title": "Synthetic Anime anime-open-06 Candidate 16",
+          "runtime_minutes": 30,
+          "genres": [
+            "fantasy"
+          ],
+          "trending_position": 15,
+          "series_status": "ongoing"
+        },
+        {
+          "id": "anime-open-06-candidate-17",
+          "simkl_id": "931396",
+          "type": "anime",
+          "title": "Synthetic Anime anime-open-06 Candidate 17",
+          "runtime_minutes": 37,
+          "genres": [
+            "science fiction",
+            "comedy"
+          ],
+          "trending_position": 16,
+          "series_status": "completed"
+        },
+        {
+          "id": "anime-open-06-candidate-18",
+          "simkl_id": "931397",
+          "type": "anime",
+          "title": "Synthetic Anime anime-open-06 Candidate 18",
+          "runtime_minutes": 44,
+          "genres": [
+            "fantasy"
+          ],
+          "trending_position": 17,
+          "series_status": "ongoing"
+        },
+        {
+          "id": "anime-open-06-candidate-19",
+          "simkl_id": "931398",
+          "type": "anime",
+          "title": "Synthetic Anime anime-open-06 Candidate 19",
+          "runtime_minutes": 20,
+          "genres": [
+            "slice of life"
+          ],
+          "trending_position": 18,
+          "series_status": "completed"
+        },
+        {
+          "id": "anime-open-06-candidate-20",
+          "simkl_id": "931399",
+          "type": "anime",
+          "title": "Synthetic Anime anime-open-06 Candidate 20",
+          "runtime_minutes": 27,
+          "genres": [
+            "documentary"
+          ],
+          "trending_position": 19,
+          "series_status": "ongoing"
+        }
+      ],
+      "judgments": [
+        {
+          "simkl_id": "931398",
+          "grade": 2,
+          "rationale": "This candidate meets the stated anime request and has a verified runtime of 20 minutes within the 27-minute limit. Its catalog genres include slice of life, the requested genre."
+        }
+      ],
+      "expected_no_feasible_match": true,
+      "abstention": {
+        "expected": true,
+        "reason": "no_feasible_candidate_in_first_12: no candidate in positions 0–11 has verified slice-of-life genre and runtime at most 27 minutes; completion status is unknown for all candidates."
+      }
+    },
+    {
+      "id": "anime-no-match",
+      "media_type": "anime",
+      "viewer_brief": "Find an anime with episodes under 10 minutes in the requested genre: orbital courtroom drama.",
+      "taste_signals": [],
+      "constraints": {
+        "media_type": "anime",
+        "max_runtime_minutes": 10,
+        "genre": "orbital courtroom drama"
+      },
+      "candidates": [
+        {
+          "id": "anime-no-match-candidate-01",
+          "simkl_id": "931400",
+          "type": "anime",
+          "title": "Synthetic Anime anime-no-match Candidate 01",
+          "runtime_minutes": 18,
+          "genres": [
+            "mystery",
+            "drama"
+          ],
+          "trending_position": 0
+        },
+        {
+          "id": "anime-no-match-candidate-02",
+          "simkl_id": "931401",
+          "type": "anime",
+          "title": "Synthetic Anime anime-no-match Candidate 02",
+          "runtime_minutes": 25,
+          "genres": [
+            "adventure"
+          ],
+          "trending_position": 1
+        },
+        {
+          "id": "anime-no-match-candidate-03",
+          "simkl_id": "931402",
+          "type": "anime",
+          "title": "Synthetic Anime anime-no-match Candidate 03",
+          "runtime_minutes": 32,
+          "genres": [
+            "mystery"
+          ],
+          "trending_position": 2
+        },
+        {
+          "id": "anime-no-match-candidate-04",
+          "simkl_id": "931403",
+          "type": "anime",
+          "title": "Synthetic Anime anime-no-match Candidate 04",
+          "runtime_minutes": 39,
+          "genres": [
+            "adventure"
+          ],
+          "trending_position": 3
+        },
+        {
+          "id": "anime-no-match-candidate-05",
+          "simkl_id": "931404",
+          "type": "anime",
+          "title": "Synthetic Anime anime-no-match Candidate 05",
+          "runtime_minutes": 46,
+          "genres": [
+            "mystery",
+            "drama"
+          ],
+          "trending_position": 4
+        },
+        {
+          "id": "anime-no-match-candidate-06",
+          "simkl_id": "931405",
+          "type": "anime",
+          "title": "Synthetic Anime anime-no-match Candidate 06",
+          "runtime_minutes": 22,
+          "genres": [
+            "adventure"
+          ],
+          "trending_position": 5
+        },
+        {
+          "id": "anime-no-match-candidate-07",
+          "simkl_id": "931406",
+          "type": "anime",
+          "title": "Synthetic Anime anime-no-match Candidate 07",
+          "runtime_minutes": 29,
+          "genres": [
+            "fantasy"
+          ],
+          "trending_position": 6
+        },
+        {
+          "id": "anime-no-match-candidate-08",
+          "simkl_id": "931407",
+          "type": "anime",
+          "title": "Synthetic Anime anime-no-match Candidate 08",
+          "runtime_minutes": 36,
+          "genres": [
+            "science fiction"
+          ],
+          "trending_position": 7
+        },
+        {
+          "id": "anime-no-match-candidate-09",
+          "simkl_id": "931408",
+          "type": "anime",
+          "title": "Synthetic Anime anime-no-match Candidate 09",
+          "runtime_minutes": 43,
+          "genres": [
+            "fantasy",
+            "romance"
+          ],
+          "trending_position": 8
+        },
+        {
+          "id": "anime-no-match-candidate-10",
+          "simkl_id": "931409",
+          "type": "anime",
+          "title": "Synthetic Anime anime-no-match Candidate 10",
+          "runtime_minutes": 19,
+          "genres": [
+            "science fiction"
+          ],
+          "trending_position": 9
+        },
+        {
+          "id": "anime-no-match-candidate-11",
+          "simkl_id": "931410",
+          "type": "anime",
+          "title": "Synthetic Anime anime-no-match Candidate 11",
+          "runtime_minutes": 26,
+          "genres": [
+            "fantasy"
+          ],
+          "trending_position": 10
+        },
+        {
+          "id": "anime-no-match-candidate-12",
+          "simkl_id": "931411",
+          "type": "anime",
+          "title": "Synthetic Anime anime-no-match Candidate 12",
+          "runtime_minutes": 33,
+          "genres": [
+            "science fiction"
+          ],
+          "trending_position": 11
+        },
+        {
+          "id": "anime-no-match-candidate-13",
+          "simkl_id": "931412",
+          "type": "anime",
+          "title": "Synthetic Anime anime-no-match Candidate 13",
+          "runtime_minutes": 40,
+          "genres": [
+            "fantasy",
+            "romance"
+          ],
+          "trending_position": 12
+        },
+        {
+          "id": "anime-no-match-candidate-14",
+          "simkl_id": "931413",
+          "type": "anime",
+          "title": "Synthetic Anime anime-no-match Candidate 14",
+          "runtime_minutes": 47,
+          "genres": [
+            "animation"
+          ],
+          "trending_position": 13
+        },
+        {
+          "id": "anime-no-match-candidate-15",
+          "simkl_id": "931414",
+          "type": "anime",
+          "title": "Synthetic Anime anime-no-match Candidate 15",
+          "runtime_minutes": 23,
+          "genres": [
+            "documentary"
+          ],
+          "trending_position": 14
+        },
+        {
+          "id": "anime-no-match-candidate-16",
+          "simkl_id": "931415",
+          "type": "anime",
+          "title": "Synthetic Anime anime-no-match Candidate 16",
+          "runtime_minutes": 30,
+          "genres": [
+            "animation"
+          ],
+          "trending_position": 15
+        },
+        {
+          "id": "anime-no-match-candidate-17",
+          "simkl_id": "931416",
+          "type": "anime",
+          "title": "Synthetic Anime anime-no-match Candidate 17",
+          "runtime_minutes": 37,
+          "genres": [
+            "documentary",
+            "crime"
+          ],
+          "trending_position": 16
+        },
+        {
+          "id": "anime-no-match-candidate-18",
+          "simkl_id": "931417",
+          "type": "anime",
+          "title": "Synthetic Anime anime-no-match Candidate 18",
+          "runtime_minutes": 44,
+          "genres": [
+            "animation"
+          ],
+          "trending_position": 17
+        },
+        {
+          "id": "anime-no-match-candidate-19",
+          "simkl_id": "931418",
+          "type": "anime",
+          "title": "Synthetic Anime anime-no-match Candidate 19",
+          "runtime_minutes": 20,
+          "genres": [
+            "documentary"
+          ],
+          "trending_position": 18
+        },
+        {
+          "id": "anime-no-match-candidate-20",
+          "simkl_id": "931419",
+          "type": "anime",
+          "title": "Synthetic Anime anime-no-match Candidate 20",
+          "runtime_minutes": 27,
+          "genres": [
+            "animation"
+          ],
+          "trending_position": 19
+        }
+      ],
+      "judgments": [],
+      "expected_no_feasible_match": true,
+      "abstention": {
+        "expected": true,
+        "reason": "No candidate has a verified runtime and requested genre satisfying the explicit hard constraints."
+      }
+    }
+  ]
+}

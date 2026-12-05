@@ -14,7 +14,11 @@ The separately versioned corpus is `api/internal/auth/testdata/recommendation_ev
 
 `TestRecommendationEvaluationCorpusV2` runs both methods against the identical first 12 candidates and repeats ranking to check determinism. It also reports an unfiltered trending baseline and a diagnostic constraint-filtered trending baseline. The filtered baseline removes candidates that violate the scenario's hard constraints while preserving trending order. Constraint violations count returned candidates that violate or lack a required fact, once per candidate. Their rate denominator is the total number of returned candidates for each method. Abstentions and empty results count as zero for unconditional top-1 and NDCG@5. Feasible-case top-1 is reported separately and does not replace the all-scenario acceptance measure.
 
-Run both versioned comparisons from `api/`:
+The v3 holdout is `api/internal/auth/testdata/recommendation_eval_v3.json`, SHA-256 `fc5c9604bca80b9000d46361c1d10f23a3fbf3c904f8ed3c869fda9d325daa1a`. It has 21 scenarios, seven per media type, and 20 candidates per scenario. Labels were authored independently of ranker outputs from viewer briefs, hard constraints, declared taste, and candidate facts. For requests that accept any item satisfying the stated constraints and give no taste signal, eligible candidates receive equal relevance grades. When a brief states a preference, labels reflect only that stated preference and verified candidate facts. A feasible scenario can have no relevant candidate when no candidate has verified evidence matching its stated soft preference. A no-match scenario means no candidate is feasible in the active first 12 feed candidates; candidates 13–20 are outside this decision. Before any aggregate scores were emitted, structural validation corrected only `anime-open-06`'s no-match and abstention expectations: none of its first 12 candidates met the verified genre and runtime constraints, and completion status was unknown. After unblinding, the scoring inputs (candidate facts and order, briefs, constraints, taste signals, and judgments) remained identical; only provenance wording was clarified. Final verification checked the frozen corpus digest and evaluator structure, including first-12 feasibility and abstention expectations.
+
+The evaluator compares raw trending, constraint-filtered trending, and the ranker over the same first 12 candidates. This is the bounded discovery pool used by the active feed. No-match cases count as abstentions and contribute zero to unconditional relevance and NDCG. Feasible cases with no relevant candidate also contribute zero. The label oracle ceiling is reported separately to show when a corpus itself cannot meet the absolute top-1 threshold.
+
+Run all versioned comparisons from `api/`:
 
 ```sh
 GOCACHE=/tmp/milo-go-cache go test ./internal/auth -run '^TestRecommendationEvaluationCorpus' -count=1 -v
@@ -46,13 +50,23 @@ The sole feasible v2 top-1 miss is a cold-start movie scenario with a runtime-on
 
 There are three v2 scenarios without taste signals. On that cold-start subset, raw trending top-1/NDCG@5 is 0.000/0.115 and ranker is 0.000/0.171. Two of three scenarios expect abstention, and the ranker predicts both. These are unconditional subset rates, so abstentions count as zero top-1 and NDCG.
 
+V3 was authored as a fresh holdout with the relevance policy above:
+
+| Measure | Raw trending | Constraint-filtered trending | Ranker |
+|---|---:|---:|---:|
+| Top-1 relevant rate, all 21 scenarios | 0.333 | 0.381 | 0.571 |
+| NDCG@5, all 21 scenarios | 0.307 | 0.412 | 0.571 |
+| Hard-constraint violations among returned candidates | 154/252 (0.611) | 0/98 (0.000) | 0/98 (0.000) |
+
+V3 has 17 feasible first-12 scenarios, while 12/21 contain at least one relevant candidate in the measured pool. The oracle ceiling is therefore 12/21 (0.571). Ranker top-1 is 12/21 overall and 12/17 (0.706) among feasible scenarios. It returns no candidates in all four expected abstention cases, for 4/21 empty results and 4/4 expected abstentions correctly predicted. The nine no-taste scenarios have raw trending top-1/NDCG@5 of 0.444/0.383 and ranker rates of 0.556/0.556; four expect abstention, and all four are predicted. Abstentions count as zero in these unconditional cold-start rates.
+
 ## Thresholds and interpretation
 
 Plan 01's fixture thresholds are at least 0.80 all-scenario top-1 relevant rate and at least 0.10 absolute improvement over the same-scenario raw trending baseline, plus zero hard-constraint violations, deterministic output, and evidence-backed reasons. V2 ranker clears the improvement threshold by 0.583 (0.750 minus 0.167), and records zero hard-constraint violations with deterministic output. It misses the absolute top-1 threshold by 0.050. The feasible-only rate of 0.900 does not replace the required unconditional result. The fixture quality threshold is therefore unmet.
 
-V1's attainable first-12 relevance ceiling was only 0.500. V2 raises that ceiling to 0.833, so the absolute target is attainable from its labels, but the ranker did not attain it. The thresholds and frozen v2 judgments were not adjusted to improve the result. These results describe synthetic tests and do not establish user-facing recommendation quality.
+V1's attainable first-12 relevance ceiling was only 0.500. V2 raises that ceiling to 0.833, so the absolute target is attainable from its labels, but the ranker did not attain it. V3's ceiling is 0.571, so this holdout cannot pass the 0.80 absolute threshold even with a perfect ordering. The ranker clears the required 0.10 lift over raw trending on v3 by 0.238, but its absolute result is bounded by the fixture's candidate coverage. The thresholds and frozen labels were not adjusted to improve results. These corpora describe synthetic tests and do not establish user-facing recommendation quality.
 
-Production still uses the bounded SIMKL Trending candidate pool and consent-aware library counts. No provider metadata source or storage rights were verified for runtime, genre, or release facts. V2 supplies synthetic facts directly and does not show that production can enforce metadata-dependent constraints or improve suggestions beyond trending. The documented fallback keeps catalog enrichment fixture-only and serves existing trending candidates without unverified enrichment.
+Production still uses the bounded SIMKL Trending candidate pool and consent-aware library counts. No provider metadata source or storage rights were verified for runtime, genre, or release facts. V2 and v3 supply synthetic facts directly and do not show that production can enforce metadata-dependent constraints or improve suggestions beyond trending. The documented fallback keeps catalog enrichment fixture-only and serves existing trending candidates without unverified enrichment.
 
 ## Human side-by-side protocol
 
@@ -60,7 +74,7 @@ An opt-in follow-up can compare personalized suggestions with the existing trend
 
 ## Gates and limits
 
-The v2 comparison is synthetic and offline. It does not measure provider-cache hit or fallback rates, live provider behavior, time-to-choice, satisfaction, or human selections. Those measures are unavailable without a separately consented live evaluation. No emulator or physical-device evidence is represented by these scores.
+The v1, v2, and v3 comparisons are synthetic and offline. They do not measure provider-cache hit or fallback rates, live provider behavior, time-to-choice, satisfaction, or human selections. Those measures are unavailable without a separately consented live evaluation. The opt-in human side-by-side protocol above has not been run. No emulator or physical-device evidence is represented by these scores.
 
 For this slice, `task sqlc:generate` completed without an unexpected generated diff, `task test` passed, `task lint` passed, and the tagged auth integration test passed against a disposable PostgreSQL database. The ordinary `task test` run skipped its separate PostgreSQL schema test because it had no database URL; the tagged integration run exercised the disposable database. No provider metadata was fetched, no deployment or public release occurred, and no live SIMKL/provider or physical-device verification is represented.
 

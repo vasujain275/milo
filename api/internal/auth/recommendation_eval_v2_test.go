@@ -63,7 +63,16 @@ type evaluationAbstentionV2 struct {
 }
 
 func TestRecommendationEvaluationCorpusV2(t *testing.T) {
-	data, err := os.ReadFile(filepath.Join("testdata", "recommendation_eval_v2.json"))
+	evaluateRecommendationCorpusV2(t, "recommendation_eval_v2.json", 2, 12, false)
+}
+
+func TestRecommendationEvaluationCorpusV3(t *testing.T) {
+	evaluateRecommendationCorpusV2(t, "recommendation_eval_v3.json", 2, 21, true)
+}
+
+func evaluateRecommendationCorpusV2(t *testing.T, filename string, version, expectedScenarios int, allowFeasibleNoRelevant bool) {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join("testdata", filename))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,7 +80,7 @@ func TestRecommendationEvaluationCorpusV2(t *testing.T) {
 	if err := json.Unmarshal(data, &corpus); err != nil {
 		t.Fatal(err)
 	}
-	if corpus.Version != 2 || len(corpus.Scenarios) != 12 || !strings.Contains(strings.ToLower(corpus.Provenance.Source), "synthetic") || strings.TrimSpace(corpus.Provenance.LabelPolicy) == "" {
+	if corpus.Version != version || len(corpus.Scenarios) != expectedScenarios || !strings.Contains(strings.ToLower(corpus.Provenance.Source), "synthetic") || strings.TrimSpace(corpus.Provenance.LabelPolicy) == "" {
 		t.Fatalf("unexpected v2 corpus header: version=%d scenarios=%d provenance=%+v", corpus.Version, len(corpus.Scenarios), corpus.Provenance)
 	}
 
@@ -79,7 +88,7 @@ func TestRecommendationEvaluationCorpusV2(t *testing.T) {
 	var coldStart evaluationTotalsV2
 	mediaCounts := map[string]int{}
 	for _, scenario := range corpus.Scenarios {
-		metrics := evaluateScenarioV2(t, scenario)
+		metrics := evaluateScenarioV2(t, scenario, allowFeasibleNoRelevant)
 		mediaCounts[scenario.MediaType]++
 		totals.add(metrics)
 		if len(scenario.Taste) == 0 {
@@ -88,7 +97,7 @@ func TestRecommendationEvaluationCorpusV2(t *testing.T) {
 	}
 	for _, mediaType := range []string{"movie", "show", "anime"} {
 		if mediaCounts[mediaType] == 0 {
-			t.Fatalf("v2 corpus has no %s scenarios", mediaType)
+			t.Fatalf("%s corpus has no %s scenarios", filename, mediaType)
 		}
 	}
 	if totals.scenarios == 0 {
@@ -100,7 +109,8 @@ func TestRecommendationEvaluationCorpusV2(t *testing.T) {
 	if feasible == 0 {
 		t.Fatal("v2 corpus has no feasible first-12 scenario")
 	}
-	t.Logf("synthetic v2 (%d scenarios, identical first-12 pool): top1/NDCG@5 raw trending=%.3f/%.3f; constraint-filtered trending=%.3f/%.3f; ranker=%.3f/%.3f; hard violations raw=%d/%d (%.3f), filtered=%d/%d (%.3f), ranker=%d/%d (%.3f)",
+	t.Logf("%s (%d scenarios, identical first-12 pool): top1/NDCG@5 raw trending=%.3f/%.3f; constraint-filtered trending=%.3f/%.3f; ranker=%.3f/%.3f; hard violations raw=%d/%d (%.3f), filtered=%d/%d (%.3f), ranker=%d/%d (%.3f)",
+		filename,
 		totals.scenarios,
 		totals.trending.top1/n, totals.trending.ndcg/n,
 		totals.filteredTrending.top1/n, totals.filteredTrending.ndcg/n,
@@ -163,7 +173,7 @@ func (totals *evaluationTotalsV2) add(metrics evaluationTotalsV2) {
 	totals.ranker.ndcg += metrics.ranker.ndcg
 }
 
-func evaluateScenarioV2(t *testing.T, scenario evaluationScenarioV2) evaluationTotalsV2 {
+func evaluateScenarioV2(t *testing.T, scenario evaluationScenarioV2, allowFeasibleNoRelevant bool) evaluationTotalsV2 {
 	t.Helper()
 	if scenario.ID == "" || scenario.ViewerBrief == "" || scenario.MediaType == "" || scenario.Constraints.MediaType != scenario.MediaType || len(scenario.Candidates) != 20 {
 		t.Fatalf("%s has incomplete scenario metadata or candidate count", scenario.ID)
@@ -210,7 +220,7 @@ func evaluateScenarioV2(t *testing.T, scenario evaluationScenarioV2) evaluationT
 		}
 		grades[bySIMKLID[judgment.SIMKLID].ID] = judgment.Grade
 	}
-	if len(grades) == 0 && !scenario.Abstention.Expected {
+	if len(grades) == 0 && !scenario.Abstention.Expected && !allowFeasibleNoRelevant {
 		t.Fatalf("%s has no independent judgments", scenario.ID)
 	}
 	for _, item := range items {
