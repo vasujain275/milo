@@ -92,11 +92,18 @@ func rankCandidates(req rankingRequest) []rankedCandidate {
 		}
 		tasteScore := tasteMatchScore(facts, req.Taste)
 		candidate.Score += tasteScore
-		candidate.Reason = recommendationReason(item.Type, count)
-		if coldStart {
-			candidate.Reason = "A trending pick to get you started."
-		} else if tasteScore > 0 {
-			candidate.Reason = "A trending pick that matches your opted-in taste signals."
+		if tasteScore > 0 {
+			candidate.Evidence = append(candidate.Evidence, rankingEvidence{Kind: "genre_preference_match", Value: 1})
+		}
+		for _, evidence := range candidate.Evidence {
+			switch evidence.Kind {
+			case "genre_preference_match":
+				candidate.Reason = "Matches a genre preference you supplied."
+			case "library_type_count":
+				if candidate.Reason == "" {
+					candidate.Reason = recommendationReason(item.Type, evidence.Value)
+				}
+			}
 		}
 		unique = append(unique, candidate)
 	}

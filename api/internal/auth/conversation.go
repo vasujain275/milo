@@ -207,7 +207,7 @@ func (h *Handler) runConversation(ctx context.Context, userID int64, accessToken
 		for _, item := range results {
 			poster := safeConversationPoster(item.Poster)
 			page := safeConversationURL(item.URL)
-			appendCandidate(conversation.Candidate{ID: item.ID, Type: item.Type, Title: item.Title, Year: item.Year, Poster: poster, URL: page}, excludeQueriedWatched)
+			appendCandidate(conversation.Candidate{ID: item.ID, Type: item.Type, Title: item.Title, Year: item.Year, Reason: "A SIMKL search result for your request.", Poster: poster, URL: page}, excludeQueriedWatched)
 		}
 		if intent.action == "watchlist" {
 			matches := 0
@@ -230,7 +230,7 @@ func (h *Handler) runConversation(ctx context.Context, userID int64, accessToken
 	for _, item := range base {
 		poster := safeConversationPoster(item.Poster)
 		page := safeConversationURL(&item.URL)
-		appendCandidate(conversation.Candidate{ID: item.ID, Type: item.Type, Title: item.Title, Year: item.Year, Poster: poster, URL: page}, req.LibraryConsent)
+		appendCandidate(conversation.Candidate{ID: item.ID, Type: item.Type, Title: item.Title, Year: item.Year, Reason: item.Reason, Poster: poster, URL: page}, req.LibraryConsent)
 	}
 	if req.LibraryConsent && intent.action == "episode_watched" {
 		matches := 0
@@ -305,7 +305,13 @@ func rankConversationCandidates(candidates []conversation.Candidate, signals map
 	}
 	for _, ranked := range rankCandidates(rankingRequest{Candidates: items, TypeCounts: signals}) {
 		key := ranked.Item.Type + ":" + ranked.Item.ID
-		ordered = append(ordered, byID[key])
+		candidate := byID[key]
+		if ranked.Reason != "" {
+			candidate.Reason = ranked.Reason
+		} else if candidate.Reason == "" {
+			candidate.Reason = "A title from the available results."
+		}
+		ordered = append(ordered, candidate)
 	}
 	return ordered
 }

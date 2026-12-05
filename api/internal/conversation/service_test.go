@@ -29,7 +29,7 @@ func TestRunMapsOnlySuppliedCandidateKeys(t *testing.T) {
 	service := New(client)
 	poster := "https://simkl.in/posters/fixture_m.jpg"
 	page := "https://simkl.com/anime/42/example"
-	candidates := []Candidate{{ID: "42", Type: "anime", Title: "Fixture title", Poster: &poster, URL: &page}}
+	candidates := []Candidate{{ID: "42", Type: "anime", Title: "Fixture title", Reason: "A SIMKL search result for your request.", Poster: &poster, URL: &page}}
 	response, err := service.Run(context.Background(), 7, Request{Text: "Suggest something", SpoilersAllowed: false}, candidates, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -41,13 +41,25 @@ func TestRunMapsOnlySuppliedCandidateKeys(t *testing.T) {
 	if got.ID != "42" || got.Type != "anime" || got.Title != "Fixture title" || got.URL == nil || *got.URL != page {
 		t.Fatalf("recommendation was not resolved from server candidate: %#v", got)
 	}
+	if got.Reason != "A SIMKL search result for your request." {
+		t.Fatalf("model-authored reason reached response: %q", got.Reason)
+	}
 	for _, message := range client.last {
-		if strings.Contains(message.Content, `"id":"42"`) || strings.Contains(message.Content, page) || strings.Contains(message.Content, poster) {
+		if strings.Contains(message.Content, `"id":"42"`) || strings.Contains(message.Content, `"reason":"A SIMKL search result`) || strings.Contains(message.Content, page) || strings.Contains(message.Content, poster) {
 			t.Fatalf("private card identity or destination leaked to model: %s", message.Content)
 		}
 	}
 	if !strings.Contains(client.last[0].Content, "spoiler-safe") {
 		t.Fatal("system prompt does not require spoiler-safe behavior")
+	}
+}
+
+func TestBuildResponseUsesGenericReasonWhenEvidenceIsMissing(t *testing.T) {
+	response := buildResponse(`{"reply":"Here is a pick.","recommendations":[{"key":"c1","reason":"It has an unsupported runtime."}]}`, map[string]Candidate{
+		"c1": {ID: "42", Type: "movie", Title: "Fixture title"},
+	})
+	if len(response.Recommendations) != 1 || response.Recommendations[0].Reason != "A title from the available results." {
+		t.Fatalf("missing evidence did not use generic reason: %#v", response.Recommendations)
 	}
 }
 

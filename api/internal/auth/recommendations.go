@@ -73,7 +73,13 @@ func rankRecommendationsWithCounts(discovery discoveryResponse, excluded map[str
 		candidates = append(candidates, section.Items...)
 	}
 	for _, candidate := range rankCandidates(rankingRequest{Candidates: candidates, Excluded: excluded, TypeCounts: counts}) {
-		items = append(items, recommendationItem{discoveryItem: candidate.Item, Reason: candidate.Reason})
+		reason := candidate.Reason
+		if reason == "" && coldStart {
+			reason = "A trending pick to get you started."
+		} else if reason == "" {
+			reason = "A trending SIMKL pick."
+		}
+		items = append(items, recommendationItem{discoveryItem: candidate.Item, Reason: reason})
 		if len(items) == recommendationLimit {
 			break
 		}

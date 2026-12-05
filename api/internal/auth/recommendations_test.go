@@ -36,7 +36,7 @@ func TestRankConversationCandidatesUsesConsentSignalsAndKeepsActionFirst(t *test
 		{ID: "2", Type: "show", Title: "Show"},
 		{ID: "3", Type: "anime", Title: "Action", Offer: offer},
 	}, map[string]int{"show": 2})
-	if len(got) != 3 || got[0].Offer != offer || got[1].Type != "show" || got[2].Type != "movie" {
+	if len(got) != 3 || got[0].Offer != offer || got[1].Type != "show" || got[1].Reason != "Based on 2 completed or currently watching show titles." || got[2].Type != "movie" || got[2].Reason != "A title from the available results." {
 		t.Fatalf("ranked conversation candidates = %#v", got)
 	}
 }
@@ -84,7 +84,7 @@ func TestRankCandidatesUsesTypedExclusionsAndEvidence(t *testing.T) {
 	if len(got) != 2 || got[0].Item.ID != "42" || got[0].Score != 0.05 || len(got[0].Evidence) != 1 || got[0].Evidence[0].Kind != "library_type_count" {
 		t.Fatalf("ranked candidates = %#v", got)
 	}
-	if got[1].Item.ID != "43" || got[1].Reason != got[0].Reason {
+	if got[0].Reason != "Based on 2 completed or currently watching movie titles." || got[1].Item.ID != "43" || got[1].Reason != got[0].Reason {
 		t.Fatalf("stable same-type ranking = %#v", got)
 	}
 }
@@ -150,6 +150,9 @@ func TestRankCandidatesSoftTasteReordersWithoutFilteringAndIsOptIn(t *testing.T)
 	withTaste := rankCandidates(rankingRequest{Candidates: candidates, Facts: facts, Constraints: constraints, Taste: []tasteSignal{{Kind: "genre", Value: "drama", Weight: 1}}})
 	if len(withoutTaste) != 2 || withoutTaste[0].Item.ID != "first" || len(withTaste) != 2 || withTaste[0].Item.ID != "second" {
 		t.Fatalf("opt-in taste ranking = %#v / %#v", withoutTaste, withTaste)
+	}
+	if len(withTaste[0].Evidence) != 1 || withTaste[0].Evidence[0].Kind != "genre_preference_match" || withTaste[0].Reason != "Matches a genre preference you supplied." {
+		t.Fatalf("taste reason lacks matching evidence: %#v", withTaste[0])
 	}
 	if withTaste[0].Score > maxTasteScore || withTaste[1].Score > maxTasteScore {
 		t.Fatalf("taste score exceeded documented bound: %#v", withTaste)
