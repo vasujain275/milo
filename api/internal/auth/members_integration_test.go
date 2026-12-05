@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
 )
 
 func TestMemberInviteLifecyclePostgres(t *testing.T) {
@@ -175,6 +176,16 @@ func TestMemberInviteLifecyclePostgres(t *testing.T) {
 	if got := listMembersFlow(h, memberToken); got.Code != http.StatusForbidden || !strings.Contains(got.Body.String(), "admin_required") {
 		t.Fatalf("member accessed admin route: %d %s", got.Code, got.Body.String())
 	}
+	for _, preference := range []struct {
+		userID int64
+		owner  string
+		value  string
+	}{{402, "member_user_id", "member taste"}, {301, "admin_user_id", "admin taste"}} {
+		query := `INSERT INTO public.simkl_taste_preferences(id,simkl_user_id,` + preference.owner + `,scope,preference_key,value,polarity,source) VALUES($1,$2,$2,'all','tone',$3,'like','user_explicit')`
+		if _, err := db.Exec(query, uuid.New(), preference.userID, preference.value); err != nil {
+			t.Fatal(err)
+		}
+	}
 	revoked := revokeMemberFlow(h, adminToken, "402")
 	if revoked.Code != http.StatusNoContent {
 		t.Fatalf("revoke member status = %d (%s)", revoked.Code, revoked.Body.String())
@@ -189,6 +200,16 @@ func TestMemberInviteLifecyclePostgres(t *testing.T) {
 	}
 	if storedAccess.Valid || storedRefresh.Valid {
 		t.Fatal("member provider credentials remain after revocation")
+	}
+	var memberPreferences, adminPreferences int
+	if err := db.QueryRow(`SELECT count(*) FROM public.simkl_taste_preferences WHERE simkl_user_id=402`).Scan(&memberPreferences); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRow(`SELECT count(*) FROM public.simkl_taste_preferences WHERE simkl_user_id=301`).Scan(&adminPreferences); err != nil {
+		t.Fatal(err)
+	}
+	if memberPreferences != 0 || adminPreferences != 1 {
+		t.Fatalf("member revoke left preferences member=%d admin=%d, want 0/1", memberPreferences, adminPreferences)
 	}
 	if got := revokeMemberFlow(h, adminToken, "402"); got.Code != http.StatusNoContent {
 		t.Fatalf("repeated member revocation should be idempotent: %d %s", got.Code, got.Body.String())

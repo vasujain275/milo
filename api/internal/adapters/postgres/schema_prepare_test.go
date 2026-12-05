@@ -59,6 +59,43 @@ func TestPrepareSchemaPostgres(t *testing.T) {
 		}
 	})
 
+	t.Run("version 13 taste preferences migrate up and down", func(t *testing.T) {
+		db, _ := testDatabase(t, adminURL)
+		goose.SetBaseFS(migrations.Migrations)
+		goose.SetTableName("public.goose_db_version")
+		if err := goose.SetDialect("postgres"); err != nil {
+			t.Fatal(err)
+		}
+		if err := goose.UpToContext(context.Background(), db, ".", 13); err != nil {
+			t.Fatalf("prepare schema at version 13: %v", err)
+		}
+		if err := PrepareSchema(context.Background(), db, false); err != nil {
+			t.Fatalf("verify version 13 schema: %v", err)
+		}
+		if err := PrepareSchema(context.Background(), db, true); err != nil {
+			t.Fatalf("upgrade version 13 schema: %v", err)
+		}
+		if err := PrepareSchema(context.Background(), db, false); err != nil {
+			t.Fatalf("verify upgraded version 14 schema: %v", err)
+		}
+		if err := goose.DownToContext(context.Background(), db, ".", 13); err != nil {
+			t.Fatalf("roll back taste preference migration: %v", err)
+		}
+		var version, tableCount int
+		if err := db.QueryRow(`SELECT schema_version FROM public.milo_schema WHERE singleton`).Scan(&version); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.QueryRow(`SELECT count(*) FROM pg_class WHERE relnamespace='public'::regnamespace AND relkind IN ('r','p') AND relname='simkl_taste_preferences'`).Scan(&tableCount); err != nil {
+			t.Fatal(err)
+		}
+		if version != 13 || tableCount != 0 {
+			t.Fatalf("after migration rollback version=%d table count=%d, want 13/0", version, tableCount)
+		}
+		if err := PrepareSchema(context.Background(), db, false); err != nil {
+			t.Fatalf("verify rolled-back version 13 schema: %v", err)
+		}
+	})
+
 	t.Run("next-watch repair resets only affected accounts and retains cache", func(t *testing.T) {
 		db, _ := testDatabase(t, adminURL)
 		goose.SetBaseFS(migrations.Migrations)
@@ -139,14 +176,14 @@ func TestPrepareSchemaPostgres(t *testing.T) {
 		if err := PrepareSchema(context.Background(), db, true); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := db.Exec(`ALTER TABLE public.simkl_admin DROP CONSTRAINT simkl_admin_simkl_user_id_key`); err != nil {
+		if _, err := db.Exec(`ALTER TABLE public.auth_attempts DROP CONSTRAINT auth_attempts_state_hash_key`); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := db.Exec(`ALTER TABLE public.simkl_admin ADD CONSTRAINT simkl_admin_updated_at_key UNIQUE (updated_at)`); err != nil {
+		if _, err := db.Exec(`ALTER TABLE public.auth_attempts ADD CONSTRAINT auth_attempts_id_key UNIQUE (id)`); err != nil {
 			t.Fatal(err)
 		}
 		if err := PrepareSchema(context.Background(), db, false); SchemaErrorKind(err) != schemaErrorUnknown {
-			t.Fatalf("expected weakened identity uniqueness to be refused, got %q (%v)", SchemaErrorKind(err), err)
+			t.Fatalf("expected weakened auth uniqueness to be refused, got %q (%v)", SchemaErrorKind(err), err)
 		}
 	})
 

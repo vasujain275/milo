@@ -239,6 +239,10 @@ func (h *Handler) RevokeMember(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusServiceUnavailable, "auth_unavailable")
 		return
 	}
+	if _, err := tx.ExecContext(r.Context(), `DELETE FROM public.simkl_taste_preferences WHERE simkl_user_id=$1`, userID); err != nil {
+		writeError(w, http.StatusServiceUnavailable, "auth_unavailable")
+		return
+	}
 	if _, err := tx.ExecContext(r.Context(), `DELETE FROM public.simkl_conversation_threads WHERE simkl_user_id=$1`, userID); err != nil {
 		writeError(w, http.StatusServiceUnavailable, "auth_unavailable")
 		return

@@ -148,7 +148,7 @@ func inspectSchema(ctx context.Context, conn *sql.Conn) (schemaState, error) {
 	     AND t.typtype IN ('e', 'd', 'r') AND t.typrelid = 0),
 		  (SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
 		   WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p', 'v', 'm', 'f', 'S', 'c')
-		    AND c.relname NOT IN ('milo_schema', 'goose_db_version', 'simkl_admin', 'auth_attempts', 'auth_attempts_expiry_idx', 'milo_sessions', 'simkl_invites', 'simkl_invites_expiry_idx', 'simkl_members', 'auth_attempts_invite_expiry_idx', 'simkl_library_sync', 'simkl_library_sync_pkey', 'simkl_library_items', 'simkl_library_items_pkey', 'simkl_library_items_user_type_status_idx', 'simkl_episode_operations', 'simkl_episode_operations_pkey', 'simkl_episode_operations_target_idx', 'simkl_command_confirmations', 'simkl_command_confirmations_pkey', 'simkl_command_confirmations_expiry_idx', 'simkl_watchlist_operations', 'simkl_watchlist_operations_pkey', 'simkl_watchlist_operations_account_idx', 'simkl_watchlist_operations_open_target_idx', 'simkl_conversation_threads', 'simkl_conversation_threads_pkey', 'simkl_conversation_threads_simkl_user_id_id_key', 'simkl_conversation_threads_account_idx', 'simkl_conversation_turns', 'simkl_conversation_turns_pkey', 'simkl_conversation_turns_thread_idx', 'simkl_conversation_turns_lease_idx', 'simkl_conversation_proposals', 'simkl_conversation_proposals_pkey', 'simkl_conversation_proposals_simkl_user_id_id_key', 'simkl_conversation_proposals_simkl_user_id_thread_id_turn_id_key', 'simkl_conversation_proposals_simkl_user_id_thread_id_turn__fkey', 'simkl_conversation_proposals_simkl_user_id_thread_id_turn_i_key', 'simkl_conversation_proposals_expiry_idx')
+		    AND c.relname NOT IN ('milo_schema', 'goose_db_version', 'simkl_admin', 'auth_attempts', 'auth_attempts_expiry_idx', 'milo_sessions', 'simkl_invites', 'simkl_invites_expiry_idx', 'simkl_members', 'auth_attempts_invite_expiry_idx', 'simkl_library_sync', 'simkl_library_sync_pkey', 'simkl_library_items', 'simkl_library_items_pkey', 'simkl_library_items_user_type_status_idx', 'simkl_episode_operations', 'simkl_episode_operations_pkey', 'simkl_episode_operations_target_idx', 'simkl_command_confirmations', 'simkl_command_confirmations_pkey', 'simkl_command_confirmations_expiry_idx', 'simkl_watchlist_operations', 'simkl_watchlist_operations_pkey', 'simkl_watchlist_operations_account_idx', 'simkl_watchlist_operations_open_target_idx', 'simkl_conversation_threads', 'simkl_conversation_threads_pkey', 'simkl_conversation_threads_simkl_user_id_id_key', 'simkl_conversation_threads_account_idx', 'simkl_conversation_turns', 'simkl_conversation_turns_pkey', 'simkl_conversation_turns_thread_idx', 'simkl_conversation_turns_lease_idx', 'simkl_conversation_proposals', 'simkl_conversation_proposals_pkey', 'simkl_conversation_proposals_simkl_user_id_id_key', 'simkl_conversation_proposals_simkl_user_id_thread_id_turn_id_key', 'simkl_conversation_proposals_simkl_user_id_thread_id_turn__fkey', 'simkl_conversation_proposals_simkl_user_id_thread_id_turn_i_key', 'simkl_conversation_proposals_expiry_idx', 'simkl_taste_preferences', 'simkl_taste_preferences_pkey', 'simkl_taste_preferences_value_idx', 'simkl_taste_preferences_account_idx')
 	     AND NOT (c.relname = 'goose_db_version_id_seq' AND c.relkind = 'S' AND EXISTS (
 	       SELECT 1 FROM pg_depend d
 	       JOIN pg_class parent ON parent.oid = d.refobjid
@@ -287,7 +287,7 @@ func verifyPivotMarker(ctx context.Context, conn *sql.Conn) error {
 	if err := conn.QueryRowContext(ctx, `SELECT schema_version FROM public.milo_schema WHERE singleton`).Scan(&version); err != nil {
 		return schemaFailure(schemaErrorConnectivity, "prepare schema: read Milo schema version", err)
 	}
-	if version != 1 && version != 2 && version != 3 && version != 4 && version != 5 && version != 6 && version != 7 && version != 8 && version != 9 && version != 10 && version != 11 && version != 12 && version != 13 {
+	if version != 1 && version != 2 && version != 3 && version != 4 && version != 5 && version != 6 && version != 7 && version != 8 && version != 9 && version != 10 && version != 11 && version != 12 && version != 13 && version != 14 {
 		return schemaFailure(schemaErrorUnknown, "prepare schema: Milo schema marker has an unsupported version", nil)
 	}
 	wantConstraints := map[string]bool{
@@ -305,7 +305,7 @@ func verifyPivotMarker(ctx context.Context, conn *sql.Conn) error {
 		}
 	}
 	var rowsFound int
-	if err := conn.QueryRowContext(ctx, `SELECT count(*) FROM public.milo_schema WHERE singleton AND schema_name = 'simkl' AND schema_version IN (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13)`).Scan(&rowsFound); err != nil {
+	if err := conn.QueryRowContext(ctx, `SELECT count(*) FROM public.milo_schema WHERE singleton AND schema_name = 'simkl' AND schema_version IN (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14)`).Scan(&rowsFound); err != nil {
 		return schemaFailure(schemaErrorConnectivity, "prepare schema: read Milo schema marker", err)
 	}
 	if rowsFound != 1 {
@@ -360,6 +360,9 @@ func verifyGooseHistory(ctx context.Context, conn *sql.Conn) error {
 	}
 	if schemaVersion == 13 {
 		expected = append(expected, [2]int64{2, 1}, [2]int64{3, 1}, [2]int64{4, 1}, [2]int64{5, 1}, [2]int64{6, 1}, [2]int64{7, 1}, [2]int64{8, 1}, [2]int64{9, 1}, [2]int64{10, 1}, [2]int64{11, 1}, [2]int64{12, 1}, [2]int64{13, 1})
+	}
+	if schemaVersion == 14 {
+		expected = append(expected, [2]int64{2, 1}, [2]int64{3, 1}, [2]int64{4, 1}, [2]int64{5, 1}, [2]int64{6, 1}, [2]int64{7, 1}, [2]int64{8, 1}, [2]int64{9, 1}, [2]int64{10, 1}, [2]int64{11, 1}, [2]int64{12, 1}, [2]int64{13, 1}, [2]int64{14, 1})
 	}
 	for _, want := range expected {
 		if !rows.Next() {
@@ -802,7 +805,13 @@ func verifyLibrarySchema(ctx context.Context, conn *sql.Conn, version int) error
 			return err
 		}
 		if version >= 10 {
-			return verifyConversationProposalSchema(ctx, conn)
+			if err := verifyConversationProposalSchema(ctx, conn); err != nil {
+				return err
+			}
+			if version >= 14 {
+				return verifyTastePreferenceSchema(ctx, conn)
+			}
+			return nil
 		}
 		var proposals int
 		if err := conn.QueryRowContext(ctx, `SELECT count(*) FROM pg_class WHERE relnamespace='public'::regnamespace AND relkind IN ('r','p') AND relname='simkl_conversation_proposals'`).Scan(&proposals); err != nil {
@@ -1400,6 +1409,70 @@ func verifyConversationProposalSchema(ctx context.Context, conn *sql.Conn) error
 	}
 	if !indexOK {
 		return schemaFailure(schemaErrorUnknown, "prepare schema: conversation proposal expiry index is unexpected", nil)
+	}
+	return nil
+}
+
+func verifyTastePreferenceSchema(ctx context.Context, conn *sql.Conn) error {
+	var tableCount int
+	if err := conn.QueryRowContext(ctx, `SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind IN ('r','p') AND c.relname='simkl_taste_preferences'`).Scan(&tableCount); err != nil {
+		return schemaFailure(schemaErrorConnectivity, "prepare schema: inspect taste preferences", err)
+	}
+	if tableCount != 1 {
+		return schemaFailure(schemaErrorUnknown, "prepare schema: taste preference table is missing", nil)
+	}
+	wantColumns := map[string][2]string{
+		"id": {"uuid", "NO"}, "simkl_user_id": {"int8", "NO"},
+		"admin_user_id": {"int8", "YES"}, "member_user_id": {"int8", "YES"},
+		"scope": {"text", "NO"}, "preference_key": {"text", "NO"}, "value": {"text", "NO"},
+		"polarity": {"text", "NO"}, "source": {"text", "NO"}, "evidence_type": {"text", "YES"},
+		"evidence_id": {"int8", "YES"}, "confidence": {"float8", "YES"},
+		"created_at": {"timestamptz", "NO"}, "updated_at": {"timestamptz", "NO"},
+	}
+	rows, err := conn.QueryContext(ctx, `SELECT column_name,udt_name,is_nullable FROM information_schema.columns WHERE table_schema='public' AND table_name='simkl_taste_preferences'`)
+	if err != nil {
+		return schemaFailure(schemaErrorConnectivity, "prepare schema: inspect taste preference columns", err)
+	}
+	seen := make(map[string]bool, len(wantColumns))
+	for rows.Next() {
+		var name, typ, nullable string
+		if err := rows.Scan(&name, &typ, &nullable); err != nil {
+			rows.Close()
+			return schemaFailure(schemaErrorConnectivity, "prepare schema: read taste preference columns", err)
+		}
+		want, ok := wantColumns[name]
+		if !ok || want != [2]string{typ, nullable} || seen[name] {
+			rows.Close()
+			return schemaFailure(schemaErrorUnknown, "prepare schema: taste preference columns do not match the supported schema", nil)
+		}
+		seen[name] = true
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return schemaFailure(schemaErrorConnectivity, "prepare schema: read taste preference columns", err)
+	}
+	rows.Close()
+	if len(seen) != len(wantColumns) {
+		return schemaFailure(schemaErrorUnknown, "prepare schema: taste preference columns are incomplete", nil)
+	}
+	var requiredConstraints int
+	if err := conn.QueryRowContext(ctx, `SELECT count(*) FROM pg_constraint WHERE connamespace='public'::regnamespace AND conrelid='public.simkl_taste_preferences'::regclass AND conname = ANY($1::text[])`, []string{
+		"simkl_taste_preferences_owner_check", "simkl_taste_preferences_evidence_check", "simkl_taste_preferences_confidence_check",
+		"simkl_taste_preferences_account_check", "simkl_taste_preferences_scope_check", "simkl_taste_preferences_key_check",
+		"simkl_taste_preferences_value_check", "simkl_taste_preferences_polarity_check", "simkl_taste_preferences_source_check",
+		"simkl_taste_preferences_admin_user_id_fkey", "simkl_taste_preferences_member_user_id_fkey",
+	}).Scan(&requiredConstraints); err != nil {
+		return schemaFailure(schemaErrorConnectivity, "prepare schema: inspect taste preference constraints", err)
+	}
+	if requiredConstraints != 11 {
+		return schemaFailure(schemaErrorUnknown, "prepare schema: taste preference constraints are incomplete", nil)
+	}
+	var indexes int
+	if err := conn.QueryRowContext(ctx, `SELECT count(*) FROM pg_indexes WHERE schemaname='public' AND tablename='simkl_taste_preferences' AND indexname = ANY($1::text[])`, []string{"simkl_taste_preferences_pkey", "simkl_taste_preferences_value_idx", "simkl_taste_preferences_account_idx"}).Scan(&indexes); err != nil {
+		return schemaFailure(schemaErrorConnectivity, "prepare schema: inspect taste preference indexes", err)
+	}
+	if indexes != 3 {
+		return schemaFailure(schemaErrorUnknown, "prepare schema: taste preference indexes are incomplete", nil)
 	}
 	return nil
 }

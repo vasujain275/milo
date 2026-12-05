@@ -171,6 +171,23 @@ type SimklMember struct {
 	RevokedAt              pgtype.Timestamptz `json:"revoked_at"`
 }
 
+type SimklTastePreference struct {
+	ID            pgtype.UUID        `json:"id"`
+	SimklUserID   int64              `json:"simkl_user_id"`
+	AdminUserID   pgtype.Int8        `json:"admin_user_id"`
+	MemberUserID  pgtype.Int8        `json:"member_user_id"`
+	Scope         string             `json:"scope"`
+	PreferenceKey string             `json:"preference_key"`
+	Value         string             `json:"value"`
+	Polarity      string             `json:"polarity"`
+	Source        string             `json:"source"`
+	EvidenceType  pgtype.Text        `json:"evidence_type"`
+	EvidenceID    pgtype.Int8        `json:"evidence_id"`
+	Confidence    pgtype.Float8      `json:"confidence"`
+	CreatedAt     pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt     pgtype.Timestamptz `json:"updated_at"`
+}
+
 type SimklWatchlistOperation struct {
 	ID              pgtype.UUID        `json:"id"`
 	SimklUserID     int64              `json:"simkl_user_id"`

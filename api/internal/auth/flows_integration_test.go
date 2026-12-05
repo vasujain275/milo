@@ -173,6 +173,19 @@ func testRecoveryRetryAndSessionInvalidation(t *testing.T) {
 	if got := flowSession(h, initialSession.SessionToken).Code; got != http.StatusOK {
 		t.Fatalf("old admin session status = %d", got)
 	}
+	if _, err := db.Exec(`INSERT INTO public.simkl_taste_preferences(id,simkl_user_id,admin_user_id,scope,preference_key,value,polarity,source) VALUES($1,300,300,'all','genre','mystery','like','user_explicit')`, uuid.New()); err != nil {
+		t.Fatal(err)
+	}
+	incomingInvite := uuid.New()
+	if _, err := db.Exec(`INSERT INTO public.simkl_invites(id,code_hash,status,expires_at) VALUES($1,$2,'used',now()+interval '1 day')`, incomingInvite, []byte("recovery-member")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO public.simkl_members(simkl_user_id,name,status,invite_id,revoked_at) VALUES(400,'incoming member','revoked',$1,now())`, incomingInvite); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO public.simkl_taste_preferences(id,simkl_user_id,member_user_id,scope,preference_key,value,polarity,source) VALUES($1,400,400,'all','tone','somber','avoid','user_explicit')`, uuid.New()); err != nil {
+		t.Fatal(err)
+	}
 
 	// A failed identity check must leave the old admin and its Milo session intact.
 	fixture.enqueueAccounts(0)
@@ -189,6 +202,10 @@ func testRecoveryRetryAndSessionInvalidation(t *testing.T) {
 	}
 	if got := flowSession(h, initialSession.SessionToken).Code; got != http.StatusOK {
 		t.Fatalf("old session stopped working after failed recovery: %d", got)
+	}
+	var savedPreferences int
+	if err := db.QueryRow(`SELECT count(*) FROM public.simkl_taste_preferences WHERE simkl_user_id IN (300,400)`).Scan(&savedPreferences); err != nil || savedPreferences != 2 {
+		t.Fatalf("failed recovery changed taste preferences: count=%d err=%v", savedPreferences, err)
 	}
 
 	// Seed a session for the replacement identity to ensure transfer invalidates
@@ -213,6 +230,9 @@ func testRecoveryRetryAndSessionInvalidation(t *testing.T) {
 	var sessions int
 	if err := db.QueryRow(`SELECT count(*) FROM public.milo_sessions`).Scan(&sessions); err != nil || sessions != 0 {
 		t.Fatalf("recovery left %d sessions (err=%v), want none", sessions, err)
+	}
+	if err := db.QueryRow(`SELECT count(*) FROM public.simkl_taste_preferences WHERE simkl_user_id IN (300,400)`).Scan(&savedPreferences); err != nil || savedPreferences != 0 {
+		t.Fatalf("successful recovery left %d old/incoming taste preferences (err=%v)", savedPreferences, err)
 	}
 	for label, token := range map[string]string{"old admin": initialSession.SessionToken, "replacement admin": newSessionToken} {
 		if got := flowSession(h, token).Code; got != http.StatusUnauthorized {

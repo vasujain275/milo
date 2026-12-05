@@ -623,6 +623,9 @@ func (h *Handler) commitIdentity(ctx context.Context, id uuid.UUID, mode string,
 		if _, err := tx.ExecContext(ctx, `DELETE FROM public.simkl_conversation_threads WHERE simkl_user_id IN ($1,$2)`, currentID, userID); err != nil {
 			return err
 		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM public.simkl_taste_preferences WHERE simkl_user_id IN ($1,$2)`, currentID, userID); err != nil {
+			return err
+		}
 		_, _ = tx.ExecContext(ctx, `UPDATE public.simkl_members SET status='revoked',access_token_ciphertext=NULL,refresh_token_ciphertext=NULL,access_expires_at=NULL,revoked_at=now(),updated_at=now() WHERE simkl_user_id=$1 AND status='active'`, userID)
 		if _, err := tx.ExecContext(ctx, `DELETE FROM public.milo_sessions WHERE simkl_user_id=$1`, userID); err != nil {
 			return err
@@ -899,6 +902,9 @@ func (h *Handler) invalidateMemberTx(ctx context.Context, tx *sql.Tx, userID int
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM public.milo_sessions WHERE simkl_user_id=$1`, userID); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM public.simkl_taste_preferences WHERE simkl_user_id=$1`, userID); err != nil {
 		return err
 	}
 	if err := tx.Commit(); err != nil {

@@ -102,7 +102,7 @@ func TestAdminRecoveryCLIWithLocalTLSProvider(t *testing.T) {
 	callbackURL.RawQuery = callbackQuery.Encode()
 	callback := httptest.NewRecorder()
 	handler.Callback(callback, httptest.NewRequest(http.MethodGet, callbackURL.String(), nil))
-	if callback.Code != http.StatusOK || !strings.Contains(callback.Body.String(), "Sign-in complete") {
+	if callback.Code != http.StatusOK || !strings.Contains(callback.Body.String(), "SIMKL approved access") {
 		t.Fatalf("operator callback status/body = %d %q", callback.Code, callback.Body.String())
 	}
 
