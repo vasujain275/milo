@@ -12,6 +12,8 @@
 
 Recommendations have an opt-in shared ranker, disabled by default. With it enabled, Taste Memory genre preferences can influence ordering; conversation can additionally use private SIMKL ratings only with separate per-turn library consent and a fresh projection. The rollout flag remains off pending Plan 03 hard-constraint verification. See [the recommendation evaluation](docs/RECOMMENDATION_EVALUATION.md).
 
+The planned Tonight pick flow and its account, constraint, freshness, and impression contract are documented in [Tonight’s Pick contract](docs/TONIGHTS_PICK_CONTRACT.md). This contract does not describe a released or currently active route.
+
 - [Host the backend, install Milo, and test it on Android](docs/manual-testing-scenarios.md)
 - [Backend hosting, HTTPS, and SIMKL operator setup](infra/README.md)
 - [Development toolchain and test commands](docs/DEVELOPMENT.md)

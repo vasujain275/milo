@@ -1,0 +1,122 @@
+# Tonight’s Pick — API and impression contract
+
+**Status:** Accepted planning contract for Plan 03 implementation. This describes a planned route, not current runtime behavior.
+
+This contract aligns Plans 01–04: Plan 01 supplies typed candidates, verified facts, and the shared ranker. Plan 02 supplies optional account-owned Taste Memory. Plan 03 owns session constraints and recommendation impressions. Plan 04 consumes the per-card impression IDs for feedback. The current Recommendations GET and chat behavior remain unchanged until implementation is reviewed and accepted.
+
+## Route and access
+
+`POST /api/v1/recommendations/tonight` requires an authenticated Milo session for an active admin or member account. A group request is still one signed-in account's request. It accepts no co-viewer identity, library, or consent. It never writes taste preferences or SIMKL watchlist, status, or history state.
+
+The request reads the caller's existing account projection and its freshness once. It does not trigger a full SIMKL library sync. Discovery may serve its process-cached SIMKL snapshot or perform its existing single shared-feed refresh when the snapshot is expired or missing. It must not fetch metadata once per candidate or add catalog fan-out. A retry replay must return the stored result without refreshing Discovery or contacting SIMKL.
+
+## Request
+
+The body is strict JSON, bounded to 8 KiB. Unknown fields and explicit `null` values for defined fields are invalid. The server validates bounds before ranking.
+
+```json
+{
+  "request_id": "2d0a673e-e0bc-4a98-9b1e-1742346f16fd",
+  "media_types": ["movie", "show", "anime"],
+  "constraints": {
+    "available_minutes": 90,
+    "episode_count": 1,
+    "mood": "light but not silly",
+    "together": true,
+    "viewer_count": 2,
+    "content_limits": ["violence"]
+  },
+  "use_taste_profile": true,
+  "clear_constraints": [],
+  "refine_from": {
+    "impression_id": "a206b092-c109-4f60-9cb4-bd8e33178a90",
+    "candidate_impression_id": "30c6b09c-8c8e-49aa-9fd9-af2458b749cf"
+  }
+}
+```
+
+`request_id` is required and is a UUID idempotency key scoped to the authenticated SIMKL account. For an initial request, `media_types` omission means all three supported types. An empty array, duplicate, or unknown type is invalid. For an initial request, omission of `constraints` or an empty `{}` means no session constraint. Omitted scalar controls mean unspecified. Explicit nulls are invalid. `available_minutes` is an integer from 1 through 480. `episode_count` is an integer from 1 through 3 and applies only to shows or anime. `mood` is trimmed text from 1 through 120 Unicode characters. An empty or whitespace-only value is invalid. Mood is session-only and may affect ranking only through deterministic supported signals. It cannot establish title facts or enter ordinary logs or durable storage.
+
+`together` omission means `false`. `viewer_count` is valid only when `together` is true and then must be from 2 through 12. When `together` is false, providing `viewer_count` is invalid. Together mode applies only to this signed-in account's session and never changes personal taste. `content_limits` omission and `[]` both mean no content restriction. Values are unique members of the fixed allowlist `violence`, `sexual_content`, `nudity`, `language`, `substance_use`, and `frightening`, with at most six entries. Unsupported values are invalid.
+
+`use_taste_profile` omission and `false` mean do not read Taste Memory. `true` requests its use and is valid only when the account's Taste Memory consent is enabled. If consent is off, return 403 `taste_memory_disabled`. Group mode does not change this rule. Taste Memory remains account-private and no preference text is returned to a co-viewer or model.
+
+`refine_from` is omitted for an initial pick. For a refinement it must contain both the previous result-set `impression_id` and selected `candidate_impression_id`, owned by this account and not expired. On a refinement, omitted `media_types`, omitted `constraints`, and an empty `constraints` object all inherit the previous hard controls. Supplied fields override only their matching fields. Empty `content_limits` means no limit on an initial pick and inherits the prior list on refinement. An empty media type list is invalid in either case. To relax a control on refinement, name it in `clear_constraints`, a unique array drawn from `media_types`, `available_minutes`, `episode_count`, `content_limits`, `together`, and `viewer_count`. Clearing `media_types` restores all three types. Clearing `together` also clears `viewer_count`. A field cannot appear in both `constraints` and `clear_constraints`. `clear_constraints` is omitted or empty on initial requests and invalid when nonempty. Absence never silently clears a hard constraint. These hard controls are persisted as structured values with the result set so refinement can inherit them without storing raw text. Mood is soft, is not persisted, and must be supplied again to affect a later refinement. A refinement creates a new result set linked to the prior set and selected card.
+
+## Response
+
+The response reuses the existing Recommendations freshness field names and adds explicit state and impression fields. The response shape is:
+
+```json
+{
+  "status": "ready",
+  "impression_id": "a206b092-c109-4f60-9cb4-bd8e33178a90",
+  "source": "SIMKL",
+  "updated_at": "2026-12-06T12:00:00Z",
+  "stale": false,
+  "library_updated_at": "2026-12-06T11:45:00Z",
+  "library_stale": false,
+  "taste_profile_used": false,
+  "no_fit_axes": [],
+  "items": [
+    {
+      "candidate_impression_id": "30c6b09c-8c8e-49aa-9fd9-af2458b749cf",
+      "id": "12345",
+      "type": "movie",
+      "title": "Example",
+      "year": 2025,
+      "poster": null,
+      "url": "https://simkl.com/movies/12345/example",
+      "reason": "Fits the time limit with a verified 90-minute runtime.",
+      "reason_key": "runtime_fit",
+      "evidence_ids": [],
+      "constraint_match": {
+        "available_minutes": "matched"
+      }
+    }
+  ]
+}
+```
+
+`status` is required and is `ready` or `no_fit`. `impression_id` is a required UUID for the result set. `source` is the required string `SIMKL`; `updated_at` is a required UTC RFC 3339 timestamp for that source snapshot; `stale` is a required boolean. `library_updated_at` is a UTC RFC 3339 timestamp or `null`; `library_stale` and `taste_profile_used` are required booleans. `taste_profile_used` is true only when one or more eligible preferences contribute ranking evidence. `no_fit_axes` is always present as an array. On `ready` it is empty. On `no_fit` it contains one or more stable unique values drawn from `media_type`, `available_minutes`, `episode_count`, `content_limits`, `library_exclusion`, and `candidate_pool`. `items` is always present. A ready response contains one featured item and at most two alternatives. A no-fit response has an empty item array. Alternatives may be collapsed by the app until requested.
+
+The no-fit form uses the same required envelope and freshness fields:
+
+```json
+{
+  "status": "no_fit",
+  "impression_id": "a206b092-c109-4f60-9cb4-bd8e33178a90",
+  "source": "SIMKL",
+  "updated_at": "2026-12-06T12:00:00Z",
+  "stale": false,
+  "library_updated_at": null,
+  "library_stale": true,
+  "taste_profile_used": false,
+  "no_fit_axes": ["available_minutes"],
+  "items": []
+}
+```
+
+Each item has a required UUID `candidate_impression_id`, canonical positive-decimal string `id`, `type` enum `movie|show|anime`, nonempty `title`, nonempty `url`, and server-authored nonempty `reason`. `year` is required and is an integer or `null`. `poster` is required and is a string or `null`. `reason_key` is optional and is a stable string. `evidence_ids` is optional and is an array of opaque strings. `constraint_match` is required and is an object keyed only by requested axes. Values are `matched` or `unknown`. An unknown hard fact excludes that candidate, so returned cards cannot claim an unknown hard constraint as matched. A no-fit is a successful answer when a usable candidate snapshot exists but no candidate meets the hard constraints. Source or required projection unavailability remains an availability error, not a no-fit claim.
+
+The top-level `impression_id` identifies the result set. Each `candidate_impression_id` identifies one typed candidate within that set and is the reference Plan 04 feedback must use. They are separate opaque UUIDs. Freshness is top-level and applies to every item. A title name is never an identity. Scores, raw preference values, private library rows, credentials, and raw mood are excluded.
+
+Freshness reports the SIMKL Discovery source timestamp and stale flag separately from the account library's last successful sync time and stale flag. These fields follow the existing Recommendations response semantics. A stale snapshot may be used only through the existing stale fallback and must be disclosed. If a required account projection cannot be read, return an availability error and no partial personalized result.
+
+The current SIMKL Trending snapshot supplies optional movie runtime and genres. It does not verify episode runtime or content-rating facts. Do not derive episode duration from a show's total runtime. An unknown hard-constraint fact cannot satisfy the constraint and excludes that candidate. If all candidates are excluded, report the responsible axis as no-fit and offer the user a way to relax it. Mood cannot turn an unknown fact into a match.
+
+## Idempotency, persistence, and privacy
+
+Persist one account-owned result set per successful `request_id`, with a unique `(simkl_account_id, request_id)` constraint. Persist only the bounded response/impression snapshot needed for exact replay and later feedback: result-set and card IDs, typed candidate IDs, returned card fields/evidence references, source/library freshness, normalized hard-control snapshot (`media_types`, time and episode bounds, content-limit enums, together flag, and viewer count), optional prior result/card IDs for refinement, request fingerprint, private Taste Memory snapshot fingerprint when used, and timestamps. Do not persist raw mood or unused candidates. Create the result set and its card rows in one transaction before returning it. A failed transaction creates no replayable result. A card ID proves that the card was returned by the API. It does not prove that a client rendered it or that a user viewed it.
+
+For the same owner and request ID, an identical request replays the same result-set and card IDs and response snapshot. Reuse with different request content returns 409 `recommendation_request_conflict`. Compare requests with a keyed, non-reversible fingerprint, including mood, rather than storing raw mood or an unkeyed low-entropy text hash. Derive the fingerprint key with domain separation from the existing stable `SIMKL_TOKEN_ENCRYPTION_KEY`; never log the fingerprint or request body. A replay does not call Discovery or SIMKL. If a personalized result is replayed after Taste Memory consent is disabled, fail closed with 409 and require a new request ID. The implementation must also fail closed if the bounded preference snapshot used by that result has since changed, so a retry cannot restore a stale personalized response. Keep the preference snapshot fingerprint keyed and non-reversible.
+
+Result sets and their card rows expire after 30 days. Deleting a result set deletes its cards and makes its IDs unavailable to Plan 04. Account deletion cascades all result sets. Session loss does not transfer ownership or make IDs addressable from another account. Taste preference deletion remains governed by Plan 02; it does not silently delete unrelated result sets. Expired, deleted, foreign-owner, and unknown IDs receive the same opaque not-found result when used for refinement or feedback.
+
+Plan 04 feedback is accepted only for an owned, unexpired `candidate_impression_id` and matching typed title identity. Its client request ID handles feedback retries independently of Plan 03's request ID. If Plan 04 requires proof that a card was actually rendered, its scout must add and align an explicit client surface acknowledgment. The response ID alone is not view telemetry. Group-session feedback remains group-scoped and never writes to individual Taste Memory. Taste writes remain within Plan 02's explicit, consent-gated flow.
+
+## App entry and staged work
+
+The focused flow belongs under the signed-in Discover surface, proposed route `/discover/tonight`. `/discover` is the signed-in landing route. The Tonight route must use the same session guard, support direct navigation and reload, preserve the Discover back destination, and handle session loss through the existing entry route. Existing typed title details use `/library/title/:type/:id`; Tonight cards should reuse that route or the verified SIMKL URL rather than add another title identity path.
+
+Plan 03 implementation slices should introduce the request and response contract, then the screen and client, then refinements and together-mode. The initial route may leave mood ranking and content-limit matching staged until supported evidence exists. Do not claim those controls are enforced merely because the fields are accepted. Plan 04 owns durable user feedback, its idempotency key, and feedback edits/deletion. It must consume both impression IDs without conflating a result set with a card.

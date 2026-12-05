@@ -14,6 +14,8 @@ Taste memory is separate from SIMKL provider history and session-only conversati
 
 Recommendation telemetry groups successful GET responses by ranker and saved Taste Memory consent cohort. The process-local aggregates exclude account IDs, preference values, candidate IDs, and evidence identifiers. See [the recommendation telemetry reference](recommendations.md#7-privacy-and-dependencies) for the cohort and counter definitions.
 
+Plan 03's future Tonight flow can request this account's saved Taste Memory only under the same explicit consent boundary. Its consent and privacy contract is cross-linked in [Tonight’s Pick contract](../../docs/TONIGHTS_PICK_CONTRACT.md). This is planning guidance, not an active route.
+
 Each request uses the local Milo session and account lock from `beginCachedLibrarySession`; these endpoints do not make a SIMKL provider call. Database access uses parameterized `database/sql` methods on the returned `*sql.Tx`. The auth transaction is not a pgx transaction, so it cannot be passed to generated SQLC's pgx-backed `WithTx`. SQLC generates the `SimklTastePreference` model for the table, but this module has no SQLC queries; generated code is not edited by hand ([`library.go:376-451`](../internal/auth/library.go:376), [`taste_preferences.go:43-50`](../internal/auth/taste_preferences.go:43), [`models.go:174-189`](../internal/adapters/postgres/models.go:174)).
 
 ## 2. Files
