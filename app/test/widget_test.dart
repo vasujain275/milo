@@ -517,6 +517,12 @@ void main() {
       // `_open` starts a different `/discover` home-feed request; retrying
       // here is the first counted `/api/v1/discovery` request.
       expect(reads, 1);
+      final heading = find.text('SIMKL Trending');
+      final featured = find.byType(DiscoveryCard).first;
+      expect(
+        tester.getTopLeft(heading).dy,
+        lessThan(tester.getTopLeft(featured).dy),
+      );
       final feed = find
           .descendant(
             of: find.byKey(const ValueKey('trending-feed')),
@@ -527,16 +533,16 @@ void main() {
         'Source updated Monday, January 5, 2026',
       );
       await tester.scrollUntilVisible(
-        find.text('SIMKL charts'),
+        find.text('SIMKL Trending'),
         120,
         scrollable: feed,
       );
       await Scrollable.ensureVisible(
-        tester.element(find.text('SIMKL charts')),
+        tester.element(heading),
         alignment: 0.2,
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.text('SIMKL charts'));
+      await tester.tap(find.text('SIMKL Trending'));
       await tester.pumpAndSettle();
       expect(updated, findsOneWidget);
       await tester.tap(find.text('Done'));
@@ -683,6 +689,7 @@ void main() {
     final coldStart = find.textContaining(
       'until you have enough viewing history',
     );
+    expect(find.text('SIMKL Trending recommendations'), findsOneWidget);
     expect(coldStart, findsOneWidget);
     expect(
       find.text('There are no recommendations to show right now.'),
@@ -694,7 +701,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Try again'));
     await tester.pumpAndSettle();
-    expect(find.text('SIMKL charts'), findsOneWidget);
+    expect(find.text('SIMKL Trending'), findsOneWidget);
     await tester.tap(recommendations);
     await tester.pumpAndSettle();
     // The recommendations feed is cached while the user visits Trending.
@@ -706,12 +713,12 @@ void main() {
     expect(find.text('Using your last synced SIMKL library.'), findsOneWidget);
     expect(find.text(reason), findsNothing);
     expect(detailReads, 0);
-    expect(find.text('Based on SIMKL charts'), findsNothing);
+    expect(find.text('Based on SIMKL Trending'), findsNothing);
     expect(find.textContaining('Source updated'), findsNothing);
     expect(find.textContaining('Library synced'), findsNothing);
     await tester.tap(sources);
     await tester.pumpAndSettle();
-    expect(find.text('Based on SIMKL charts'), findsOneWidget);
+    expect(find.text('Based on SIMKL Trending'), findsOneWidget);
     expect(find.textContaining('Source updated'), findsOneWidget);
     expect(
       find.textContaining('Library synced Tuesday, January 6, 2026'),
@@ -735,7 +742,7 @@ void main() {
     await tester.tap(find.byTooltip('Back').last);
     await tester.pumpAndSettle();
     expect(sources, findsOneWidget);
-    expect(find.text('Based on SIMKL charts'), findsNothing);
+    expect(find.text('Based on SIMKL Trending'), findsNothing);
     expect(reads, 3);
   });
 

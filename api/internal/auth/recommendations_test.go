@@ -2,6 +2,7 @@ package auth
 
 import (
 	"math"
+	"strconv"
 	"testing"
 	"time"
 
@@ -71,6 +72,53 @@ func TestRankRecommendationsUsesPositiveTypeCountsAndStableTies(t *testing.T) {
 	}
 	if show43 != 1 {
 		t.Fatalf("duplicate typed discovery ID appeared %d times", show43)
+	}
+}
+
+func TestRankerUsesWiderCandidatePoolOnlyWhenEnabled(t *testing.T) {
+	items := make([]discoveryItem, discoveryCandidateLimit)
+	library := make([]libraryItem, discoveryCandidateLimit-1)
+	for i := range items {
+		id := strconv.Itoa(i + 1)
+		items[i] = discoveryItem{ID: id, Type: "movie", Title: "Movie " + id}
+		if i < len(library) {
+			library[i] = libraryItem{ID: id, Type: "movie", Status: "completed"}
+		}
+	}
+	discovery := discoveryResponse{Source: "SIMKL", Sections: []discoverySection{{Type: "movie", Items: items}}}
+	optIn := rankRecommendations(discovery, library, nil, false)
+	if len(optIn.Items) != 1 || optIn.Items[0].ID != strconv.Itoa(discoveryCandidateLimit) {
+		t.Fatalf("opt-in ranker did not reach source-bound candidate %d: %#v", discoveryCandidateLimit, optIn.Items)
+	}
+	rollback := legacyRankRecommendations(discoveryPresentation(discovery), library, nil, false)
+	if len(rollback.Items) != 0 {
+		t.Fatalf("flag-off fallback searched beyond its previous 12 candidates: %#v", rollback.Items)
+	}
+}
+
+func TestDiscoveryFactsKeepTypedIdentityAndVerifiedMetadata(t *testing.T) {
+	minutes := 25
+	genres := []string{"Drama"}
+	candidates := []discoveryItem{
+		{ID: "42", Type: "movie", genres: &genres, runtimeMinutes: &minutes},
+		{ID: "42", Type: "show"},
+	}
+	facts := discoveryFacts(candidates)
+	maxRuntime := 30
+	got := rankCandidates(rankingRequest{
+		Candidates:  candidates,
+		Facts:       facts,
+		Constraints: rankingConstraints{MediaType: "movie", MaxRuntime: &maxRuntime, RequiredGenre: "drama"},
+	})
+	if len(got) != 1 || got[0].Item.Type != "movie" || got[0].Item.ID != "42" {
+		t.Fatalf("typed SIMKL facts were not applied to matching identity: %#v", got)
+	}
+	if _, exists := facts["show:42"]; exists {
+		t.Fatalf("metadata leaked across typed identity: %#v", facts)
+	}
+	unknown := discoveryFacts([]discoveryItem{{ID: "unknown", Type: "movie"}})
+	if got := rankCandidates(rankingRequest{Candidates: []discoveryItem{{ID: "unknown", Type: "movie"}}, Facts: unknown, Constraints: rankingConstraints{RequiredGenre: "drama"}}); len(got) != 0 {
+		t.Fatalf("missing metadata passed hard constraint: %#v", got)
 	}
 }
 

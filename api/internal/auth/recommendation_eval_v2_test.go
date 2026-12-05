@@ -5,6 +5,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"reflect"
 	"sort"
 	"strconv"
 	"strings"
@@ -68,6 +69,38 @@ func TestRecommendationEvaluationCorpusV2(t *testing.T) {
 
 func TestRecommendationEvaluationCorpusV3(t *testing.T) {
 	evaluateRecommendationCorpusV2(t, "recommendation_eval_v3.json", 2, 21, true)
+}
+
+func TestRecommendationEvaluationCorpusV3WidePool(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("testdata", "recommendation_eval_v3.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var corpus evaluationCorpusV2
+	if err := json.Unmarshal(data, &corpus); err != nil {
+		t.Fatal(err)
+	}
+	if corpus.Version != 2 || len(corpus.Scenarios) != 21 {
+		t.Fatalf("unexpected wide-pool corpus header: version=%d scenarios=%d", corpus.Version, len(corpus.Scenarios))
+	}
+	var totals, coldStart evaluationTotalsV2
+	for _, scenario := range corpus.Scenarios {
+		metrics := evaluateScenarioV2Pool(t, scenario, true, len(scenario.Candidates))
+		totals.add(metrics)
+		if len(scenario.Taste) == 0 {
+			coldStart.add(metrics)
+		}
+	}
+	n := float64(totals.scenarios)
+	rawRate, wideRate := totals.trending.top1/n, totals.ranker.top1/n
+	t.Logf("v3 first-20 diagnostic (%d scenarios; expected abstentions validated against first 12): top1 raw trending=%.3f, ranker=%.3f, lift=%.3f; feasible=%d relevant=%d; hard violations=%d/%d", totals.scenarios, rawRate, wideRate, wideRate-rawRate, totals.feasibleScenarios, totals.feasibleRelevant, totals.rankerViolations, totals.rankerCandidates)
+	if coldStart.scenarios > 0 {
+		coldN := float64(coldStart.scenarios)
+		t.Logf("first-20 cold-start: scenarios=%d; top1 raw trending=%.3f, ranker=%.3f", coldStart.scenarios, coldStart.trending.top1/coldN, coldStart.ranker.top1/coldN)
+	}
+	if wideRate < 0.80 || wideRate-rawRate < 0.10 || totals.rankerViolations != 0 {
+		t.Fatalf("wide-pool diagnostic misses thresholds or safety: ranker=%.3f raw=%.3f violations=%d", wideRate, rawRate, totals.rankerViolations)
+	}
 }
 
 func evaluateRecommendationCorpusV2(t *testing.T, filename string, version, expectedScenarios int, allowFeasibleNoRelevant bool) {
@@ -174,13 +207,17 @@ func (totals *evaluationTotalsV2) add(metrics evaluationTotalsV2) {
 }
 
 func evaluateScenarioV2(t *testing.T, scenario evaluationScenarioV2, allowFeasibleNoRelevant bool) evaluationTotalsV2 {
+	return evaluateScenarioV2Pool(t, scenario, allowFeasibleNoRelevant, recommendationLimit)
+}
+
+func evaluateScenarioV2Pool(t *testing.T, scenario evaluationScenarioV2, allowFeasibleNoRelevant bool, poolLimit int) evaluationTotalsV2 {
 	t.Helper()
 	if scenario.ID == "" || scenario.ViewerBrief == "" || scenario.MediaType == "" || scenario.Constraints.MediaType != scenario.MediaType || len(scenario.Candidates) != 20 {
 		t.Fatalf("%s has incomplete scenario metadata or candidate count", scenario.ID)
 	}
 	bySIMKLID := make(map[string]evaluationCandidateV2, len(scenario.Candidates))
 	byID := make(map[string]evaluationCandidateV2, len(scenario.Candidates))
-	items := make([]discoveryItem, recommendationLimit)
+	items := make([]discoveryItem, poolLimit)
 	facts := make(map[string]verifiedCandidateFacts, len(scenario.Candidates))
 	orderedCandidates := append([]evaluationCandidateV2(nil), scenario.Candidates...)
 	for _, candidate := range scenario.Candidates {
@@ -200,12 +237,12 @@ func evaluateScenarioV2(t *testing.T, scenario evaluationScenarioV2, allowFeasib
 	sort.Slice(orderedCandidates, func(i, j int) bool {
 		return orderedCandidates[i].Position < orderedCandidates[j].Position
 	})
-	measuredGrades := make(map[string]int, recommendationLimit)
+	measuredGrades := make(map[string]int, poolLimit)
 	for position, candidate := range orderedCandidates {
 		if candidate.Position != position {
 			t.Fatalf("%s has missing trending position %d", scenario.ID, position)
 		}
-		if position < recommendationLimit {
+		if position < poolLimit {
 			items[position] = discoveryItem{ID: candidate.ID, Type: candidate.Type, Title: candidate.Title}
 		}
 	}
@@ -245,14 +282,24 @@ func evaluateScenarioV2(t *testing.T, scenario evaluationScenarioV2, allowFeasib
 	}
 
 	first12Feasible := false
-	first12Relevant := false
-	for _, item := range items {
-		candidate := byID[item.ID]
+	for _, candidate := range orderedCandidates {
+		if candidate.Position >= recommendationLimit {
+			break
+		}
 		feasible := meetsEvaluationConstraints(candidate.toEvaluationCandidate(), scenario.Constraints)
 		if feasible {
 			first12Feasible = true
+		}
+	}
+	poolFeasible, poolRelevant := false, false
+	for _, candidate := range orderedCandidates {
+		if candidate.Position >= poolLimit {
+			break
+		}
+		if meetsEvaluationConstraints(candidate.toEvaluationCandidate(), scenario.Constraints) {
+			poolFeasible = true
 			if grades[candidate.ID] > 0 {
-				first12Relevant = true
+				poolRelevant = true
 			}
 		}
 	}
@@ -282,10 +329,21 @@ func evaluateScenarioV2(t *testing.T, scenario evaluationScenarioV2, allowFeasib
 	rankerViolations := 0
 	for i, candidate := range ranked {
 		rankedIDs[i] = candidate.Item.ID
-		if candidate.Item != again[i].Item || candidate.Score != again[i].Score {
+		if !reflect.DeepEqual(candidate, again[i]) {
 			t.Fatalf("%s ranker changed on replay", scenario.ID)
 		}
-		if !meetsEvaluationConstraints(byID[candidate.Item.ID].toEvaluationCandidate(), scenario.Constraints) {
+		evaluationCandidate := byID[candidate.Item.ID]
+		wantsGenreReason := hasMatchingGenreTaste(evaluationCandidate.Genres, taste)
+		wantEvidence := []rankingEvidence(nil)
+		wantReason := ""
+		if wantsGenreReason {
+			wantEvidence = []rankingEvidence{{Kind: "genre_preference_match", Value: 1}}
+			wantReason = "Matches a genre preference you supplied."
+		}
+		if candidate.Reason != wantReason || !reflect.DeepEqual(candidate.Evidence, wantEvidence) {
+			t.Fatalf("%s candidate %q reason=%q evidence=%v; matching supplied genre evidence=%t for genres=%v taste=%v", scenario.ID, candidate.Item.ID, candidate.Reason, candidate.Evidence, wantsGenreReason, evaluationCandidate.Genres, taste)
+		}
+		if !meetsEvaluationConstraints(evaluationCandidate.toEvaluationCandidate(), scenario.Constraints) {
 			rankerViolations++
 		}
 	}
@@ -299,16 +357,16 @@ func evaluateScenarioV2(t *testing.T, scenario evaluationScenarioV2, allowFeasib
 		trendingViolations: trendingViolations, filteredTrendingViolations: filteredViolations, rankerViolations: rankerViolations,
 		trendingCandidates: len(trendingOrder), filteredTrendingCandidates: len(filteredOrder), rankerCandidates: len(rankedIDs),
 	}
-	if first12Feasible {
+	if poolFeasible {
 		metrics.feasibleScenarios = 1
-		if first12Relevant {
+		if poolRelevant {
 			metrics.feasibleRelevant = 1
 			if len(rankedIDs) > 0 && grades[rankedIDs[0]] > 0 {
 				metrics.rankerFeasibleTop1 = 1
 			}
 		}
 	}
-	if first12Relevant {
+	if poolRelevant {
 		metrics.coveredScenarios = 1
 	}
 	if predictedAbstain {
@@ -322,6 +380,17 @@ func evaluateScenarioV2(t *testing.T, scenario evaluationScenarioV2, allowFeasib
 		metrics.correctAbstentions = 1
 	}
 	return metrics
+}
+
+func hasMatchingGenreTaste(genres []string, taste []tasteSignal) bool {
+	for _, signal := range taste {
+		for _, genre := range genres {
+			if strings.EqualFold(strings.TrimSpace(genre), strings.TrimSpace(signal.Value)) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func (candidate evaluationCandidateV2) toEvaluationCandidate() evaluationCandidate {

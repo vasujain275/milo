@@ -107,6 +107,7 @@ log "starting fresh disposable PostgreSQL volume ($FRESH)"
 log "building pinned production API image $IMAGE_REF"
 mkdir -p "$WORK/docker-context/api"
 cp -a "$ROOT/api/go.mod" "$ROOT/api/go.sum" "$ROOT/api/cmd" "$ROOT/api/internal" "$WORK/docker-context/api/"
+cp "$ROOT/VERSION" "$WORK/docker-context/VERSION"
 docker build --file "$INFRA/api/Dockerfile" --tag "$IMAGE_REF" "$WORK/docker-context" >"$ARTIFACTS/docker-build.log" 2>&1 || { tail -100 "$ARTIFACTS/docker-build.log"; fail "pinned production API image build failed"; }
 "${FRESH_COMPOSE[@]}" up -d simkl-postgres >"$ARTIFACTS/fresh-compose.log" 2>&1
 FRESHDB="$("${FRESH_COMPOSE[@]}" port simkl-postgres 5432 | sed 's/.*://')"

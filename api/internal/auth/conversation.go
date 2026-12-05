@@ -226,9 +226,11 @@ func (h *Handler) runConversation(ctx context.Context, userID int64, accessToken
 	if discoveryErr != nil && !searchAvailable && !contextEpisodeCandidate {
 		return conversation.Response{State: "unavailable", Recommendations: []conversation.Recommendation{}}, http.StatusServiceUnavailable, ""
 	}
-	base := rankRecommendationsWithCounts(discovery, nil, signals, nil, false).Items
+	var base []recommendationItem
 	if !h.config.RecommendationRankerEnabled {
-		base = rankRecommendations(discovery, nil, nil, false).Items
+		base = rankRecommendations(discoveryPresentation(discovery), nil, nil, false).Items
+	} else {
+		base = rankRecommendationsWithCounts(discovery, nil, signals, nil, false).Items
 	}
 	for _, item := range base {
 		poster := safeConversationPoster(item.Poster)

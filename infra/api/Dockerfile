@@ -8,7 +8,8 @@ COPY api/go.mod api/go.sum ./
 RUN go mod download
 
 COPY api/ ./
-RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/milo ./cmd
+COPY VERSION /src/VERSION
+RUN SIMKL_APP_VERSION=$(cat /src/VERSION) && CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w -X github.com/vasujain275/milo/internal/auth.simklAppVersion=${SIMKL_APP_VERSION}" -o /out/milo ./cmd
 
 FROM debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e AS runtime
 

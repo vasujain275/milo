@@ -364,16 +364,13 @@ void main() {
         tester,
         'SIMKL picks until you have enough viewing history.',
       );
-      expect(
-        find.text('A trending pick to get you started.'),
-        findsNothing,
-      );
+      expect(find.text('A trending pick to get you started.'), findsNothing);
       await _tapFinder(tester, find.byType(DiscoveryCard).first);
       await _visible(tester, 'A trending pick to get you started.');
       await _tapFinder(tester, find.byType(CloseButton));
       expect(find.textContaining('Library synced'), findsNothing);
       await _tap(tester, 'Trending');
-      await _visible(tester, 'SIMKL charts');
+      await _visible(tester, 'SIMKL Trending');
     }
     await _openProfile(tester, 'Instance Admin');
     expect(completedCallbacks, 2);
@@ -399,6 +396,14 @@ void main() {
     expect(await syncRequests(adminId), firstLibrarySync);
     await _refreshLibrary(tester);
     await _visible(tester, adminTitle);
+    final enabledRefreshButton = find.byWidgetPredicate(
+      (widget) =>
+          widget is IconButton &&
+          widget.tooltip == 'Refresh library' &&
+          widget.onPressed != null,
+    );
+    await _waitUntil(tester, () => enabledRefreshButton.evaluate().isNotEmpty);
+    expect(enabledRefreshButton, findsOneWidget);
     expect(find.text('Completed').evaluate(), isNotEmpty);
     final adminSync = await syncRequests(adminId);
     expect(adminSync, isNot(equals(adminBefore)));
@@ -725,6 +730,7 @@ void main() {
     await _visibleLibrary(tester);
     if (recommendationsJourney) {
       await _openRecommendations(tester);
+      await _visible(tester, 'SIMKL Trending recommendations');
       expect(
         find.textContaining('until you have enough viewing history'),
         findsNothing,
@@ -733,9 +739,9 @@ void main() {
         find.text('Based on 2 completed or currently watching anime titles.'),
         findsNothing,
       );
-      expect(find.text('Based on SIMKL charts'), findsNothing);
+      expect(find.text('Based on SIMKL Trending'), findsNothing);
       await _tapFinder(tester, find.byTooltip('Recommendation sources'));
-      await _visible(tester, 'Based on SIMKL charts');
+      await _visible(tester, 'Based on SIMKL Trending');
       expect(find.textContaining('Library synced'), findsOneWidget);
       await _capture(tester, '20b-recommendation-source');
       await _tap(tester, 'Done');
@@ -796,7 +802,7 @@ void main() {
         findsNothing,
       );
       await _tap(tester, 'Trending');
-      await _visible(tester, 'SIMKL charts');
+      await _visible(tester, 'SIMKL Trending');
       await _tapFinder(tester, find.byTooltip('Library'));
       await _visibleLibrary(tester);
     }
@@ -1097,13 +1103,15 @@ Future<void> _verifyConversation(
     tester,
     find.byKey(const ValueKey('catalog-expand-details')),
   );
-  expect(
-    find.descendant(
-      of: find.byType(TitleDetailsScreen),
-      matching: find.text('TV show · 2023'),
-    ),
-    findsOneWidget,
+  final conversationTitleDetails = find.descendant(
+    of: find.byType(TitleDetailsScreen),
+    matching: find.text('TV show · 2023'),
   );
+  await _waitUntil(
+    tester,
+    () => conversationTitleDetails.evaluate().isNotEmpty,
+  );
+  expect(conversationTitleDetails, findsOneWidget);
   await _capture(tester, '28c-conversation-title-details');
   await _tapFinder(tester, find.byTooltip('Back').last);
   await tester.pumpAndSettle();
@@ -1260,7 +1268,7 @@ Future<void> _verifyCatalogJourney(
     await tester.pageBack();
     await _visibleLibrary(tester);
     await tester.tap(find.byTooltip('Discovery'));
-    await _tap(tester, 'SIMKL charts');
+    await _tap(tester, 'SIMKL Trending');
     await _visible(tester, 'Feed source');
     expect(find.textContaining('Source updated '), findsOneWidget);
     await _capture(tester, '22a-feed-source');
@@ -1349,10 +1357,7 @@ Future<void> _verifyCatalogJourney(
     findsOneWidget,
   );
   expect(
-    find.descendant(
-      of: confirmation,
-      matching: find.text('Plan to watch'),
-    ),
+    find.descendant(of: confirmation, matching: find.text('Plan to watch')),
     findsOneWidget,
   );
   await _tap(tester, 'Confirm');

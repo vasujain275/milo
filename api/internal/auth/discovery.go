@@ -16,24 +16,27 @@ import (
 )
 
 const (
-	discoveryFeedURL      = "https://data.simkl.in/discover/trending/today_100.json"
-	discoveryFreshFor     = time.Hour
-	discoveryStaleFor     = 24 * time.Hour
-	discoveryRetryFor     = 30 * time.Second
-	discoveryMaxBodyBytes = 4 << 20
-	discoveryMaxFeedItems = 100
-	discoverySectionLimit = 12
+	discoveryFeedURL        = "https://data.simkl.in/discover/trending/today_100.json"
+	discoveryFreshFor       = time.Hour
+	discoveryStaleFor       = 24 * time.Hour
+	discoveryRetryFor       = 30 * time.Second
+	discoveryMaxBodyBytes   = 4 << 20
+	discoveryMaxFeedItems   = 100
+	discoverySectionLimit   = 12
+	discoveryCandidateLimit = discoveryMaxFeedItems
 )
 
 var discoveryPosterKey = regexp.MustCompile(`^[0-9]{2}/[A-Za-z0-9]{1,64}$`)
 
 type discoveryItem struct {
-	ID     string  `json:"id"`
-	Type   string  `json:"type"`
-	Title  string  `json:"title"`
-	Year   *int    `json:"year"`
-	Poster *string `json:"poster"`
-	URL    string  `json:"url"`
+	ID             string  `json:"id"`
+	Type           string  `json:"type"`
+	Title          string  `json:"title"`
+	Year           *int    `json:"year"`
+	Poster         *string `json:"poster"`
+	URL            string  `json:"url"`
+	genres         *[]string
+	runtimeMinutes *int
 }
 
 type discoverySection struct {
@@ -65,11 +68,13 @@ type discoveryFeed struct {
 }
 
 type discoveryFeedItem struct {
-	Title  string          `json:"title"`
-	Year   json.RawMessage `json:"year"`
-	Poster string          `json:"poster"`
-	URL    string          `json:"url"`
-	IDs    struct {
+	Title   string          `json:"title"`
+	Year    json.RawMessage `json:"year"`
+	Poster  string          `json:"poster"`
+	URL     string          `json:"url"`
+	Genres  json.RawMessage `json:"genres"`
+	Runtime json.RawMessage `json:"runtime"`
+	IDs     struct {
 		SimklID json.RawMessage `json:"simkl_id"`
 	} `json:"ids"`
 }
@@ -106,7 +111,7 @@ func (h *Handler) Discovery(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusServiceUnavailable, "discovery_unavailable")
 		return
 	}
-	writeJSON(w, http.StatusOK, response)
+	writeJSON(w, http.StatusOK, discoveryPresentation(response))
 }
 
 func (h *Handler) discoverySnapshot(ctx context.Context) (discoveryResponse, error) {
@@ -129,8 +134,13 @@ func (h *Handler) discoverySnapshot(ctx context.Context) (discoveryResponse, err
 		state.noteRetry("", now)
 		return state.staleOrError(now, err)
 	}
+	query := request.URL.Query()
+	query.Set("client_id", h.config.ClientID)
+	query.Set("app-name", "milo")
+	query.Set("app-version", simklAppVersion)
+	request.URL.RawQuery = query.Encode()
 	request.Header.Set("Accept", "application/json")
-	request.Header.Set("User-Agent", "Milo/1.0")
+	request.Header.Set("User-Agent", "Milo/"+simklAppVersion)
 	if state.hasSnapshot {
 		request.Header.Set("If-Modified-Since", state.updatedAt.Format(http.TimeFormat))
 	}
@@ -175,7 +185,7 @@ func (h *Handler) discoverySnapshot(ctx context.Context) (discoveryResponse, err
 func (s *discoveryState) response(stale bool) discoveryResponse {
 	sections := make([]discoverySection, len(s.sections))
 	for i, section := range s.sections {
-		sections[i] = discoverySection{Type: section.Type, Items: append([]discoveryItem{}, section.Items...)}
+		sections[i] = discoverySection{Type: section.Type, Items: cloneDiscoveryItems(section.Items)}
 	}
 	return discoveryResponse{Source: "SIMKL", UpdatedAt: s.updatedAt.UTC(), Stale: stale, Sections: sections}
 }
@@ -223,10 +233,10 @@ func decodeDiscoveryFeed(body []byte) ([]discoverySection, error) {
 }
 
 func mapDiscoveryItems(mediaType, pathType string, rows []discoveryFeedItem) []discoveryItem {
-	items := make([]discoveryItem, 0, min(len(rows), discoverySectionLimit))
-	seen := make(map[string]struct{}, discoverySectionLimit)
+	items := make([]discoveryItem, 0, min(len(rows), discoveryCandidateLimit))
+	seen := make(map[string]struct{}, discoveryCandidateLimit)
 	for _, row := range rows {
-		if len(items) == discoverySectionLimit {
+		if len(items) == discoveryCandidateLimit {
 			break
 		}
 		title := strings.TrimSpace(row.Title)
@@ -250,12 +260,110 @@ func mapDiscoveryItems(mediaType, pathType string, rows []discoveryFeedItem) []d
 			value := "https://simkl.in/posters/" + row.Poster + "_m.jpg"
 			poster = &value
 		}
+		genres := parseDiscoveryGenres(row.Genres)
+		runtimeMinutes := parseDiscoveryRuntime(row.Runtime)
 		items = append(items, discoveryItem{
 			ID: id, Type: mediaType, Title: title, Year: year, Poster: poster,
-			URL: "https://simkl.com" + row.URL,
+			URL: "https://simkl.com" + row.URL, genres: genres, runtimeMinutes: runtimeMinutes,
 		})
 	}
 	return items
+}
+
+func discoveryPresentation(discovery discoveryResponse) discoveryResponse {
+	sections := make([]discoverySection, len(discovery.Sections))
+	for i, section := range discovery.Sections {
+		items := section.Items
+		if len(items) > discoverySectionLimit {
+			items = items[:discoverySectionLimit]
+		}
+		sections[i] = discoverySection{Type: section.Type, Items: cloneDiscoveryItems(items)}
+	}
+	discovery.Sections = sections
+	return discovery
+}
+
+func cloneDiscoveryItems(items []discoveryItem) []discoveryItem {
+	cloned := make([]discoveryItem, len(items))
+	for i, item := range items {
+		cloned[i] = item
+		if item.genres != nil {
+			genres := append([]string(nil), (*item.genres)...)
+			cloned[i].genres = &genres
+		}
+		if item.runtimeMinutes != nil {
+			minutes := *item.runtimeMinutes
+			cloned[i].runtimeMinutes = &minutes
+		}
+	}
+	return cloned
+}
+
+func parseDiscoveryGenres(raw json.RawMessage) *[]string {
+	if len(raw) == 0 || len(raw) > 2048 {
+		return nil
+	}
+	var values []string
+	if json.Unmarshal(raw, &values) != nil || len(values) > 32 {
+		return nil
+	}
+	genres := make([]string, 0, len(values))
+	seen := make(map[string]struct{}, len(values))
+	for _, value := range values {
+		value = strings.TrimSpace(value)
+		if value == "" || len(value) > 64 {
+			continue
+		}
+		key := strings.ToLower(value)
+		if _, duplicate := seen[key]; duplicate {
+			continue
+		}
+		seen[key] = struct{}{}
+		genres = append(genres, value)
+	}
+	if len(genres) == 0 {
+		return nil
+	}
+	return &genres
+}
+
+var discoveryRuntimePattern = regexp.MustCompile(`^(?:([0-9]{1,2})h(?: ([0-9]{1,2})m)?|([0-9]{1,3})m)$`)
+
+func parseDiscoveryRuntime(raw json.RawMessage) *int {
+	if len(raw) == 0 || len(raw) > 32 {
+		return nil
+	}
+	var value string
+	if json.Unmarshal(raw, &value) != nil {
+		return nil
+	}
+	parts := discoveryRuntimePattern.FindStringSubmatch(value)
+	if parts == nil {
+		return nil
+	}
+	minutes := 0
+	if parts[1] != "" {
+		hours, err := strconv.Atoi(parts[1])
+		if err != nil {
+			return nil
+		}
+		minutes = hours * 60
+	}
+	minutePart := parts[2]
+	if minutePart == "" {
+		minutePart = parts[3]
+	}
+	if minutePart != "" {
+		parsed, err := strconv.Atoi(minutePart)
+		if err != nil || (parts[1] != "" && parsed >= 60) {
+			return nil
+		}
+		minutes += parsed
+	}
+	if minutes <= 0 || minutes > 24*60 {
+		return nil
+	}
+	return &minutes
 }
 
 func parseDiscoveryID(raw json.RawMessage) (string, bool) {

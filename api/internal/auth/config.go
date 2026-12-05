@@ -9,6 +9,8 @@ import (
 	"github.com/vasujain275/milo/internal/conversation/model"
 )
 
+var simklAppVersion = "dev"
+
 type Config struct {
 	ClientID                    string
 	ClientSecret                string

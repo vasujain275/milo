@@ -50,9 +50,11 @@ func (h *Handler) Recommendations(w http.ResponseWriter, r *http.Request) {
 	libraryStale := updatedAt == nil ||
 		(library.LastAttemptAt != nil && library.LastAttemptAt.After(*updatedAt)) ||
 		(library.RetryAt != nil && library.RetryAt.After(now))
-	response := rankRecommendations(discovery, library.Items, updatedAt, libraryStale)
-	if !h.config.RecommendationRankerEnabled {
-		response = legacyRankRecommendations(discovery, library.Items, updatedAt, libraryStale)
+	var response recommendationsResponse
+	if h.config.RecommendationRankerEnabled {
+		response = rankRecommendations(discovery, library.Items, updatedAt, libraryStale)
+	} else {
+		response = legacyRankRecommendations(discoveryPresentation(discovery), library.Items, updatedAt, libraryStale)
 	}
 	writeJSON(w, http.StatusOK, response)
 }
@@ -152,7 +154,7 @@ func rankRecommendationsWithCounts(discovery discoveryResponse, excluded map[str
 	for _, section := range discovery.Sections {
 		candidates = append(candidates, section.Items...)
 	}
-	for _, candidate := range rankCandidates(rankingRequest{Candidates: candidates, Excluded: excluded, TypeCounts: counts}) {
+	for _, candidate := range rankCandidates(rankingRequest{Candidates: candidates, Excluded: excluded, TypeCounts: counts, Facts: discoveryFacts(candidates)}) {
 		reason := candidate.Reason
 		if reason == "" && coldStart {
 			reason = "A trending pick to get you started."
@@ -169,6 +171,28 @@ func rankRecommendationsWithCounts(discovery discoveryResponse, excluded map[str
 		LibraryUpdatedAt: libraryUpdatedAt, LibraryStale: libraryStale,
 		ColdStart: coldStart, Items: items,
 	}
+}
+
+func discoveryFacts(candidates []discoveryItem) map[string]verifiedCandidateFacts {
+	facts := make(map[string]verifiedCandidateFacts, len(candidates))
+	for _, item := range candidates {
+		if (item.genres == nil || len(*item.genres) == 0) && item.runtimeMinutes == nil && item.Year == nil {
+			continue
+		}
+		facts[item.Type+":"+item.ID] = verifiedCandidateFacts{
+			Genres:         cloneGenreValues(item.genres),
+			RuntimeMinutes: item.runtimeMinutes,
+			ReleaseYear:    item.Year,
+		}
+	}
+	return facts
+}
+
+func cloneGenreValues(genres *[]string) []string {
+	if genres == nil {
+		return nil
+	}
+	return append([]string(nil), (*genres)...)
 }
 
 func recommendationReason(mediaType string, count int) string {

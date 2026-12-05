@@ -61,7 +61,7 @@ class _DiscoveryScreenState extends ConsumerState<DiscoveryScreen> {
                             ),
                             if (recommendations case final feed?)
                               _FeedSource(
-                                label: 'Based on SIMKL charts',
+                                label: 'Based on SIMKL Trending',
                                 tooltip: 'Recommendation sources',
                                 details: [
                                   'Source updated ${_formatUpdatedAt(context, feed.updatedAt)}',
@@ -216,13 +216,16 @@ class _DiscoveryList extends StatelessWidget {
       children: [
         if (feed.stale)
           const _FeedStatus('Showing the last available SIMKL charts.'),
-        if (featured != null) DiscoveryCard(item: featured, hero: true),
-        _FeedSource(
-          label: 'SIMKL charts',
-          details: [
-            'Source updated ${_formatUpdatedAt(context, feed.updatedAt)}',
-          ],
+        Semantics(
+          header: true,
+          child: _FeedSource(
+            label: 'SIMKL Trending',
+            details: [
+              'Source updated ${_formatUpdatedAt(context, feed.updatedAt)}',
+            ],
+          ),
         ),
+        if (featured != null) DiscoveryCard(item: featured, hero: true),
         if (sections.isEmpty)
           const Padding(
             padding: EdgeInsets.only(top: 16),
@@ -276,6 +279,16 @@ class _RecommendationsList extends StatelessWidget {
   Widget build(BuildContext context) {
     final libraryUpdatedAt = feed.libraryUpdatedAt;
     final lead = <Widget>[
+      Semantics(
+        header: true,
+        child: Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: Text(
+            'SIMKL Trending recommendations',
+            style: Theme.of(context).textTheme.titleMedium,
+          ),
+        ),
+      ),
       if (feed.coldStart)
         const _FeedStatus('SIMKL picks until you have enough viewing history.'),
       if (feed.stale)
@@ -355,7 +368,11 @@ class _FeedSource extends StatelessWidget {
           foregroundColor: MiloColors.onSurfaceVariant,
         ),
         onPressed: showSource,
-        child: Text(label, textAlign: TextAlign.center),
+        child: Text(
+          label,
+          textAlign: TextAlign.center,
+          style: Theme.of(context).textTheme.titleMedium,
+        ),
       ),
     );
   }
