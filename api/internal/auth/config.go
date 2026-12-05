@@ -10,19 +10,20 @@ import (
 )
 
 type Config struct {
-	ClientID             string
-	ClientSecret         string
-	RedirectURL          string
-	TokenEncryptKey      string
-	SetupCredential      string
-	SpeechProvider       string
-	SpeechAPIKey         string
-	SpeechEndpoint       string
-	SpeechModel          string
-	ConversationProvider string
-	ConversationAPIKey   string
-	ConversationEndpoint string
-	ConversationModel    string
+	ClientID                    string
+	ClientSecret                string
+	RedirectURL                 string
+	TokenEncryptKey             string
+	SetupCredential             string
+	SpeechProvider              string
+	SpeechAPIKey                string
+	SpeechEndpoint              string
+	SpeechModel                 string
+	ConversationProvider        string
+	ConversationAPIKey          string
+	ConversationEndpoint        string
+	ConversationModel           string
+	RecommendationRankerEnabled bool
 }
 
 func (c Config) Validate(requireSetup bool) error {

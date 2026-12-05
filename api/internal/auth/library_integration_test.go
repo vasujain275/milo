@@ -384,6 +384,11 @@ func testingDatabaseURL() string { return strings.TrimSpace(os.Getenv("MILO_TEST
 func libraryTestHandler(t *testing.T, db *sql.DB, fixture *libraryFixture, ids ...int64) (*Handler, map[int64]string) {
 	t.Helper()
 	config := Config{ClientID: flowClientID, ClientSecret: flowClientSecret, RedirectURL: flowRedirect, TokenEncryptKey: strings.Repeat("k", 32)}
+	return libraryTestHandlerWithConfig(t, db, fixture, config, ids...)
+}
+
+func libraryTestHandlerWithConfig(t *testing.T, db *sql.DB, fixture *libraryFixture, config Config, ids ...int64) (*Handler, map[int64]string) {
+	t.Helper()
 	h, err := NewHandler(db, config)
 	if err != nil {
 		t.Fatal(err)

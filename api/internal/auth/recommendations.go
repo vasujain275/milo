@@ -2,6 +2,7 @@ package auth
 
 import (
 	"net/http"
+	"sort"
 	"strconv"
 	"time"
 )
@@ -50,7 +51,86 @@ func (h *Handler) Recommendations(w http.ResponseWriter, r *http.Request) {
 		(library.LastAttemptAt != nil && library.LastAttemptAt.After(*updatedAt)) ||
 		(library.RetryAt != nil && library.RetryAt.After(now))
 	response := rankRecommendations(discovery, library.Items, updatedAt, libraryStale)
+	if !h.config.RecommendationRankerEnabled {
+		response = legacyRankRecommendations(discovery, library.Items, updatedAt, libraryStale)
+	}
 	writeJSON(w, http.StatusOK, response)
+}
+
+// legacyRankRecommendations preserves the pre-shared-ranker order for rollback.
+func legacyRankRecommendations(discovery discoveryResponse, library []libraryItem, libraryUpdatedAt *time.Time, libraryStale bool) recommendationsResponse {
+	counts := map[string]int{"movie": 0, "show": 0, "anime": 0}
+	seen := make(map[string]struct{}, len(library))
+	for _, item := range library {
+		seen[item.Type+":"+item.ID] = struct{}{}
+		if item.Status == "completed" || item.Status == "watching" {
+			counts[item.Type]++
+		}
+	}
+	coldStart := counts["movie"]+counts["show"]+counts["anime"] == 0
+	items := make([]recommendationItem, 0, recommendationLimit)
+	if coldStart {
+		byType := make(map[string][]discoveryItem, len(discovery.Sections))
+		for _, section := range discovery.Sections {
+			for _, item := range section.Items {
+				if _, excluded := seen[item.Type+":"+item.ID]; !excluded {
+					byType[section.Type] = append(byType[section.Type], item)
+				}
+			}
+		}
+		addedIDs := make(map[string]struct{})
+		for offset := 0; len(items) < recommendationLimit; offset++ {
+			added := false
+			for _, section := range discovery.Sections {
+				rows := byType[section.Type]
+				if offset >= len(rows) {
+					continue
+				}
+				item := rows[offset]
+				key := item.Type + ":" + item.ID
+				if _, duplicate := addedIDs[key]; duplicate {
+					continue
+				}
+				addedIDs[key] = struct{}{}
+				items = append(items, recommendationItem{discoveryItem: item, Reason: "A trending pick to get you started."})
+				added = true
+				if len(items) == recommendationLimit {
+					break
+				}
+			}
+			if !added {
+				break
+			}
+		}
+	} else {
+		type candidate struct {
+			item  discoveryItem
+			score int
+		}
+		candidates := make([]candidate, 0)
+		seenCandidates := make(map[string]struct{})
+		for _, section := range discovery.Sections {
+			for _, item := range section.Items {
+				key := item.Type + ":" + item.ID
+				if _, excluded := seen[key]; excluded {
+					continue
+				}
+				if _, duplicate := seenCandidates[key]; duplicate {
+					continue
+				}
+				candidates = append(candidates, candidate{item, counts[item.Type]})
+				seenCandidates[key] = struct{}{}
+			}
+		}
+		sort.SliceStable(candidates, func(i, j int) bool { return candidates[i].score > candidates[j].score })
+		for _, candidate := range candidates {
+			items = append(items, recommendationItem{discoveryItem: candidate.item, Reason: recommendationReason(candidate.item.Type, candidate.score)})
+			if len(items) == recommendationLimit {
+				break
+			}
+		}
+	}
+	return recommendationsResponse{Source: discovery.Source, UpdatedAt: discovery.UpdatedAt.UTC(), Stale: discovery.Stale, LibraryUpdatedAt: libraryUpdatedAt, LibraryStale: libraryStale, ColdStart: coldStart, Items: items}
 }
 
 func rankRecommendations(discovery discoveryResponse, library []libraryItem, libraryUpdatedAt *time.Time, libraryStale bool) recommendationsResponse {

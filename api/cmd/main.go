@@ -70,19 +70,20 @@ func main() {
 	}
 
 	authConfig := auth.Config{
-		ClientID:             env.GetString("SIMKL_CLIENT_ID", ""),
-		ClientSecret:         env.GetString("SIMKL_CLIENT_SECRET", ""),
-		RedirectURL:          env.GetString("SIMKL_REDIRECT_URL", ""),
-		TokenEncryptKey:      env.GetString("SIMKL_TOKEN_ENCRYPTION_KEY", ""),
-		SetupCredential:      env.GetString("SIMKL_SETUP_CREDENTIAL", ""),
-		SpeechProvider:       env.GetString("SPEECH_PROVIDER", "disabled"),
-		SpeechAPIKey:         env.GetString("SPEECH_API_KEY", ""),
-		SpeechEndpoint:       env.GetString("SPEECH_ENDPOINT", ""),
-		SpeechModel:          env.GetString("SPEECH_MODEL", ""),
-		ConversationProvider: env.GetString("CONVERSATION_PROVIDER", "disabled"),
-		ConversationAPIKey:   env.GetString("CONVERSATION_API_KEY", ""),
-		ConversationEndpoint: env.GetString("CONVERSATION_ENDPOINT", ""),
-		ConversationModel:    env.GetString("CONVERSATION_MODEL", ""),
+		ClientID:                    env.GetString("SIMKL_CLIENT_ID", ""),
+		ClientSecret:                env.GetString("SIMKL_CLIENT_SECRET", ""),
+		RedirectURL:                 env.GetString("SIMKL_REDIRECT_URL", ""),
+		TokenEncryptKey:             env.GetString("SIMKL_TOKEN_ENCRYPTION_KEY", ""),
+		SetupCredential:             env.GetString("SIMKL_SETUP_CREDENTIAL", ""),
+		SpeechProvider:              env.GetString("SPEECH_PROVIDER", "disabled"),
+		SpeechAPIKey:                env.GetString("SPEECH_API_KEY", ""),
+		SpeechEndpoint:              env.GetString("SPEECH_ENDPOINT", ""),
+		SpeechModel:                 env.GetString("SPEECH_MODEL", ""),
+		ConversationProvider:        env.GetString("CONVERSATION_PROVIDER", "disabled"),
+		ConversationAPIKey:          env.GetString("CONVERSATION_API_KEY", ""),
+		ConversationEndpoint:        env.GetString("CONVERSATION_ENDPOINT", ""),
+		ConversationModel:           env.GetString("CONVERSATION_MODEL", ""),
+		RecommendationRankerEnabled: env.GetBool("RECOMMENDATION_RANKER_ENABLED", false),
 	}
 	var adminExists bool
 	if err := db.QueryRowContext(context.Background(), `SELECT EXISTS (SELECT 1 FROM public.simkl_admin WHERE singleton)`).Scan(&adminExists); err != nil {
@@ -111,6 +112,7 @@ func main() {
 	serverErr := make(chan error, 1)
 	go func() { serverErr <- server.ListenAndServe() }()
 	logger.Info("starting server", "port", port)
+	logger.Info("recommendation ranking mode", "enabled", authConfig.RecommendationRankerEnabled)
 
 	quit := make(chan os.Signal, 1)
 	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)

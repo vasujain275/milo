@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -121,6 +122,93 @@ func TestConversationPostgresWatchedDiscussionAndNewTitleExclusion(t *testing.T)
 			t.Fatalf("explicit query ignored a clear new-title constraint: %#v", prompted.Candidates)
 		}
 	}
+}
+
+func TestConversationPostgresRankerFlagOrderingAndLibraryConsent(t *testing.T) {
+	if testing.Short() || testingDatabaseURL() == "" {
+		t.Skip("set MILO_TEST_DATABASE_URL to a disposable PostgreSQL cluster")
+	}
+	db := flowDatabase(t)
+	fixture := newLibraryFixture(t)
+	h, tokens := libraryTestHandler(t, db, fixture, 878)
+	rankedConfig := Config{ClientID: flowClientID, ClientSecret: flowClientSecret, RedirectURL: flowRedirect, TokenEncryptKey: strings.Repeat("k", 32), RecommendationRankerEnabled: true}
+	rankedHandler, rankedTokens := libraryTestHandlerWithConfig(t, db, fixture, rankedConfig, 880)
+	if _, err := db.Exec(`INSERT INTO public.simkl_library_items(simkl_user_id,media_type,simkl_item_id,title,status) VALUES(878,'show',87801,'Watched show','watching'),(880,'show',87801,'Watched show','watching')`); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	h.now = func() time.Time { return now }
+	h.discovery = newDiscoveryState()
+	h.discovery.hasSnapshot, h.discovery.updatedAt, h.discovery.fetchedAt = true, now, now
+	h.discovery.sections = []discoverySection{
+		{Type: "movie", Items: []discoveryItem{{ID: "1", Type: "movie", Title: "Movie pick"}}},
+		{Type: "show", Items: []discoveryItem{{ID: "87801", Type: "show", Title: "Watched show"}, {ID: "2", Type: "show", Title: "Show pick"}}},
+		{Type: "anime", Items: []discoveryItem{{ID: "3", Type: "anime", Title: "Anime pick"}}},
+	}
+	modelClient := &conversationCaptureModel{}
+	h.conversation = conversation.New(modelClient)
+	h.conversationEnabled = true
+	rankedHandler.now = h.now
+	rankedHandler.discovery = newDiscoveryState()
+	rankedHandler.discovery.hasSnapshot, rankedHandler.discovery.updatedAt, rankedHandler.discovery.fetchedAt = true, now, now
+	rankedHandler.discovery.sections = h.discovery.sections
+	rankedModelClient := &conversationCaptureModel{}
+	rankedHandler.conversation = conversation.New(rankedModelClient)
+	rankedHandler.conversationEnabled = true
+	getTitles := func(consent bool, enabled bool) []string {
+		requestHandler, token := h, tokens[878]
+		if enabled {
+			requestHandler, token = rankedHandler, rankedTokens[880]
+		}
+		body := `{"text":"Recommend something to watch","library_consent":` + strconv.FormatBool(consent) + `}`
+		response := conversationRequest(requestHandler, token, body)
+		if response.Code != http.StatusOK {
+			t.Fatalf("conversation mode consent=%t ranker=%t = %d %s", consent, enabled, response.Code, response.Body.String())
+		}
+		var prompt struct {
+			Candidates []struct {
+				Title string `json:"title"`
+			} `json:"candidates"`
+		}
+		capture := modelClient
+		if enabled {
+			capture = rankedModelClient
+		}
+		messages := capture.calls[len(capture.calls)-1]
+		if err := json.Unmarshal([]byte(messages[len(messages)-1].Content), &prompt); err != nil {
+			t.Fatalf("decode candidate prompt: %v, %s", err, messages[len(messages)-1].Content)
+		}
+		titles := make([]string, 0, len(prompt.Candidates))
+		for _, candidate := range prompt.Candidates {
+			titles = append(titles, candidate.Title)
+		}
+		return titles
+	}
+	legacyNoConsent := getTitles(false, false)
+	legacyConsent := getTitles(true, false)
+	rankedNoConsent := getTitles(false, true)
+	rankedConsent := getTitles(true, true)
+	if len(legacyNoConsent) < 4 || legacyNoConsent[0] != "Movie pick" || legacyNoConsent[1] != "Watched show" || legacyNoConsent[2] != "Anime pick" || legacyNoConsent[3] != "Show pick" {
+		t.Fatalf("legacy candidate order=%v", legacyNoConsent)
+	}
+	if !containsTitle(legacyNoConsent, "Watched show") || !containsTitle(rankedNoConsent, "Watched show") {
+		t.Fatalf("no-consent mode unexpectedly used library data: legacy=%v ranked=%v", legacyNoConsent, rankedNoConsent)
+	}
+	if containsTitle(legacyConsent, "Watched show") || containsTitle(rankedConsent, "Watched show") {
+		t.Fatalf("consented candidates included watched item: legacy=%v ranked=%v", legacyConsent, rankedConsent)
+	}
+	if len(rankedConsent) < 3 || rankedConsent[0] != "Show pick" {
+		t.Fatalf("ranker did not use consented show signal: %v", rankedConsent)
+	}
+}
+
+func containsTitle(titles []string, want string) bool {
+	for _, title := range titles {
+		if title == want {
+			return true
+		}
+	}
+	return false
 }
 
 type conversationCaptureModel struct {

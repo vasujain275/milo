@@ -227,6 +227,9 @@ func (h *Handler) runConversation(ctx context.Context, userID int64, accessToken
 		return conversation.Response{State: "unavailable", Recommendations: []conversation.Recommendation{}}, http.StatusServiceUnavailable, ""
 	}
 	base := rankRecommendationsWithCounts(discovery, nil, signals, nil, false).Items
+	if !h.config.RecommendationRankerEnabled {
+		base = rankRecommendations(discovery, nil, nil, false).Items
+	}
 	for _, item := range base {
 		poster := safeConversationPoster(item.Poster)
 		page := safeConversationURL(&item.URL)
@@ -263,7 +266,9 @@ func (h *Handler) runConversation(ctx context.Context, userID int64, accessToken
 			}
 		}
 	}
-	candidates = rankConversationCandidates(candidates, signals)
+	if h.config.RecommendationRankerEnabled {
+		candidates = rankConversationCandidates(candidates, signals)
+	}
 
 	ctx, cancel := context.WithTimeout(ctx, 25*time.Second)
 	defer cancel()

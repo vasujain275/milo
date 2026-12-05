@@ -48,6 +48,12 @@ Choose `custom` only when you explicitly intend to send audio to a host you cont
 
 Keep chat disabled for the first login and tracking smoke test. To enable it afterward, set `CONVERSATION_PROVIDER=openai` with `CONVERSATION_API_KEY` and `CONVERSATION_MODEL`, or set `CONVERSATION_PROVIDER=compatible` with those variables plus `CONVERSATION_ENDPOINT` pointing to a trusted HTTPS chat-completions endpoint. Run `docker compose up -d --force-recreate --wait simkl-api` after changing provider settings. The model and speech provider are configured independently. See [model configuration and data boundaries](../api/docs/conversation.md#6-model-configuration-and-data-boundary).
 
+## Recommendation ranker rollout
+
+`RECOMMENDATION_RANKER_ENABLED` defaults to `false`. The false baseline preserves the previous GET type-count ordering (cold-start round-robin when there are no completed/watching counts) and chat candidate assembly. The true mode enables the shared ranker for both paths. Keep it false in release configuration until the gate in the [evaluation report](../docs/RECOMMENDATION_EVALUATION.md) passes: at least 0.80 all-scenario top-1 relevance, 0.10 lift over raw trending, zero hard-constraint violations, deterministic output, and evidence-backed reasons. The v3 first-12 ceiling is 0.571, so the current holdout cannot clear the absolute threshold.
+
+When the release gate passes, an operator can enable the mode by setting `RECOMMENDATION_RANKER_ENABLED=true` in the private `infra/.env` file and apply it with `docker compose up -d --force-recreate --wait simkl-api`. To roll back, remove the setting or set it to `false`, then run the same recreate command. The API reads the setting at startup and logs only the selected boolean mode, never request or account data. Recreating the API follows the normal process-local cache lifecycle; this flag does not change readiness, cache rules, database schema, or migrations. A built or published release artifact alone does not deploy the mode: an operator must change the instance configuration and recreate `simkl-api`.
+
 ## Start from source
 
 From the repository root, build the same production Dockerfile used by acceptance. The streamed build context includes only the source the image needs.

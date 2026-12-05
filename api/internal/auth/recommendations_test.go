@@ -74,6 +74,23 @@ func TestRankRecommendationsUsesPositiveTypeCountsAndStableTies(t *testing.T) {
 	}
 }
 
+func TestLegacyRankRecommendationsPreservesRollbackOrdering(t *testing.T) {
+	discovery := recommendationFixture()
+	got := legacyRankRecommendations(discovery, []libraryItem{{ID: "42", Type: "show", Status: "dropped"}}, nil, false)
+	if !got.ColdStart || len(got.Items) != recommendationLimit {
+		t.Fatalf("legacy cold-start response = %#v", got)
+	}
+	for i, want := range []string{"movie", "show", "anime", "movie", "show", "anime"} {
+		if got.Items[i].Type != want {
+			t.Fatalf("legacy cold-start type[%d] = %q, want %q", i, got.Items[i].Type, want)
+		}
+	}
+	got = legacyRankRecommendations(discovery, []libraryItem{{ID: "1", Type: "show", Status: "watching"}}, nil, false)
+	if got.Items[0].Type != "show" || got.Items[0].Reason != "Based on 1 completed or currently watching show title." {
+		t.Fatalf("legacy library ordering/reason = %#v", got.Items[0])
+	}
+}
+
 func TestRankCandidatesUsesTypedExclusionsAndEvidence(t *testing.T) {
 	candidates := []discoveryItem{{ID: "42", Type: "movie"}, {ID: "42", Type: "show"}, {ID: "43", Type: "movie"}}
 	got := rankCandidates(rankingRequest{
