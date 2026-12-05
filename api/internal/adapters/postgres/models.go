@@ -211,6 +211,33 @@ type SimklTasteProposal struct {
 	UpdatedAt     pgtype.Timestamptz `json:"updated_at"`
 }
 
+type SimklTonightImpression struct {
+	ID                     pgtype.UUID        `json:"id"`
+	SimklUserID            int64              `json:"simkl_user_id"`
+	AdminUserID            pgtype.Int8        `json:"admin_user_id"`
+	MemberUserID           pgtype.Int8        `json:"member_user_id"`
+	RequestID              pgtype.UUID        `json:"request_id"`
+	RequestFingerprint     []byte             `json:"request_fingerprint"`
+	TasteFingerprint       []byte             `json:"taste_fingerprint"`
+	Controls               []byte             `json:"controls"`
+	Response               []byte             `json:"response"`
+	TasteProfileUsed       bool               `json:"taste_profile_used"`
+	RefineFromImpressionID pgtype.UUID        `json:"refine_from_impression_id"`
+	RefineFromCandidateID  pgtype.UUID        `json:"refine_from_candidate_id"`
+	CreatedAt              pgtype.Timestamptz `json:"created_at"`
+	ExpiresAt              pgtype.Timestamptz `json:"expires_at"`
+}
+
+type SimklTonightImpressionCard struct {
+	ID           pgtype.UUID `json:"id"`
+	SimklUserID  int64       `json:"simkl_user_id"`
+	ImpressionID pgtype.UUID `json:"impression_id"`
+	MediaType    string      `json:"media_type"`
+	SimklItemID  int64       `json:"simkl_item_id"`
+	Position     int16       `json:"position"`
+	Card         []byte      `json:"card"`
+}
+
 type SimklWatchlistOperation struct {
 	ID              pgtype.UUID        `json:"id"`
 	SimklUserID     int64              `json:"simkl_user_id"`

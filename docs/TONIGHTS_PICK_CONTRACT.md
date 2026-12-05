@@ -1,12 +1,12 @@
 # Tonight’s Pick — API and impression contract
 
-**Status:** Accepted planning contract for Plan 03 implementation. This describes a planned route, not current runtime behavior.
+**Status:** Accepted contract. The initial backend subset is active at `POST /api/v1/recommendations/tonight`. It supports bounded initial requests, account library and shared Discovery projections, optional consented Taste Memory, and persisted result replay. Mood ranking, refinements, and the full client remain staged.
 
-This contract aligns Plans 01–04: Plan 01 supplies typed candidates, verified facts, and the shared ranker. Plan 02 supplies optional account-owned Taste Memory. Plan 03 owns session constraints and recommendation impressions. Plan 04 consumes the per-card impression IDs for feedback. The current Recommendations GET and chat behavior remain unchanged until implementation is reviewed and accepted.
+This contract aligns Plans 01–04: Plan 01 supplies typed candidates, verified facts, and the shared ranker. Plan 02 supplies optional account-owned Taste Memory. Plan 03 owns session constraints and recommendation impressions. Plan 04 consumes the per-card impression IDs for feedback. The current Recommendations GET and chat behavior are documented separately and are unchanged by the initial Tonight endpoint.
 
 ## Route and access
 
-`POST /api/v1/recommendations/tonight` requires an authenticated Milo session for an active admin or member account. A group request is still one signed-in account's request. It accepts no co-viewer identity, library, or consent. It never writes taste preferences or SIMKL watchlist, status, or history state.
+`POST /api/v1/recommendations/tonight` requires an authenticated Milo session for an active admin or member account. A group request is still one signed-in account's request. It accepts no co-viewer identity, co-viewer library data, or co-viewer consent, and it does not modify the signed-in account's consent setting. It never writes taste preferences or SIMKL watchlist, status, or history state.
 
 The request reads the caller's existing account projection and its freshness once. It does not trigger a full SIMKL library sync. Discovery may serve its process-cached SIMKL snapshot or perform its existing single shared-feed refresh when the snapshot is expired or missing. It must not fetch metadata once per candidate or add catalog fan-out. A retry replay must return the stored result without refreshing Discovery or contacting SIMKL.
 
@@ -117,6 +117,6 @@ Plan 04 feedback is accepted only for an owned, unexpired `candidate_impression_
 
 ## App entry and staged work
 
-The focused flow belongs under the signed-in Discover surface, proposed route `/discover/tonight`. `/discover` is the signed-in landing route. The Tonight route must use the same session guard, support direct navigation and reload, preserve the Discover back destination, and handle session loss through the existing entry route. Existing typed title details use `/library/title/:type/:id`; Tonight cards should reuse that route or the verified SIMKL URL rather than add another title identity path.
+The focused flow belongs under the signed-in Discover surface. The app route remains proposed and unimplemented: `/discover/tonight`. `/discover` is the signed-in landing route. The Tonight route must use the same session guard, support direct navigation and reload, preserve the Discover back destination, and handle session loss through the existing entry route. Existing typed title details use `/library/title/:type/:id`; Tonight cards should reuse that route or the verified SIMKL URL rather than add another title identity path.
 
 Plan 03 implementation slices should introduce the request and response contract, then the screen and client, then refinements and together-mode. The initial route may leave mood ranking and content-limit matching staged until supported evidence exists. Do not claim those controls are enforced merely because the fields are accepted. Plan 04 owns durable user feedback, its idempotency key, and feedback edits/deletion. It must consume both impression IDs without conflating a result set with a card.

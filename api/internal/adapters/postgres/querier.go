@@ -9,7 +9,13 @@ import (
 )
 
 type Querier interface {
+	CreateTonightPick(ctx context.Context, arg CreateTonightPickParams) (CreateTonightPickRow, error)
+	CreateTonightPickCard(ctx context.Context, arg CreateTonightPickCardParams) error
+	DeleteExpiredTonightPicks(ctx context.Context, simklUserID int64) error
 	GetSchemaMarker(ctx context.Context) (GetSchemaMarkerRow, error)
+	GetTonightPickByID(ctx context.Context, arg GetTonightPickByIDParams) (GetTonightPickByIDRow, error)
+	GetTonightPickByRequest(ctx context.Context, arg GetTonightPickByRequestParams) (GetTonightPickByRequestRow, error)
+	GetTonightPickCardForOwner(ctx context.Context, arg GetTonightPickCardForOwnerParams) (GetTonightPickCardForOwnerRow, error)
 }
 
 var _ Querier = (*Queries)(nil)

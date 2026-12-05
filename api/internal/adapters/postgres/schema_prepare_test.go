@@ -207,6 +207,88 @@ func TestPrepareSchemaPostgres(t *testing.T) {
 		}
 	})
 
+	t.Run("version 18 tonight pick persistence migrates up and down", func(t *testing.T) {
+		db, _ := testDatabase(t, adminURL)
+		goose.SetBaseFS(migrations.Migrations)
+		goose.SetTableName("public.goose_db_version")
+		if err := goose.SetDialect("postgres"); err != nil {
+			t.Fatal(err)
+		}
+		if err := goose.UpToContext(context.Background(), db, ".", 18); err != nil {
+			t.Fatalf("prepare schema at version 18: %v", err)
+		}
+		if err := PrepareSchema(context.Background(), db, false); err != nil {
+			t.Fatalf("verify version 18 schema: %v", err)
+		}
+		if _, err := db.Exec(`INSERT INTO public.simkl_admin(simkl_user_id,access_token_ciphertext,refresh_token_ciphertext,access_expires_at) VALUES(9001,'access','refresh',now()+interval '1 day')`); err != nil {
+			t.Fatal(err)
+		}
+		if err := PrepareSchema(context.Background(), db, true); err != nil {
+			t.Fatalf("upgrade version 18 schema: %v", err)
+		}
+		if err := PrepareSchema(context.Background(), db, false); err != nil {
+			t.Fatalf("verify version 19 schema: %v", err)
+		}
+		const impressionID = "00000000-0000-0000-0000-000000000019"
+		const requestID = "00000000-0000-0000-0000-000000000029"
+		const cardID = "00000000-0000-0000-0000-000000000039"
+		if _, err := db.Exec(`INSERT INTO public.simkl_tonight_impressions(id,simkl_user_id,admin_user_id,request_id,request_fingerprint,controls,response,taste_profile_used) VALUES($1,9001,9001,$2,decode(repeat('ab',32),'hex'),'{}','{}',false)`, impressionID, requestID); err != nil {
+			t.Fatalf("insert owner impression: %v", err)
+		}
+		if _, err := db.Exec(`INSERT INTO public.simkl_tonight_impression_cards(id,simkl_user_id,impression_id,media_type,simkl_item_id,position,card) VALUES($1,9001,$2,'movie',42,0,'{}')`, cardID, impressionID); err != nil {
+			t.Fatalf("insert typed candidate card: %v", err)
+		}
+		var expiresAt time.Time
+		if err := db.QueryRow(`SELECT expires_at FROM public.simkl_tonight_impressions WHERE id=$1`, impressionID).Scan(&expiresAt); err != nil {
+			t.Fatal(err)
+		}
+		if expiresAt.Before(time.Now().Add(29*24*time.Hour)) || expiresAt.After(time.Now().Add(31*24*time.Hour)) {
+			t.Fatalf("generated expiry is %v, want about 30 days from creation", expiresAt)
+		}
+		if _, err := db.Exec(`INSERT INTO public.simkl_tonight_impressions(id,simkl_user_id,admin_user_id,request_id,request_fingerprint,controls,response,taste_profile_used,created_at,expires_at) VALUES('00000000-0000-0000-0000-000000000049',9001,9001,'00000000-0000-0000-0000-000000000059',decode(repeat('cd',32),'hex'),'{}','{}',false,now()-interval '31 days',now()-interval '1 day')`); err != nil {
+			t.Fatalf("insert expired impression fixture: %v", err)
+		}
+		if _, err := db.Exec(`DELETE FROM public.simkl_tonight_impressions WHERE simkl_user_id=9001 AND expires_at<=now()`); err != nil {
+			t.Fatalf("delete expired impression: %v", err)
+		}
+		var expiredCount, expiredCards int
+		if err := db.QueryRow(`SELECT count(*) FROM public.simkl_tonight_impressions WHERE id='00000000-0000-0000-0000-000000000049'`).Scan(&expiredCount); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.QueryRow(`SELECT count(*) FROM public.simkl_tonight_impression_cards WHERE id=$1`, cardID).Scan(&expiredCards); err != nil {
+			t.Fatal(err)
+		}
+		if expiredCount != 0 || expiredCards != 1 {
+			t.Fatalf("expired cleanup count=%d, live card count=%d, want 0/1", expiredCount, expiredCards)
+		}
+		if _, err := db.Exec(`DELETE FROM public.simkl_admin WHERE simkl_user_id=9001`); err != nil {
+			t.Fatal(err)
+		}
+		var cascaded int
+		if err := db.QueryRow(`SELECT (SELECT count(*) FROM public.simkl_tonight_impressions WHERE id=$1)+(SELECT count(*) FROM public.simkl_tonight_impression_cards WHERE id=$2)`, impressionID, cardID).Scan(&cascaded); err != nil {
+			t.Fatal(err)
+		}
+		if cascaded != 0 {
+			t.Fatalf("owner deletion left %d impression/card rows", cascaded)
+		}
+		if err := goose.DownToContext(context.Background(), db, ".", 18); err != nil {
+			t.Fatalf("roll back tonight pick migration: %v", err)
+		}
+		var version, tableCount int
+		if err := db.QueryRow(`SELECT schema_version FROM public.milo_schema WHERE singleton`).Scan(&version); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.QueryRow(`SELECT count(*) FROM pg_class WHERE relnamespace='public'::regnamespace AND relkind IN ('r','p') AND relname IN ('simkl_tonight_impressions','simkl_tonight_impression_cards')`).Scan(&tableCount); err != nil {
+			t.Fatal(err)
+		}
+		if version != 18 || tableCount != 0 {
+			t.Fatalf("after migration rollback version=%d tonight tables=%d, want 18/0", version, tableCount)
+		}
+		if err := PrepareSchema(context.Background(), db, false); err != nil {
+			t.Fatalf("verify rolled-back version 18 schema: %v", err)
+		}
+	})
+
 	t.Run("next-watch repair resets only affected accounts and retains cache", func(t *testing.T) {
 		db, _ := testDatabase(t, adminURL)
 		goose.SetBaseFS(migrations.Migrations)
