@@ -19,6 +19,7 @@ type tastePreferenceRequest struct {
 	Key          string `json:"key"`
 	Value        string `json:"value"`
 	Polarity     string `json:"polarity"`
+	Hard         *bool  `json:"hard,omitempty"`
 	Source       string `json:"source"`
 	EvidenceType string `json:"evidence_type,omitempty"`
 	EvidenceID   *int64 `json:"evidence_id,omitempty"`
@@ -30,6 +31,7 @@ type tastePreference struct {
 	Key          string    `json:"key"`
 	Value        string    `json:"value"`
 	Polarity     string    `json:"polarity"`
+	Hard         bool      `json:"hard"`
 	Source       string    `json:"source"`
 	EvidenceType *string   `json:"evidence_type"`
 	EvidenceID   *int64    `json:"evidence_id"`
@@ -108,6 +110,35 @@ func requireTasteMemory(r *http.Request, tx *sql.Tx, userID int64, role string) 
 	return enabled, err
 }
 
+func loadTasteSignals(r *http.Request, tx *sql.Tx, userID int64, role string) ([]tasteSignal, bool, error) {
+	enabled, err := requireTasteMemory(r, tx, userID, role)
+	if err != nil || !enabled {
+		return nil, enabled, err
+	}
+	rows, err := tx.QueryContext(r.Context(), `SELECT id::text,scope,preference_key,value,polarity,hard,source,confidence FROM public.simkl_taste_preferences WHERE simkl_user_id=$1 AND preference_key='genre' ORDER BY created_at,id LIMIT $2`, userID, tastePreferenceLimit)
+	if err != nil {
+		return nil, enabled, err
+	}
+	defer rows.Close()
+	signals := make([]tasteSignal, 0)
+	for rows.Next() {
+		var signal tasteSignal
+		var confidence sql.NullFloat64
+		if err := rows.Scan(&signal.EvidenceID, &signal.Scope, &signal.Kind, &signal.Value, &signal.Polarity, &signal.Hard, &signal.Source, &confidence); err != nil {
+			return nil, enabled, err
+		}
+		signal.Weight = 1
+		if signal.Source == "confirmed_inference" {
+			signal.Weight = 0.7
+			if confidence.Valid {
+				signal.Weight *= confidence.Float64
+			}
+		}
+		signals = append(signals, signal)
+	}
+	return signals, enabled, rows.Err()
+}
+
 func (h *Handler) TastePreferences(w http.ResponseWriter, r *http.Request) {
 	tx, userID, role, _, err := h.beginCachedLibrarySession(r)
 	if err != nil {
@@ -124,7 +155,7 @@ func (h *Handler) TastePreferences(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, "taste_memory_disabled")
 		return
 	}
-	rows, err := tx.QueryContext(r.Context(), `SELECT id,scope,preference_key,value,polarity,source,evidence_type,evidence_id,confidence,created_at,updated_at FROM public.simkl_taste_preferences WHERE simkl_user_id=$1 ORDER BY created_at,id`, userID)
+	rows, err := tx.QueryContext(r.Context(), `SELECT id,scope,preference_key,value,polarity,hard,source,evidence_type,evidence_id,confidence,created_at,updated_at FROM public.simkl_taste_preferences WHERE simkl_user_id=$1 ORDER BY created_at,id`, userID)
 	if err != nil {
 		writeError(w, http.StatusServiceUnavailable, "taste_preferences_unavailable")
 		return
@@ -187,7 +218,7 @@ func (h *Handler) CreateTastePreference(w http.ResponseWriter, r *http.Request) 
 	} else {
 		memberUserID = userID
 	}
-	preference, scanErr := scanTastePreference(tx.QueryRowContext(r.Context(), `INSERT INTO public.simkl_taste_preferences (id,simkl_user_id,admin_user_id,member_user_id,scope,preference_key,value,polarity,source,evidence_type,evidence_id) VALUES ($1,$2,$3,$4,$5,$6,lower(btrim($7)),$8,$9,NULLIF($10,''),$11) RETURNING id,scope,preference_key,value,polarity,source,evidence_type,evidence_id,confidence,created_at,updated_at`, id, userID, adminUserID, memberUserID, req.Scope, req.Key, req.Value, req.Polarity, req.Source, req.EvidenceType, req.EvidenceID))
+	preference, scanErr := scanTastePreference(tx.QueryRowContext(r.Context(), `INSERT INTO public.simkl_taste_preferences (id,simkl_user_id,admin_user_id,member_user_id,scope,preference_key,value,polarity,hard,source,evidence_type,evidence_id) VALUES ($1,$2,$3,$4,$5,$6,lower(btrim($7)),$8,COALESCE($9,false),$10,NULLIF($11,''),$12) RETURNING id,scope,preference_key,value,polarity,hard,source,evidence_type,evidence_id,confidence,created_at,updated_at`, id, userID, adminUserID, memberUserID, req.Scope, req.Key, req.Value, req.Polarity, req.Hard, req.Source, req.EvidenceType, req.EvidenceID))
 	if scanErr != nil {
 		writeTastePreferenceError(w, scanErr)
 		return
@@ -221,7 +252,7 @@ func (h *Handler) UpdateTastePreference(w http.ResponseWriter, r *http.Request) 
 		writeError(w, http.StatusBadRequest, "invalid_taste_preference")
 		return
 	}
-	preference, scanErr := scanTastePreference(tx.QueryRowContext(r.Context(), `UPDATE public.simkl_taste_preferences SET scope=$3,preference_key=$4,value=lower(btrim($5)),polarity=$6,source=$7,evidence_type=NULLIF($8,''),evidence_id=$9,confidence=NULL,updated_at=now() WHERE id=$1 AND simkl_user_id=$2 RETURNING id,scope,preference_key,value,polarity,source,evidence_type,evidence_id,confidence,created_at,updated_at`, id, userID, req.Scope, req.Key, req.Value, req.Polarity, req.Source, req.EvidenceType, req.EvidenceID))
+	preference, scanErr := scanTastePreference(tx.QueryRowContext(r.Context(), `UPDATE public.simkl_taste_preferences SET scope=$3,preference_key=$4,value=lower(btrim($5)),polarity=$6,hard=CASE WHEN $10::boolean IS NOT NULL THEN $10 ELSE hard AND $3=scope AND $4=preference_key AND lower(btrim($5))=value AND $6='avoid' AND $4='genre' END,source=$7,evidence_type=NULLIF($8,''),evidence_id=$9,confidence=NULL,updated_at=now() WHERE id=$1 AND simkl_user_id=$2 RETURNING id,scope,preference_key,value,polarity,hard,source,evidence_type,evidence_id,confidence,created_at,updated_at`, id, userID, req.Scope, req.Key, req.Value, req.Polarity, req.Source, req.EvidenceType, req.EvidenceID, req.Hard))
 	if errors.Is(scanErr, sql.ErrNoRows) {
 		writeError(w, http.StatusNotFound, "taste_preference_not_found")
 		return
@@ -309,7 +340,7 @@ func scanTastePreference(scanner tastePreferenceScanner) (tastePreference, error
 	var evidenceType sql.NullString
 	var evidenceID sql.NullInt64
 	var confidence sql.NullFloat64
-	err := scanner.Scan(&preference.ID, &preference.Scope, &preference.Key, &preference.Value, &preference.Polarity, &preference.Source, &evidenceType, &evidenceID, &confidence, &preference.CreatedAt, &preference.UpdatedAt)
+	err := scanner.Scan(&preference.ID, &preference.Scope, &preference.Key, &preference.Value, &preference.Polarity, &preference.Hard, &preference.Source, &evidenceType, &evidenceID, &confidence, &preference.CreatedAt, &preference.UpdatedAt)
 	if err != nil {
 		return tastePreference{}, err
 	}
@@ -347,6 +378,9 @@ func normalizeTastePreference(req *tastePreferenceRequest) bool {
 		return false
 	}
 	if req.Polarity != "like" && req.Polarity != "avoid" {
+		return false
+	}
+	if req.Hard != nil && *req.Hard && (req.Key != "genre" || req.Polarity != "avoid") {
 		return false
 	}
 	if req.Source != "user_explicit" && req.Source != "user_correction" {

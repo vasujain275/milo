@@ -10,6 +10,8 @@
 
 ## Start here
 
+Recommendations have an opt-in shared ranker, disabled by default. With it enabled, Taste Memory genre preferences can influence ordering; conversation can additionally use private SIMKL ratings only with separate per-turn library consent and a fresh projection. The rollout flag remains off pending Plan 03 hard-constraint verification. See [the recommendation evaluation](docs/RECOMMENDATION_EVALUATION.md).
+
 - [Host the backend, install Milo, and test it on Android](docs/manual-testing-scenarios.md)
 - [Backend hosting, HTTPS, and SIMKL operator setup](infra/README.md)
 - [Development toolchain and test commands](docs/DEVELOPMENT.md)

@@ -27,6 +27,8 @@ type libraryItem struct {
 	NextWatchNumber    *int       `json:"-"`
 	NextWatchNumbering *string    `json:"-"`
 	NextWatchAirDate   *string    `json:"-"`
+	UserRating         *int       `json:"-"`
+	ratingPresent      bool
 }
 
 type librarySnapshot struct {
@@ -96,7 +98,8 @@ func (h *Handler) RefreshLibrary(w http.ResponseWriter, r *http.Request) {
 	var projectionDirty bool
 	var success, lastAttempt sql.NullTime
 	var accountTier string
-	err = tx.QueryRowContext(ctx, `SELECT activity_cursor,retry_at,projection_dirty,last_success_at,last_attempt_at,account_tier FROM public.simkl_library_sync WHERE simkl_user_id=$1 FOR UPDATE`, userID).Scan(&cursor, &retry, &projectionDirty, &success, &lastAttempt, &accountTier)
+	var ratingsProjectedAt sql.NullTime
+	err = tx.QueryRowContext(ctx, `SELECT activity_cursor,retry_at,projection_dirty,last_success_at,last_attempt_at,account_tier,ratings_projected_at FROM public.simkl_library_sync WHERE simkl_user_id=$1 FOR UPDATE`, userID).Scan(&cursor, &retry, &projectionDirty, &success, &lastAttempt, &accountTier, &ratingsProjectedAt)
 	if err != nil {
 		writeError(w, http.StatusServiceUnavailable, "library_unavailable")
 		return
@@ -124,7 +127,7 @@ func (h *Handler) RefreshLibrary(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if projectionDirty {
+	if projectionDirty || !ratingsProjectedAt.Valid {
 		// A verified episode write can land after the activity snapshot. Force the
 		// next bounded library reconciliation to start from the full snapshot.
 		cursor.Valid = false
@@ -175,8 +178,17 @@ func (h *Handler) RefreshLibrary(w http.ResponseWriter, r *http.Request) {
 		if fetchErr == nil {
 			var updates []libraryItem
 			var removals map[string][]int64
-			if !cursor.Valid || (newCursor != nil && newCursor.After(cursor.Time)) {
+			fullSnapshot := !cursor.Valid || !ratingsProjectedAt.Valid || projectionDirty
+			if fullSnapshot || (newCursor != nil && newCursor.After(cursor.Time)) {
 				updates, removals, headers, fetchErr = h.fetchLibraryDelta(ctx, accessToken, cursor, newCursor, activities)
+			}
+			var ratingUpdates []libraryItem
+			if fetchErr == nil && !fullSnapshot && cursor.Valid && newCursor != nil {
+				var changed bool
+				changed, fetchErr = ratingActivityChanged(activities, cursor.Time, *newCursor)
+				if fetchErr == nil && changed {
+					ratingUpdates, headers, fetchErr = h.fetchLibraryRatings(ctx, accessToken, cursor.Time)
+				}
 			}
 			if fetchErr == nil {
 				var cursorValue any
@@ -188,7 +200,10 @@ func (h *Handler) RefreshLibrary(w http.ResponseWriter, r *http.Request) {
 				if _, fetchErr = tx.ExecContext(ctx, `SAVEPOINT library_projection`); fetchErr == nil {
 					fetchErr = applyLibraryDelta(ctx, tx, userID, updates, removals)
 					if fetchErr == nil {
-						_, fetchErr = tx.ExecContext(ctx, `UPDATE public.simkl_library_sync SET activity_cursor=$2,last_success_at=$3,last_attempt_at=$3,retry_at=NULL,projection_dirty=false,updated_at=$3 WHERE simkl_user_id=$1`, userID, cursorValue, now)
+						fetchErr = applyLibraryRatings(ctx, tx, userID, ratingUpdates)
+					}
+					if fetchErr == nil {
+						_, fetchErr = tx.ExecContext(ctx, `UPDATE public.simkl_library_sync SET activity_cursor=$2,ratings_projected_at=COALESCE(ratings_projected_at,CASE WHEN $4::boolean THEN $3::timestamptz ELSE NULL::timestamptz END),last_success_at=$3,last_attempt_at=$3,retry_at=NULL,projection_dirty=false,updated_at=$3 WHERE simkl_user_id=$1`, userID, cursorValue, now, fullSnapshot)
 					}
 					if fetchErr != nil {
 						_, _ = tx.ExecContext(ctx, `ROLLBACK TO SAVEPOINT library_projection`)
@@ -482,7 +497,7 @@ func readLibrarySnapshot(ctx context.Context, q interface {
 		snapshot.RetryAt = &t
 	}
 	snapshot.AutoRefreshAt = libraryAutoRefreshAt(success, attempt, accountTier)
-	rows, err := q.QueryContext(ctx, `SELECT simkl_item_id,media_type,title,status,poster_url,last_watched_at,next_watch_marker,next_watch_state,next_watch_title,next_watch_season,next_watch_number,next_watch_numbering,next_watch_air_date FROM public.simkl_library_items WHERE simkl_user_id=$1 ORDER BY media_type,simkl_item_id`, userID)
+	rows, err := q.QueryContext(ctx, `SELECT simkl_item_id,media_type,title,status,poster_url,last_watched_at,next_watch_marker,next_watch_state,next_watch_title,next_watch_season,next_watch_number,next_watch_numbering,next_watch_air_date,user_rating FROM public.simkl_library_items WHERE simkl_user_id=$1 ORDER BY media_type,simkl_item_id`, userID)
 	if err != nil {
 		return snapshot, err
 	}
@@ -491,8 +506,8 @@ func readLibrarySnapshot(ctx context.Context, q interface {
 		var id int64
 		var item libraryItem
 		var marker, episodeTitle, numbering, airDate sql.NullString
-		var season, number sql.NullInt64
-		if err := rows.Scan(&id, &item.Type, &item.Title, &item.Status, &item.Poster, &item.LastWatchedAt, &marker, &item.NextWatchState, &episodeTitle, &season, &number, &numbering, &airDate); err != nil {
+		var season, number, rating sql.NullInt64
+		if err := rows.Scan(&id, &item.Type, &item.Title, &item.Status, &item.Poster, &item.LastWatchedAt, &marker, &item.NextWatchState, &episodeTitle, &season, &number, &numbering, &airDate, &rating); err != nil {
 			return snapshot, err
 		}
 		item.ID = strconv.FormatInt(id, 10)
@@ -515,6 +530,10 @@ func readLibrarySnapshot(ctx context.Context, q interface {
 		}
 		if airDate.Valid {
 			item.NextWatchAirDate = &airDate.String
+		}
+		if rating.Valid {
+			value := int(rating.Int64)
+			item.UserRating = &value
 		}
 		snapshot.Items = append(snapshot.Items, item)
 	}
@@ -591,6 +610,30 @@ func activityCursor(activities libraryActivities) (*time.Time, error) {
 	return &t, nil
 }
 
+func ratingActivityChanged(activities libraryActivities, oldCursor, newCursor time.Time) (bool, error) {
+	changed := false
+	for _, key := range []string{"movies", "tv_shows", "anime"} {
+		var fields map[string]string
+		if raw := activities[key]; len(raw) > 0 {
+			if err := json.Unmarshal(raw, &fields); err != nil {
+				return false, errors.New("SIMKL activities has invalid rating timestamp")
+			}
+		}
+		stamp := fields["rated_at"]
+		if stamp == "" {
+			continue
+		}
+		at, err := time.Parse(time.RFC3339Nano, stamp)
+		if err != nil {
+			return false, errors.New("SIMKL activities has invalid rating timestamp")
+		}
+		if at.After(oldCursor) && !at.After(newCursor) {
+			changed = true
+		}
+	}
+	return changed, nil
+}
+
 func removalChanged(activities libraryActivities, media string, oldCursor sql.NullTime, newCursor time.Time) (bool, error) {
 	key := media
 	if media == "shows" {
@@ -625,12 +668,63 @@ func applyLibraryDelta(ctx context.Context, tx *sql.Tx, userID int64, updates []
 		if item.NextWatchState == "" {
 			item.NextWatchState = "unsupported"
 		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO public.simkl_library_items(simkl_user_id,media_type,simkl_item_id,title,status,poster_url,last_watched_at,next_watch_marker,next_watch_state,next_watch_title,next_watch_season,next_watch_number,next_watch_numbering,next_watch_air_date) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) ON CONFLICT(simkl_user_id,media_type,simkl_item_id) DO UPDATE SET title=EXCLUDED.title,status=EXCLUDED.status,poster_url=COALESCE(EXCLUDED.poster_url,simkl_library_items.poster_url),last_watched_at=EXCLUDED.last_watched_at,next_watch_marker=EXCLUDED.next_watch_marker,next_watch_state=EXCLUDED.next_watch_state,next_watch_title=EXCLUDED.next_watch_title,next_watch_season=EXCLUDED.next_watch_season,next_watch_number=EXCLUDED.next_watch_number,next_watch_numbering=EXCLUDED.next_watch_numbering,next_watch_air_date=EXCLUDED.next_watch_air_date,updated_at=now()`, userID, item.Type, id, item.Title, item.Status, item.Poster, item.LastWatchedAt, item.NextWatchMarker, item.NextWatchState, item.NextWatchTitle, item.NextWatchSeason, item.NextWatchNumber, item.NextWatchNumbering, item.NextWatchAirDate); err != nil {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO public.simkl_library_items(simkl_user_id,media_type,simkl_item_id,title,status,poster_url,last_watched_at,next_watch_marker,next_watch_state,next_watch_title,next_watch_season,next_watch_number,next_watch_numbering,next_watch_air_date,user_rating) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,CASE WHEN $15::boolean THEN $16::smallint ELSE NULL END) ON CONFLICT(simkl_user_id,media_type,simkl_item_id) DO UPDATE SET title=EXCLUDED.title,status=EXCLUDED.status,poster_url=COALESCE(EXCLUDED.poster_url,simkl_library_items.poster_url),last_watched_at=EXCLUDED.last_watched_at,next_watch_marker=EXCLUDED.next_watch_marker,next_watch_state=EXCLUDED.next_watch_state,next_watch_title=EXCLUDED.next_watch_title,next_watch_season=EXCLUDED.next_watch_season,next_watch_number=EXCLUDED.next_watch_number,next_watch_numbering=EXCLUDED.next_watch_numbering,next_watch_air_date=EXCLUDED.next_watch_air_date,user_rating=CASE WHEN $15::boolean THEN EXCLUDED.user_rating ELSE simkl_library_items.user_rating END,updated_at=now()`, userID, item.Type, id, item.Title, item.Status, item.Poster, item.LastWatchedAt, item.NextWatchMarker, item.NextWatchState, item.NextWatchTitle, item.NextWatchSeason, item.NextWatchNumber, item.NextWatchNumbering, item.NextWatchAirDate, item.ratingPresent, item.UserRating); err != nil {
 			return err
 		}
 	}
 	for media, ids := range removals {
 		if _, err := tx.ExecContext(ctx, `DELETE FROM public.simkl_library_items WHERE simkl_user_id=$1 AND media_type=$2 AND NOT(simkl_item_id=ANY($3::bigint[]))`, userID, media, ids); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (h *Handler) fetchLibraryRatings(ctx context.Context, access string, cursor time.Time) ([]libraryItem, http.Header, error) {
+	query := url.Values{"date_from": {cursor.UTC().Format(time.RFC3339Nano)}}
+	var rawBuckets map[string]json.RawMessage
+	headers, err := h.provider.getAPIJSON(ctx, "/sync/ratings", query, access, &rawBuckets)
+	if err != nil {
+		return nil, headers, err
+	}
+	mediaTypes := []string{"movies", "shows", "anime"}
+	if len(rawBuckets) != len(mediaTypes) {
+		return nil, headers, errors.New("SIMKL ratings response has unexpected media buckets")
+	}
+	items := make([]libraryItem, 0)
+	for _, media := range mediaTypes {
+		bucket, exists := rawBuckets[media]
+		if !exists || len(bucket) == 0 || bucket[0] != '[' {
+			return nil, headers, errors.New("SIMKL ratings response has unexpected media bucket")
+		}
+		var rows []json.RawMessage
+		if err := json.Unmarshal(bucket, &rows); err != nil {
+			return nil, headers, errors.New("SIMKL ratings response has malformed media bucket")
+		}
+		for _, raw := range rows {
+			item, err := decodeLibraryItem(raw, media)
+			if err != nil {
+				return nil, headers, err
+			}
+			if !item.ratingPresent || item.Title == "" || item.Status == "" {
+				return nil, headers, errors.New("SIMKL rating row is incomplete")
+			}
+			items = append(items, item)
+			if len(items) > maxLibraryItemsPerSync {
+				return nil, headers, errors.New("SIMKL ratings exceed supported item limit")
+			}
+		}
+	}
+	return items, headers, nil
+}
+
+func applyLibraryRatings(ctx context.Context, tx *sql.Tx, userID int64, updates []libraryItem) error {
+	for _, item := range updates {
+		id, err := strconv.ParseInt(item.ID, 10, 64)
+		if err != nil || id <= 0 || !item.ratingPresent {
+			return errors.New("SIMKL rating item has invalid identity or rating")
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE public.simkl_library_items SET user_rating=$4,updated_at=now() WHERE simkl_user_id=$1 AND media_type=$2 AND simkl_item_id=$3`, userID, item.Type, id, item.UserRating); err != nil {
 			return err
 		}
 	}
@@ -854,6 +948,16 @@ func decodeLibraryItem(raw json.RawMessage, media string) (libraryItem, error) {
 		entity.Title = ""
 	}
 	item := libraryItem{ID: strconv.FormatInt(id, 10), Type: kind, Title: entity.Title, Status: status, Poster: simklPosterURL(entity.Poster), NextWatchState: "unsupported"}
+	if rawRating, exists := row["user_rating"]; exists {
+		item.ratingPresent = true
+		if string(rawRating) != "null" {
+			var rating int
+			if err := json.Unmarshal(rawRating, &rating); err != nil || rating < 1 || rating > 10 {
+				return libraryItem{}, errors.New("SIMKL item has invalid user_rating")
+			}
+			item.UserRating = &rating
+		}
+	}
 	var lastWatched string
 	if json.Unmarshal(row["last_watched_at"], &lastWatched) == nil {
 		if parsed, err := time.Parse(time.RFC3339Nano, lastWatched); err == nil {

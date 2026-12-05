@@ -163,6 +163,50 @@ func TestPrepareSchemaPostgres(t *testing.T) {
 		}
 	})
 
+	t.Run("version 17 hard taste avoid migrates up and down", func(t *testing.T) {
+		db, _ := testDatabase(t, adminURL)
+		goose.SetBaseFS(migrations.Migrations)
+		goose.SetTableName("public.goose_db_version")
+		if err := goose.SetDialect("postgres"); err != nil {
+			t.Fatal(err)
+		}
+		if err := goose.UpToContext(context.Background(), db, ".", 17); err != nil {
+			t.Fatalf("prepare schema at version 17: %v", err)
+		}
+		if err := PrepareSchema(context.Background(), db, false); err != nil {
+			t.Fatalf("verify version 17 schema: %v", err)
+		}
+		if _, err := db.Exec(`INSERT INTO public.simkl_admin(simkl_user_id,access_token_ciphertext,refresh_token_ciphertext,access_expires_at) VALUES(9001,'access','refresh',now()+interval '1 day')`); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Exec(`INSERT INTO public.simkl_taste_preferences(id,simkl_user_id,admin_user_id,scope,preference_key,value,polarity,source) VALUES(gen_random_uuid(),9001,9001,'all','genre','drama','avoid','user_explicit')`); err != nil {
+			t.Fatal(err)
+		}
+		if err := PrepareSchema(context.Background(), db, true); err != nil {
+			t.Fatalf("upgrade version 17 schema: %v", err)
+		}
+		var hard bool
+		if err := db.QueryRow(`SELECT hard FROM public.simkl_taste_preferences LIMIT 1`).Scan(&hard); err != nil {
+			t.Fatalf("read migrated hard preference: %v", err)
+		}
+		if hard {
+			t.Fatal("existing preferences must migrate as soft")
+		}
+		if err := PrepareSchema(context.Background(), db, false); err != nil {
+			t.Fatalf("verify version 18 schema: %v", err)
+		}
+		if err := goose.DownToContext(context.Background(), db, ".", 17); err != nil {
+			t.Fatalf("roll back hard avoid migration: %v", err)
+		}
+		var hardColumns int
+		if err := db.QueryRow(`SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='simkl_taste_preferences' AND column_name='hard'`).Scan(&hardColumns); err != nil {
+			t.Fatal(err)
+		}
+		if hardColumns != 0 {
+			t.Fatalf("hard column remains after rollback: %d", hardColumns)
+		}
+	})
+
 	t.Run("next-watch repair resets only affected accounts and retains cache", func(t *testing.T) {
 		db, _ := testDatabase(t, adminURL)
 		goose.SetBaseFS(migrations.Migrations)

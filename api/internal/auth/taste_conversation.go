@@ -340,7 +340,7 @@ func (h *Handler) runTasteProposalAction(w http.ResponseWriter, r *http.Request,
 		staleSource := false
 		if errors.Is(err, sql.ErrNoRows) {
 			var result sql.Result
-			result, err = tx.ExecContext(r.Context(), `UPDATE public.simkl_taste_preferences SET value=$1,polarity=$2,source='user_correction',confidence=NULL,updated_at=now() WHERE id=$3 AND simkl_user_id=$4 AND scope=$5 AND preference_key=$6 AND polarity=$7 AND value=$8`, value, polarity, sourceID, userID, scope, key, polarity, previous.String)
+			result, err = tx.ExecContext(r.Context(), `UPDATE public.simkl_taste_preferences SET value=$1,polarity=$2,hard=CASE WHEN $2='like' THEN false ELSE hard END,source='user_correction',confidence=NULL,updated_at=now() WHERE id=$3 AND simkl_user_id=$4 AND scope=$5 AND preference_key=$6 AND polarity=$7 AND value=$8`, value, polarity, sourceID, userID, scope, key, polarity, previous.String)
 			if err == nil {
 				var affected int64
 				affected, err = result.RowsAffected()
@@ -349,7 +349,7 @@ func (h *Handler) runTasteProposalAction(w http.ResponseWriter, r *http.Request,
 		} else {
 			// Keep the existing destination row (and ID), and remove the corrected
 			// source fact. The user's confirmed correction determines its polarity.
-			_, err = tx.ExecContext(r.Context(), `UPDATE public.simkl_taste_preferences SET polarity=$1,source='user_correction',confidence=NULL,updated_at=now() WHERE id=$2 AND simkl_user_id=$3 AND scope=$4 AND preference_key=$5 AND value=$6`, polarity, destinationID, userID, scope, key, value)
+			_, err = tx.ExecContext(r.Context(), `UPDATE public.simkl_taste_preferences SET polarity=$1,hard=CASE WHEN $1='like' THEN false ELSE hard END,source='user_correction',confidence=NULL,updated_at=now() WHERE id=$2 AND simkl_user_id=$3 AND scope=$4 AND preference_key=$5 AND value=$6`, polarity, destinationID, userID, scope, key, value)
 			if err == nil {
 				var deleted int64
 				var result sql.Result

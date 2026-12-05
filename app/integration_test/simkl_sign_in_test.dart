@@ -1713,13 +1713,6 @@ Future<void> _exerciseTasteMemory(
     }
   }
 
-  await _scrollToTasteMemoryAction(tester, 'Delete fair play mysteries');
-  await _tap(tester, 'Delete fair play mysteries');
-  await _visible(tester, 'Delete saved preference?');
-  if (visual) await _capture(tester, '13e-taste-preference-delete-confirm');
-  await _tap(tester, 'Delete preference');
-  await _visible(tester, 'No saved preferences');
-
   await _scrollToTasteMemoryAction(tester, 'Add preference');
   await _tap(tester, 'Add preference');
   await tester.enterText(
@@ -1727,15 +1720,63 @@ Future<void> _exerciseTasteMemory(
       (widget) =>
           widget is TextField && widget.decoration?.labelText == 'Value',
     ),
-    'Slow Mysteries',
+    'Horror',
+  );
+  await tester.tap(find.byType(DropdownButtonFormField<String>).at(2));
+  await tester.pumpAndSettle();
+  await _tap(tester, 'Avoid');
+  await _visible(tester, 'Never recommend this genre');
+  await tester.ensureVisible(find.byType(CheckboxListTile));
+  if (visual) await _capture(tester, '13d2-soft-avoid-editor');
+  await _captureAtLogicalViewport(
+    tester,
+    const Size(320, 640),
+    '13d2a-soft-avoid-editor-narrow',
+    beforeCapture: () async {
+      await tester.ensureVisible(find.byType(CheckboxListTile));
+      await _capture(tester, '13d2a-soft-avoid-editor-narrow');
+    },
+  );
+  expect(
+    tester.widget<CheckboxListTile>(find.byType(CheckboxListTile)).value,
+    isFalse,
   );
   await _tap(tester, 'Save preference');
-  await _visible(tester, 'Like slow mysteries');
+  await _visible(tester, 'Avoid horror');
+
+  await _tap(tester, 'Edit horror');
+  await _visible(tester, 'Never recommend this genre');
+  await tester.tap(find.byType(CheckboxListTile));
+  await tester.pumpAndSettle();
+  if (visual) await _capture(tester, '13d3-hard-avoid-editor');
+  await tester.ensureVisible(find.byType(CheckboxListTile));
+  expect(
+    tester.widget<CheckboxListTile>(find.byType(CheckboxListTile)).value,
+    isTrue,
+  );
+  await _tap(tester, 'Save preference');
+  await _visible(tester, 'Never recommend horror');
+  if (visual) await _capture(tester, '13d4-hard-avoid-list');
+  await _captureAtLogicalViewport(
+    tester,
+    const Size(800, 850),
+    '13d4a-hard-avoid-list-wide',
+  );
+
+  await _scrollToTasteMemoryAction(tester, 'Delete fair play mysteries');
+  await _tap(tester, 'Delete fair play mysteries');
+  await _visible(tester, 'Delete saved preference?');
+  if (visual) await _capture(tester, '13e-taste-preference-delete-confirm');
+  await _tap(tester, 'Delete preference');
+  await tester.pumpAndSettle();
+  expect(find.text('Like fair play mysteries'), findsNothing);
+  await _visible(tester, 'Never recommend horror');
+
   await _tapFinder(tester, find.byType(SwitchListTile).first);
   await _visible(tester, 'Taste memory is off');
   if (visual) await _capture(tester, '13f-taste-memory-disabled');
   await _tapFinder(tester, find.byType(SwitchListTile).first);
-  await _visible(tester, 'Like slow mysteries');
+  await _visible(tester, 'Never recommend horror');
   if (visual) await _capture(tester, '13g-taste-memory-retained');
 
   await _tap(tester, 'Delete all');

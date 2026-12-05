@@ -70,6 +70,7 @@ void main() {
             value: 'science fiction',
             polarity: 'like',
             source: 'user_explicit',
+            hard: false,
           ),
         ],
         preferencesError: null,
@@ -144,6 +145,70 @@ void main() {
     await tester.tap(find.text('Delete all').last);
     await tester.pumpAndSettle();
     expect(repository.deleteAllCalls, 1);
+  });
+
+  testWidgets('hard avoidance is explicit and clears outside genre avoids', (
+    tester,
+  ) async {
+    final repository = _FakeTasteMemoryRepository(
+      memory: (
+        enabled: true,
+        preferences: <TastePreference>[],
+        preferencesError: null,
+      ),
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          tasteMemoryRepositoryProvider.overrideWithValue(repository),
+        ],
+        child: const MaterialApp(
+          home: TasteMemoryScreen(session: 'synthetic-account'),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('Add preference'),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.ensureVisible(find.text('Add preference'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Add preference'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Never recommend this genre'), findsNothing);
+    await tester.enterText(find.byType(TextField), 'horror');
+    await tester.tap(find.byType(DropdownButtonFormField<String>).at(2));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Avoid').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Never recommend this genre'), findsOneWidget);
+    await tester.tap(find.byType(CheckboxListTile));
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<CheckboxListTile>(find.byType(CheckboxListTile)).value,
+      true,
+    );
+
+    await tester.tap(find.byType(DropdownButtonFormField<String>).at(1));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Tone').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Never recommend this genre'), findsNothing);
+
+    await tester.tap(find.byType(DropdownButtonFormField<String>).at(1));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Genre').last);
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<CheckboxListTile>(find.byType(CheckboxListTile)).value,
+      false,
+    );
+    await tester.tap(find.text('Save preference'));
+    await tester.pumpAndSettle();
+    expect(repository.savedDraft?.hard, false);
   });
 
   testWidgets('refresh hides prior preferences while the reload is held', (
@@ -305,6 +370,7 @@ const TastePreference _preference = (
   value: 'science fiction',
   polarity: 'like',
   source: 'user_explicit',
+  hard: false,
 );
 
 class _FakeTasteMemoryRepository implements TasteMemoryRepository {
@@ -314,6 +380,7 @@ class _FakeTasteMemoryRepository implements TasteMemoryRepository {
   int deleteAllCalls = 0;
   int deleteCalls = 0;
   int loadCalls = 0;
+  TastePreferenceDraft? savedDraft;
   Future<TasteMemory> Function()? loadOverride;
   Future<void> Function()? deleteOverride;
 
@@ -335,7 +402,9 @@ class _FakeTasteMemoryRepository implements TasteMemoryRepository {
     Object session,
     TastePreferenceDraft draft, {
     String? id,
-  }) async {}
+  }) async {
+    savedDraft = draft;
+  }
 
   @override
   Future<void> setEnabled(Object session, bool enabled) async {}

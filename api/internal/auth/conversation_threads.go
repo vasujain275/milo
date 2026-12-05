@@ -391,6 +391,8 @@ func (h *Handler) ConversationThreadTurn(w http.ResponseWriter, r *http.Request)
 	}
 	var library []libraryItem
 	var signals = make(map[string]int)
+	var taste []tasteSignal
+	var tasteEnabled, libraryFresh bool
 	if req.LibraryConsent {
 		snapshot, readErr := readLibrarySnapshot(r.Context(), tx, userID)
 		if readErr != nil {
@@ -398,10 +400,18 @@ func (h *Handler) ConversationThreadTurn(w http.ResponseWriter, r *http.Request)
 			return
 		}
 		library = snapshot.Items
+		libraryFresh = librarySnapshotFresh(snapshot, h.now())
 		for _, item := range library {
 			if item.Status == "completed" || item.Status == "watching" {
 				signals[item.Type]++
 			}
+		}
+	}
+	if h.config.RecommendationRankerEnabled {
+		taste, tasteEnabled, err = loadTasteSignals(r, tx, userID, role)
+		if err != nil {
+			writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
+			return
 		}
 	}
 	var priorContext []model.Message
@@ -538,7 +548,7 @@ func (h *Handler) ConversationThreadTurn(w http.ResponseWriter, r *http.Request)
 	ctx, cancel := context.WithTimeout(r.Context(), 25*time.Second)
 	h.registerConversationRun(key, cancel)
 	defer func() { cancel(); h.unregisterConversationRun(key) }()
-	response, status, code := h.runConversation(ctx, userID, accessToken, req, library, signals, true)
+	response, status, code := h.runConversation(ctx, userID, accessToken, req, library, signals, taste, tasteEnabled, libraryFresh, true)
 	if code != "" {
 		response = conversation.Response{State: "failed", Recommendations: []conversation.Recommendation{}}
 		status = http.StatusOK

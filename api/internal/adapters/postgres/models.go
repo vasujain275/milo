@@ -146,17 +146,19 @@ type SimklLibraryItem struct {
 	NextWatchNumbering pgtype.Text        `json:"next_watch_numbering"`
 	NextWatchAirDate   pgtype.Date        `json:"next_watch_air_date"`
 	PosterUrl          pgtype.Text        `json:"poster_url"`
+	UserRating         pgtype.Int2        `json:"user_rating"`
 }
 
 type SimklLibrarySync struct {
-	SimklUserID     int64              `json:"simkl_user_id"`
-	ActivityCursor  pgtype.Timestamptz `json:"activity_cursor"`
-	LastSuccessAt   pgtype.Timestamptz `json:"last_success_at"`
-	LastAttemptAt   pgtype.Timestamptz `json:"last_attempt_at"`
-	RetryAt         pgtype.Timestamptz `json:"retry_at"`
-	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
-	ProjectionDirty bool               `json:"projection_dirty"`
-	AccountTier     string             `json:"account_tier"`
+	SimklUserID        int64              `json:"simkl_user_id"`
+	ActivityCursor     pgtype.Timestamptz `json:"activity_cursor"`
+	LastSuccessAt      pgtype.Timestamptz `json:"last_success_at"`
+	LastAttemptAt      pgtype.Timestamptz `json:"last_attempt_at"`
+	RetryAt            pgtype.Timestamptz `json:"retry_at"`
+	UpdatedAt          pgtype.Timestamptz `json:"updated_at"`
+	ProjectionDirty    bool               `json:"projection_dirty"`
+	AccountTier        string             `json:"account_tier"`
+	RatingsProjectedAt pgtype.Timestamptz `json:"ratings_projected_at"`
 }
 
 type SimklMember struct {
@@ -188,6 +190,7 @@ type SimklTastePreference struct {
 	Confidence    pgtype.Float8      `json:"confidence"`
 	CreatedAt     pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt     pgtype.Timestamptz `json:"updated_at"`
+	Hard          bool               `json:"hard"`
 }
 
 type SimklTasteProposal struct {

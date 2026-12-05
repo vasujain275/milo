@@ -3,9 +3,11 @@ package auth
 import (
 	"context"
 	"errors"
+	"math"
 	"net/http"
 	"net/url"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -15,6 +17,7 @@ import (
 )
 
 const conversationRequestLimit = 16 << 10
+const maxRatedTitlesForTaste = 20
 
 type conversationTurnRequest struct {
 	conversation.Request
@@ -46,7 +49,7 @@ func (h *Handler) ConversationTurn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	tx, userID, _, accessToken, err := h.beginLibrarySession(r)
+	tx, userID, role, accessToken, err := h.beginLibrarySession(r)
 	if err != nil {
 		h.writeLibraryAuthError(w, err)
 		return
@@ -54,6 +57,8 @@ func (h *Handler) ConversationTurn(w http.ResponseWriter, r *http.Request) {
 	defer func() { _ = tx.Rollback() }()
 	var library []libraryItem
 	var signals = make(map[string]int)
+	var taste []tasteSignal
+	var tasteEnabled, libraryFresh bool
 	if req.LibraryConsent {
 		var snapshot librarySnapshot
 		snapshot, err = readLibrarySnapshot(r.Context(), tx, userID)
@@ -62,10 +67,18 @@ func (h *Handler) ConversationTurn(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		library = snapshot.Items
+		libraryFresh = librarySnapshotFresh(snapshot, h.now())
 		for _, item := range library {
 			if item.Status == "completed" || item.Status == "watching" {
 				signals[item.Type]++
 			}
+		}
+	}
+	if h.config.RecommendationRankerEnabled {
+		taste, tasteEnabled, err = loadTasteSignals(r, tx, userID, role)
+		if err != nil {
+			writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
+			return
 		}
 	}
 	if err := tx.Commit(); err != nil {
@@ -73,7 +86,7 @@ func (h *Handler) ConversationTurn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	response, status, code := h.runConversation(r.Context(), userID, accessToken, req, library, signals, false)
+	response, status, code := h.runConversation(r.Context(), userID, accessToken, req, library, signals, taste, tasteEnabled, libraryFresh, false)
 	if code != "" {
 		writeError(w, status, code)
 		return
@@ -81,7 +94,7 @@ func (h *Handler) ConversationTurn(w http.ResponseWriter, r *http.Request) {
 	writeConversationState(w, status, response)
 }
 
-func (h *Handler) runConversation(ctx context.Context, userID int64, accessToken string, req conversationTurnRequest, library []libraryItem, signals map[string]int, allowActionFallback bool) (conversation.Response, int, string) {
+func (h *Handler) runConversation(ctx context.Context, userID int64, accessToken string, req conversationTurnRequest, library []libraryItem, signals map[string]int, taste []tasteSignal, tasteEnabled, libraryFresh, allowActionFallback bool) (conversation.Response, int, string) {
 	query := strings.TrimSpace(req.TitleQuery)
 	mediaType := req.TitleType
 	intent := parseConversationActionIntent(req.Text)
@@ -126,6 +139,14 @@ func (h *Handler) runConversation(ctx context.Context, userID int64, accessToken
 	}
 
 	discovery, discoveryErr := h.discoverySnapshot(ctx)
+	rankingTaste := append([]tasteSignal(nil), taste...)
+	if h.config.RecommendationRankerEnabled && tasteEnabled && req.LibraryConsent && libraryFresh && discoveryErr == nil {
+		var discovered []discoveryItem
+		for _, section := range discovery.Sections {
+			discovered = append(discovered, section.Items...)
+		}
+		rankingTaste = append(rankingTaste, libraryRatingSignals(library, discovered)...)
+	}
 	candidates := make([]conversation.Candidate, 0, maxConversationCandidates)
 	seen := make(map[string]struct{}, maxConversationCandidates)
 	excludeQueriedWatched := req.LibraryConsent && requestsNewTitle(req.Text)
@@ -207,7 +228,7 @@ func (h *Handler) runConversation(ctx context.Context, userID int64, accessToken
 		for _, item := range results {
 			poster := safeConversationPoster(item.Poster)
 			page := safeConversationURL(item.URL)
-			appendCandidate(conversation.Candidate{ID: item.ID, Type: item.Type, Title: item.Title, Year: item.Year, Reason: "A SIMKL search result for your request.", Poster: poster, URL: page}, excludeQueriedWatched)
+			appendCandidate(conversation.Candidate{ID: item.ID, Type: item.Type, Title: item.Title, Year: item.Year, Reason: "A SIMKL search result for your request.", Poster: poster, URL: page, Requested: true}, excludeQueriedWatched)
 		}
 		if intent.action == "watchlist" {
 			matches := 0
@@ -230,7 +251,7 @@ func (h *Handler) runConversation(ctx context.Context, userID int64, accessToken
 	if !h.config.RecommendationRankerEnabled {
 		base = rankRecommendations(discoveryPresentation(discovery), nil, nil, false).Items
 	} else {
-		base = rankRecommendationsWithCounts(discovery, nil, signals, nil, false).Items
+		base = rankRecommendationsWithCountsAndTaste(discovery, nil, signals, nil, false, rankingTaste).Items
 	}
 	for _, item := range base {
 		poster := safeConversationPoster(item.Poster)
@@ -269,7 +290,11 @@ func (h *Handler) runConversation(ctx context.Context, userID int64, accessToken
 		}
 	}
 	if h.config.RecommendationRankerEnabled {
-		candidates = rankConversationCandidates(candidates, signals)
+		var discovered []discoveryItem
+		for _, section := range discovery.Sections {
+			discovered = append(discovered, section.Items...)
+		}
+		candidates = rankConversationCandidates(candidates, signals, rankingTaste, discoveryFacts(discovered))
 	}
 
 	ctx, cancel := context.WithTimeout(ctx, 25*time.Second)
@@ -297,7 +322,7 @@ func (h *Handler) runConversation(ctx context.Context, userID int64, accessToken
 	}
 }
 
-func rankConversationCandidates(candidates []conversation.Candidate, signals map[string]int) []conversation.Candidate {
+func rankConversationCandidates(candidates []conversation.Candidate, signals map[string]int, taste []tasteSignal, facts map[string]verifiedCandidateFacts) []conversation.Candidate {
 	byID := make(map[string]conversation.Candidate, len(candidates))
 	items := make([]discoveryItem, 0, len(candidates))
 	ordered := make([]conversation.Candidate, 0, len(candidates))
@@ -309,8 +334,11 @@ func rankConversationCandidates(candidates []conversation.Candidate, signals map
 		key := candidate.Type + ":" + candidate.ID
 		byID[key] = candidate
 		items = append(items, discoveryItem{ID: candidate.ID, Type: candidate.Type, Title: candidate.Title, Year: candidate.Year, Poster: candidate.Poster})
+		if candidate.Requested {
+			delete(facts, key)
+		}
 	}
-	for _, ranked := range rankCandidates(rankingRequest{Candidates: items, TypeCounts: signals}) {
+	for _, ranked := range rankCandidates(rankingRequest{Candidates: items, TypeCounts: signals, Taste: taste, Facts: facts}) {
 		key := ranked.Item.Type + ":" + ranked.Item.ID
 		candidate := byID[key]
 		if ranked.Reason != "" {
@@ -318,9 +346,100 @@ func rankConversationCandidates(candidates []conversation.Candidate, signals map
 		} else if candidate.Reason == "" {
 			candidate.Reason = "A title from the available results."
 		}
+		candidate.ReasonKey = ranked.ReasonKey
 		ordered = append(ordered, candidate)
 	}
 	return ordered
+}
+
+func librarySnapshotFresh(snapshot librarySnapshot, now time.Time) bool {
+	return snapshot.LastSuccessAt != nil &&
+		(snapshot.LastAttemptAt == nil || !snapshot.LastAttemptAt.After(*snapshot.LastSuccessAt)) &&
+		(snapshot.RetryAt == nil || !snapshot.RetryAt.After(now))
+}
+
+func libraryRatingSignals(library []libraryItem, candidates []discoveryItem) []tasteSignal {
+	facts := discoveryFacts(candidates)
+	rated := make([]libraryItem, 0, maxRatedTitlesForTaste)
+	seen := make(map[string]struct{})
+	for _, item := range library {
+		if item.UserRating == nil || *item.UserRating < 1 || *item.UserRating > 10 {
+			continue
+		}
+		if *item.UserRating >= 5 && *item.UserRating <= 7 {
+			continue
+		}
+		if len(facts[item.Type+":"+item.ID].Genres) == 0 {
+			continue
+		}
+		identity := item.Type + ":" + item.ID
+		if _, duplicate := seen[identity]; duplicate {
+			continue
+		}
+		seen[identity] = struct{}{}
+		rated = append(rated, item)
+	}
+	sort.Slice(rated, func(i, j int) bool {
+		return rated[i].Type+":"+rated[i].ID < rated[j].Type+":"+rated[j].ID
+	})
+	if len(rated) > maxRatedTitlesForTaste {
+		rated = rated[:maxRatedTitlesForTaste]
+	}
+	type ratingAggregate struct {
+		score float64
+		count int
+		value string
+	}
+	aggregates := make(map[string]ratingAggregate)
+	for _, item := range rated {
+		rating := *item.UserRating
+		score := 0.0
+		if rating >= 8 {
+			score = 1
+		} else if rating <= 4 {
+			score = -1
+		}
+		if score == 0 {
+			continue
+		}
+		seenGenres := make(map[string]struct{})
+		for _, genre := range facts[item.Type+":"+item.ID].Genres {
+			canonical := canonicalGenre(genre)
+			if canonical == "" {
+				continue
+			}
+			if _, duplicate := seenGenres[canonical]; duplicate {
+				continue
+			}
+			seenGenres[canonical] = struct{}{}
+			key := item.Type + ":" + canonical
+			aggregate := aggregates[key]
+			aggregate.score += score
+			aggregate.count++
+			aggregate.value = genre
+			aggregates[key] = aggregate
+		}
+	}
+	keys := make([]string, 0, len(aggregates))
+	for key := range aggregates {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	signals := make([]tasteSignal, 0, len(keys))
+	for _, key := range keys {
+		aggregate := aggregates[key]
+		if aggregate.score == 0 {
+			continue
+		}
+		weight := math.Min(0.35, 0.35*math.Abs(aggregate.score)/float64(aggregate.count))
+		polarity := "like"
+		if aggregate.score < 0 {
+			polarity = "avoid"
+		}
+		mediaType := strings.SplitN(key, ":", 2)[0]
+		signals = append(signals, tasteSignal{Kind: "genre", Value: aggregate.value, Weight: weight, Scope: mediaType, Polarity: polarity, Source: "simkl_rating"})
+	}
+	return signals
 }
 
 func fallbackConversationAction(req conversation.Request, intent conversationActionIntent, candidates []conversation.Candidate) *conversation.ActionProposal {

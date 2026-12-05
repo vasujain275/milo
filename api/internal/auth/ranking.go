@@ -43,21 +43,28 @@ type verifiedCandidateFacts struct {
 }
 
 type tasteSignal struct {
-	Kind   string
-	Value  string
-	Weight float64
+	Kind       string
+	Value      string
+	Weight     float64
+	Scope      string
+	Polarity   string
+	Hard       bool
+	Source     string
+	EvidenceID string
 }
 
 type rankingEvidence struct {
 	Kind  string
 	Value int
+	ID    string
 }
 
 type rankedCandidate struct {
-	Item     discoveryItem
-	Score    float64
-	Evidence []rankingEvidence
-	Reason   string
+	Item      discoveryItem
+	Score     float64
+	Evidence  []rankingEvidence
+	Reason    string
+	ReasonKey string
 }
 
 func rankCandidates(req rankingRequest) []rankedCandidate {
@@ -85,15 +92,21 @@ func rankCandidates(req rankingRequest) []rankedCandidate {
 		if !satisfiesHardConstraints(facts, req.Constraints) {
 			continue
 		}
+		if hasHardTasteAvoid(facts, item.Type, req.Taste) {
+			continue
+		}
 		count := counts[item.Type]
 		candidate := rankedCandidate{Item: item, Score: libraryTypeScore(count)}
 		if count > 0 {
 			candidate.Evidence = []rankingEvidence{{Kind: "library_type_count", Value: count}}
 		}
-		tasteScore := tasteMatchScore(facts, req.Taste)
+		tasteScore, tasteEvidence, reasonKey := tasteMatchScore(facts, item.Type, req.Taste)
 		candidate.Score += tasteScore
-		if tasteScore > 0 {
-			candidate.Evidence = append(candidate.Evidence, rankingEvidence{Kind: "genre_preference_match", Value: 1})
+		candidate.Score = math.Max(-maxTasteScore*0.5, math.Min(1, candidate.Score))
+		candidate.Evidence = append(candidate.Evidence, tasteEvidence...)
+		candidate.ReasonKey = reasonKey
+		if reasonKey != "" {
+			candidate.Reason = tasteReason(reasonKey)
 		}
 		for _, evidence := range candidate.Evidence {
 			switch evidence.Kind {
@@ -113,6 +126,17 @@ func rankCandidates(req rankingRequest) []rankedCandidate {
 	return unique
 }
 
+func tasteReason(reasonKey string) string {
+	switch reasonKey {
+	case "taste.preference.avoid":
+		return "Reflects a saved preference to avoid this genre."
+	case "taste.preference.simkl_rating":
+		return "Reflects a pattern in your linked ratings."
+	default:
+		return "Reflects a saved genre preference."
+	}
+}
+
 func libraryTypeScore(count int) float64 {
 	if count <= 0 {
 		return 0
@@ -120,27 +144,186 @@ func libraryTypeScore(count int) float64 {
 	return maxLibraryScore * float64(min(count, 10)) / 10
 }
 
-func tasteMatchScore(facts verifiedCandidateFacts, signals []tasteSignal) float64 {
-	if len(signals) == 0 || len(facts.Genres) == 0 {
-		return 0
+func tasteMatchScore(facts verifiedCandidateFacts, mediaType string, signals []tasteSignal) (float64, []rankingEvidence, string) {
+	matched := matchingTasteSignals(facts, mediaType, signals)
+	keys := make([]string, 0, len(matched))
+	for key := range matched {
+		keys = append(keys, key)
 	}
-	matched := 0.0
-	for _, signal := range signals {
-		if signal.Kind != "genre" || math.IsNaN(signal.Weight) || math.IsInf(signal.Weight, 0) || signal.Weight <= 0 {
+	sort.Strings(keys)
+	likes, avoids := 0.0, 0.0
+	evidence := make([]rankingEvidence, 0, len(keys))
+	reasonKey := ""
+	legacyEvidence := false
+	for _, key := range keys {
+		signal := matched[key]
+		weight := boundedTasteWeight(signal.Weight)
+		if weight == 0 || hardTasteAvoid(signal) {
 			continue
 		}
-		weight := min(signal.Weight, maxTasteWeight)
-		for _, genre := range facts.Genres {
-			if strings.EqualFold(strings.TrimSpace(genre), strings.TrimSpace(signal.Value)) {
-				matched += weight
-				break
+		if signal.Polarity == "avoid" {
+			avoids += weight
+		} else {
+			likes += weight
+		}
+		if signal.Source == "" && signal.Polarity != "avoid" {
+			legacyEvidence = true
+			continue
+		}
+		value := 1
+		if signal.Polarity == "avoid" {
+			value = -1
+		}
+		evidence = append(evidence, rankingEvidence{Kind: "taste_preference", Value: value, ID: signal.EvidenceID})
+		if reasonKey == "" {
+			switch {
+			case signal.Source == "simkl_rating":
+				reasonKey = "taste.preference.simkl_rating"
+			case signal.Polarity == "avoid":
+				reasonKey = "taste.preference.avoid"
+			default:
+				reasonKey = "taste.preference.like"
 			}
 		}
 	}
-	if matched > 1 {
-		matched = 1
+	if legacyEvidence {
+		evidence = append(evidence, rankingEvidence{Kind: "genre_preference_match", Value: 1})
 	}
-	return matched * maxTasteScore
+	likes = math.Min(likes, 1) * maxTasteScore
+	avoids = math.Min(avoids, 1) * maxTasteScore * 0.5
+	return likes - avoids, evidence, reasonKey
+}
+
+func applicableTasteSignals(mediaType string, signals []tasteSignal) []tasteSignal {
+	applicable := make([]tasteSignal, 0, len(signals))
+	for _, signal := range signals {
+		if signal.Kind != "genre" || !validTastePolarity(signal.Polarity) || !validTasteSource(signal.Source) {
+			continue
+		}
+		if signal.Scope != "" && signal.Scope != "all" && signal.Scope != mediaType {
+			continue
+		}
+		if !validTasteScope(signal.Scope) || canonicalGenre(signal.Value) == "" {
+			continue
+		}
+		applicable = append(applicable, signal)
+	}
+	return applicable
+}
+
+func hasHardTasteAvoid(facts verifiedCandidateFacts, mediaType string, signals []tasteSignal) bool {
+	for _, signal := range matchingTasteSignals(facts, mediaType, signals) {
+		if hardTasteAvoid(signal) {
+			return true
+		}
+	}
+	return false
+}
+
+func matchingTasteSignals(facts verifiedCandidateFacts, mediaType string, signals []tasteSignal) map[string]tasteSignal {
+	matched := make(map[string]tasteSignal)
+	for _, signal := range applicableTasteSignals(mediaType, signals) {
+		if !candidateHasGenre(facts.Genres, signal.Value) {
+			continue
+		}
+		key := canonicalGenre(signal.Value)
+		if current, ok := matched[key]; !ok || tasteSignalWins(signal, current) {
+			matched[key] = signal
+		}
+	}
+	return matched
+}
+
+func hardTasteAvoid(signal tasteSignal) bool {
+	return signal.Polarity == "avoid" && signal.Hard && (signal.Source == "user_explicit" || signal.Source == "user_correction")
+}
+
+func tasteSignalWins(candidate, current tasteSignal) bool {
+	if tasteSourcePriority(candidate.Source) != tasteSourcePriority(current.Source) {
+		return tasteSourcePriority(candidate.Source) > tasteSourcePriority(current.Source)
+	}
+	if candidate.Polarity != current.Polarity {
+		if scopeIsTyped(candidate.Scope) != scopeIsTyped(current.Scope) {
+			return scopeIsTyped(candidate.Scope)
+		}
+		if candidate.Hard != current.Hard {
+			return candidate.Hard
+		}
+		return candidate.Polarity == "avoid"
+	}
+	if scopeIsTyped(candidate.Scope) != scopeIsTyped(current.Scope) {
+		return scopeIsTyped(candidate.Scope)
+	}
+	if candidate.Hard != current.Hard {
+		return candidate.Hard
+	}
+	if boundedTasteWeight(candidate.Weight) != boundedTasteWeight(current.Weight) {
+		return boundedTasteWeight(candidate.Weight) > boundedTasteWeight(current.Weight)
+	}
+	return candidate.EvidenceID < current.EvidenceID
+}
+
+func tasteSourcePriority(source string) int {
+	switch source {
+	case "user_correction":
+		return 4
+	case "user_explicit":
+		return 3
+	case "confirmed_inference":
+		return 2
+	case "simkl_rating":
+		return 1
+	default:
+		return 0
+	}
+}
+
+func boundedTasteWeight(weight float64) float64 {
+	if math.IsNaN(weight) || math.IsInf(weight, 0) || weight <= 0 {
+		return 0
+	}
+	return min(weight, maxTasteWeight)
+}
+
+func validTasteScope(scope string) bool {
+	return scope == "" || scope == "all" || scope == "movie" || scope == "show" || scope == "anime"
+}
+
+func scopeIsTyped(scope string) bool { return scope != "" && scope != "all" }
+
+func validTastePolarity(polarity string) bool {
+	return polarity == "" || polarity == "like" || polarity == "avoid"
+}
+
+func validTasteSource(source string) bool {
+	return source == "" || source == "user_explicit" || source == "user_correction" || source == "confirmed_inference" || source == "simkl_rating"
+}
+
+func candidateHasGenre(genres []string, value string) bool {
+	want := canonicalGenre(value)
+	for _, genre := range genres {
+		if want != "" && canonicalGenre(genre) == want {
+			return true
+		}
+	}
+	return false
+}
+
+func canonicalGenre(value string) string {
+	var b strings.Builder
+	for _, r := range strings.ToLower(strings.TrimSpace(value)) {
+		if r >= 'a' && r <= 'z' || r >= '0' && r <= '9' {
+			b.WriteRune(r)
+		}
+	}
+	switch b.String() {
+	case "scifi", "sciencefiction":
+		return "sciencefiction"
+	case "romcom", "romanticcomedy":
+		return "romanticcomedy"
+	default:
+		return b.String()
+	}
 }
 
 func satisfiesHardConstraints(facts verifiedCandidateFacts, constraints rankingConstraints) bool {
@@ -150,7 +333,7 @@ func satisfiesHardConstraints(facts verifiedCandidateFacts, constraints rankingC
 	if constraints.RequiredGenre != "" {
 		found := false
 		for _, genre := range facts.Genres {
-			if strings.EqualFold(strings.TrimSpace(genre), strings.TrimSpace(constraints.RequiredGenre)) {
+			if canonicalGenre(genre) == canonicalGenre(constraints.RequiredGenre) {
 				found = true
 				break
 			}

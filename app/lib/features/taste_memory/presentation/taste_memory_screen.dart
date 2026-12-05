@@ -335,7 +335,7 @@ class _PreferenceTile extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            '${_label(preference.polarity)} ${preference.value}',
+            '${_label(preference.polarity, hard: preference.hard)} ${preference.value}',
             style: Theme.of(context).textTheme.titleMedium,
           ),
           const SizedBox(height: 4),
@@ -438,6 +438,9 @@ class _PreferenceDialogState extends State<_PreferenceDialog> {
   late String _scope = widget.preference?.scope ?? 'all';
   late String _key = widget.preference?.key ?? 'genre';
   late String _polarity = widget.preference?.polarity ?? 'like';
+  late bool _hard = widget.preference?.hard ?? false;
+
+  bool get _canHardAvoid => _key == 'genre' && _polarity == 'avoid';
 
   @override
   void dispose() {
@@ -463,7 +466,10 @@ class _PreferenceDialogState extends State<_PreferenceDialog> {
               DropdownMenuItem(value: 'show', child: Text('Shows')),
               DropdownMenuItem(value: 'anime', child: Text('Anime')),
             ],
-            onChanged: (value) => setState(() => _scope = value ?? 'all'),
+            onChanged: (value) => setState(() {
+              _scope = value ?? 'all';
+              if (!_canHardAvoid) _hard = false;
+            }),
           ),
           DropdownButtonFormField<String>(
             initialValue: _key,
@@ -476,7 +482,10 @@ class _PreferenceDialogState extends State<_PreferenceDialog> {
               DropdownMenuItem(value: 'language', child: Text('Language')),
               DropdownMenuItem(value: 'format', child: Text('Format')),
             ],
-            onChanged: (value) => setState(() => _key = value ?? 'genre'),
+            onChanged: (value) => setState(() {
+              _key = value ?? 'genre';
+              if (!_canHardAvoid) _hard = false;
+            }),
           ),
           TextField(
             controller: _value,
@@ -490,8 +499,24 @@ class _PreferenceDialogState extends State<_PreferenceDialog> {
               DropdownMenuItem(value: 'like', child: Text('Like')),
               DropdownMenuItem(value: 'avoid', child: Text('Avoid')),
             ],
-            onChanged: (value) => setState(() => _polarity = value ?? 'like'),
+            onChanged: (value) => setState(() {
+              _polarity = value ?? 'like';
+              if (!_canHardAvoid) _hard = false;
+            }),
           ),
+          if (_canHardAvoid) ...[
+            const SizedBox(height: 8),
+            CheckboxListTile(
+              contentPadding: EdgeInsets.zero,
+              value: _hard,
+              title: const Text('Never recommend this genre'),
+              subtitle: const Text(
+                'When personalized ranking is available, Milo filters titles with a known matching genre.',
+              ),
+              controlAffinity: ListTileControlAffinity.leading,
+              onChanged: (value) => setState(() => _hard = value ?? false),
+            ),
+          ],
         ],
       ),
     ),
@@ -509,6 +534,7 @@ class _PreferenceDialogState extends State<_PreferenceDialog> {
             key: _key,
             value: value,
             polarity: _polarity,
+            hard: _canHardAvoid && _hard,
           ));
         },
         child: const Text('Save preference'),
@@ -517,4 +543,8 @@ class _PreferenceDialogState extends State<_PreferenceDialog> {
   );
 }
 
-String _label(String polarity) => polarity == 'avoid' ? 'Avoid' : 'Like';
+String _label(String polarity, {bool hard = false}) => hard
+    ? 'Never recommend'
+    : polarity == 'avoid'
+    ? 'Avoid'
+    : 'Like';

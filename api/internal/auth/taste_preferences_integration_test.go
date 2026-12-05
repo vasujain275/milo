@@ -61,10 +61,35 @@ func TestTastePreferencesAreValidatedAndAccountScopedPostgres(t *testing.T) {
 	if saved.ID == "" || saved.Scope != "all" || saved.Key != "genre" || saved.Value != "sci-fi" || saved.Polarity != "like" {
 		t.Fatalf("normalized create response = %#v", saved)
 	}
+	if saved.Hard {
+		t.Fatalf("omitted hard input defaulted to hard: %#v", saved)
+	}
+	hardPref := tastePreferenceRequest{Scope: "movie", Key: "genre", Value: "horror", Polarity: "avoid", Source: "user_explicit", Hard: boolPointer(true)}
+	hardCreated := sendTastePreferenceRequest(t, h, http.MethodPost, "/api/v1/taste-preferences", tokens[901], hardPref)
+	var hardSaved tastePreference
+	if hardCreated.Code != http.StatusCreated || json.Unmarshal(hardCreated.Body.Bytes(), &hardSaved) != nil || !hardSaved.Hard {
+		t.Fatalf("hard avoid create = %d %#v %s", hardCreated.Code, hardSaved, hardCreated.Body.String())
+	}
+	// Older clients omit hard; an unchanged explicit target keeps its marker.
+	hardPref.Hard = nil
+	hardUpdated := sendTastePreferenceRequest(t, h, http.MethodPut, "/api/v1/taste-preferences/"+hardSaved.ID, tokens[901], hardPref)
+	if hardUpdated.Code != http.StatusOK || json.Unmarshal(hardUpdated.Body.Bytes(), &hardSaved) != nil || !hardSaved.Hard {
+		t.Fatalf("omitted hard update of same target = %d %#v %s", hardUpdated.Code, hardSaved, hardUpdated.Body.String())
+	}
+	// Moving the target cannot silently carry a hard exclusion from older clients.
+	hardPref.Scope = "show"
+	hardUpdated = sendTastePreferenceRequest(t, h, http.MethodPut, "/api/v1/taste-preferences/"+hardSaved.ID, tokens[901], hardPref)
+	if hardUpdated.Code != http.StatusOK || json.Unmarshal(hardUpdated.Body.Bytes(), &hardSaved) != nil || hardSaved.Hard {
+		t.Fatalf("omitted hard update after target change = %d %#v %s", hardUpdated.Code, hardSaved, hardUpdated.Body.String())
+	}
+	invalidHard := tastePreferenceRequest{Scope: "all", Key: "genre", Value: "horror", Polarity: "like", Source: "user_explicit", Hard: boolPointer(true)}
+	if invalid := sendTastePreferenceRequest(t, h, http.MethodPost, "/api/v1/taste-preferences", tokens[901], invalidHard); invalid.Code != http.StatusBadRequest {
+		t.Fatalf("hard like preference = %d %s", invalid.Code, invalid.Body.String())
+	}
 
 	list := sendTastePreferenceRequest(t, h, http.MethodGet, "/api/v1/taste-preferences", tokens[901], nil)
 	var listed []tastePreference
-	if list.Code != http.StatusOK || json.Unmarshal(list.Body.Bytes(), &listed) != nil || len(listed) != 1 || listed[0].ID != saved.ID {
+	if list.Code != http.StatusOK || json.Unmarshal(list.Body.Bytes(), &listed) != nil || len(listed) != 2 || listed[0].ID != saved.ID {
 		t.Fatalf("list = %d %s", list.Code, list.Body.String())
 	}
 	otherList := sendTastePreferenceRequest(t, h, http.MethodGet, "/api/v1/taste-preferences", tokens[902], nil)

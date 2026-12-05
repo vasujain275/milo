@@ -39,8 +39,10 @@ type Candidate struct {
 	Title          string       `json:"title"`
 	Year           *int         `json:"year,omitempty"`
 	Reason         string       `json:"-"`
+	ReasonKey      string       `json:"-"`
 	Poster         *string      `json:"-"`
 	URL            *string      `json:"-"`
+	Requested      bool         `json:"-"`
 	DiscussionOnly bool         `json:"discussion_only,omitempty"`
 	Offer          *ActionOffer `json:"offer,omitempty"`
 }
@@ -77,13 +79,14 @@ type Request struct {
 }
 
 type Recommendation struct {
-	ID     string  `json:"id"`
-	Type   string  `json:"type"`
-	Title  string  `json:"title"`
-	Year   *int    `json:"year"`
-	Poster *string `json:"poster"`
-	URL    *string `json:"url"`
-	Reason string  `json:"reason"`
+	ID        string  `json:"id"`
+	Type      string  `json:"type"`
+	Title     string  `json:"title"`
+	Year      *int    `json:"year"`
+	Poster    *string `json:"poster"`
+	URL       *string `json:"url"`
+	Reason    string  `json:"reason"`
+	ReasonKey string  `json:"reason_key,omitempty"`
 }
 
 type Response struct {
@@ -292,7 +295,7 @@ func buildResponse(content string, allowed map[string]Candidate) Response {
 		}
 		response.Recommendations = append(response.Recommendations, Recommendation{
 			ID: candidate.ID, Type: candidate.Type, Title: candidate.Title, Year: candidate.Year,
-			Poster: candidate.Poster, URL: candidate.URL, Reason: boundedText(reason, maxReasonBytes),
+			Poster: candidate.Poster, URL: candidate.URL, Reason: boundedText(reason, maxReasonBytes), ReasonKey: candidate.ReasonKey,
 		})
 		if len(response.Recommendations) == maxRecommendationCount {
 			break

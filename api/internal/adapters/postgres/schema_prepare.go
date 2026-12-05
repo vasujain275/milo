@@ -287,7 +287,7 @@ func verifyPivotMarker(ctx context.Context, conn *sql.Conn) error {
 	if err := conn.QueryRowContext(ctx, `SELECT schema_version FROM public.milo_schema WHERE singleton`).Scan(&version); err != nil {
 		return schemaFailure(schemaErrorConnectivity, "prepare schema: read Milo schema version", err)
 	}
-	if version != 1 && version != 2 && version != 3 && version != 4 && version != 5 && version != 6 && version != 7 && version != 8 && version != 9 && version != 10 && version != 11 && version != 12 && version != 13 && version != 14 && version != 15 && version != 16 {
+	if version != 1 && version != 2 && version != 3 && version != 4 && version != 5 && version != 6 && version != 7 && version != 8 && version != 9 && version != 10 && version != 11 && version != 12 && version != 13 && version != 14 && version != 15 && version != 16 && version != 17 && version != 18 {
 		return schemaFailure(schemaErrorUnknown, "prepare schema: Milo schema marker has an unsupported version", nil)
 	}
 	wantConstraints := map[string]bool{
@@ -305,7 +305,7 @@ func verifyPivotMarker(ctx context.Context, conn *sql.Conn) error {
 		}
 	}
 	var rowsFound int
-	if err := conn.QueryRowContext(ctx, `SELECT count(*) FROM public.milo_schema WHERE singleton AND schema_name = 'simkl' AND schema_version IN (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16)`).Scan(&rowsFound); err != nil {
+	if err := conn.QueryRowContext(ctx, `SELECT count(*) FROM public.milo_schema WHERE singleton AND schema_name = 'simkl' AND schema_version IN (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18)`).Scan(&rowsFound); err != nil {
 		return schemaFailure(schemaErrorConnectivity, "prepare schema: read Milo schema marker", err)
 	}
 	if rowsFound != 1 {
@@ -369,6 +369,12 @@ func verifyGooseHistory(ctx context.Context, conn *sql.Conn) error {
 	}
 	if schemaVersion == 16 {
 		expected = append(expected, [2]int64{2, 1}, [2]int64{3, 1}, [2]int64{4, 1}, [2]int64{5, 1}, [2]int64{6, 1}, [2]int64{7, 1}, [2]int64{8, 1}, [2]int64{9, 1}, [2]int64{10, 1}, [2]int64{11, 1}, [2]int64{12, 1}, [2]int64{13, 1}, [2]int64{14, 1}, [2]int64{15, 1}, [2]int64{16, 1})
+	}
+	if schemaVersion == 17 {
+		expected = append(expected, [2]int64{2, 1}, [2]int64{3, 1}, [2]int64{4, 1}, [2]int64{5, 1}, [2]int64{6, 1}, [2]int64{7, 1}, [2]int64{8, 1}, [2]int64{9, 1}, [2]int64{10, 1}, [2]int64{11, 1}, [2]int64{12, 1}, [2]int64{13, 1}, [2]int64{14, 1}, [2]int64{15, 1}, [2]int64{16, 1}, [2]int64{17, 1})
+	}
+	if schemaVersion == 18 {
+		expected = append(expected, [2]int64{2, 1}, [2]int64{3, 1}, [2]int64{4, 1}, [2]int64{5, 1}, [2]int64{6, 1}, [2]int64{7, 1}, [2]int64{8, 1}, [2]int64{9, 1}, [2]int64{10, 1}, [2]int64{11, 1}, [2]int64{12, 1}, [2]int64{13, 1}, [2]int64{14, 1}, [2]int64{15, 1}, [2]int64{16, 1}, [2]int64{17, 1}, [2]int64{18, 1})
 	}
 	for _, want := range expected {
 		if !rows.Next() {
@@ -688,6 +694,10 @@ func verifyLibrarySchema(ctx context.Context, conn *sql.Conn, version int) error
 	if version >= 12 {
 		add("simkl_library_items", column{name: "poster_url", typ: "text", nullable: "YES"})
 	}
+	if version >= 17 {
+		add("simkl_library_sync", column{name: "ratings_projected_at", typ: "timestamptz", nullable: "YES"})
+		add("simkl_library_items", column{name: "user_rating", typ: "int2", nullable: "YES"})
+	}
 	rows, err := conn.QueryContext(ctx, `SELECT table_name,column_name,udt_name,is_nullable FROM information_schema.columns WHERE table_schema='public' AND table_name = ANY($1::text[])`, []string{"simkl_library_sync", "simkl_library_items"})
 	if err != nil {
 		return schemaFailure(schemaErrorConnectivity, "prepare schema: inspect library columns", err)
@@ -730,6 +740,9 @@ func verifyLibrarySchema(ctx context.Context, conn *sql.Conn, version int) error
 	}
 	if version >= 13 {
 		expectedConstraints["simkl_library_sync.simkl_library_sync_account_tier_check"] = "c:checkaccount_tier=anyarray['free'::text,'pro'::text,'vip'::text,'unknown'::text]"
+	}
+	if version >= 17 {
+		expectedConstraints["simkl_library_items.simkl_library_items_user_rating_check"] = "c:checkuser_rating>=1anduser_rating<=10"
 	}
 	constraintRows, err := conn.QueryContext(ctx, `SELECT c.conrelid::regclass::text,c.conname,c.contype,pg_get_constraintdef(c.oid) FROM pg_constraint c WHERE c.connamespace='public'::regnamespace AND c.contype <> 'n' AND c.conrelid = ANY($1::regclass[])`, []string{"public.simkl_library_sync", "public.simkl_library_items"})
 	if err != nil {
@@ -825,6 +838,12 @@ func verifyLibrarySchema(ctx context.Context, conn *sql.Conn, version int) error
 					return err
 				}
 				if version >= 16 {
+					if version >= 17 {
+						if err := verifyTasteProposalSchema(ctx, conn); err != nil {
+							return err
+						}
+						return nil
+					}
 					return verifyTasteProposalSchema(ctx, conn)
 				}
 				return nil
@@ -1432,6 +1451,10 @@ func verifyConversationProposalSchema(ctx context.Context, conn *sql.Conn) error
 }
 
 func verifyTastePreferenceSchema(ctx context.Context, conn *sql.Conn) error {
+	var schemaVersion int
+	if err := conn.QueryRowContext(ctx, `SELECT schema_version FROM public.milo_schema WHERE singleton`).Scan(&schemaVersion); err != nil {
+		return schemaFailure(schemaErrorConnectivity, "prepare schema: read schema version for taste preferences", err)
+	}
 	var tableCount int
 	if err := conn.QueryRowContext(ctx, `SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind IN ('r','p') AND c.relname='simkl_taste_preferences'`).Scan(&tableCount); err != nil {
 		return schemaFailure(schemaErrorConnectivity, "prepare schema: inspect taste preferences", err)
@@ -1446,6 +1469,9 @@ func verifyTastePreferenceSchema(ctx context.Context, conn *sql.Conn) error {
 		"polarity": {"text", "NO"}, "source": {"text", "NO"}, "evidence_type": {"text", "YES"},
 		"evidence_id": {"int8", "YES"}, "confidence": {"float8", "YES"},
 		"created_at": {"timestamptz", "NO"}, "updated_at": {"timestamptz", "NO"},
+	}
+	if schemaVersion >= 18 {
+		wantColumns["hard"] = [2]string{"bool", "NO"}
 	}
 	rows, err := conn.QueryContext(ctx, `SELECT column_name,udt_name,is_nullable FROM information_schema.columns WHERE table_schema='public' AND table_name='simkl_taste_preferences'`)
 	if err != nil {
@@ -1474,15 +1500,19 @@ func verifyTastePreferenceSchema(ctx context.Context, conn *sql.Conn) error {
 		return schemaFailure(schemaErrorUnknown, "prepare schema: taste preference columns are incomplete", nil)
 	}
 	var requiredConstraints int
-	if err := conn.QueryRowContext(ctx, `SELECT count(*) FROM pg_constraint WHERE connamespace='public'::regnamespace AND conrelid='public.simkl_taste_preferences'::regclass AND conname = ANY($1::text[])`, []string{
+	wantConstraints := []string{
 		"simkl_taste_preferences_owner_check", "simkl_taste_preferences_evidence_check", "simkl_taste_preferences_confidence_check",
 		"simkl_taste_preferences_account_check", "simkl_taste_preferences_scope_check", "simkl_taste_preferences_key_check",
 		"simkl_taste_preferences_value_check", "simkl_taste_preferences_polarity_check", "simkl_taste_preferences_source_check",
 		"simkl_taste_preferences_admin_user_id_fkey", "simkl_taste_preferences_member_user_id_fkey",
-	}).Scan(&requiredConstraints); err != nil {
+	}
+	if schemaVersion >= 18 {
+		wantConstraints = append(wantConstraints, "simkl_taste_preferences_hard_check")
+	}
+	if err := conn.QueryRowContext(ctx, `SELECT count(*) FROM pg_constraint WHERE connamespace='public'::regnamespace AND conrelid='public.simkl_taste_preferences'::regclass AND conname = ANY($1::text[])`, wantConstraints).Scan(&requiredConstraints); err != nil {
 		return schemaFailure(schemaErrorConnectivity, "prepare schema: inspect taste preference constraints", err)
 	}
-	if requiredConstraints != 11 {
+	if requiredConstraints != len(wantConstraints) {
 		return schemaFailure(schemaErrorUnknown, "prepare schema: taste preference constraints are incomplete", nil)
 	}
 	var indexes int

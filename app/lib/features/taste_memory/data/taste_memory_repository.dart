@@ -11,6 +11,7 @@ typedef TastePreference = ({
   String value,
   String polarity,
   String source,
+  bool hard,
 });
 typedef TasteMemory = ({
   bool enabled,
@@ -78,6 +79,10 @@ class TasteMemoryRepository {
           'polarity': final String polarity,
           'source': final String source,
         }) {
+          final hard = row['hard'];
+          if (hard != null && hard is! bool) {
+            throw InstanceFailure.unexpectedResponse;
+          }
           preferences.add((
             id: id,
             scope: scope,
@@ -85,6 +90,7 @@ class TasteMemoryRepository {
             value: value,
             polarity: polarity,
             source: source,
+            hard: hard == true && key == 'genre' && polarity == 'avoid',
           ));
         } else {
           throw InstanceFailure.unexpectedResponse;
@@ -142,6 +148,7 @@ class TasteMemoryRepository {
           'key': draft.key,
           'value': draft.value,
           'polarity': draft.polarity,
+          'hard': draft.hard,
           'source': id == null ? 'user_explicit' : 'user_correction',
         },
       );
@@ -178,4 +185,5 @@ typedef TastePreferenceDraft = ({
   String key,
   String value,
   String polarity,
+  bool hard,
 });

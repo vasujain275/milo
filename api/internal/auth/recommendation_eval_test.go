@@ -137,7 +137,7 @@ func TestRecommendationEvaluationCorpus(t *testing.T) {
 		}
 		taste := make([]tasteSignal, len(s.Taste))
 		for i, signal := range s.Taste {
-			taste[i] = tasteSignal(signal)
+			taste[i] = tasteSignal{Kind: signal.Kind, Value: signal.Value, Weight: signal.Weight}
 		}
 		ranked := rankCandidates(rankingRequest{Candidates: trending, Facts: facts, Constraints: constraints, Taste: taste})
 		if len(ranked) > recommendationLimit {

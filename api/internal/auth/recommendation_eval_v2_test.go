@@ -278,7 +278,7 @@ func evaluateScenarioV2Pool(t *testing.T, scenario evaluationScenarioV2, allowFe
 		if signal.Kind != "genre" || strings.TrimSpace(signal.Value) == "" || signal.Weight <= 0 || signal.Weight > 1 || math.IsNaN(signal.Weight) || math.IsInf(signal.Weight, 0) {
 			t.Fatalf("%s has invalid taste evidence: %+v", scenario.ID, signal)
 		}
-		taste[i] = tasteSignal(signal)
+		taste[i] = tasteSignal{Kind: signal.Kind, Value: signal.Value, Weight: signal.Weight}
 	}
 
 	first12Feasible := false

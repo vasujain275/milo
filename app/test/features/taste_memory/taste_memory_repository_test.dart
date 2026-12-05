@@ -8,6 +8,59 @@ import 'package:milo/features/instance/data/instance_api.dart';
 import 'package:milo/features/taste_memory/data/taste_memory_repository.dart';
 
 void main() {
+  test('older preference responses default to soft avoidance', () async {
+    final adapter = _MemoryAdapter([
+      (200, {'enabled': true}),
+      (
+        200,
+        [
+          {
+            'id': 'fixture-id',
+            'scope': 'all',
+            'key': 'genre',
+            'value': 'horror',
+            'polarity': 'avoid',
+            'source': 'user_explicit',
+          },
+        ],
+      ),
+    ]);
+    final repository = TasteMemoryRepository(
+      _TestInstanceController(_api(adapter)),
+    );
+
+    final memory = await repository.load('synthetic-account', CancelToken());
+
+    expect(memory.preferences.single.hard, false);
+  });
+
+  test('hard only applies to genre avoidance records', () async {
+    final adapter = _MemoryAdapter([
+      (200, {'enabled': true}),
+      (
+        200,
+        [
+          {
+            'id': 'fixture-id',
+            'scope': 'all',
+            'key': 'tone',
+            'value': 'dark',
+            'polarity': 'avoid',
+            'source': 'user_explicit',
+            'hard': true,
+          },
+        ],
+      ),
+    ]);
+    final repository = TasteMemoryRepository(
+      _TestInstanceController(_api(adapter)),
+    );
+
+    final memory = await repository.load('synthetic-account', CancelToken());
+
+    expect(memory.preferences.single.hard, false);
+  });
+
   test(
     'preference GET preserves the verified-session reauthenticate error',
     () async {
@@ -41,10 +94,30 @@ void main() {
         key: 'genre',
         value: 'science fiction',
         polarity: 'like',
+        hard: false,
       )),
       throwsA(equals(InstanceFailure.tasteMemoryDisabled)),
     );
     expect(adapter.requests, 1);
+  });
+
+  test('preference writes include the explicit hard-avoid setting', () async {
+    final adapter = _MemoryAdapter([
+      (201, {'id': 'fixture-id'}),
+    ]);
+    final repository = TasteMemoryRepository(
+      _TestInstanceController(_api(adapter)),
+    );
+
+    await repository.save('synthetic-account', (
+      scope: 'all',
+      key: 'genre',
+      value: 'horror',
+      polarity: 'avoid',
+      hard: true,
+    ));
+
+    expect((adapter.requestData.single as Map)['hard'], true);
   });
 }
 
@@ -70,6 +143,7 @@ class _MemoryAdapter implements HttpClientAdapter {
   _MemoryAdapter(this.responses);
 
   final List<(int, Object)> responses;
+  final List<Object?> requestData = [];
   int requests = 0;
 
   @override
@@ -79,6 +153,7 @@ class _MemoryAdapter implements HttpClientAdapter {
     Future<void>? cancelFuture,
   ) async {
     requests++;
+    requestData.add(options.data);
     final (status, body) = responses.removeAt(0);
     return ResponseBody.fromString(
       jsonEncode(body),

@@ -36,7 +36,7 @@ func TestRankConversationCandidatesUsesConsentSignalsAndKeepsActionFirst(t *test
 		{ID: "1", Type: "movie", Title: "Movie"},
 		{ID: "2", Type: "show", Title: "Show"},
 		{ID: "3", Type: "anime", Title: "Action", Offer: offer},
-	}, map[string]int{"show": 2})
+	}, map[string]int{"show": 2}, nil, nil)
 	if len(got) != 3 || got[0].Offer != offer || got[1].Type != "show" || got[1].Reason != "Based on 2 completed or currently watching show titles." || got[2].Type != "movie" || got[2].Reason != "A title from the available results." {
 		t.Fatalf("ranked conversation candidates = %#v", got)
 	}
