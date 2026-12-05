@@ -7,6 +7,7 @@ import '../../discovery/data/discovery_repository.dart';
 import '../../instance/controller/instance_controller.dart';
 import '../../instance/data/instance_api.dart';
 import 'conversation_proposal.dart';
+import 'taste_proposal.dart';
 
 typedef ConversationThread = ({String id, DateTime updatedAt, int turns});
 typedef ConversationResult = ({
@@ -14,6 +15,7 @@ typedef ConversationResult = ({
   String state,
   String reply,
   ConversationProposal? proposal,
+  TasteProposal? tasteProposal,
   List<({DiscoveryItem item, String reason})> cards,
 });
 typedef SavedTurn = ({String text, ConversationResult result});
@@ -231,6 +233,46 @@ class ConversationRepository {
     }
     return proposal;
   }
+
+  Future<void> tasteProposal(
+    Object session,
+    String thread,
+    TasteProposal expected,
+    bool confirm,
+    CancelToken cancel,
+  ) async {
+    final response = await _request(
+      session,
+      'POST',
+      'threads/$thread/taste-proposals/${expected.id}/${confirm ? 'confirm' : 'cancel'}',
+      data: const {},
+      cancel: cancel,
+    );
+    final wantedState = confirm ? 'saved' : 'cancelled';
+    if (response.statusCode == 200 &&
+        response.data is Map &&
+        response.data['state'] == wantedState) {
+      return;
+    }
+    if (response.data case {'error': final String code}) {
+      throw switch (code) {
+        'taste_memory_disabled' => TasteProposalFailure.disabled,
+        'taste_proposal_expired' ||
+        'taste_preference_stale' => TasteProposalFailure.stale,
+        'taste_proposal_not_found' ||
+        'conversation_thread_not_found' => TasteProposalFailure.unavailable,
+        _ => TasteProposalFailure.unexpected,
+      };
+    }
+    throw TasteProposalFailure.unexpected;
+  }
+}
+
+enum TasteProposalFailure implements Exception {
+  disabled,
+  stale,
+  unavailable,
+  unexpected,
 }
 
 ConversationResult _turnResponse(
@@ -301,10 +343,19 @@ ConversationResult _parseResult(Object? value) {
         // An invalid target never renders confirmation controls.
       }
     }
+    TasteProposal? tasteProposal;
+    if (value['taste_proposal'] case final Object raw) {
+      try {
+        tasteProposal = parseTasteProposal(raw);
+      } on FormatException {
+        // An invalid optional proposal never renders confirmation controls.
+      }
+    }
     return (
       id: id,
       state: state,
       proposal: proposal,
+      tasteProposal: tasteProposal,
       reply: reply is String ? reply : '',
       cards: cards,
     );

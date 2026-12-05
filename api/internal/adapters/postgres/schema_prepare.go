@@ -148,7 +148,7 @@ func inspectSchema(ctx context.Context, conn *sql.Conn) (schemaState, error) {
 	     AND t.typtype IN ('e', 'd', 'r') AND t.typrelid = 0),
 		  (SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
 		   WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p', 'v', 'm', 'f', 'S', 'c')
-		    AND c.relname NOT IN ('milo_schema', 'goose_db_version', 'simkl_admin', 'auth_attempts', 'auth_attempts_expiry_idx', 'milo_sessions', 'simkl_invites', 'simkl_invites_expiry_idx', 'simkl_members', 'auth_attempts_invite_expiry_idx', 'simkl_library_sync', 'simkl_library_sync_pkey', 'simkl_library_items', 'simkl_library_items_pkey', 'simkl_library_items_user_type_status_idx', 'simkl_episode_operations', 'simkl_episode_operations_pkey', 'simkl_episode_operations_target_idx', 'simkl_command_confirmations', 'simkl_command_confirmations_pkey', 'simkl_command_confirmations_expiry_idx', 'simkl_watchlist_operations', 'simkl_watchlist_operations_pkey', 'simkl_watchlist_operations_account_idx', 'simkl_watchlist_operations_open_target_idx', 'simkl_conversation_threads', 'simkl_conversation_threads_pkey', 'simkl_conversation_threads_simkl_user_id_id_key', 'simkl_conversation_threads_account_idx', 'simkl_conversation_turns', 'simkl_conversation_turns_pkey', 'simkl_conversation_turns_thread_idx', 'simkl_conversation_turns_lease_idx', 'simkl_conversation_proposals', 'simkl_conversation_proposals_pkey', 'simkl_conversation_proposals_simkl_user_id_id_key', 'simkl_conversation_proposals_simkl_user_id_thread_id_turn_id_key', 'simkl_conversation_proposals_simkl_user_id_thread_id_turn__fkey', 'simkl_conversation_proposals_simkl_user_id_thread_id_turn_i_key', 'simkl_conversation_proposals_expiry_idx', 'simkl_taste_preferences', 'simkl_taste_preferences_pkey', 'simkl_taste_preferences_value_idx', 'simkl_taste_preferences_account_idx')
+		    AND c.relname NOT IN ('milo_schema', 'goose_db_version', 'simkl_admin', 'auth_attempts', 'auth_attempts_expiry_idx', 'milo_sessions', 'simkl_invites', 'simkl_invites_expiry_idx', 'simkl_members', 'auth_attempts_invite_expiry_idx', 'simkl_library_sync', 'simkl_library_sync_pkey', 'simkl_library_items', 'simkl_library_items_pkey', 'simkl_library_items_user_type_status_idx', 'simkl_episode_operations', 'simkl_episode_operations_pkey', 'simkl_episode_operations_target_idx', 'simkl_command_confirmations', 'simkl_command_confirmations_pkey', 'simkl_command_confirmations_expiry_idx', 'simkl_watchlist_operations', 'simkl_watchlist_operations_pkey', 'simkl_watchlist_operations_account_idx', 'simkl_conversation_threads', 'simkl_conversation_threads_pkey', 'simkl_conversation_threads_simkl_user_id_id_key', 'simkl_conversation_threads_account_idx', 'simkl_conversation_turns', 'simkl_conversation_turns_pkey', 'simkl_conversation_turns_thread_idx', 'simkl_conversation_turns_lease_idx', 'simkl_conversation_proposals', 'simkl_conversation_proposals_pkey', 'simkl_conversation_proposals_simkl_user_id_id_key', 'simkl_conversation_proposals_simkl_user_id_thread_id_turn_id_key', 'simkl_conversation_proposals_simkl_user_id_thread_id_turn__fkey', 'simkl_conversation_proposals_simkl_user_id_thread_id_turn_i_key', 'simkl_conversation_proposals_expiry_idx', 'simkl_taste_preferences', 'simkl_taste_preferences_pkey', 'simkl_taste_preferences_value_idx', 'simkl_taste_preferences_account_idx', 'simkl_taste_proposals', 'simkl_taste_proposals_pkey', 'simkl_taste_proposals_simkl_user_id_thread_id_turn_id_key', 'simkl_taste_proposals_simkl_user_id_thread_id_turn_id_fkey', 'simkl_taste_proposals_expiry_idx')
 	     AND NOT (c.relname = 'goose_db_version_id_seq' AND c.relkind = 'S' AND EXISTS (
 	       SELECT 1 FROM pg_depend d
 	       JOIN pg_class parent ON parent.oid = d.refobjid
@@ -287,7 +287,7 @@ func verifyPivotMarker(ctx context.Context, conn *sql.Conn) error {
 	if err := conn.QueryRowContext(ctx, `SELECT schema_version FROM public.milo_schema WHERE singleton`).Scan(&version); err != nil {
 		return schemaFailure(schemaErrorConnectivity, "prepare schema: read Milo schema version", err)
 	}
-	if version != 1 && version != 2 && version != 3 && version != 4 && version != 5 && version != 6 && version != 7 && version != 8 && version != 9 && version != 10 && version != 11 && version != 12 && version != 13 && version != 14 && version != 15 {
+	if version != 1 && version != 2 && version != 3 && version != 4 && version != 5 && version != 6 && version != 7 && version != 8 && version != 9 && version != 10 && version != 11 && version != 12 && version != 13 && version != 14 && version != 15 && version != 16 {
 		return schemaFailure(schemaErrorUnknown, "prepare schema: Milo schema marker has an unsupported version", nil)
 	}
 	wantConstraints := map[string]bool{
@@ -305,7 +305,7 @@ func verifyPivotMarker(ctx context.Context, conn *sql.Conn) error {
 		}
 	}
 	var rowsFound int
-	if err := conn.QueryRowContext(ctx, `SELECT count(*) FROM public.milo_schema WHERE singleton AND schema_name = 'simkl' AND schema_version IN (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15)`).Scan(&rowsFound); err != nil {
+	if err := conn.QueryRowContext(ctx, `SELECT count(*) FROM public.milo_schema WHERE singleton AND schema_name = 'simkl' AND schema_version IN (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16)`).Scan(&rowsFound); err != nil {
 		return schemaFailure(schemaErrorConnectivity, "prepare schema: read Milo schema marker", err)
 	}
 	if rowsFound != 1 {
@@ -366,6 +366,9 @@ func verifyGooseHistory(ctx context.Context, conn *sql.Conn) error {
 	}
 	if schemaVersion == 15 {
 		expected = append(expected, [2]int64{2, 1}, [2]int64{3, 1}, [2]int64{4, 1}, [2]int64{5, 1}, [2]int64{6, 1}, [2]int64{7, 1}, [2]int64{8, 1}, [2]int64{9, 1}, [2]int64{10, 1}, [2]int64{11, 1}, [2]int64{12, 1}, [2]int64{13, 1}, [2]int64{14, 1}, [2]int64{15, 1})
+	}
+	if schemaVersion == 16 {
+		expected = append(expected, [2]int64{2, 1}, [2]int64{3, 1}, [2]int64{4, 1}, [2]int64{5, 1}, [2]int64{6, 1}, [2]int64{7, 1}, [2]int64{8, 1}, [2]int64{9, 1}, [2]int64{10, 1}, [2]int64{11, 1}, [2]int64{12, 1}, [2]int64{13, 1}, [2]int64{14, 1}, [2]int64{15, 1}, [2]int64{16, 1})
 	}
 	for _, want := range expected {
 		if !rows.Next() {
@@ -818,7 +821,13 @@ func verifyLibrarySchema(ctx context.Context, conn *sql.Conn, version int) error
 				return err
 			}
 			if version >= 14 {
-				return verifyTastePreferenceSchema(ctx, conn)
+				if err := verifyTastePreferenceSchema(ctx, conn); err != nil {
+					return err
+				}
+				if version >= 16 {
+					return verifyTasteProposalSchema(ctx, conn)
+				}
+				return nil
 			}
 			return nil
 		}
@@ -1482,6 +1491,24 @@ func verifyTastePreferenceSchema(ctx context.Context, conn *sql.Conn) error {
 	}
 	if indexes != 3 {
 		return schemaFailure(schemaErrorUnknown, "prepare schema: taste preference indexes are incomplete", nil)
+	}
+	return nil
+}
+
+func verifyTasteProposalSchema(ctx context.Context, conn *sql.Conn) error {
+	var tables int
+	if err := conn.QueryRowContext(ctx, `SELECT count(*) FROM pg_class WHERE relnamespace='public'::regnamespace AND relkind IN ('r','p') AND relname='simkl_taste_proposals'`).Scan(&tables); err != nil {
+		return schemaFailure(schemaErrorConnectivity, "prepare schema: inspect taste proposals", err)
+	}
+	if tables != 1 {
+		return schemaFailure(schemaErrorUnknown, "prepare schema: taste proposal table is missing", nil)
+	}
+	var indexes int
+	if err := conn.QueryRowContext(ctx, `SELECT count(*) FROM pg_indexes WHERE schemaname='public' AND tablename='simkl_taste_proposals' AND indexname = ANY($1::text[])`, []string{"simkl_taste_proposals_pkey", "simkl_taste_proposals_simkl_user_id_thread_id_turn_id_key", "simkl_taste_proposals_expiry_idx"}).Scan(&indexes); err != nil {
+		return schemaFailure(schemaErrorConnectivity, "prepare schema: inspect taste proposal indexes", err)
+	}
+	if indexes != 3 {
+		return schemaFailure(schemaErrorUnknown, "prepare schema: taste proposal indexes are incomplete", nil)
 	}
 	return nil
 }

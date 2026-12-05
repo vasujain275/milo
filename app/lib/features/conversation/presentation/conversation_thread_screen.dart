@@ -13,8 +13,10 @@ import '../../instance/controller/instance_controller.dart';
 import '../../instance/data/instance_api.dart';
 import '../../library/controller/library_controller.dart';
 import '../../next_up/data/next_up_repository.dart';
+import '../../taste_memory/data/taste_memory_repository.dart';
 import '../data/conversation_proposal.dart';
 import '../data/conversation_repository.dart';
+import '../data/taste_proposal.dart';
 import 'conversation_action_card.dart';
 import 'conversation_voice.dart';
 
@@ -46,6 +48,10 @@ class _ConversationThreadScreenState
   String? _actionInFlight;
   final _proposals = <String, ConversationProposal>{};
   final _proposalChecks = <String>{};
+  final _tasteOutcomes = <String, String>{};
+  final _tasteErrors = <String, TasteProposalFailure>{};
+  final _tasteRequestedConfirm = <String, bool>{};
+  String? _tasteInFlight;
   Timer? _proposalClock;
   ConversationDraft? _draft;
   SavedTurn? _lastResult;
@@ -64,6 +70,182 @@ class _ConversationThreadScreenState
       (session: widget.session, thread: widget.thread);
   bool get _busy => _request != null || _needsTurnCheck;
   bool get _active => mounted && ModalRoute.of(context)?.isCurrent == true;
+
+  Future<void> _respondToTasteProposal(
+    TasteProposal proposal, {
+    required bool confirm,
+  }) async {
+    if (!_active || !_foreground || _busy || _actionRequest != null) return;
+    if (!proposal.expiresAt.isAfter(DateTime.now())) {
+      setState(() => _tasteErrors[proposal.id] = TasteProposalFailure.stale);
+      return;
+    }
+    final token = CancelToken();
+    setState(() {
+      _actionRequest = token;
+      _tasteInFlight = proposal.id;
+      _tasteErrors.remove(proposal.id);
+      _tasteRequestedConfirm[proposal.id] = confirm;
+    });
+    try {
+      await ref
+          .read(conversationRepositoryProvider)
+          .tasteProposal(
+            widget.session,
+            widget.thread,
+            proposal,
+            confirm,
+            token,
+          );
+      if (!mounted || _actionRequest != token) return;
+      setState(() {
+        _tasteOutcomes[proposal.id] = confirm ? 'saved' : 'cancelled';
+        _tasteErrors.remove(proposal.id);
+        _tasteRequestedConfirm.remove(proposal.id);
+      });
+      if (confirm) ref.invalidate(tasteMemoryProvider(widget.session));
+    } on TasteProposalFailure catch (error) {
+      if (!mounted || _actionRequest != token) return;
+      setState(() => _tasteErrors[proposal.id] = error);
+    } on Exception {
+      if (!mounted || _actionRequest != token) return;
+      setState(
+        () => _tasteErrors[proposal.id] = TasteProposalFailure.unexpected,
+      );
+    } finally {
+      if (mounted && _actionRequest == token) {
+        setState(() {
+          _actionRequest = null;
+          _tasteInFlight = null;
+        });
+      }
+    }
+  }
+
+  Widget _tasteProposalCard(TasteProposal proposal) {
+    final outcome = _tasteOutcomes[proposal.id];
+    final failure = _tasteErrors[proposal.id];
+    final working = _tasteInFlight == proposal.id;
+    final enabled = _actionRequest == null && !_busy;
+    final requestedConfirm = _tasteRequestedConfirm[proposal.id];
+    final correction = proposal.kind == 'correction';
+    final status = switch ((outcome, failure)) {
+      ('saved', _) => 'Saved to Taste memory.',
+      ('cancelled', _) => 'Dismissed.',
+      (_, TasteProposalFailure.disabled) =>
+        'Taste memory is off. Turn it on in Profile to manage this suggestion.',
+      (_, TasteProposalFailure.stale) => 'This suggestion has expired or the saved preference changed. Ask Milo again.',
+      (_, TasteProposalFailure.unavailable) =>
+        'This suggestion is no longer available. Ask Milo again.',
+      (_, TasteProposalFailure.unexpected) when requestedConfirm == false =>
+        'Could not dismiss this suggestion. You can retry dismissing it.',
+      (_, TasteProposalFailure.unexpected) =>
+        'Could not save this preference. You can retry saving it.',
+      _ when working =>
+        requestedConfirm == false
+            ? 'Dismissing this suggestion…'
+            : 'Saving your choice…',
+      _ when !proposal.expiresAt.isAfter(DateTime.now()) =>
+        'This suggestion has expired. Ask Milo again.',
+      _ =>
+        proposal.kind == 'inferred'
+            ? 'This may be a preference. Save it only if it is right.'
+            : 'Milo heard a clear preference. Review it before saving.',
+    };
+    final detail =
+        '${proposal.scope} · ${proposal.key} · '
+        '${proposal.polarity == 'avoid' ? 'avoid' : 'like'}';
+    final canRespond =
+        outcome == null &&
+        failure == null &&
+        proposal.expiresAt.isAfter(DateTime.now());
+    final canRetry =
+        outcome == null &&
+        failure != null &&
+        failure != TasteProposalFailure.disabled &&
+        failure != TasteProposalFailure.stale &&
+        failure != TasteProposalFailure.unavailable &&
+        proposal.expiresAt.isAfter(DateTime.now());
+    return Semantics(
+      container: true,
+      explicitChildNodes: true,
+      label:
+          '${correction ? 'Update your saved preference' : 'Save this preference'}, $detail, ${proposal.value}',
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 600),
+        child: Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  correction
+                      ? 'Update your saved preference?'
+                      : 'Save this preference?',
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+                const SizedBox(height: 8),
+                if (correction && proposal.previousValue != null) ...[
+                  Text('Before: ${proposal.previousValue}'),
+                  const SizedBox(height: 4),
+                  Text('After: ${proposal.value}'),
+                ] else
+                  Text(proposal.value),
+                const SizedBox(height: 4),
+                Text(detail),
+                const SizedBox(height: 8),
+                Semantics(liveRegion: true, child: Text(status)),
+                if (canRespond || canRetry) ...[
+                  const SizedBox(height: 12),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      if (canRetry && requestedConfirm != null)
+                        TextButton(
+                          onPressed: enabled && !working
+                              ? () => _respondToTasteProposal(
+                                  proposal,
+                                  confirm: requestedConfirm,
+                                )
+                              : null,
+                          child: Text(
+                            requestedConfirm ? 'Retry save' : 'Retry dismiss',
+                          ),
+                        )
+                      else if (canRespond) ...[
+                        FilledButton(
+                          onPressed: enabled && !working
+                              ? () => _respondToTasteProposal(
+                                  proposal,
+                                  confirm: true,
+                                )
+                              : null,
+                          child: working
+                              ? const Text('Saving…')
+                              : const Text('Save preference'),
+                        ),
+                        OutlinedButton(
+                          onPressed: enabled && !working
+                              ? () => _respondToTasteProposal(
+                                  proposal,
+                                  confirm: false,
+                                )
+                              : null,
+                          child: const Text('Not now'),
+                        ),
+                      ],
+                    ],
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 
   @override
   void initState() {
@@ -963,6 +1145,8 @@ class _ConversationThreadScreenState
             ),
           if (result.proposal case final proposal?)
             _actionCard(_proposals[proposal.id] ?? proposal),
+          if (result.tasteProposal case final proposal?)
+            _tasteProposalCard(proposal),
           if (result.state == 'pending')
             TextButton(
               onPressed: () => ref.invalidate(savedConversationProvider(_key)),

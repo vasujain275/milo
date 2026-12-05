@@ -109,7 +109,7 @@ The API uses a fresh SIMKL schema. Legacy Milo accounts and data are not migrate
 
 ## Product direction
 
-The current milestone is an Android-first SIMKL client for personal library review, public SIMKL Trending charts, explainable account-aware chart recommendations, explicitly confirmed episode tracking, and private model-assisted conversation. Conversational proposals use server-validated exact targets, expire, and require explicit confirmation before an existing durable operation can write. See [`PIVOT_PLAN.md`](PIVOT_PLAN.md) for implementation status and acceptance criteria.
+The current milestone is an Android-first SIMKL client for personal library review, public SIMKL Trending charts, explainable account-aware chart recommendations, explicitly confirmed episode tracking, and private model-assisted conversation. Conversational proposals use server-validated exact targets, expire, and require explicit confirmation before an existing durable operation can write. With Taste memory enabled, saved-thread chat can also offer a short list of recognized preference statements for confirmation before saving. See [`PIVOT_PLAN.md`](PIVOT_PLAN.md) for implementation status and acceptance criteria.
 
 ## Repository
 

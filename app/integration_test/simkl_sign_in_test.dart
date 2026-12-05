@@ -46,6 +46,7 @@ void main() {
     const recommendationsJourney = bool.fromEnvironment(
       'MILO_TEST_RECOMMENDATIONS',
     );
+    const conversationOnly = bool.fromEnvironment('MILO_TEST_CHAT_ONLY');
     const conversationJourney = bool.fromEnvironment('MILO_TEST_CONVERSATION');
     const conversationActions = bool.fromEnvironment(
       'MILO_TEST_CONVERSATION_ACTIONS',
@@ -533,14 +534,16 @@ void main() {
     await _openProfile(tester, 'Instance Member');
     await _capture(tester, '13-member-session');
     final tasteMemoryLoadGate = Completer<void>();
-    heldTasteMemoryRead = tasteMemoryLoadGate;
-    await _exerciseTasteMemory(
-      tester,
-      visual: _visuals,
-      loadGate: tasteMemoryLoadGate,
-    );
-    await _tapFinder(tester, find.byTooltip('Back to profile'));
-    await _openProfile(tester, 'Instance Member');
+    if (!conversationOnly) {
+      heldTasteMemoryRead = tasteMemoryLoadGate;
+      await _exerciseTasteMemory(
+        tester,
+        visual: _visuals,
+        loadGate: tasteMemoryLoadGate,
+      );
+      await _tapFinder(tester, find.byTooltip('Back to profile'));
+      await _openProfile(tester, 'Instance Member');
+    }
     expect(completedCallbacks, 3);
     expect(find.text('Settings'), findsNothing);
     final memberFirst = await memberStorage.read();
@@ -550,6 +553,18 @@ void main() {
           memberFirst?.token != second?.token,
       isTrue,
     );
+    if (conversationOnly) {
+      await _verifyConversation(
+        tester,
+        voice,
+        modelDisabled: false,
+        speechDisabled: true,
+        actions: true,
+        conversationOnly: true,
+        reopen: () => openAccount(memberId, memberStorage),
+      );
+      return;
+    }
     final forbidden = await browser.getUri<Object?>(
       instance.resolve('/api/v1/admin/members'),
       options: Options(
@@ -1043,12 +1058,121 @@ const _collisionAnime = 'Anime · 2022 · SIMKL ID 9111';
 const _actionSeries = 'Slice Sixteen Fixture Show';
 const _actionEpisode = 'The Proposal Episode';
 
+Future<void> _enableTasteMemoryFromLibrary(WidgetTester tester) async {
+  await _tapFinder(tester, find.byTooltip('Profile'));
+  await _visible(tester, 'Instance Member');
+  await _tap(tester, 'Taste memory');
+  await _visible(tester, 'Taste memory is off');
+  await _tapFinder(tester, find.byType(SwitchListTile).first);
+  await _visible(tester, 'No saved preferences');
+  await _tapFinder(tester, find.byTooltip('Back to profile'));
+  await _visible(tester, 'Instance Member');
+  await _tap(tester, 'Library');
+  await _visibleLibrary(tester);
+}
+
+Future<void> _verifyTasteStatements(WidgetTester tester) async {
+  Future<void> capturePendingProposal(String name) async {
+    final heading = find.text('Save this preference?');
+    final save = find.text('Save preference');
+    await tester.ensureVisible(heading);
+    await tester.pumpAndSettle();
+    expect(heading.hitTestable(), findsOneWidget);
+    expect(save.hitTestable(), findsOneWidget);
+    await _capture(tester, name);
+  }
+
+  Future<void> savedStatus() async {
+    final statuses = find.text('Saved to Taste memory.');
+    await _waitUntil(tester, () => statuses.evaluate().isNotEmpty);
+    final latest = statuses.last;
+    await tester.ensureVisible(latest);
+    expect(latest, findsOneWidget);
+  }
+
+  Future<void> send(String message, String cardHeading) async {
+    await tester.enterText(find.byType(TextField), message);
+    await _tapFinder(tester, find.byTooltip('Send message'));
+    await _visible(tester, cardHeading);
+  }
+
+  await send('I love slow mysteries', 'Save this preference?');
+  await capturePendingProposal('28d-taste-explicit-pending');
+  if (_visuals && Platform.isAndroid) {
+    await _captureAtLogicalViewport(
+      tester,
+      const Size(320, 640),
+      '28d1-taste-explicit-narrow',
+      beforeCapture: () => capturePendingProposal('28d1-taste-explicit-narrow'),
+    );
+    await _captureAtLogicalViewport(
+      tester,
+      const Size(800, 850),
+      '28d2-taste-explicit-wide',
+      beforeCapture: () => capturePendingProposal('28d2-taste-explicit-wide'),
+    );
+    tester.platformDispatcher.textScaleFactorTestValue = 2.0;
+    try {
+      await tester.pumpAndSettle();
+      await capturePendingProposal('28d3-taste-explicit-large-text');
+    } finally {
+      tester.platformDispatcher.clearTextScaleFactorTestValue();
+      await tester.pumpAndSettle();
+    }
+  }
+  await _tap(tester, 'Save preference');
+  await savedStatus();
+  await _capture(tester, '28e-taste-explicit-saved');
+
+  await send('Maybe I like mysteries', 'Save this preference?');
+  await _capture(tester, '28f-taste-inferred-pending');
+  await _tap(tester, 'Save preference');
+  await savedStatus();
+  await _capture(tester, '28g-taste-inferred-confirmed');
+
+  await send(
+    'I like mysteries, but I prefer fair-play mysteries',
+    'Update your saved preference?',
+  );
+  await _visible(tester, 'Before: mysteries');
+  await _visible(tester, 'After: fair-play mysteries');
+  await _capture(tester, '28h-taste-correction-pending');
+  await _tap(tester, 'Save preference');
+  await savedStatus();
+  await _capture(tester, '28i-taste-correction-saved');
+  await _verifyTasteMemoryCorrection(tester);
+}
+
+Future<void> _verifyTasteMemoryCorrection(WidgetTester tester) async {
+  await tester.pageBack();
+  await _visible(tester, 'Saved conversations');
+  await _tapFinder(tester, find.byTooltip('Library'));
+  await _visibleLibrary(tester);
+  await _tapFinder(tester, find.byTooltip('Profile'));
+  await _visible(tester, 'Instance Member');
+  await _tap(tester, 'Taste memory');
+  await _visible(tester, 'Like slow mysteries');
+  await _visible(tester, 'Like fair-play mysteries');
+  expect(find.text('Like mysteries'), findsNothing);
+  await _visible(tester, 'You corrected this preference');
+  await _capture(tester, '28j-taste-memory-correction-source');
+  await _tapFinder(tester, find.byTooltip('Back to profile'));
+  await _visible(tester, 'Instance Member');
+  await _tap(tester, 'Library');
+  await _visibleLibrary(tester);
+  await _tapFinder(tester, find.byTooltip('Conversations'));
+  await _visible(tester, '6 turns');
+  await _tap(tester, '6 turns');
+  await _visible(tester, 'Conversation');
+}
+
 Future<void> _verifyConversation(
   WidgetTester tester,
   FixtureVoiceInput voice, {
   required bool modelDisabled,
   required bool speechDisabled,
   required bool actions,
+  bool conversationOnly = false,
   required Future<void> Function() reopen,
 }) async {
   const typed = 'Give me a short sci-fi show';
@@ -1079,6 +1203,39 @@ Future<void> _verifyConversation(
   await _tap(tester, 'New conversation');
   await _visible(tester, 'Conversation');
   await _waitUntil(tester, () => find.byType(TextField).evaluate().isNotEmpty);
+  if (actions) {
+    await tester.enterText(find.byType(TextField), 'I love slow mysteries');
+    await tapTooltip('Send message');
+    await _visible(tester, 'I love slow mysteries');
+    await _visible(
+      tester,
+      'Taste Memory is off. Turn it on in settings if you want me to remember preferences you confirm.',
+    );
+    final sendButton = find.byWidgetPredicate(
+      (widget) => widget is IconButton && widget.tooltip == 'Send message',
+    );
+    await _waitUntil(
+      tester,
+      () => tester.widget<IconButton>(sendButton).onPressed != null,
+    );
+    expect(find.text('Save this preference?'), findsNothing);
+    await _capture(tester, '25a-taste-memory-disabled-no-proposal');
+    await tester.pageBack();
+    await _visible(tester, 'Saved conversations');
+    await tapTooltip('Library');
+    await _visibleLibrary(tester);
+    await _enableTasteMemoryFromLibrary(tester);
+    await tapTooltip('Conversations');
+    await _visible(tester, 'Saved conversations');
+    final oneTurn = find.text('1 turn');
+    await _waitUntil(tester, () => oneTurn.evaluate().isNotEmpty);
+    await _tapFinder(tester, oneTurn);
+    await _visible(tester, 'Conversation');
+    await _waitUntil(
+      tester,
+      () => find.byType(TextField).evaluate().isNotEmpty,
+    );
+  }
   await tester.enterText(find.byType(TextField), typed);
   await tapTooltip('Send message');
   await _visible(tester, firstReply);
@@ -1089,39 +1246,52 @@ Future<void> _verifyConversation(
   await _capture(tester, '27-conversation-options');
   await _tap(tester, 'Use earlier messages');
   await _tap(tester, 'Done');
-  await tapTooltip('Voice input');
-  if (speechDisabled) {
-    await _visible(
-      tester,
-      'Voice is disabled on this instance. You can still type.',
-    );
-    expect(find.text('Press to talk'), findsNothing);
-    await tapTooltip('Close voice input');
+  if (conversationOnly) {
     await tester.enterText(find.byType(TextField), spoken);
     await tapTooltip('Send message');
   } else {
-    voice.calls.clear();
-    await _tap(tester, 'Press to talk');
-    await _tap(tester, 'Stop recording');
-    await _visible(tester, spoken);
-    await _waitUntil(tester, () => voice.calls.contains('speak:$secondReply'));
-    expect(
-      voice.calls,
-      containsAllInOrder([
-        'stopSpeaking',
-        'start',
-        'finish',
-        'speak:$secondReply',
-      ]),
-    );
-    await _tap(tester, 'Stop playback');
-    expect(voice.calls.last, 'stopSpeaking');
+    await tapTooltip('Voice input');
+    if (speechDisabled) {
+      await _visible(
+        tester,
+        'Voice is disabled on this instance. You can still type.',
+      );
+      expect(find.text('Press to talk'), findsNothing);
+      await tapTooltip('Close voice input');
+      await tester.enterText(find.byType(TextField), spoken);
+      await tapTooltip('Send message');
+    } else {
+      voice.calls.clear();
+      await _tap(tester, 'Press to talk');
+      await _tap(tester, 'Stop recording');
+      await _visible(tester, spoken);
+      await _waitUntil(
+        tester,
+        () => voice.calls.contains('speak:$secondReply'),
+      );
+      expect(
+        voice.calls,
+        containsAllInOrder([
+          'stopSpeaking',
+          'start',
+          'finish',
+          'speak:$secondReply',
+        ]),
+      );
+      await _tap(tester, 'Stop playback');
+      expect(voice.calls.last, 'stopSpeaking');
+    }
   }
   await _visible(tester, secondReply);
   await _capture(tester, '28-conversation-refinement');
-  final card = _collisionCard('show').last;
-  await _waitUntil(tester, () => card.evaluate().isNotEmpty);
-  await tester.ensureVisible(card);
+  if (actions) await _verifyTasteStatements(tester);
+  if (conversationOnly) return;
+  final card = _collisionCard('show');
+  final timeline = find
+      .descendant(of: find.byType(ListView), matching: find.byType(Scrollable))
+      .first;
+  await tester.scrollUntilVisible(card, -280, scrollable: timeline);
+  expect(card, findsOneWidget);
   await tester.tap(card);
   await _visible(tester, 'Title details');
   await tester.pumpAndSettle();
@@ -1232,7 +1402,7 @@ Future<void> _verifyConversation(
     expect(watched, findsOneWidget);
     await _captureAction(tester, '33-conversation-episode-verified');
   }
-  final turnCount = actions ? '4 turns' : '2 turns';
+  final turnCount = actions ? '8 turns' : '2 turns';
   await tester.pageBack();
   await _visible(tester, turnCount);
   await _capture(tester, '33b-conversation-history-saved');
@@ -1242,6 +1412,19 @@ Future<void> _verifyConversation(
   await _tapFinder(tester, find.byTooltip('Library'));
   await tapTooltip('Conversations');
   await _tap(tester, turnCount);
+  await _visible(tester, typed);
+  final reopenedTimeline = find
+      .descendant(
+        of: find.byType(ListView),
+        matching: find.byType(Scrollable),
+      )
+      .first;
+  final savedReply = find.text(secondReply);
+  await tester.scrollUntilVisible(
+    savedReply,
+    280,
+    scrollable: reopenedTimeline,
+  );
   await _visible(tester, secondReply);
   if (actions) {
     final timeline = find
@@ -1736,8 +1919,9 @@ Future<void> _captureCurrentFrame(WidgetTester tester, String name) async {
 Future<void> _captureAtLogicalViewport(
   WidgetTester tester,
   Size logicalSize,
-  String name,
-) async {
+  String name, {
+  Future<void> Function()? beforeCapture,
+}) async {
   final originalLogicalSize =
       tester.view.physicalSize / tester.view.devicePixelRatio;
   final viewport = logicalSize.width < 400 ? 'narrow' : 'wide';
@@ -1752,8 +1936,11 @@ Future<void> _captureAtLogicalViewport(
     isTrue,
     reason: 'The Android fixture did not reach the requested logical viewport.',
   );
+  if (beforeCapture case final prepare?) await prepare();
   await tester.pumpAndSettle();
-  await _capture(tester, name);
+  if (beforeCapture == null) {
+    await _capture(tester, name);
+  }
 
   debugPrintSynchronously('MILO_VIEWPORT restore');
   await _waitUntil(

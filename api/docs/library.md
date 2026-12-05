@@ -20,7 +20,7 @@ Every query and mutation uses the SIMKL account ID bound to the Milo session. Th
 | `api/internal/adapters/postgres/migrations/00012_simkl_library_posters.sql` | 1-12 | Adds nullable cached poster URLs without changing activity cursors or requiring a resync. |
 | `api/internal/adapters/postgres/migrations/00013_simkl_library_account_tier.sql` | 1-13 | Persists the last verified SIMKL account tier for server-enforced foreground refresh pacing. |
 | `api/internal/adapters/postgres/migrations/00006_episode_writes.sql` | 1-28 | Adds the projection-dirty marker used to keep cached library state conservative around episode writes. |
-| `api/internal/adapters/postgres/schema_prepare.go` | 151, 287-356, 596-830, 986-1122 | Allows schema versions through 13 and validates library, episode, command, watchlist, and conversation-proposal schemas. |
+| `api/internal/adapters/postgres/schema_prepare.go` | 151, 287-314, 427-458, 596-830, 986-1122, 1434-1514 | Supports schema versions 1–16 and validates library, episode, command, watchlist, and conversation-proposal schemas; v14 checks taste preferences, v15 checks consent columns, and v16 checks the taste-proposal table and indexes. |
 | `api/internal/auth/next_up.go` | 1-169 | Validates a selected series and returns a cache-only ranked Next Up response. |
 | `api/internal/auth/library_integration_test.go` | 21-522 | PostgreSQL-backed account isolation, refresh, failure, rate-limit, max-items fallback, and modeled tier-quota boundary tests using a local HTTPS provider. |
 | `api/internal/auth/library_boundaries_integration_test.go` | 18-363 | PostgreSQL tests for removal/re-add reconciliation and duplicate provider ordering with local fixtures. |

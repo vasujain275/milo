@@ -6,6 +6,11 @@ RUN="$(date -u +%Y%m%dT%H%M%SZ)-$$"
 ARTIFACTS="/var/tmp/milo-acceptance-$RUN"
 SERIAL=""
 INFRA_ONLY=0
+CHAT_ONLY="$(printenv MILO_ACCEPTANCE_CHAT_ONLY || true)"
+[[ -n "$CHAT_ONLY" ]] || CHAT_ONLY=0
+[[ "$CHAT_ONLY" == 0 || "$CHAT_ONLY" == 1 ]] || { echo "MILO_ACCEPTANCE_CHAT_ONLY must be 0 or 1" >&2; exit 2; }
+CHAT_ONLY_BOOL=false
+if ((CHAT_ONLY == 1)); then CHAT_ONLY_BOOL=true; fi
 IME_SETTING_CHANGED=0
 IME_SETTING_ORIGINAL=""
 VIEWPORT_SIZE_SAVED=0
@@ -289,7 +294,7 @@ if ((INFRA_ONLY == 0)); then
   write_defines() {
     local path="$1" conversation="$2" disabled="$3" speech_disabled="$4" actions="$5" catalog="$6" discovery="$7" recommendations="$8"
     cat > "$path" <<EOF
-{"MILO_TEST_INSTANCE_URL":"https://10.0.2.2:$APIPORT","MILO_TEST_OAUTH_ORIGIN":"https://10.0.2.2:$SIMPORT","MILO_TEST_CA_BASE64":"$CA64","MILO_TEST_SETUP_CREDENTIAL":"$SETUP","MILO_TEST_VOICE":"true","MILO_TEST_CONVERSATION":"$conversation","MILO_TEST_CONVERSATION_DISABLED":"$disabled","MILO_TEST_CONVERSATION_SPEECH_DISABLED":"$speech_disabled","MILO_TEST_CONVERSATION_ACTIONS":"$actions","MILO_TEST_CATALOG":"$catalog","MILO_TEST_DISCOVERY":"$discovery","MILO_TEST_RECOMMENDATIONS":"$recommendations","MILO_TEST_VISUALS":"true"}
+{"MILO_TEST_INSTANCE_URL":"https://10.0.2.2:$APIPORT","MILO_TEST_OAUTH_ORIGIN":"https://10.0.2.2:$SIMPORT","MILO_TEST_CA_BASE64":"$CA64","MILO_TEST_SETUP_CREDENTIAL":"$SETUP","MILO_TEST_VOICE":"true","MILO_TEST_CONVERSATION":"$conversation","MILO_TEST_CONVERSATION_DISABLED":"$disabled","MILO_TEST_CONVERSATION_SPEECH_DISABLED":"$speech_disabled","MILO_TEST_CONVERSATION_ACTIONS":"$actions","MILO_TEST_CHAT_ONLY":"$CHAT_ONLY_BOOL","MILO_TEST_CATALOG":"$catalog","MILO_TEST_DISCOVERY":"$discovery","MILO_TEST_RECOMMENDATIONS":"$recommendations","MILO_TEST_VISUALS":"true"}
 EOF
     chmod 600 "$path"
   }
@@ -346,6 +351,7 @@ EOF
   SIGNER="$(find "$SDK/build-tools" -name apksigner -type f | sort -V | tail -1)"
   [[ -x "$SIGNER" ]] || fail "apksigner unavailable"
   "$SIGNER" verify --print-certs "$RELEASE" >"$ARTIFACTS/signature.txt"
+  if ((CHAT_ONLY == 0)); then
   log "running model-disabled and conversation speech-disabled Android profile"
   capture_visuals disabled "$WORK/defines-disabled.json"
   for account in 123456 654321; do curl -ksf "https://127.0.0.1:$SIMPORT/__control/stats?account_id=$account" >"$ARTIFACTS/disabled-stats-$account.json"; done
@@ -364,6 +370,7 @@ assert member.get("status_writes", []) == [], member
 assert member.get("model_requests", 0) == 0, member
 print("disabled profile: member has anime E403 and TV S1E9; no model/status writes; admin has no writes")
 PY
+  fi
   log "creating independent PostgreSQL database for compatible-model profile"
   kill "$API_PID"; wait "$API_PID" 2>/dev/null || true; API_PID=""
   kill "$SIM_PID"; wait "$SIM_PID" 2>/dev/null || true; SIM_PID=""
@@ -375,10 +382,27 @@ PY
     CONVERSATION_ENDPOINT="https://127.0.0.1:$SIMPORT/v1/chat/completions" CONVERSATION_MODEL=fixture-model \
     start_api "$COMPATURL" "$ARTIFACTS/compatible-api.log"
   ready "$ARTIFACTS/compatible-api.log" || fail "compatible-model API startup/readiness failed"
-  write_defines "$WORK/defines-compatible.json" true false false true true true true
+  if ((CHAT_ONLY == 1)); then
+    write_defines "$WORK/defines-compatible.json" true false true true false false false
+  else
+    write_defines "$WORK/defines-compatible.json" true false false true true true true
+  fi
   log "running compatible-model conversation proposal and confirmed-write Android profile"
   capture_visuals compatible "$WORK/defines-compatible.json"
   for account in 123456 654321; do curl -ksf "https://127.0.0.1:$SIMPORT/__control/stats?account_id=$account" >"$ARTIFACTS/compatible-stats-$account.json"; done
+  if ((CHAT_ONLY == 1)); then
+  python3 - "$ARTIFACTS/compatible-stats-123456.json" "$ARTIFACTS/compatible-stats-654321.json" <<'PY'
+import json, sys
+stats = [json.load(open(p)) for p in sys.argv[1:]]
+admin, member = (x[0] if isinstance(x, list) else x for x in stats)
+assert admin.get("history", []) == [], admin
+assert admin.get("status_writes", []) == [], admin
+assert member.get("history", []) == [], member
+assert member.get("status_writes", []) == [], member
+assert member.get("model_requests") == 2, member
+print("chat-only profile: two baseline model calls; Taste Memory statements bypass provider and create no library writes")
+PY
+  else
   python3 - "$ARTIFACTS/compatible-stats-123456.json" "$ARTIFACTS/compatible-stats-654321.json" <<'PY'
 import json, sys
 stats = [json.load(open(p)) for p in sys.argv[1:]]
@@ -401,6 +425,7 @@ assert (member.get("requests") or {}).get("add-to-list") == 2, member
 assert sum((x.get("requests") or {}).get("discover/trending/today_100", 0) for x in (admin, member)) == 1, (admin, member)
 print("compatible profile: 4 model calls, catalog/discovery reads, two typed Watchlist writes and three exact episode records; admin has no writes")
 PY
+  fi
   log "installing and launching signed release APK"
   adb -s "$SERIAL" uninstall me.vasujain.milo >/dev/null 2>&1 || true
   adb -s "$SERIAL" install "$RELEASE" >"$ARTIFACTS/release-install.log"

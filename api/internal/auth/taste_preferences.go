@@ -66,6 +66,12 @@ func (h *Handler) TasteMemory(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusServiceUnavailable, "taste_preferences_unavailable")
 			return
 		}
+		if !*req.Enabled {
+			if _, err := tx.ExecContext(r.Context(), `UPDATE public.simkl_taste_proposals SET state='cancelled',scope=NULL,preference_key=NULL,value=NULL,polarity=NULL,previous_value=NULL,preference_id=NULL,updated_at=now() WHERE simkl_user_id=$1 AND state='pending'`, userID); err != nil {
+				writeError(w, http.StatusServiceUnavailable, "taste_preferences_unavailable")
+				return
+			}
+		}
 		enabled = *req.Enabled
 	} else if err := tx.QueryRowContext(r.Context(), `SELECT taste_memory_enabled FROM public.`+table+` WHERE simkl_user_id=$1`, userID).Scan(&enabled); err != nil {
 		writeError(w, http.StatusServiceUnavailable, "taste_preferences_unavailable")
@@ -224,6 +230,10 @@ func (h *Handler) UpdateTastePreference(w http.ResponseWriter, r *http.Request) 
 		writeTastePreferenceError(w, scanErr)
 		return
 	}
+	if _, err := tx.ExecContext(r.Context(), `UPDATE public.simkl_taste_proposals SET state='cancelled',scope=NULL,preference_key=NULL,value=NULL,polarity=NULL,previous_value=NULL,preference_id=NULL,updated_at=now() WHERE simkl_user_id=$1 AND state='pending'`, userID); err != nil {
+		writeError(w, http.StatusServiceUnavailable, "taste_preferences_unavailable")
+		return
+	}
 	if err := tx.Commit(); err != nil {
 		writeError(w, http.StatusServiceUnavailable, "taste_preferences_unavailable")
 		return
@@ -257,6 +267,10 @@ func (h *Handler) DeleteTastePreference(w http.ResponseWriter, r *http.Request) 
 		writeError(w, http.StatusNotFound, "taste_preference_not_found")
 		return
 	}
+	if _, err := tx.ExecContext(r.Context(), `UPDATE public.simkl_taste_proposals SET state='cancelled',scope=NULL,preference_key=NULL,value=NULL,polarity=NULL,previous_value=NULL,preference_id=NULL,updated_at=now() WHERE simkl_user_id=$1 AND state='pending'`, userID); err != nil {
+		writeError(w, http.StatusServiceUnavailable, "taste_preferences_unavailable")
+		return
+	}
 	if err := tx.Commit(); err != nil {
 		writeError(w, http.StatusServiceUnavailable, "taste_preferences_unavailable")
 		return
@@ -272,6 +286,10 @@ func (h *Handler) DeleteTastePreferences(w http.ResponseWriter, r *http.Request)
 	}
 	defer func() { _ = tx.Rollback() }()
 	if _, err := tx.ExecContext(r.Context(), `DELETE FROM public.simkl_taste_preferences WHERE simkl_user_id=$1`, userID); err != nil {
+		writeError(w, http.StatusServiceUnavailable, "taste_preferences_unavailable")
+		return
+	}
+	if _, err := tx.ExecContext(r.Context(), `UPDATE public.simkl_taste_proposals SET state='cancelled',scope=NULL,preference_key=NULL,value=NULL,polarity=NULL,previous_value=NULL,preference_id=NULL,updated_at=now() WHERE simkl_user_id=$1 AND state='pending'`, userID); err != nil {
 		writeError(w, http.StatusServiceUnavailable, "taste_preferences_unavailable")
 		return
 	}

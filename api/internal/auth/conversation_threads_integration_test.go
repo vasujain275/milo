@@ -108,6 +108,133 @@ func TestConversationThreadsPostgresScopeReplayCancelAndDelete(t *testing.T) {
 	}
 }
 
+func TestTasteConversationProposalPostgresConsentReplayAndProvenance(t *testing.T) {
+	if testing.Short() || testingDatabaseURL() == "" {
+		t.Skip("set MILO_TEST_DATABASE_URL to a disposable PostgreSQL cluster")
+	}
+	db := flowDatabase(t)
+	fixture := newLibraryFixture(t)
+	h, tokens := libraryTestHandler(t, db, fixture, 971, 972)
+	h.conversation = conversation.New(&blockingConversationClient{started: make(chan struct{}, 1)})
+	h.conversationEnabled = true
+	if _, err := db.Exec(`UPDATE public.simkl_members SET taste_memory_enabled=true WHERE simkl_user_id=971`); err != nil {
+		t.Fatal(err)
+	}
+	threadID := uuid.NewString()
+	if created := conversationThreadHTTP(h, http.MethodPost, "/api/v1/conversation/threads", tokens[971], `{"thread_id":"`+threadID+`"}`); created.Code != http.StatusCreated {
+		t.Fatalf("create thread = %d %s", created.Code, created.Body.String())
+	}
+	threadPath := "/api/v1/conversation/threads/" + threadID
+	turnID := uuid.NewString()
+	body := `{"turn_id":"` + turnID + `","text":"Maybe I like mysteries","library_consent":false}`
+	turn := conversationThreadHTTP(h, http.MethodPost, threadPath+"/turns", tokens[971], body)
+	var result struct {
+		State         string            `json:"state"`
+		Reply         string            `json:"reply"`
+		TasteProposal *tasteProposalDTO `json:"taste_proposal"`
+	}
+	if turn.Code != http.StatusOK || json.Unmarshal(turn.Body.Bytes(), &result) != nil || result.State != "completed" || result.TasteProposal == nil || result.TasteProposal.Kind != "inferred" || !strings.Contains(result.Reply, "Confirm to save it") {
+		t.Fatalf("inferred taste turn = %d %s", turn.Code, turn.Body.String())
+	}
+	proposalPath := threadPath + "/taste-proposals/" + result.TasteProposal.ID
+	if foreign := conversationThreadHTTP(h, http.MethodPost, proposalPath+"/confirm", tokens[972], "{}"); foreign.Code != http.StatusNotFound {
+		t.Fatalf("foreign taste proposal = %d %s", foreign.Code, foreign.Body.String())
+	}
+	confirmed := conversationThreadHTTP(h, http.MethodPost, proposalPath+"/confirm", tokens[971], "{}")
+	if confirmed.Code != http.StatusOK || !strings.Contains(confirmed.Body.String(), `"state":"saved"`) {
+		t.Fatalf("confirm taste proposal = %d %s", confirmed.Code, confirmed.Body.String())
+	}
+	var saved int
+	var source string
+	var confidence float64
+	if err := db.QueryRow(`SELECT count(*),min(source),min(confidence) FROM public.simkl_taste_preferences WHERE simkl_user_id=971 AND value='mysteries'`).Scan(&saved, &source, &confidence); err != nil || saved != 1 || source != "confirmed_inference" || confidence != 0.7 {
+		t.Fatalf("confirmed inference = count %d source %q confidence %v err %v", saved, source, confidence, err)
+	}
+	replay := conversationThreadHTTP(h, http.MethodPost, threadPath+"/turns", tokens[971], body)
+	if replay.Code != http.StatusOK || strings.Contains(replay.Body.String(), `"taste_proposal"`) {
+		t.Fatalf("confirmed turn replay projected consumed proposal = %d %s", replay.Code, replay.Body.String())
+	}
+	if disabled, err := db.Exec(`UPDATE public.simkl_members SET taste_memory_enabled=false WHERE simkl_user_id=971`); err != nil {
+		t.Fatal(err)
+	} else if rows, _ := disabled.RowsAffected(); rows != 1 {
+		t.Fatal("member consent row missing")
+	}
+	disabledTurn := conversationThreadHTTP(h, http.MethodPost, threadPath+"/turns", tokens[971], `{"turn_id":"`+uuid.NewString()+`","text":"I love slow mysteries","library_consent":false}`)
+	if disabledTurn.Code != http.StatusOK || strings.Contains(disabledTurn.Body.String(), `"taste_proposal"`) || !strings.Contains(disabledTurn.Body.String(), "Taste Memory is off") {
+		t.Fatalf("disabled taste statement = %d %s", disabledTurn.Code, disabledTurn.Body.String())
+	}
+}
+
+func TestTasteCorrectionPostgresMergesDestinationAndRejectsStaleSource(t *testing.T) {
+	if testing.Short() || testingDatabaseURL() == "" {
+		t.Skip("set MILO_TEST_DATABASE_URL to a disposable PostgreSQL cluster")
+	}
+	db := flowDatabase(t)
+	fixture := newLibraryFixture(t)
+	h, tokens := libraryTestHandler(t, db, fixture, 1011, 1012, 1013)
+	h.conversation = conversation.New(&blockingConversationClient{started: make(chan struct{}, 1)})
+	h.conversationEnabled = true
+	for _, userID := range []int64{1011, 1012, 1013} {
+		if _, err := db.Exec(`UPDATE public.simkl_members SET taste_memory_enabled=true WHERE simkl_user_id=$1`, userID); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	checkCorrection := func(userID int64, destinationPolarity string, removeSource bool) {
+		t.Helper()
+		sourceID, destinationID := uuid.NewString(), uuid.NewString()
+		if _, err := db.Exec(`INSERT INTO public.simkl_taste_preferences(id,simkl_user_id,member_user_id,scope,preference_key,value,polarity,source) VALUES($1,$2,$2,'all','genre','mysteries','like','user_explicit')`, sourceID, userID); err != nil {
+			t.Fatal(err)
+		}
+		if destinationPolarity != "" {
+			if _, err := db.Exec(`INSERT INTO public.simkl_taste_preferences(id,simkl_user_id,member_user_id,scope,preference_key,value,polarity,source) VALUES($1,$2,$2,'all','genre','fair-play mysteries',$3,'user_explicit')`, destinationID, userID, destinationPolarity); err != nil {
+				t.Fatal(err)
+			}
+		}
+		threadID := uuid.NewString()
+		if created := conversationThreadHTTP(h, http.MethodPost, "/api/v1/conversation/threads", tokens[userID], `{"thread_id":"`+threadID+`"}`); created.Code != http.StatusCreated {
+			t.Fatalf("create correction thread = %d %s", created.Code, created.Body.String())
+		}
+		threadPath := "/api/v1/conversation/threads/" + threadID
+		turnID := uuid.NewString()
+		turn := conversationThreadHTTP(h, http.MethodPost, threadPath+"/turns", tokens[userID], `{"turn_id":"`+turnID+`","text":"I like mysteries, but I prefer fair-play mysteries","library_consent":false}`)
+		var result struct {
+			TasteProposal *tasteProposalDTO `json:"taste_proposal"`
+		}
+		if turn.Code != http.StatusOK || json.Unmarshal(turn.Body.Bytes(), &result) != nil || result.TasteProposal == nil || result.TasteProposal.Kind != "correction" || result.TasteProposal.PreviousValue == nil || *result.TasteProposal.PreviousValue != "mysteries" {
+			t.Fatalf("correction proposal = %d %s", turn.Code, turn.Body.String())
+		}
+		if removeSource {
+			if _, err := db.Exec(`DELETE FROM public.simkl_taste_preferences WHERE id=$1`, sourceID); err != nil {
+				t.Fatal(err)
+			}
+		}
+		confirm := conversationThreadHTTP(h, http.MethodPost, threadPath+"/taste-proposals/"+result.TasteProposal.ID+"/confirm", tokens[userID], "{}")
+		if removeSource {
+			if confirm.Code != http.StatusConflict || !strings.Contains(confirm.Body.String(), "taste_preference_stale") {
+				t.Fatalf("stale correction = %d %s", confirm.Code, confirm.Body.String())
+			}
+			var destinationCount int
+			if err := db.QueryRow(`SELECT count(*) FROM public.simkl_taste_preferences WHERE simkl_user_id=$1 AND value='fair-play mysteries'`, userID).Scan(&destinationCount); err != nil || destinationCount != 0 {
+				t.Fatalf("stale correction wrote destination count=%d err=%v", destinationCount, err)
+			}
+			return
+		}
+		if confirm.Code != http.StatusOK || !strings.Contains(confirm.Body.String(), `"state":"saved"`) {
+			t.Fatalf("confirm correction = %d %s", confirm.Code, confirm.Body.String())
+		}
+		var count int
+		var gotID, polarity, source string
+		if err := db.QueryRow(`SELECT count(*),min(id::text),min(polarity),min(source) FROM public.simkl_taste_preferences WHERE simkl_user_id=$1 AND value IN ('mysteries','fair-play mysteries')`, userID).Scan(&count, &gotID, &polarity, &source); err != nil || count != 1 || gotID != destinationID || polarity != "like" || source != "user_correction" {
+			t.Fatalf("merged correction count=%d id=%q polarity=%q source=%q err=%v", count, gotID, polarity, source, err)
+		}
+	}
+
+	checkCorrection(1011, "like", false)
+	checkCorrection(1012, "avoid", false)
+	checkCorrection(1013, "", true)
+}
+
 func TestConversationProposalPostgresPersistScopeAndCancel(t *testing.T) {
 	if testing.Short() || testingDatabaseURL() == "" {
 		t.Skip("set MILO_TEST_DATABASE_URL to a disposable PostgreSQL cluster")
@@ -370,6 +497,9 @@ func conversationThreadHTTP(h *Handler, method, path, token, body string) *httpt
 		if len(parts) >= 7 && parts[5] == "proposals" {
 			rctx.URLParams.Add("proposalID", parts[6])
 		}
+		if len(parts) >= 7 && parts[5] == "taste-proposals" {
+			rctx.URLParams.Add("proposalID", parts[6])
+		}
 	}
 	r = r.WithContext(context.WithValue(r.Context(), chi.RouteCtxKey, rctx))
 	r.Header.Set("Authorization", "Bearer "+token)
@@ -384,6 +514,8 @@ func conversationThreadHTTP(h *Handler, method, path, token, body string) *httpt
 		h.ListConversationThreads(w, r)
 	case strings.Contains(path, "/proposals/") && strings.HasSuffix(path, "/cancel"):
 		h.CancelConversationProposal(w, r)
+	case strings.Contains(path, "/taste-proposals/") && strings.HasSuffix(path, "/cancel"):
+		h.CancelTasteProposal(w, r)
 	case strings.HasSuffix(path, "/cancel"):
 		h.CancelConversationThreadTurn(w, r)
 	case strings.HasSuffix(path, "/turns"):
@@ -391,7 +523,11 @@ func conversationThreadHTTP(h *Handler, method, path, token, body string) *httpt
 	case strings.Contains(path, "/proposals/") && method == http.MethodGet:
 		h.GetConversationProposal(w, r)
 	case strings.HasSuffix(path, "/confirm"):
-		h.ConfirmConversationProposal(w, r)
+		if strings.Contains(path, "/taste-proposals/") {
+			h.ConfirmTasteProposal(w, r)
+		} else {
+			h.ConfirmConversationProposal(w, r)
+		}
 	case strings.HasSuffix(path, "/verify"):
 		h.VerifyConversationProposal(w, r)
 	case strings.HasSuffix(path, "/retry"):

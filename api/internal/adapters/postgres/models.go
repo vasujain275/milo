@@ -190,6 +190,24 @@ type SimklTastePreference struct {
 	UpdatedAt     pgtype.Timestamptz `json:"updated_at"`
 }
 
+type SimklTasteProposal struct {
+	ID            pgtype.UUID        `json:"id"`
+	SimklUserID   int64              `json:"simkl_user_id"`
+	ThreadID      pgtype.UUID        `json:"thread_id"`
+	TurnID        pgtype.UUID        `json:"turn_id"`
+	Kind          string             `json:"kind"`
+	Scope         pgtype.Text        `json:"scope"`
+	PreferenceKey pgtype.Text        `json:"preference_key"`
+	Value         pgtype.Text        `json:"value"`
+	Polarity      pgtype.Text        `json:"polarity"`
+	PreviousValue pgtype.Text        `json:"previous_value"`
+	PreferenceID  pgtype.UUID        `json:"preference_id"`
+	State         string             `json:"state"`
+	ExpiresAt     pgtype.Timestamptz `json:"expires_at"`
+	CreatedAt     pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt     pgtype.Timestamptz `json:"updated_at"`
+}
+
 type SimklWatchlistOperation struct {
 	ID              pgtype.UUID        `json:"id"`
 	SimklUserID     int64              `json:"simkl_user_id"`

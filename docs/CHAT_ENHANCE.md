@@ -1,9 +1,11 @@
 # Milo — Chat Enhancement Plan
 
-**Status:** Planning draft  
+**Status:** Historical pre-SIMKL design
 **Scope:** first-class chat vertical slice  
 **Base docs:** `MILO.md`, `docs/ARCHITECTURE.md`, `docs/CHAT_EXPERIENCE.md`  
 **Decision date:** 2026-05-06
+
+This is a historical design document; current saved-thread preference writes require confirmation when Taste memory is enabled. See the [conversation API](../api/docs/conversation.md) and [taste-preferences API](../api/docs/taste_preferences.md).
 
 ---
 

@@ -1,8 +1,10 @@
 # Milo — Chat Experience
 
 **Version:** 1.0  
-**Status:** Target state, aligned to final AI plan  
+**Status:** Historical pre-SIMKL design
 **Last Updated:** April 2026
+
+This is a historical design document; current saved-thread preference writes require confirmation when Taste memory is enabled. See the [conversation API](../api/docs/conversation.md) and [taste-preferences API](../api/docs/taste_preferences.md).
 
 ---
 

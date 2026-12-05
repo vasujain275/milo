@@ -144,6 +144,10 @@ func main() {
 					r.Post("/verify", h.VerifyConversationProposal)
 					r.Post("/retry", h.RetryConversationProposal)
 				})
+				r.Route("/taste-proposals/{proposalID}", func(r chi.Router) {
+					r.Post("/confirm", h.ConfirmTasteProposal)
+					r.Post("/cancel", h.CancelTasteProposal)
+				})
 				r.Post("/turns", h.ConversationThreadTurn)
 				r.Post("/turns/{turnID}/cancel", h.CancelConversationThreadTurn)
 			})

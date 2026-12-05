@@ -89,6 +89,10 @@ func NewAPI(db databaseReadiness, authHandler *auth.Handler, authReady bool) *AP
 						r.Post("/verify", authHandler.VerifyConversationProposal)
 						r.Post("/retry", authHandler.RetryConversationProposal)
 					})
+					r.Route("/taste-proposals/{proposalID}", func(r chi.Router) {
+						r.Post("/confirm", authHandler.ConfirmTasteProposal)
+						r.Post("/cancel", authHandler.CancelTasteProposal)
+					})
 					r.Post("/turns", authHandler.ConversationThreadTurn)
 					r.Post("/turns/{turnID}/cancel", authHandler.CancelConversationThreadTurn)
 				})

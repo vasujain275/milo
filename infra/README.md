@@ -116,6 +116,15 @@ Run the unattended acceptance flow from the repository root:
 infra/acceptance.sh --android-serial emulator-5564
 ```
 
+To focus the Android journey on Taste Memory, set `MILO_ACCEPTANCE_CHAT_ONLY=1`. The runner writes to a unique `/var/tmp/milo-acceptance-<run-id>` directory by default:
+
+```bash
+MILO_ACCEPTANCE_CHAT_ONLY=1 infra/acceptance.sh \
+  --android-serial emulator-5554
+```
+
+This selects the compatible-model Android chat-only profile. It covers Taste Memory disabled with no proposal, explicit and inferred preference confirmations, correction confirmation and the corrected Profile row, plus narrow, wide, and large-text layouts. Taste preference saves remain in scope; this skips both the separate model-disabled Android profile and the compatible profile's SIMKL library and status-write journey. The API, quota, schema-refusal, release build/signature/install, and launch gates described below still run; this option narrows only the Android journey. The compatible-model fixture asserts two baseline model calls and no SIMKL history or status writes for either account. These are local fixture results, not live provider or physical-device verification.
+
 It requires Docker Compose 5.6.1, Go 1.25.x, Flutter 3.50.1, Android SDK build tools, and a dedicated Android emulator. The run builds the pinned production API image from a filtered API-only context, starts it with disposable PostgreSQL, verifies container health/readiness and restart, runs the documented Free/PRO/VIP quota-profile integration test, then checks the TLS integration API, restart, and refusal of a synthetic legacy schema without changing its archive row. The Android core journey uses only local TLS SIMKL/speech fixtures and asserts the exact member anime/show history mutations and zero admin writes. It creates a one-run signing key, installs the signed x86_64 release APK, and launches it. The selected emulator's Milo app is uninstalled during the run; use a disposable emulator with no user data.
 
 Artifacts are written to `/var/tmp/milo-acceptance-<run-id>` by default, or to `--artifact-dir PATH`. The runner removes its temporary config, keys, Compose projects/volumes, API image, processes, and adb reverse rules on exit. `--infra-only` skips Flutter/emulator gates. No external SIMKL or speech service is contacted.

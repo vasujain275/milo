@@ -45,6 +45,7 @@ type savedConversationTurn struct {
 	CreatedAt       time.Time                     `json:"created_at"`
 	CompletedAt     *time.Time                    `json:"completed_at,omitempty"`
 	Proposal        *conversationProposalDTO      `json:"proposal,omitempty"`
+	TasteProposal   *tasteProposalDTO             `json:"taste_proposal,omitempty"`
 }
 
 type conversationThreadDetail struct {
@@ -211,7 +212,7 @@ func (h *Handler) GetConversationThread(w http.ResponseWriter, r *http.Request) 
 		writeError(w, http.StatusNotFound, "conversation_thread_not_found")
 		return
 	}
-	tx, userID, _, _, err := h.beginLibrarySession(r)
+	tx, userID, role, _, err := h.beginLibrarySession(r)
 	if err != nil {
 		h.writeLibraryAuthError(w, err)
 		return
@@ -265,6 +266,11 @@ func (h *Handler) GetConversationThread(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 		detail.Turns[i].Proposal, err = h.conversationProposalForTurn(r, tx, userID, id, turnID)
+		if err != nil {
+			writeError(w, 503, "conversation_unavailable")
+			return
+		}
+		detail.Turns[i].TasteProposal, err = h.tasteProposalForTurn(r, tx, userID, id, turnID, role)
 		if err != nil {
 			writeError(w, 503, "conversation_unavailable")
 			return
@@ -364,7 +370,7 @@ func (h *Handler) ConversationThreadTurn(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	tx, userID, _, accessToken, err := h.beginLibrarySession(r)
+	tx, userID, role, accessToken, err := h.beginLibrarySession(r)
 	if err != nil {
 		h.writeLibraryAuthError(w, err)
 		return
@@ -474,6 +480,11 @@ func (h *Handler) ConversationThreadTurn(w http.ResponseWriter, r *http.Request)
 				writeError(w, 503, "conversation_unavailable")
 				return
 			}
+			stored.TasteProposal, err = h.tasteProposalForTurn(r, tx, userID, threadID, turnID, role)
+			if err != nil {
+				writeError(w, 503, "conversation_unavailable")
+				return
+			}
 			if err := tx.Commit(); err != nil {
 				writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
 				return
@@ -517,6 +528,10 @@ func (h *Handler) ConversationThreadTurn(w http.ResponseWriter, r *http.Request)
 	}
 	if err := tx.Commit(); err != nil {
 		writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
+		return
+	}
+	if taste, ok := parseTasteStatement(req.Text); ok {
+		h.completeTasteStatement(w, r, userID, role, threadID, turnID, generation, runToken, taste)
 		return
 	}
 	key := conversationRunKey{userID: userID, thread: threadID, turn: turnID}
