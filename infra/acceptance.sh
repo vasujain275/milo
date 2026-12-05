@@ -8,6 +8,11 @@ SERIAL=""
 INFRA_ONLY=0
 IME_SETTING_CHANGED=0
 IME_SETTING_ORIGINAL=""
+VIEWPORT_SIZE_SAVED=0
+VIEWPORT_SIZE_CHANGED=0
+VIEWPORT_SIZE_WAS_OVERRIDDEN=0
+VIEWPORT_SIZE_ORIGINAL=""
+VIEWPORT_DENSITY=0
 while (($#)); do
   case "$1" in
     --android-serial) SERIAL="${2:?missing serial}"; shift 2 ;;
@@ -23,9 +28,66 @@ RUN_SAFE="$(echo "$RUN" | tr '[:upper:]' '[:lower:]' | tr -cd '[:alnum:]')"
 FRESH="milo-acc-$RUN_SAFE-f"
 OLD="milo-acc-$RUN_SAFE-l"
 API_PID=""; SIM_PID=""; FRESH_COMPOSE=(); OLD_COMPOSE=(); IMAGE_REF=""
+restore_viewport() {
+  ((VIEWPORT_SIZE_CHANGED)) || return 0
+  local result=0
+  if ((VIEWPORT_SIZE_WAS_OVERRIDDEN)); then
+    adb -s "$SERIAL" shell wm size "$VIEWPORT_SIZE_ORIGINAL" >/dev/null || result=$?
+  else
+    adb -s "$SERIAL" shell wm size reset >/dev/null || result=$?
+  fi
+  if ((result == 0)); then
+    VIEWPORT_SIZE_CHANGED=0
+  else
+    echo "failed to restore Android display size" >&2
+  fi
+  return "$result"
+}
+save_viewport() {
+  ((VIEWPORT_SIZE_SAVED)) && return 0
+  local size_output density_output
+  size_output="$(adb -s "$SERIAL" shell wm size)" || { echo "failed to read Android display size" >&2; return 1; }
+  if [[ "$size_output" =~ Override[[:space:]]size:[[:space:]]*([0-9]+x[0-9]+) ]]; then
+    VIEWPORT_SIZE_ORIGINAL="${BASH_REMATCH[1]}"
+    VIEWPORT_SIZE_WAS_OVERRIDDEN=1
+  elif [[ "$size_output" != *"Physical size:"* ]]; then
+    echo "could not determine Android display size" >&2
+    return 1
+  fi
+  density_output="$(adb -s "$SERIAL" shell wm density)" || { echo "failed to read Android display density" >&2; return 1; }
+  if [[ "$density_output" =~ Override[[:space:]]density:[[:space:]]*([0-9]+) ]]; then
+    VIEWPORT_DENSITY="${BASH_REMATCH[1]}"
+  elif [[ "$density_output" =~ Physical[[:space:]]density:[[:space:]]*([0-9]+) ]]; then
+    VIEWPORT_DENSITY="${BASH_REMATCH[1]}"
+  else
+    echo "could not determine Android display density" >&2
+    return 1
+  fi
+  if ((VIEWPORT_DENSITY <= 0)); then
+    echo "invalid Android display density: $VIEWPORT_DENSITY" >&2
+    return 1
+  fi
+  VIEWPORT_SIZE_SAVED=1
+}
+set_viewport() {
+  local logical_width="$1" logical_height="$2" pixel_width pixel_height
+  save_viewport || return 1
+  pixel_width=$(((logical_width * VIEWPORT_DENSITY + 80) / 160))
+  pixel_height=$(((logical_height * VIEWPORT_DENSITY + 80) / 160))
+  if ((pixel_width < 1 || pixel_height < 1 || pixel_width > 16384 || pixel_height > 16384)); then
+    echo "computed Android viewport is outside supported bounds: ${pixel_width}x${pixel_height}" >&2
+    return 1
+  fi
+  VIEWPORT_SIZE_CHANGED=1
+  adb -s "$SERIAL" shell wm size "${pixel_width}x${pixel_height}" >/dev/null || { echo "failed to set Android viewport to ${logical_width}x${logical_height} logical (${pixel_width}x${pixel_height} pixels)" >&2; return 1; }
+  return 0
+}
 cleanup() {
   local status=$?
   trap - EXIT INT TERM
+  if ((VIEWPORT_SIZE_CHANGED)); then
+    restore_viewport || { ((status != 0)) || status=1; }
+  fi
   if [[ -n "${SERIAL:-}" && "$INFRA_ONLY" == 0 ]]; then
     if ((IME_SETTING_CHANGED)); then
       if [[ "$IME_SETTING_ORIGINAL" == 0 || "$IME_SETTING_ORIGINAL" == 1 ]]; then
@@ -44,7 +106,9 @@ cleanup() {
   rm -rf -- "$WORK"
   exit "$status"
 }
-trap cleanup EXIT INT TERM
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 fail() { echo "FAIL: $*" >&2; exit 1; }
 need() { command -v "$1" >/dev/null 2>&1 || fail "missing required command: $1"; }
 log() { echo "[$(date -u +%H:%M:%S)] $*" | tee -a "$ARTIFACTS/runner.log"; }
@@ -232,14 +296,24 @@ EOF
   capture_visuals() {
     local profile="$1" defines="$2"
     local log_path="$ARTIFACTS/flutter-$profile.log"
-    local target line path label
+    local target line path label viewport
     target="$ARTIFACTS/visuals/$profile"
     local -a pipeline_status=()
     mkdir -p "$target"; chmod 700 "$ARTIFACTS/visuals" "$target"
     adb -s "$SERIAL" uninstall me.vasujain.milo >/dev/null 2>&1 || true
     set +e
+    shopt -s lastpipe
     (cd "$ROOT/app" && flutter test integration_test/simkl_sign_in_test.dart -d "$SERIAL" --dart-define-from-file="$defines") 2>&1 | tee "$log_path" | while IFS= read -r line; do
-      if [[ "$line" == *MILO_VISUAL\ * ]]; then
+      if [[ "$line" == *MILO_VIEWPORT\ * ]]; then
+        viewport="${line#*MILO_VIEWPORT }"
+        viewport="${viewport%% *}"
+        case "$viewport" in
+          narrow) set_viewport 320 640 || exit 1 ;;
+          wide) set_viewport 800 850 || exit 1 ;;
+          restore) restore_viewport || exit 1 ;;
+          *) echo "unknown Android viewport marker: $viewport" >&2; exit 1 ;;
+        esac
+      elif [[ "$line" == *MILO_VISUAL\ * ]]; then
         path="${line#*MILO_VISUAL }"
         if [[ "$path" != /data/user/0/me.vasujain.milo/code_cache/milo-visual-*.png ]] || ! adb -s "$SERIAL" exec-out run-as me.vasujain.milo cat "$path" >"$target/${path##*/}"; then
           echo "failed to retain screenshot: $path" >&2
@@ -254,6 +328,7 @@ EOF
       fi
     done
     pipeline_status=("${PIPESTATUS[@]}")
+    shopt -u lastpipe
     set -e
     if ((pipeline_status[0] != 0 || pipeline_status[2] != 0)); then
       tail -100 "$log_path"; fail "Android $profile journey or screenshot capture failed"

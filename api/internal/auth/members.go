@@ -231,7 +231,7 @@ func (h *Handler) RevokeMember(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusServiceUnavailable, "auth_unavailable")
 		return
 	}
-	if _, err := tx.ExecContext(r.Context(), `UPDATE public.simkl_members SET status='revoked',access_token_ciphertext=NULL,refresh_token_ciphertext=NULL,access_expires_at=NULL,revoked_at=now(),updated_at=now() WHERE simkl_user_id=$1`, userID); err != nil {
+	if _, err := tx.ExecContext(r.Context(), `UPDATE public.simkl_members SET status='revoked',access_token_ciphertext=NULL,refresh_token_ciphertext=NULL,access_expires_at=NULL,taste_memory_enabled=FALSE,revoked_at=now(),updated_at=now() WHERE simkl_user_id=$1`, userID); err != nil {
 		writeError(w, http.StatusServiceUnavailable, "auth_unavailable")
 		return
 	}

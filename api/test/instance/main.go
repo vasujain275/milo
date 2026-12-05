@@ -123,6 +123,13 @@ func main() {
 		r.Post("/watchlist/operations", h.WatchlistOperation)
 		r.Get("/discovery", h.Discovery)
 		r.Get("/recommendations", h.Recommendations)
+		r.Get("/taste-memory", h.TasteMemory)
+		r.Put("/taste-memory", h.TasteMemory)
+		r.Get("/taste-preferences", h.TastePreferences)
+		r.Post("/taste-preferences", h.CreateTastePreference)
+		r.Put("/taste-preferences/{id}", h.UpdateTastePreference)
+		r.Delete("/taste-preferences", h.DeleteTastePreferences)
+		r.Delete("/taste-preferences/{id}", h.DeleteTastePreference)
 		r.Post("/conversation/turn", h.ConversationTurn)
 		r.Route("/conversation/threads", func(r chi.Router) {
 			r.Post("/", h.CreateConversationThread)

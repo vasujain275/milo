@@ -469,6 +469,8 @@ String instanceFailureMessage(InstanceFailure failure) => switch (failure) {
     'This invite was revoked. Ask your admin for a new code.',
   InstanceFailure.adminRequired =>
     'An instance admin is required to manage invites and members.',
+  InstanceFailure.tasteMemoryDisabled =>
+    'Enable taste memory before changing saved preferences.',
   InstanceFailure.expired => 'SIMKL sign-in expired. Try again.',
   InstanceFailure.reauthenticate =>
     'Your session ended. Sign in with SIMKL again.',

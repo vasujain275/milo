@@ -186,6 +186,9 @@ func TestMemberInviteLifecyclePostgres(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	if _, err := db.Exec(`UPDATE public.simkl_members SET taste_memory_enabled=TRUE WHERE simkl_user_id=402`); err != nil {
+		t.Fatal(err)
+	}
 	revoked := revokeMemberFlow(h, adminToken, "402")
 	if revoked.Code != http.StatusNoContent {
 		t.Fatalf("revoke member status = %d (%s)", revoked.Code, revoked.Body.String())
@@ -200,6 +203,10 @@ func TestMemberInviteLifecyclePostgres(t *testing.T) {
 	}
 	if storedAccess.Valid || storedRefresh.Valid {
 		t.Fatal("member provider credentials remain after revocation")
+	}
+	var tasteMemoryEnabled bool
+	if err := db.QueryRow(`SELECT taste_memory_enabled FROM public.simkl_members WHERE simkl_user_id=402`).Scan(&tasteMemoryEnabled); err != nil || tasteMemoryEnabled {
+		t.Fatalf("member revocation retained taste memory setting: enabled=%v err=%v", tasteMemoryEnabled, err)
 	}
 	var memberPreferences, adminPreferences int
 	if err := db.QueryRow(`SELECT count(*) FROM public.simkl_taste_preferences WHERE simkl_user_id=402`).Scan(&memberPreferences); err != nil {
@@ -234,6 +241,9 @@ func TestMemberInviteLifecyclePostgres(t *testing.T) {
 	callbackFlow(h, reenrollCallback.RawQuery)
 	if got := completeFlow(h, reenroll.AttemptID, flowVerifier); got.Code != http.StatusOK {
 		t.Fatalf("explicit reinvite response = %d %s", got.Code, got.Body.String())
+	}
+	if err := db.QueryRow(`SELECT taste_memory_enabled FROM public.simkl_members WHERE simkl_user_id=402`).Scan(&tasteMemoryEnabled); err != nil || tasteMemoryEnabled {
+		t.Fatalf("member re-enrollment retained prior taste memory setting: enabled=%v err=%v", tasteMemoryEnabled, err)
 	}
 }
 

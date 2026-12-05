@@ -605,6 +605,12 @@ class _InstanceEntryScreenState extends ConsumerState<InstanceEntryScreen>
                   busy ? null : () => context.go('/library'),
                   emphasized: true,
                 ),
+                const Divider(height: 1, indent: 54, endIndent: 16),
+                _profileAction(
+                  Icons.tune_rounded,
+                  'Taste memory',
+                  busy ? null : () => context.push('/taste-memory'),
+                ),
                 if (state.role == 'admin') ...[
                   const Divider(height: 1, indent: 54, endIndent: 16),
                   _profileAction(

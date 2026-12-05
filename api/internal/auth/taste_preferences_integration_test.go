@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/go-chi/chi/v5"
@@ -20,6 +21,33 @@ func TestTastePreferencesAreValidatedAndAccountScopedPostgres(t *testing.T) {
 	db := flowDatabase(t)
 	fixture := newLibraryFixture(t)
 	h, tokens := libraryTestHandler(t, db, fixture, 901, 902)
+	for _, userID := range []int64{901, 902} {
+		response := sendTastePreferenceRequest(t, h, http.MethodGet, "/api/v1/taste-memory", tokens[userID], nil)
+		if response.Code != http.StatusOK || response.Body.String() != "{\"enabled\":false}\n" {
+			t.Fatalf("default taste memory for %d = %d %s", userID, response.Code, response.Body.String())
+		}
+	}
+	disabled := sendTastePreferenceRequest(t, h, http.MethodPost, "/api/v1/taste-preferences", tokens[901], tastePreferenceRequest{Scope: "all", Key: "genre", Value: "drama", Polarity: "like", Source: "user_explicit"})
+	if disabled.Code != http.StatusForbidden || !strings.Contains(disabled.Body.String(), "taste_memory_disabled") {
+		t.Fatalf("disabled create = %d %s", disabled.Code, disabled.Body.String())
+	}
+	for _, invalid := range []string{`{}`, `{"enabled":null}`, `{"enabled":true,"extra":false}`, `{"enabled":true} {}`} {
+		response := sendTastePreferenceRawRequest(h, http.MethodPut, "/api/v1/taste-memory", tokens[901], invalid)
+		if response.Code != http.StatusBadRequest {
+			t.Fatalf("invalid consent payload %s = %d %s", invalid, response.Code, response.Body.String())
+		}
+	}
+	enabled := true
+	if response := sendTastePreferenceRequest(t, h, http.MethodPut, "/api/v1/taste-memory", tokens[901], map[string]bool{"enabled": enabled}); response.Code != http.StatusOK {
+		t.Fatalf("enable taste memory = %d %s", response.Code, response.Body.String())
+	}
+	response := sendTastePreferenceRequest(t, h, http.MethodGet, "/api/v1/taste-memory", tokens[901], nil)
+	if response.Code != http.StatusOK || response.Body.String() != "{\"enabled\":true}\n" {
+		t.Fatalf("persisted taste memory = %d %s", response.Code, response.Body.String())
+	}
+	if response := sendTastePreferenceRequest(t, h, http.MethodPut, "/api/v1/taste-memory", tokens[902], map[string]bool{"enabled": true}); response.Code != http.StatusOK {
+		t.Fatalf("enable other account memory = %d %s", response.Code, response.Body.String())
+	}
 
 	create := tastePreferenceRequest{Scope: " All ", Key: "Genre", Value: "  Sci-Fi ", Polarity: "like", Source: "user_explicit"}
 	created := sendTastePreferenceRequest(t, h, http.MethodPost, "/api/v1/taste-preferences", tokens[901], create)
@@ -42,6 +70,15 @@ func TestTastePreferencesAreValidatedAndAccountScopedPostgres(t *testing.T) {
 	otherList := sendTastePreferenceRequest(t, h, http.MethodGet, "/api/v1/taste-preferences", tokens[902], nil)
 	if otherList.Code != http.StatusOK || otherList.Body.String() != "[]\n" {
 		t.Fatalf("other account list = %d %s", otherList.Code, otherList.Body.String())
+	}
+	if response := sendTastePreferenceRequest(t, h, http.MethodPut, "/api/v1/taste-memory", tokens[901], map[string]bool{"enabled": false}); response.Code != http.StatusOK {
+		t.Fatalf("disable with saved preferences = %d %s", response.Code, response.Body.String())
+	}
+	if response := sendTastePreferenceRequest(t, h, http.MethodPut, "/api/v1/taste-memory", tokens[901], map[string]bool{"enabled": true}); response.Code != http.StatusOK {
+		t.Fatalf("re-enable saved preferences = %d %s", response.Code, response.Body.String())
+	}
+	if response := sendTastePreferenceRequest(t, h, http.MethodGet, "/api/v1/taste-preferences", tokens[901], nil); response.Code != http.StatusOK || !strings.Contains(response.Body.String(), "sci-fi") {
+		t.Fatalf("saved preferences after off/on = %d %s", response.Code, response.Body.String())
 	}
 
 	// Duplicate values conflict even when the polarity differs, while an edit
@@ -118,6 +155,40 @@ func TestTastePreferencesAreValidatedAndAccountScopedPostgres(t *testing.T) {
 	if _, err := db.Exec(`INSERT INTO public.simkl_taste_preferences(id,simkl_user_id,member_user_id,scope,preference_key,value,polarity,source) VALUES($1,902,902,'all','genre','drama','avoid','user_explicit')`, uuid.New()); err != nil {
 		t.Fatal(err)
 	}
+	if response := sendTastePreferenceRequest(t, h, http.MethodPut, "/api/v1/taste-memory", tokens[901], map[string]bool{"enabled": false}); response.Code != http.StatusOK {
+		t.Fatalf("disable taste memory = %d %s", response.Code, response.Body.String())
+	}
+	for _, method := range []string{http.MethodGet, http.MethodPost, http.MethodPut} {
+		path, body := "/api/v1/taste-preferences", any(nil)
+		if method == http.MethodPost {
+			body = create
+		} else if method == http.MethodPut {
+			path += "/" + saved.ID
+			body = create
+		}
+		response := sendTastePreferenceRequest(t, h, method, path, tokens[901], body)
+		if response.Code != http.StatusForbidden || !strings.Contains(response.Body.String(), "taste_memory_disabled") {
+			t.Fatalf("disabled %s = %d %s", method, response.Code, response.Body.String())
+		}
+	}
+	if response := sendTastePreferenceRequest(t, h, http.MethodDelete, "/api/v1/taste-preferences/"+saved.ID, tokens[901], nil); response.Code != http.StatusNoContent {
+		t.Fatalf("delete item while disabled = %d %s", response.Code, response.Body.String())
+	}
+	if response := sendTastePreferenceRequest(t, h, http.MethodDelete, "/api/v1/taste-preferences", tokens[901], nil); response.Code != http.StatusNoContent {
+		t.Fatalf("delete all while disabled = %d %s", response.Code, response.Body.String())
+	}
+	if response := sendTastePreferenceRequest(t, h, http.MethodGet, "/api/v1/taste-preferences", tokens[902], nil); response.Code != http.StatusOK || !strings.Contains(response.Body.String(), "drama") {
+		t.Fatalf("other account preferences after delete all = %d %s", response.Code, response.Body.String())
+	}
+	if response := sendTastePreferenceRequest(t, h, http.MethodDelete, "/api/v1/taste-preferences", tokens[901], nil); response.Code != http.StatusNoContent {
+		t.Fatalf("repeat delete all = %d %s", response.Code, response.Body.String())
+	}
+	if response := sendTastePreferenceRequest(t, h, http.MethodPut, "/api/v1/taste-memory", tokens[901], map[string]bool{"enabled": true}); response.Code != http.StatusOK {
+		t.Fatalf("re-enable taste memory = %d %s", response.Code, response.Body.String())
+	}
+	if response := sendTastePreferenceRequest(t, h, http.MethodGet, "/api/v1/taste-preferences", tokens[901], nil); response.Code != http.StatusOK || response.Body.String() != "[]\n" {
+		t.Fatalf("cleared preferences = %d %s", response.Code, response.Body.String())
+	}
 	// Physical account deletion cascades even when bypassing app-level revoke.
 	if _, err := db.Exec(`DELETE FROM public.simkl_members WHERE simkl_user_id=902`); err != nil {
 		t.Fatal(err)
@@ -147,8 +218,11 @@ func sendTastePreferenceRawRequest(h *Handler, method, path, token, payload stri
 	w := httptest.NewRecorder()
 	router := chi.NewRouter()
 	router.Get("/api/v1/taste-preferences", h.TastePreferences)
+	router.Get("/api/v1/taste-memory", h.TasteMemory)
+	router.Put("/api/v1/taste-memory", h.TasteMemory)
 	router.Post("/api/v1/taste-preferences", h.CreateTastePreference)
 	router.Put("/api/v1/taste-preferences/{id}", h.UpdateTastePreference)
+	router.Delete("/api/v1/taste-preferences", h.DeleteTastePreferences)
 	router.Delete("/api/v1/taste-preferences/{id}", h.DeleteTastePreference)
 	router.ServeHTTP(w, r)
 	return w

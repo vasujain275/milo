@@ -25,6 +25,7 @@ enum InstanceFailure implements Exception {
   inviteUsed,
   inviteRevoked,
   adminRequired,
+  tasteMemoryDisabled,
 }
 
 typedef SignInAttempt = ({String id, Uri authorizationUrl});
@@ -116,6 +117,20 @@ class InstanceApi {
   }) => _catalogRequest(
     method,
     '/api/v1/conversation/$path',
+    token,
+    data: data,
+    cancel: cancel,
+  );
+
+  Future<Response<dynamic>> tasteMemoryRequest(
+    String method,
+    String path,
+    String token, {
+    Map<String, Object?>? data,
+    CancelToken? cancel,
+  }) => _catalogRequest(
+    method,
+    '/api/v1/$path',
     token,
     data: data,
     cancel: cancel,

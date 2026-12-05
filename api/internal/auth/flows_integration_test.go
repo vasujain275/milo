@@ -176,14 +176,24 @@ func testRecoveryRetryAndSessionInvalidation(t *testing.T) {
 	if _, err := db.Exec(`INSERT INTO public.simkl_taste_preferences(id,simkl_user_id,admin_user_id,scope,preference_key,value,polarity,source) VALUES($1,300,300,'all','genre','mystery','like','user_explicit')`, uuid.New()); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := db.Exec(`UPDATE public.simkl_admin SET taste_memory_enabled=TRUE WHERE singleton`); err != nil {
+		t.Fatal(err)
+	}
 	incomingInvite := uuid.New()
 	if _, err := db.Exec(`INSERT INTO public.simkl_invites(id,code_hash,status,expires_at) VALUES($1,$2,'used',now()+interval '1 day')`, incomingInvite, []byte("recovery-member")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.Exec(`INSERT INTO public.simkl_members(simkl_user_id,name,status,invite_id,revoked_at) VALUES(400,'incoming member','revoked',$1,now())`, incomingInvite); err != nil {
+	if _, err := db.Exec(`INSERT INTO public.simkl_members(simkl_user_id,name,status,invite_id,access_token_ciphertext,refresh_token_ciphertext,access_expires_at) VALUES(400,'incoming member','active',$1,'member-access','member-refresh',now()+interval '1 day')`, incomingInvite); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := db.Exec(`INSERT INTO public.simkl_taste_preferences(id,simkl_user_id,member_user_id,scope,preference_key,value,polarity,source) VALUES($1,400,400,'all','tone','somber','avoid','user_explicit')`, uuid.New()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`UPDATE public.simkl_members SET taste_memory_enabled=TRUE WHERE simkl_user_id=400`); err != nil {
+		t.Fatal(err)
+	}
+	threadID := uuid.New()
+	if _, err := db.Exec(`INSERT INTO public.simkl_conversation_threads(id,simkl_user_id,generation,expires_at) VALUES($1,400,$2,now()+interval '1 day')`, threadID, uuid.New()); err != nil {
 		t.Fatal(err)
 	}
 
@@ -207,6 +217,31 @@ func testRecoveryRetryAndSessionInvalidation(t *testing.T) {
 	if err := db.QueryRow(`SELECT count(*) FROM public.simkl_taste_preferences WHERE simkl_user_id IN (300,400)`).Scan(&savedPreferences); err != nil || savedPreferences != 2 {
 		t.Fatalf("failed recovery changed taste preferences: count=%d err=%v", savedPreferences, err)
 	}
+	if _, err := db.Exec(`CREATE FUNCTION public.fail_recovery_member_update() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'injected member update failure'; END $$; CREATE TRIGGER fail_recovery_member_update BEFORE UPDATE ON public.simkl_members FOR EACH ROW WHEN (OLD.simkl_user_id=400) EXECUTE FUNCTION public.fail_recovery_member_update()`); err != nil {
+		t.Fatal(err)
+	}
+	fixture.enqueueAccounts(400)
+	failingURL, err := h.BeginRecovery(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	failingCallback := fixture.getAuthorizationCallback(t, failingURL)
+	if got := callbackFlow(h, failingCallback.RawQuery).Body.String(); !strings.Contains(got, "could not") {
+		t.Fatalf("recovery with injected member update failure = %q", got)
+	}
+	if _, err := db.Exec(`DROP TRIGGER fail_recovery_member_update ON public.simkl_members; DROP FUNCTION public.fail_recovery_member_update()`); err != nil {
+		t.Fatal(err)
+	}
+	if got := flowAdminID(t, db); got != 300 {
+		t.Fatalf("failed member update changed admin identity to %d", got)
+	}
+	if err := db.QueryRow(`SELECT count(*) FROM public.simkl_taste_preferences WHERE simkl_user_id IN (300,400)`).Scan(&savedPreferences); err != nil || savedPreferences != 2 {
+		t.Fatalf("failed member update changed taste preferences: count=%d err=%v", savedPreferences, err)
+	}
+	var threads int
+	if err := db.QueryRow(`SELECT count(*) FROM public.simkl_conversation_threads WHERE simkl_user_id=400`).Scan(&threads); err != nil || threads != 1 {
+		t.Fatalf("failed member update changed incoming threads: count=%d err=%v", threads, err)
+	}
 
 	// Seed a session for the replacement identity to ensure transfer invalidates
 	// every extant Milo session, including one already associated with that ID.
@@ -221,7 +256,31 @@ func testRecoveryRetryAndSessionInvalidation(t *testing.T) {
 		t.Fatalf("retry recovery after failed attempt: %v", err)
 	}
 	successfulCallback := fixture.getAuthorizationCallback(t, retryURL)
-	if got := callbackFlow(h, successfulCallback.RawQuery).Body.String(); !strings.Contains(got, "SIMKL approved access") {
+	memberTx, err := db.BeginTx(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = memberTx.Rollback() }()
+	var lockedMember int64
+	if err := memberTx.QueryRow(`SELECT simkl_user_id FROM public.simkl_members WHERE simkl_user_id=400 FOR UPDATE`).Scan(&lockedMember); err != nil {
+		t.Fatal(err)
+	}
+	recoveryResult := make(chan *httptest.ResponseRecorder, 1)
+	go func() { recoveryResult <- callbackFlow(h, successfulCallback.RawQuery) }()
+	waitForRecoveryMemberUpdateLock(t, db)
+	if err := db.QueryRow(`SELECT count(*) FROM public.simkl_taste_preferences WHERE simkl_user_id IN (300,400)`).Scan(&savedPreferences); err != nil || savedPreferences != 2 {
+		t.Fatalf("recovery purged preferences before acquiring member lock: count=%d err=%v", savedPreferences, err)
+	}
+	if _, err := memberTx.Exec(`UPDATE public.simkl_members SET access_token_ciphertext='refreshed-access',refresh_token_ciphertext='refreshed-refresh',access_expires_at=now()+interval '2 days' WHERE simkl_user_id=400`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := memberTx.Exec(`INSERT INTO public.simkl_taste_preferences(id,simkl_user_id,member_user_id,scope,preference_key,value,polarity,source) VALUES($1,400,400,'all','pacing','deliberate','like','user_explicit')`, uuid.New()); err != nil {
+		t.Fatal(err)
+	}
+	if err := memberTx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	if got := (<-recoveryResult).Body.String(); !strings.Contains(got, "SIMKL approved access") {
 		t.Fatalf("successful recovery callback result = %q", got)
 	}
 	if got := flowAdminID(t, db); got != 400 {
@@ -233,6 +292,16 @@ func testRecoveryRetryAndSessionInvalidation(t *testing.T) {
 	}
 	if err := db.QueryRow(`SELECT count(*) FROM public.simkl_taste_preferences WHERE simkl_user_id IN (300,400)`).Scan(&savedPreferences); err != nil || savedPreferences != 0 {
 		t.Fatalf("successful recovery left %d old/incoming taste preferences (err=%v)", savedPreferences, err)
+	}
+	if err := db.QueryRow(`SELECT count(*) FROM public.simkl_conversation_threads WHERE simkl_user_id IN (300,400)`).Scan(&threads); err != nil || threads != 0 {
+		t.Fatalf("successful recovery left %d old/incoming threads (err=%v)", threads, err)
+	}
+	var tasteMemoryEnabled bool
+	if err := db.QueryRow(`SELECT taste_memory_enabled FROM public.simkl_admin WHERE singleton`).Scan(&tasteMemoryEnabled); err != nil || tasteMemoryEnabled {
+		t.Fatalf("recovery retained prior owner's taste memory setting: enabled=%v err=%v", tasteMemoryEnabled, err)
+	}
+	if err := db.QueryRow(`SELECT taste_memory_enabled FROM public.simkl_members WHERE simkl_user_id=400`).Scan(&tasteMemoryEnabled); err != nil || tasteMemoryEnabled {
+		t.Fatalf("recovery retained incoming account's member taste memory setting: enabled=%v err=%v", tasteMemoryEnabled, err)
 	}
 	for label, token := range map[string]string{"old admin": initialSession.SessionToken, "replacement admin": newSessionToken} {
 		if got := flowSession(h, token).Code; got != http.StatusUnauthorized {
@@ -252,6 +321,9 @@ func testRefreshSerializationAndRevocation(t *testing.T) {
 	completed := completeFlow(h, attempt.AttemptID, flowVerifier)
 	if completed.Code != http.StatusOK {
 		t.Fatalf("setup completion status = %d", completed.Code)
+	}
+	if _, err := db.Exec(`UPDATE public.simkl_admin SET taste_memory_enabled=TRUE WHERE singleton`); err != nil {
+		t.Fatal(err)
 	}
 	var session struct {
 		SessionToken string `json:"session_token"`
@@ -290,6 +362,10 @@ func testRefreshSerializationAndRevocation(t *testing.T) {
 	refreshToken, err := h.crypt.Decrypt(refreshCipher)
 	if err != nil || refreshToken != "fixture-refresh-505" {
 		t.Fatalf("stored refresh token after refresh = %q, err=%v", refreshToken, err)
+	}
+	var tasteMemoryEnabled bool
+	if err := db.QueryRow(`SELECT taste_memory_enabled FROM public.simkl_admin WHERE singleton`).Scan(&tasteMemoryEnabled); err != nil || !tasteMemoryEnabled {
+		t.Fatalf("credential refresh changed taste memory setting: enabled=%v err=%v", tasteMemoryEnabled, err)
 	}
 
 	fixture.setIdentityUnauthorized(true)
@@ -341,6 +417,22 @@ func callbackFlow(h *Handler, rawQuery string) *httptest.ResponseRecorder {
 	recorder := httptest.NewRecorder()
 	h.Callback(recorder, httptest.NewRequest(http.MethodGet, "/callback?"+rawQuery, nil))
 	return recorder
+}
+
+func waitForRecoveryMemberUpdateLock(t *testing.T, db *sql.DB) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		var blocked bool
+		if err := db.QueryRow(`SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND query LIKE '%UPDATE public.simkl_members SET status=%')`).Scan(&blocked); err != nil {
+			t.Fatal(err)
+		}
+		if blocked {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("recovery did not block while acquiring the incoming member row")
 }
 
 func flowSession(h *Handler, token string) *httptest.ResponseRecorder {

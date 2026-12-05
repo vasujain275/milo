@@ -40,13 +40,84 @@ type tastePreference struct {
 
 const tastePreferenceLimit = 100
 
-func (h *Handler) TastePreferences(w http.ResponseWriter, r *http.Request) {
-	tx, userID, _, _, err := h.beginCachedLibrarySession(r)
+type tasteMemoryRequest struct {
+	Enabled *bool `json:"enabled"`
+}
+
+func (h *Handler) TasteMemory(w http.ResponseWriter, r *http.Request) {
+	tx, userID, role, _, err := h.beginCachedLibrarySession(r)
 	if err != nil {
 		h.writeLibraryAuthError(w, err)
 		return
 	}
 	defer func() { _ = tx.Rollback() }()
+	table := "simkl_members"
+	if role == "admin" {
+		table = "simkl_admin"
+	}
+	var enabled bool
+	if r.Method == http.MethodPut {
+		var req tasteMemoryRequest
+		if decodeTasteBody(w, r, &req) != nil || req.Enabled == nil {
+			writeError(w, http.StatusBadRequest, "invalid_taste_memory")
+			return
+		}
+		if _, err := tx.ExecContext(r.Context(), `UPDATE public.`+table+` SET taste_memory_enabled=$1 WHERE simkl_user_id=$2`, *req.Enabled, userID); err != nil {
+			writeError(w, http.StatusServiceUnavailable, "taste_preferences_unavailable")
+			return
+		}
+		enabled = *req.Enabled
+	} else if err := tx.QueryRowContext(r.Context(), `SELECT taste_memory_enabled FROM public.`+table+` WHERE simkl_user_id=$1`, userID).Scan(&enabled); err != nil {
+		writeError(w, http.StatusServiceUnavailable, "taste_preferences_unavailable")
+		return
+	}
+	if err := tx.Commit(); err != nil {
+		writeError(w, http.StatusServiceUnavailable, "taste_preferences_unavailable")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"enabled": enabled})
+}
+
+func decodeTasteBody(w http.ResponseWriter, r *http.Request, req any) error {
+	defer r.Body.Close()
+	r.Body = http.MaxBytesReader(w, r.Body, 4096)
+	decoder := json.NewDecoder(r.Body)
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(req); err != nil {
+		return err
+	}
+	if err := decoder.Decode(new(any)); err != io.EOF {
+		return errors.New("multiple JSON values")
+	}
+	return nil
+}
+
+func requireTasteMemory(r *http.Request, tx *sql.Tx, userID int64, role string) (bool, error) {
+	table := "simkl_members"
+	if role == "admin" {
+		table = "simkl_admin"
+	}
+	var enabled bool
+	err := tx.QueryRowContext(r.Context(), `SELECT taste_memory_enabled FROM public.`+table+` WHERE simkl_user_id=$1`, userID).Scan(&enabled)
+	return enabled, err
+}
+
+func (h *Handler) TastePreferences(w http.ResponseWriter, r *http.Request) {
+	tx, userID, role, _, err := h.beginCachedLibrarySession(r)
+	if err != nil {
+		h.writeLibraryAuthError(w, err)
+		return
+	}
+	defer func() { _ = tx.Rollback() }()
+	enabled, err := requireTasteMemory(r, tx, userID, role)
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, "taste_preferences_unavailable")
+		return
+	}
+	if !enabled {
+		writeError(w, http.StatusForbidden, "taste_memory_disabled")
+		return
+	}
 	rows, err := tx.QueryContext(r.Context(), `SELECT id,scope,preference_key,value,polarity,source,evidence_type,evidence_id,confidence,created_at,updated_at FROM public.simkl_taste_preferences WHERE simkl_user_id=$1 ORDER BY created_at,id`, userID)
 	if err != nil {
 		writeError(w, http.StatusServiceUnavailable, "taste_preferences_unavailable")
@@ -80,8 +151,17 @@ func (h *Handler) CreateTastePreference(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	defer func() { _ = tx.Rollback() }()
+	enabled, err := requireTasteMemory(r, tx, userID, role)
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, "taste_preferences_unavailable")
+		return
+	}
+	if !enabled {
+		writeError(w, http.StatusForbidden, "taste_memory_disabled")
+		return
+	}
 	var req tastePreferenceRequest
-	if decodeTastePreferenceBody(w, r, &req) != nil || !normalizeTastePreference(&req) {
+	if decodeTasteBody(w, r, &req) != nil || !normalizeTastePreference(&req) {
 		writeError(w, http.StatusBadRequest, "invalid_taste_preference")
 		return
 	}
@@ -114,15 +194,24 @@ func (h *Handler) CreateTastePreference(w http.ResponseWriter, r *http.Request) 
 }
 
 func (h *Handler) UpdateTastePreference(w http.ResponseWriter, r *http.Request) {
-	tx, userID, _, _, err := h.beginCachedLibrarySession(r)
+	tx, userID, role, _, err := h.beginCachedLibrarySession(r)
 	if err != nil {
 		h.writeLibraryAuthError(w, err)
 		return
 	}
 	defer func() { _ = tx.Rollback() }()
+	enabled, err := requireTasteMemory(r, tx, userID, role)
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, "taste_preferences_unavailable")
+		return
+	}
+	if !enabled {
+		writeError(w, http.StatusForbidden, "taste_memory_disabled")
+		return
+	}
 	id, err := uuid.Parse(chi.URLParam(r, "id"))
 	var req tastePreferenceRequest
-	if err != nil || decodeTastePreferenceBody(w, r, &req) != nil || !normalizeTastePreference(&req) {
+	if err != nil || decodeTasteBody(w, r, &req) != nil || !normalizeTastePreference(&req) {
 		writeError(w, http.StatusBadRequest, "invalid_taste_preference")
 		return
 	}
@@ -140,23 +229,6 @@ func (h *Handler) UpdateTastePreference(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	writeJSON(w, http.StatusOK, preference)
-}
-
-func decodeTastePreferenceBody(w http.ResponseWriter, r *http.Request, req *tastePreferenceRequest) error {
-	defer r.Body.Close()
-	r.Body = http.MaxBytesReader(w, r.Body, 4096)
-	decoder := json.NewDecoder(r.Body)
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(req); err != nil {
-		return err
-	}
-	if err := decoder.Decode(new(any)); err != io.EOF {
-		if err == nil {
-			return errors.New("multiple JSON values")
-		}
-		return err
-	}
-	return nil
 }
 
 func (h *Handler) DeleteTastePreference(w http.ResponseWriter, r *http.Request) {
@@ -183,6 +255,24 @@ func (h *Handler) DeleteTastePreference(w http.ResponseWriter, r *http.Request) 
 	}
 	if deleted == 0 {
 		writeError(w, http.StatusNotFound, "taste_preference_not_found")
+		return
+	}
+	if err := tx.Commit(); err != nil {
+		writeError(w, http.StatusServiceUnavailable, "taste_preferences_unavailable")
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *Handler) DeleteTastePreferences(w http.ResponseWriter, r *http.Request) {
+	tx, userID, _, _, err := h.beginCachedLibrarySession(r)
+	if err != nil {
+		h.writeLibraryAuthError(w, err)
+		return
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.ExecContext(r.Context(), `DELETE FROM public.simkl_taste_preferences WHERE simkl_user_id=$1`, userID); err != nil {
+		writeError(w, http.StatusServiceUnavailable, "taste_preferences_unavailable")
 		return
 	}
 	if err := tx.Commit(); err != nil {

@@ -17,6 +17,7 @@ import '../features/library/presentation/library_screen.dart';
 import '../features/next_up/data/next_up_repository.dart';
 import '../features/next_up/presentation/next_up_screen.dart';
 import '../features/settings/presentation/admin_settings_screen.dart';
+import '../features/taste_memory/presentation/taste_memory_screen.dart';
 
 import 'shell/milo_page.dart';
 
@@ -163,6 +164,25 @@ final routerProvider = Provider<GoRouter>((ref) {
                 ? null
                 : '/',
             builder: (context, state) => const AdminSettingsScreen(),
+          ),
+          GoRoute(
+            path: 'taste-memory',
+            redirect: (context, state) {
+              final controller = ref.read(instanceControllerProvider);
+              return controller.verifiedSession != null &&
+                      (controller.role == 'admin' ||
+                          controller.role == 'member')
+                  ? null
+                  : '/';
+            },
+            builder: (context, state) {
+              final session = ref
+                  .read(instanceControllerProvider)
+                  .verifiedSession;
+              return session == null
+                  ? const InstanceEntryScreen()
+                  : TasteMemoryScreen(key: ValueKey(session), session: session);
+            },
           ),
         ],
       ),

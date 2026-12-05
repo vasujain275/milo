@@ -12,7 +12,7 @@ This index describes the integrated API runtime during the SIMKL pivot. Old feat
 | [watchlist.md](watchlist.md) | `api/internal/auth/search.go`, `api/internal/auth/watchlist.go` | Authenticated catalog search/details and durable, account-scoped status changes with provider read-before-write checks |
 | [discovery.md](discovery.md) | `api/internal/auth/discovery.go` | Authenticated SIMKL trending feed with bounded process-local caching, conditional refresh, and stale fallback |
 | [recommendations.md](recommendations.md) | `api/internal/auth/recommendations.go`, `api/internal/auth/ranking.go` | Account-scoped SIMKL Trending ranking plus the pure candidate ranker reused by conversation |
-| [taste_preferences.md](taste_preferences.md) | `api/internal/auth/taste_preferences.go` | Account-owned preference CRUD with bounded values and database-enforced ownership |
+| [taste_preferences.md](taste_preferences.md) | `api/internal/auth/taste_preferences.go` | Default-off per-account consent and account-owned preference CRUD; disabled accounts cannot read or write preferences but may delete them |
 | [episodes.md](episodes.md) | `api/internal/auth/episode_watched.go` | Durable, account-scoped watched-episode writes with exact read-back proof and explicit safe retry |
 | [commands.md](commands.md) | `api/internal/auth/commands.go` | Deterministic text-command resolution and expiring, session-scoped confirmation for an exact episode target |
 | [speech.md](speech.md) | `api/internal/auth/speech.go`, speech fields in `api/internal/auth/config.go` and `api/internal/auth/handler.go` | Authenticated WAV transcription through an explicitly configured provider; no command parsing or episode mutation |

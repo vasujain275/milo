@@ -96,6 +96,73 @@ func TestPrepareSchemaPostgres(t *testing.T) {
 		}
 	})
 
+	t.Run("version 14 taste memory migrate up and down", func(t *testing.T) {
+		db, _ := testDatabase(t, adminURL)
+		goose.SetBaseFS(migrations.Migrations)
+		goose.SetTableName("public.goose_db_version")
+		if err := goose.SetDialect("postgres"); err != nil {
+			t.Fatal(err)
+		}
+		if err := goose.UpToContext(context.Background(), db, ".", 14); err != nil {
+			t.Fatalf("prepare schema at version 14: %v", err)
+		}
+		if err := PrepareSchema(context.Background(), db, false); err != nil {
+			t.Fatalf("verify version 14 schema: %v", err)
+		}
+		if _, err := db.Exec(`INSERT INTO public.simkl_admin(simkl_user_id,access_token_ciphertext,refresh_token_ciphertext,access_expires_at) VALUES(9001,'access','refresh',now()+interval '1 day')`); err != nil {
+			t.Fatal(err)
+		}
+		inviteID := "00000000-0000-0000-0000-000000000014"
+		if _, err := db.Exec(`INSERT INTO public.simkl_invites(id,code_hash,status,expires_at) VALUES($1,decode('14','hex'),'used',now()+interval '1 day')`, inviteID); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Exec(`INSERT INTO public.simkl_members(simkl_user_id,name,status,invite_id,access_token_ciphertext,refresh_token_ciphertext,access_expires_at) VALUES(9002,'fixture member','active',$1,'access','refresh',now()+interval '1 day')`, inviteID); err != nil {
+			t.Fatal(err)
+		}
+		var adminID int64
+		if err := db.QueryRow(`SELECT simkl_user_id FROM public.simkl_admin WHERE singleton`).Scan(&adminID); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Exec(`INSERT INTO public.simkl_taste_preferences(id,simkl_user_id,admin_user_id,scope,preference_key,value,polarity,source) VALUES(gen_random_uuid(),$1,$1,'all','genre','drama','like','user_explicit')`, adminID); err != nil {
+			t.Fatal(err)
+		}
+		if err := PrepareSchema(context.Background(), db, true); err != nil {
+			t.Fatalf("upgrade version 14 schema: %v", err)
+		}
+		var enabled bool
+		if err := db.QueryRow(`SELECT taste_memory_enabled FROM public.simkl_admin WHERE singleton`).Scan(&enabled); err != nil || enabled {
+			t.Fatalf("new taste memory default = %v, err=%v; want false", enabled, err)
+		}
+		if err := db.QueryRow(`SELECT taste_memory_enabled FROM public.simkl_members WHERE simkl_user_id=9002`).Scan(&enabled); err != nil || enabled {
+			t.Fatalf("new member taste memory default = %v, err=%v; want false", enabled, err)
+		}
+		if err := PrepareSchema(context.Background(), db, false); err != nil {
+			t.Fatalf("verify version 15 schema: %v", err)
+		}
+		if err := goose.DownToContext(context.Background(), db, ".", 14); err != nil {
+			t.Fatalf("roll back taste memory migration: %v", err)
+		}
+		var version, preferences int
+		if err := db.QueryRow(`SELECT schema_version FROM public.milo_schema WHERE singleton`).Scan(&version); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.QueryRow(`SELECT count(*) FROM public.simkl_taste_preferences WHERE simkl_user_id=$1`, adminID).Scan(&preferences); err != nil {
+			t.Fatal(err)
+		}
+		if version != 14 || preferences != 1 {
+			t.Fatalf("after migration rollback version=%d preferences=%d, want 14/1", version, preferences)
+		}
+		if err := PrepareSchema(context.Background(), db, false); err != nil {
+			t.Fatalf("verify rolled-back version 14 schema: %v", err)
+		}
+		if err := PrepareSchema(context.Background(), db, true); err != nil {
+			t.Fatalf("reapply taste memory migration: %v", err)
+		}
+		if err := db.QueryRow(`SELECT taste_memory_enabled FROM public.simkl_admin WHERE singleton`).Scan(&enabled); err != nil || enabled {
+			t.Fatalf("reapplied taste memory default = %v, err=%v; want false", enabled, err)
+		}
+	})
+
 	t.Run("next-watch repair resets only affected accounts and retains cache", func(t *testing.T) {
 		db, _ := testDatabase(t, adminURL)
 		goose.SetBaseFS(migrations.Migrations)

@@ -43,6 +43,7 @@ type SimklAdmin struct {
 	RefreshTokenCiphertext string             `json:"refresh_token_ciphertext"`
 	AccessExpiresAt        pgtype.Timestamptz `json:"access_expires_at"`
 	UpdatedAt              pgtype.Timestamptz `json:"updated_at"`
+	TasteMemoryEnabled     bool               `json:"taste_memory_enabled"`
 }
 
 type SimklCommandConfirmation struct {
@@ -169,6 +170,7 @@ type SimklMember struct {
 	CreatedAt              pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt              pgtype.Timestamptz `json:"updated_at"`
 	RevokedAt              pgtype.Timestamptz `json:"revoked_at"`
+	TasteMemoryEnabled     bool               `json:"taste_memory_enabled"`
 }
 
 type SimklTastePreference struct {

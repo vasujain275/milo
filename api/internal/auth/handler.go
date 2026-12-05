@@ -620,20 +620,22 @@ func (h *Handler) commitIdentity(ctx context.Context, id uuid.UUID, mode string,
 	} else if err != nil {
 		return err
 	} else if mode == "recovery" {
+		if _, err := tx.ExecContext(ctx, `UPDATE public.simkl_members SET status='revoked',access_token_ciphertext=NULL,refresh_token_ciphertext=NULL,access_expires_at=NULL,taste_memory_enabled=FALSE,revoked_at=now(),updated_at=now() WHERE simkl_user_id=$1`, userID); err != nil {
+			return err
+		}
 		if _, err := tx.ExecContext(ctx, `DELETE FROM public.simkl_conversation_threads WHERE simkl_user_id IN ($1,$2)`, currentID, userID); err != nil {
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, `DELETE FROM public.simkl_taste_preferences WHERE simkl_user_id IN ($1,$2)`, currentID, userID); err != nil {
 			return err
 		}
-		_, _ = tx.ExecContext(ctx, `UPDATE public.simkl_members SET status='revoked',access_token_ciphertext=NULL,refresh_token_ciphertext=NULL,access_expires_at=NULL,revoked_at=now(),updated_at=now() WHERE simkl_user_id=$1 AND status='active'`, userID)
 		if _, err := tx.ExecContext(ctx, `DELETE FROM public.milo_sessions WHERE simkl_user_id=$1`, userID); err != nil {
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, `DELETE FROM public.milo_sessions`); err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE public.simkl_admin SET simkl_user_id=$1,access_token_ciphertext=$2,refresh_token_ciphertext=$3,access_expires_at=$4,updated_at=now() WHERE singleton`, userID, accessCipher, refreshCipher, accessExpiry); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE public.simkl_admin SET simkl_user_id=$1,access_token_ciphertext=$2,refresh_token_ciphertext=$3,access_expires_at=$4,taste_memory_enabled=FALSE,updated_at=now() WHERE singleton`, userID, accessCipher, refreshCipher, accessExpiry); err != nil {
 			return err
 		}
 	} else if mode == "login" && currentID == userID {
@@ -688,7 +690,7 @@ func (h *Handler) commitIdentity(ctx context.Context, id uuid.UUID, mode string,
 			return err
 		}
 		if existingStatus == "revoked" {
-			_, err = tx.ExecContext(ctx, `UPDATE public.simkl_members SET name=$2,status='active',access_token_ciphertext=$3,refresh_token_ciphertext=$4,access_expires_at=$5,invite_id=$6,revoked_at=NULL,updated_at=now() WHERE simkl_user_id=$1`, userID, strconv.FormatInt(userID, 10), accessCipher, refreshCipher, accessExpiry, inviteUUID)
+			_, err = tx.ExecContext(ctx, `UPDATE public.simkl_members SET name=$2,status='active',access_token_ciphertext=$3,refresh_token_ciphertext=$4,access_expires_at=$5,invite_id=$6,revoked_at=NULL,taste_memory_enabled=FALSE,updated_at=now() WHERE simkl_user_id=$1`, userID, strconv.FormatInt(userID, 10), accessCipher, refreshCipher, accessExpiry, inviteUUID)
 		} else {
 			_, err = tx.ExecContext(ctx, `INSERT INTO public.simkl_members (simkl_user_id,name,access_token_ciphertext,refresh_token_ciphertext,access_expires_at,status,invite_id) VALUES ($1,$2,$3,$4,$5,'active',$6)`, userID, strconv.FormatInt(userID, 10), accessCipher, refreshCipher, accessExpiry, inviteUUID)
 		}
@@ -898,7 +900,7 @@ func saveLibraryAccountTier(ctx context.Context, tx *sql.Tx, userID int64, tier 
 }
 
 func (h *Handler) invalidateMemberTx(ctx context.Context, tx *sql.Tx, userID int64) error {
-	if _, err := tx.ExecContext(ctx, `UPDATE public.simkl_members SET status='revoked',access_token_ciphertext=NULL,refresh_token_ciphertext=NULL,access_expires_at=NULL,revoked_at=now(),updated_at=now() WHERE simkl_user_id=$1`, userID); err != nil {
+	if _, err := tx.ExecContext(ctx, `UPDATE public.simkl_members SET status='revoked',access_token_ciphertext=NULL,refresh_token_ciphertext=NULL,access_expires_at=NULL,taste_memory_enabled=FALSE,revoked_at=now(),updated_at=now() WHERE simkl_user_id=$1`, userID); err != nil {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM public.milo_sessions WHERE simkl_user_id=$1`, userID); err != nil {

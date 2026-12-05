@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -72,6 +73,7 @@ void main() {
     final expectedCallback = instance.resolve('/api/v1/auth/simkl/callback');
     const adminId = '123456';
     const memberId = '654321';
+    Completer<void>? heldTasteMemoryRead;
     const adminTitle = 'Admin fixture movie';
     const memberTitle = 'Member fixture anime';
     TokenStorage fixtureStorage(String prefix) => TokenStorage(
@@ -256,6 +258,28 @@ void main() {
                 dio.httpClientAdapter = IOHttpClientAdapter(
                   createHttpClient: () => http,
                 );
+                dio.interceptors.add(
+                  InterceptorsWrapper(
+                    onRequest: (options, handler) async {
+                      final gate = heldTasteMemoryRead;
+                      if (gate != null &&
+                          options.method == 'GET' &&
+                          options.uri.path.endsWith('/api/v1/taste-memory')) {
+                        heldTasteMemoryRead = null;
+                        await gate.future;
+                        handler.resolve(
+                          Response<dynamic>(
+                            requestOptions: options,
+                            statusCode: 503,
+                            data: {'error': 'fixture_unavailable'},
+                          ),
+                        );
+                        return;
+                      }
+                      handler.next(options);
+                    },
+                  ),
+                );
                 return InstanceApi(dio);
               }),
               signInBrowserProvider.overrideWithValue((uri) async {
@@ -339,6 +363,15 @@ void main() {
     await _capture(tester, '03a-discovery-home');
     await _openProfile(tester, 'Instance Admin');
     await _capture(tester, '03-admin-session');
+    await _tap(tester, 'Taste memory');
+    await _visible(tester, 'Taste memory is off');
+    expect(
+      tester.widget<SwitchListTile>(find.byType(SwitchListTile).first).value,
+      isFalse,
+    );
+    await _capture(tester, '03b-admin-taste-memory-off');
+    await _tapFinder(tester, find.byTooltip('Back to profile'));
+    await _openProfile(tester, 'Instance Admin');
     expect(completedCallbacks, 1);
     final first = await adminStorage.read();
     expect(first?.instance, instance);
@@ -499,6 +532,15 @@ void main() {
     await _tap(tester, 'Open SIMKL');
     await _openProfile(tester, 'Instance Member');
     await _capture(tester, '13-member-session');
+    final tasteMemoryLoadGate = Completer<void>();
+    heldTasteMemoryRead = tasteMemoryLoadGate;
+    await _exerciseTasteMemory(
+      tester,
+      visual: _visuals,
+      loadGate: tasteMemoryLoadGate,
+    );
+    await _tapFinder(tester, find.byTooltip('Back to profile'));
+    await _openProfile(tester, 'Instance Member');
     expect(completedCallbacks, 3);
     expect(find.text('Settings'), findsNothing);
     final memberFirst = await memberStorage.read();
@@ -1407,6 +1449,127 @@ Future<void> _openProfile(WidgetTester tester, String role) async {
   await _visible(tester, role);
 }
 
+Future<void> _exerciseTasteMemory(
+  WidgetTester tester, {
+  required bool visual,
+  required Completer<void> loadGate,
+}) async {
+  await _visible(tester, 'Taste memory');
+  await _tapFinder(tester, find.text('Taste memory'));
+  await _waitUntil(
+    tester,
+    () => find.byType(CircularProgressIndicator).evaluate().isNotEmpty,
+  );
+  if (visual) await _captureCurrentFrame(tester, '13a0-taste-memory-loading');
+  loadGate.complete();
+  await _visible(tester, 'Could not load taste memory');
+  if (visual) await _capture(tester, '13a2-taste-memory-load-error');
+  await _tap(tester, 'Try again');
+  await _visible(tester, 'Taste memory is off');
+  expect(
+    tester.widget<SwitchListTile>(find.byType(SwitchListTile).first).value,
+    isFalse,
+  );
+  if (visual) await _capture(tester, '13a-taste-memory-off');
+  if (visual) {
+    await _captureAtLogicalViewport(
+      tester,
+      const Size(320, 640),
+      '13a1-taste-memory-off-narrow',
+    );
+  }
+
+  await _tapFinder(tester, find.byType(SwitchListTile).first);
+  await _visible(tester, 'No saved preferences');
+  if (visual) await _capture(tester, '13b-taste-memory-empty');
+  if (visual) {
+    await _captureAtLogicalViewport(
+      tester,
+      const Size(800, 850),
+      '13b1-taste-memory-empty-wide',
+    );
+  }
+
+  await _scrollToTasteMemoryAction(tester, 'Add preference');
+  await _tap(tester, 'Add preference');
+  await _visible(tester, 'Add a preference');
+  if (visual) await _capture(tester, '13c-taste-preference-add');
+  await tester.enterText(
+    find.byWidgetPredicate(
+      (widget) =>
+          widget is TextField && widget.decoration?.labelText == 'Value',
+    ),
+    'Science Fiction',
+  );
+  await _tap(tester, 'Save preference');
+  await _visible(tester, 'Like science fiction');
+
+  await _tap(tester, 'Edit science fiction');
+  await _visible(tester, 'Edit preference');
+  if (visual) await _capture(tester, '13c1-taste-preference-edit');
+  await tester.enterText(
+    find.byWidgetPredicate(
+      (widget) =>
+          widget is TextField && widget.decoration?.labelText == 'Value',
+    ),
+    'Fair Play Mysteries',
+  );
+  await _tap(tester, 'Save preference');
+  await _visible(tester, 'Like fair play mysteries');
+  if (visual) await _capture(tester, '13d-taste-memory-list');
+  if (visual) {
+    tester.platformDispatcher.textScaleFactorTestValue = 2.0;
+    try {
+      await tester.pumpAndSettle();
+      await _capture(tester, '13d1a-taste-memory-large-text-top');
+      await _scrollToTasteMemoryAction(tester, 'Like fair play mysteries');
+      await _capture(tester, '13d1b-taste-memory-large-text-list');
+    } finally {
+      tester.platformDispatcher.clearTextScaleFactorTestValue();
+      await tester.pumpAndSettle();
+    }
+  }
+
+  await _scrollToTasteMemoryAction(tester, 'Delete fair play mysteries');
+  await _tap(tester, 'Delete fair play mysteries');
+  await _visible(tester, 'Delete saved preference?');
+  if (visual) await _capture(tester, '13e-taste-preference-delete-confirm');
+  await _tap(tester, 'Delete preference');
+  await _visible(tester, 'No saved preferences');
+
+  await _scrollToTasteMemoryAction(tester, 'Add preference');
+  await _tap(tester, 'Add preference');
+  await tester.enterText(
+    find.byWidgetPredicate(
+      (widget) =>
+          widget is TextField && widget.decoration?.labelText == 'Value',
+    ),
+    'Slow Mysteries',
+  );
+  await _tap(tester, 'Save preference');
+  await _visible(tester, 'Like slow mysteries');
+  await _tapFinder(tester, find.byType(SwitchListTile).first);
+  await _visible(tester, 'Taste memory is off');
+  if (visual) await _capture(tester, '13f-taste-memory-disabled');
+  await _tapFinder(tester, find.byType(SwitchListTile).first);
+  await _visible(tester, 'Like slow mysteries');
+  if (visual) await _capture(tester, '13g-taste-memory-retained');
+
+  await _tap(tester, 'Delete all');
+  await _visible(tester, 'Delete all saved preferences?');
+  if (visual) await _capture(tester, '13h-taste-memory-delete-all-confirm');
+  await _tapFinder(
+    tester,
+    find.descendant(
+      of: find.byType(AlertDialog),
+      matching: find.text('Delete all'),
+    ),
+  );
+  await _visible(tester, 'No saved preferences');
+  await _tapFinder(tester, find.byType(SwitchListTile).first);
+  await _visible(tester, 'Taste memory is off');
+}
+
 Future<void> _tap(WidgetTester tester, String text) async {
   await _visible(tester, text);
   await _tapFinder(tester, find.text(text));
@@ -1555,4 +1718,71 @@ Future<void> _capture(WidgetTester tester, String name) async {
   // The host captures the full Android frame, including dialogs and the IME.
   debugPrintSynchronously('MILO_VISUAL_DEVICE $name');
   await tester.runAsync(() => Future<void>.delayed(const Duration(seconds: 1)));
+}
+
+Future<void> _captureCurrentFrame(WidgetTester tester, String name) async {
+  if (!_visuals || !Platform.isAndroid) return;
+  // Keep the API request held while the route transition completes and the
+  // progress indicator paints. Bounded pumps avoid waiting for its animation.
+  await tester.pump(const Duration(milliseconds: 700));
+  await tester.pump(const Duration(milliseconds: 200));
+  await tester.runAsync(
+    () => Future<void>.delayed(const Duration(milliseconds: 300)),
+  );
+  debugPrintSynchronously('MILO_VISUAL_DEVICE $name');
+  await tester.runAsync(() => Future<void>.delayed(const Duration(seconds: 1)));
+}
+
+Future<void> _captureAtLogicalViewport(
+  WidgetTester tester,
+  Size logicalSize,
+  String name,
+) async {
+  final originalLogicalSize =
+      tester.view.physicalSize / tester.view.devicePixelRatio;
+  final viewport = logicalSize.width < 400 ? 'narrow' : 'wide';
+  debugPrintSynchronously('MILO_VIEWPORT $viewport');
+  await _waitUntil(
+    tester,
+    () => _viewportMatches(tester, logicalSize),
+    timeout: const Duration(seconds: 12),
+  );
+  expect(
+    _viewportMatches(tester, logicalSize),
+    isTrue,
+    reason: 'The Android fixture did not reach the requested logical viewport.',
+  );
+  await tester.pumpAndSettle();
+  await _capture(tester, name);
+
+  debugPrintSynchronously('MILO_VIEWPORT restore');
+  await _waitUntil(
+    tester,
+    () => _viewportMatches(tester, originalLogicalSize),
+    timeout: const Duration(seconds: 12),
+  );
+  expect(
+    _viewportMatches(tester, originalLogicalSize),
+    isTrue,
+    reason: 'The Android fixture did not restore its native logical viewport.',
+  );
+  await tester.pumpAndSettle();
+}
+
+bool _viewportMatches(WidgetTester tester, Size expected) {
+  final logicalSize = tester.view.physicalSize / tester.view.devicePixelRatio;
+  return (logicalSize.width - expected.width).abs() < 2 &&
+      (logicalSize.height - expected.height).abs() < 2;
+}
+
+Future<void> _scrollToTasteMemoryAction(
+  WidgetTester tester,
+  String label,
+) async {
+  final action = find.text(label);
+  await tester.scrollUntilVisible(
+    action,
+    240,
+    scrollable: find.byType(Scrollable).first,
+  );
 }

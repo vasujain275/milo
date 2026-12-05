@@ -68,9 +68,12 @@ func NewAPI(db databaseReadiness, authHandler *auth.Handler, authReady bool) *AP
 			r.Post("/watchlist/operations", authHandler.WatchlistOperation)
 			r.Get("/discovery", authHandler.Discovery)
 			r.Get("/recommendations", authHandler.Recommendations)
+			r.Get("/taste-memory", authHandler.TasteMemory)
+			r.Put("/taste-memory", authHandler.TasteMemory)
 			r.Get("/taste-preferences", authHandler.TastePreferences)
 			r.Post("/taste-preferences", authHandler.CreateTastePreference)
 			r.Put("/taste-preferences/{id}", authHandler.UpdateTastePreference)
+			r.Delete("/taste-preferences", authHandler.DeleteTastePreferences)
 			r.Delete("/taste-preferences/{id}", authHandler.DeleteTastePreference)
 			r.Post("/conversation/turn", authHandler.ConversationTurn)
 			r.Route("/conversation/threads", func(r chi.Router) {
