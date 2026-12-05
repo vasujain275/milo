@@ -29,22 +29,28 @@ const sessionLifetime = 30 * 24 * time.Hour
 const inviteLifetime = 24 * time.Hour
 
 type Handler struct {
-	db                  *sql.DB
-	config              Config
-	crypt               *crypto.TokenEncryptor
-	provider            provider
-	speech              speechClient
-	conversation        *conversation.Service
-	conversationEnabled bool
-	conversationRunMu   sync.Mutex
-	conversationRuns    map[conversationRunKey]context.CancelFunc
-	speechMu            sync.Mutex
-	speechByAccount     map[int64]*speechAccountLimit
-	catalogMu           sync.Mutex
-	catalogCache        map[string]catalogCacheEntry
-	discoveryMu         sync.Mutex
-	discovery           discoveryState
-	now                 func() time.Time
+	db                      *sql.DB
+	config                  Config
+	crypt                   *crypto.TokenEncryptor
+	provider                provider
+	speech                  speechClient
+	conversation            *conversation.Service
+	conversationEnabled     bool
+	recommendationTelemetry RecommendationTelemetry
+	conversationRunMu       sync.Mutex
+	conversationRuns        map[conversationRunKey]context.CancelFunc
+	speechMu                sync.Mutex
+	speechByAccount         map[int64]*speechAccountLimit
+	catalogMu               sync.Mutex
+	catalogCache            map[string]catalogCacheEntry
+	discoveryMu             sync.Mutex
+	discovery               discoveryState
+	now                     func() time.Time
+}
+
+// DrainRecommendationTelemetry returns and resets process-local recommendation counters.
+func (h *Handler) DrainRecommendationTelemetry() []RecommendationTelemetrySnapshot {
+	return h.recommendationTelemetry.Drain()
 }
 
 func NewHandler(db *sql.DB, config Config) (*Handler, error) {

@@ -39,8 +39,9 @@ func (h *Handler) Recommendations(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var taste []tasteSignal
+	var tasteMemoryEnabled bool
 	if h.config.RecommendationRankerEnabled {
-		taste, _, err = loadTasteSignals(r, tx, userID, role)
+		taste, tasteMemoryEnabled, err = loadTasteSignals(r, tx, userID, role)
 		if err != nil {
 			writeError(w, http.StatusServiceUnavailable, "recommendations_unavailable")
 			return
@@ -67,6 +68,10 @@ func (h *Handler) Recommendations(w http.ResponseWriter, r *http.Request) {
 		response = legacyRankRecommendations(discoveryPresentation(discovery), library.Items, updatedAt, libraryStale)
 	}
 	writeJSON(w, http.StatusOK, response)
+	h.recommendationTelemetry.recordRecommendations(
+		RecommendationCohort(h.config.RecommendationRankerEnabled, tasteMemoryEnabled),
+		tasteMemoryEnabled, len(taste), response,
+	)
 }
 
 // legacyRankRecommendations preserves the pre-shared-ranker order for rollback.

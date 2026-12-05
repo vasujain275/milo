@@ -117,15 +117,28 @@ func main() {
 	quit := make(chan os.Signal, 1)
 	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
 	defer signal.Stop(quit)
-	select {
-	case sig := <-quit:
-		logger.Info("shutting down server", "signal", sig.String())
-	case err := <-serverErr:
-		if !errors.Is(err, http.ErrServerClosed) {
-			logger.Error("http server failed")
-			os.Exit(1)
+	telemetryTicker := time.NewTicker(recommendationTelemetryInterval)
+	defer telemetryTicker.Stop()
+	telemetryWindowStart := time.Now()
+	for {
+		var shutdownSignal os.Signal
+		select {
+		case shutdownSignal = <-quit:
+			logger.Info("shutting down server", "signal", shutdownSignal.String())
+		case err := <-serverErr:
+			if !errors.Is(err, http.ErrServerClosed) {
+				logger.Error("http server failed")
+				os.Exit(1)
+			}
+			return
+		case <-telemetryTicker.C:
+			windowEnd := time.Now()
+			logRecommendationTelemetry(logger, authHandler, windowEnd.Sub(telemetryWindowStart))
+			telemetryWindowStart = windowEnd
 		}
-		return
+		if shutdownSignal != nil {
+			break
+		}
 	}
 
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -134,6 +147,38 @@ func main() {
 		logger.Error("http server shutdown failed")
 		os.Exit(1)
 	}
+	logRecommendationTelemetry(logger, authHandler, time.Since(telemetryWindowStart))
+}
+
+const recommendationTelemetryInterval = 5 * time.Minute
+
+func logRecommendationTelemetry(logger *logging.Logger, handler *auth.Handler, window time.Duration) {
+	windowSeconds := recommendationTelemetryWindowSeconds(window)
+	for _, row := range handler.DrainRecommendationTelemetry() {
+		logger.Info("recommendation telemetry interval",
+			"window_seconds", windowSeconds,
+			"surface", row.Surface,
+			"cohort", row.Cohort,
+			"successful_responses", row.SuccessfulResponses,
+			"shown_outputs", row.ShownOutputs,
+			"empty_outputs", row.EmptyOutputs,
+			"preference_retrievals", row.PreferenceRetrievals,
+			"enabled_empty_retrievals", row.EnabledEmptyRetrievals,
+			"taste_reason_like", row.TasteReasonLike,
+			"taste_reason_avoid", row.TasteReasonAvoid,
+		)
+	}
+}
+
+func recommendationTelemetryWindowSeconds(window time.Duration) int {
+	seconds := int(window / time.Second)
+	if window%time.Second != 0 {
+		seconds++
+	}
+	if seconds < 1 {
+		return 1
+	}
+	return seconds
 }
 
 func runMigrations() error {

@@ -6,12 +6,12 @@ This index describes the integrated API runtime during the SIMKL pivot. Old feat
 
 | Doc | Current code | Responsibility |
 |---|---|---|
-| [cmd.md](cmd.md) | `api/cmd/` | Startup, schema preflight, migration command, and HTTP route registration |
+| [cmd.md](cmd.md) | `api/cmd/` | Startup, schema preflight, migration command, HTTP route registration, and fixed-window recommendation telemetry export |
 | [auth.md](auth.md) | `api/internal/auth/` | SIMKL OAuth attempts, verifier-bound admin/member sessions, invitation management and local recovery |
 | [library.md](library.md) | `api/internal/auth/library.go`, `api/internal/auth/next_up.go` | Account-scoped SIMKL library snapshots, private rating projection, cached poster artwork, tier-paced automatic foreground refresh, activity cursor, provider next-episode projection, and cache-only Library/Next Up reads |
 | [watchlist.md](watchlist.md) | `api/internal/auth/search.go`, `api/internal/auth/watchlist.go` | Authenticated catalog search/details and durable, account-scoped status changes with provider read-before-write checks |
 | [discovery.md](discovery.md) | `api/internal/auth/discovery.go` | Authenticated SIMKL trending feed with bounded process-local caching, conditional refresh, and stale fallback |
-| [recommendations.md](recommendations.md) | `api/internal/auth/recommendations.go`, `api/internal/auth/ranking.go` | Account-scoped SIMKL Trending ranking plus the shared ranker, with default-off saved genre preferences and consent-gated conversation ratings |
+| [recommendations.md](recommendations.md) | `api/internal/auth/recommendations.go`, `api/internal/auth/ranking.go`, `api/internal/auth/recommendation_telemetry.go` | Account-scoped SIMKL Trending ranking plus the shared ranker, with default-off saved genre preferences, consent-gated conversation ratings, and process-local response aggregates |
 | [taste_preferences.md](taste_preferences.md) | `api/internal/auth/taste_preferences.go`, `api/internal/auth/taste_conversation.go` | Default-off per-account consent, account-owned preference CRUD including eligible hard genre avoids, and confirmation-gated preferences from supported saved-thread statements |
 | [episodes.md](episodes.md) | `api/internal/auth/episode_watched.go` | Durable, account-scoped watched-episode writes with exact read-back proof and explicit safe retry |
 | [commands.md](commands.md) | `api/internal/auth/commands.go` | Deterministic text-command resolution and expiring, session-scoped confirmation for an exact episode target |

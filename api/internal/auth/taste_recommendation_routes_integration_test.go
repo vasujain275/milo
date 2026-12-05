@@ -52,6 +52,22 @@ func TestTasteMemoryRecommendationAndConversationRoutesPostgres(t *testing.T) {
 	if len(personalized.Items) < 2 || personalized.Items[0].ID != "2" || personalized.Items[0].ReasonKey != "taste.preference.like" || personalized.Items[0].Reason != "Reflects a saved genre preference." {
 		t.Fatalf("saved owner preference did not rank with a server reason: %#v", personalized.Items)
 	}
+	telemetryRows := h.DrainRecommendationTelemetry()
+	if len(telemetryRows) != 2 {
+		t.Fatalf("recommendation telemetry cohorts = %#v, want memory-off and memory-on", telemetryRows)
+	}
+	var offRow, onRow *RecommendationTelemetrySnapshot
+	for i := range telemetryRows {
+		switch telemetryRows[i].Cohort {
+		case RecommendationCohortMemoryOff:
+			offRow = &telemetryRows[i]
+		case RecommendationCohortMemoryOn:
+			onRow = &telemetryRows[i]
+		}
+	}
+	if offRow == nil || offRow.SuccessfulResponses != 1 || offRow.ShownOutputs != 1 || onRow == nil || onRow.SuccessfulResponses != 1 || onRow.ShownOutputs != 1 || onRow.PreferenceRetrievals != 1 || onRow.TasteReasonLike != 1 {
+		t.Fatalf("recommendation telemetry did not reflect actual route responses: %#v", telemetryRows)
+	}
 	otherAccount := routeRecommendationTitles(t, h, tokens[942])
 	if len(otherAccount) < 2 || otherAccount[0] != "First drama" {
 		t.Fatalf("preference crossed account boundary: %v", otherAccount)
