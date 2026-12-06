@@ -23,6 +23,21 @@ import (
 const conversationRequestLimit = 16 << 10
 const maxRatedTitlesForTaste = 20
 
+var discussionReactionPattern = regexp.MustCompile(`(?i)^i (like|love|enjoy|liked|loved|enjoyed|dislike|disliked|hate|hated|do not like|don't like|did not like|didn't like) (it|this|that|this (?:episode|movie|show|anime|title|series)|that (?:episode|movie|show|anime|title|series))[.!?]?$`)
+
+func discussionReaction(text string) string {
+	match := discussionReactionPattern.FindStringSubmatch(strings.TrimSpace(text))
+	if match == nil {
+		return ""
+	}
+	switch strings.ToLower(match[1]) {
+	case "dislike", "disliked", "hate", "hated", "do not like", "don't like", "did not like", "didn't like":
+		return "dislike"
+	default:
+		return "like"
+	}
+}
+
 type conversationTurnRequest struct {
 	conversation.Request
 	TitleQuery             string             `json:"title_query,omitempty"`
@@ -239,7 +254,11 @@ func (h *Handler) runDiscussion(ctx context.Context, accessToken string, req con
 		discussionContext.Progress = "user_authorized_spoilers"
 	}
 	reply := "I found a matching title. What have you reached so far? I’ll keep the conversation within that point."
-	if discussionContext.Progress == "complete" {
+	if reaction := discussionReaction(req.Text); reaction == "like" {
+		reply = "Glad you enjoyed it. What stood out to you?"
+	} else if reaction == "dislike" {
+		reply = "Sorry it didn’t land for you. What didn’t work for you?"
+	} else if discussionContext.Progress == "complete" {
 		reply = "Your library shows the title as complete. What stood out to you?"
 	} else if discussionContext.Progress == "partial" {
 		reply = "I verified that episode as watched. What did you think of it?"

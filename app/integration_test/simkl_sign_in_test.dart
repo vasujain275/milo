@@ -1417,6 +1417,120 @@ Future<void> _enableTasteMemoryFromLibrary(WidgetTester tester) async {
   await _visibleLibrary(tester);
 }
 
+Future<void> _verifyDiscussionContext(WidgetTester tester) async {
+  Finder field(String label) => find.byWidgetPredicate(
+    (widget) => widget is TextField && widget.decoration?.labelText == label,
+  );
+
+  await _tapFinder(tester, find.byTooltip('Conversation options'));
+  await _visible(tester, 'Discuss a title in the next message');
+  await tester.pumpAndSettle();
+  await tester.enterText(field('Exact title'), 'Fixture Catalog Collision');
+  await tester.enterText(field('Release year (optional)'), '2024');
+  await tester.pumpAndSettle();
+  final spoiler = find.widgetWithText(
+    SwitchListTile,
+    'Allow spoilers for Fixture Catalog Collision',
+  );
+  expect(tester.widget<SwitchListTile>(spoiler).value, isFalse);
+  await tester.ensureVisible(spoiler);
+  expect(spoiler.hitTestable(), findsOneWidget);
+  await _capture(tester, '28k-discussion-spoilers-off');
+
+  if (_visuals && Platform.isAndroid) {
+    await _captureAtLogicalViewport(
+      tester,
+      const Size(320, 640),
+      '28k1-discussion-spoilers-off-narrow',
+      beforeCapture: () async {
+        await tester.ensureVisible(field('Exact title'));
+        await tester.pumpAndSettle();
+        expect(field('Exact title').hitTestable(), findsOneWidget);
+        await _capture(tester, '28k1-discussion-spoilers-off-narrow');
+      },
+    );
+    await _captureAtLogicalViewport(
+      tester,
+      const Size(800, 850),
+      '28k2-discussion-spoilers-off-wide',
+      beforeCapture: () async {
+        await tester.ensureVisible(spoiler);
+        await tester.pumpAndSettle();
+        expect(spoiler.hitTestable(), findsOneWidget);
+        await _capture(tester, '28k2-discussion-spoilers-off-wide');
+      },
+    );
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    try {
+      tester.testTextInput.hide();
+      await tester.pumpAndSettle();
+      final mediaType = find.byType(DropdownButtonFormField<String>);
+      await tester.ensureVisible(mediaType);
+      await tester.pumpAndSettle();
+      expect(mediaType.hitTestable(), findsOneWidget);
+      await tester.ensureVisible(field('Exact title'));
+      await tester.pumpAndSettle();
+      expect(field('Exact title').hitTestable(), findsOneWidget);
+      await _capture(tester, '28k3-discussion-large-text-fields');
+      await tester.ensureVisible(field('Release year (optional)'));
+      await tester.pumpAndSettle();
+      expect(field('Release year (optional)').hitTestable(), findsOneWidget);
+      await tester.ensureVisible(spoiler);
+      await tester.pumpAndSettle();
+      expect(spoiler.hitTestable(), findsOneWidget);
+      expect(find.text('Done').hitTestable(), findsOneWidget);
+      await _capture(tester, '28k4-discussion-large-text-spoiler-off');
+      final optionsScroll = find
+          .descendant(
+            of: find.byType(AlertDialog),
+            matching: find.byType(Scrollable),
+          )
+          .first;
+      await tester.drag(optionsScroll, const Offset(0, 700));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(field('Exact title'));
+      await tester.pumpAndSettle();
+      expect(field('Exact title').hitTestable(), findsOneWidget);
+      await tester.ensureVisible(mediaType);
+      await tester.pumpAndSettle();
+      expect(mediaType.hitTestable(), findsOneWidget);
+    } finally {
+      tester.platformDispatcher.clearTextScaleFactorTestValue();
+      await tester.pumpAndSettle();
+    }
+  }
+
+  await tester.tap(find.text('Done'));
+  await tester.pumpAndSettle();
+  await tester.enterText(find.byType(TextField).last, 'What have I reached?');
+  await _tapFinder(tester, find.byTooltip('Send message'));
+  await _visible(
+    tester,
+    'I found a matching title. What have you reached so far? I’ll keep the conversation within that point.',
+  );
+  await _capture(tester, '28l-discussion-unknown-progress');
+  if (_visuals && Platform.isAndroid) {
+    await _captureAtLogicalViewport(
+      tester,
+      const Size(320, 640),
+      '28l1-discussion-unknown-progress-narrow',
+    );
+    await _captureAtLogicalViewport(
+      tester,
+      const Size(800, 850),
+      '28l2-discussion-unknown-progress-wide',
+    );
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    try {
+      await tester.pumpAndSettle();
+      await _capture(tester, '28l3-discussion-unknown-progress-large-text');
+    } finally {
+      tester.platformDispatcher.clearTextScaleFactorTestValue();
+      await tester.pumpAndSettle();
+    }
+  }
+}
+
 Future<void> _verifyTasteStatements(WidgetTester tester) async {
   Future<void> capturePendingProposal(String name) async {
     final heading = find.text('Save this preference?');
@@ -1533,10 +1647,14 @@ Future<void> _verifyConversation(
   )
   replayFeedbackRequest,
 }) async {
+  final composer = find.byWidgetPredicate(
+    (widget) =>
+        widget is TextField && widget.decoration?.hintText == 'Message Milo',
+  );
   const typed = 'Give me a short sci-fi show';
-  const firstReply = 'Start with the fixture sci-fi series.';
+  const firstReply = 'Here’s a title to consider. What do you think?';
   const spoken = 'Something lighter';
-  const secondReply = 'Try this lighter pick from the SIMKL chart.';
+  const secondReply = 'Here’s a title to consider. What do you think?';
   Future<void> tapTooltip(String tooltip) async {
     final button = find.byTooltip(tooltip);
     await _waitUntil(tester, () => button.evaluate().isNotEmpty);
@@ -1589,12 +1707,9 @@ Future<void> _verifyConversation(
     await _waitUntil(tester, () => oneTurn.evaluate().isNotEmpty);
     await _tapFinder(tester, oneTurn);
     await _visible(tester, 'Conversation');
-    await _waitUntil(
-      tester,
-      () => find.byType(TextField).evaluate().isNotEmpty,
-    );
+    await _waitUntil(tester, () => composer.evaluate().isNotEmpty);
   }
-  await tester.enterText(find.byType(TextField), typed);
+  await tester.enterText(composer, typed);
   beforeFirstChatTurn();
   await tapTooltip('Send message');
   await _visible(tester, firstReply);
@@ -1634,7 +1749,7 @@ Future<void> _verifyConversation(
   await _tap(tester, 'Use earlier messages');
   await _tap(tester, 'Done');
   if (conversationOnly) {
-    await tester.enterText(find.byType(TextField), spoken);
+    await tester.enterText(composer, spoken);
     await tapTooltip('Send message');
   } else {
     await tapTooltip('Voice input');
@@ -1645,7 +1760,7 @@ Future<void> _verifyConversation(
       );
       expect(find.text('Press to talk'), findsNothing);
       await tapTooltip('Close voice input');
-      await tester.enterText(find.byType(TextField), spoken);
+      await tester.enterText(composer, spoken);
       await tapTooltip('Send message');
     } else {
       voice.calls.clear();
@@ -1844,6 +1959,7 @@ Future<void> _verifyConversation(
   );
   if (conversationOnly) {
     if (actions) await _verifyTasteStatements(tester);
+    await _verifyDiscussionContext(tester);
     return;
   }
   await _tapFinder(tester, card);

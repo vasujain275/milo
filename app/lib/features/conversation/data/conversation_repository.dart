@@ -59,6 +59,7 @@ class ConversationDraft {
     required this.contextConsent,
     required this.libraryConsent,
     required this.spoilers,
+    this.discussion,
   });
 
   final String id;
@@ -66,6 +67,7 @@ class ConversationDraft {
   final bool contextConsent;
   final bool libraryConsent;
   final bool spoilers;
+  final ConversationDiscussion? discussion;
 
   Map<String, Object?> toJson() => {
     'turn_id': id,
@@ -73,6 +75,46 @@ class ConversationDraft {
     'context_consent': contextConsent,
     'library_consent': libraryConsent,
     'spoilers_allowed': spoilers,
+    'discussion': ?discussion?.toJson(),
+  };
+}
+
+class ConversationDiscussion {
+  const ConversationDiscussion({
+    required this.type,
+    required this.title,
+    this.year,
+    this.episode,
+  });
+
+  final String type;
+  final String title;
+  final int? year;
+  final ConversationEpisodeDiscussion? episode;
+
+  Map<String, Object?> toJson() => {
+    'type': type,
+    'title': title,
+    'year': ?year,
+    'episode': ?episode?.toJson(),
+  };
+}
+
+class ConversationEpisodeDiscussion {
+  const ConversationEpisodeDiscussion({
+    required this.numbering,
+    required this.number,
+    this.season,
+  });
+
+  final String numbering;
+  final int? season;
+  final int number;
+
+  Map<String, Object?> toJson() => {
+    'numbering': numbering,
+    'season': ?season,
+    'number': number,
   };
 }
 

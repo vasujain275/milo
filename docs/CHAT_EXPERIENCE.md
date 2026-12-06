@@ -42,7 +42,8 @@ Related docs:
 - Short rationale by default
 - Expandable why on demand
 - Explicit confirm cards for product actions that require confirmation
-- Clear explicit preference/correction writes can persist directly
+- Saved-thread taste statements use the current Taste Memory consent and confirmation flow
+- A reaction to one exactly resolved discussion title stays in that thread and does not create a general taste preference
 - Inferred memory writes are proposal-first and require confirmation
 - Profile/Settings is the primary memory visibility/edit/delete surface; chat cards are secondary
 - structured handoff payloads should include only the minimum required fields, not the full API schema
@@ -65,6 +66,8 @@ Chat should support:
 Chat should not pretend to be a general autonomous workspace.
 
 For current conversation API behavior, assistant reply copy is fixed by the server. The model can choose only from eligible supplied title or action keys; the server supplies card details, reasons, and confirmation copy. Invalid model output returns a fixed general reply with no cards or action offer. Typed title discussions use a separate fixed response based on resolved title and available viewing evidence. A `spoilers_allowed` choice applies only to that title discussion turn; it does not authorize general model-generated plot text. No plot-text source is currently approved.
+
+In an exactly resolved typed title discussion, a narrow first-person reaction such as “I liked this episode” gets a short, fixed, plot-free reflection and at most one question. It stays local to the title and does not create a Taste Memory preference. The Conversation options let the user target the next message to a movie, show, or anime with an optional exact title and release year; shows can include season/episode coordinates, while anime uses an absolute episode number. A year or episode coordinate requires a title. Spoiler permission is off by default, available only with a title, applies to the next message, and resets after sending or editing the discussion target. Earlier-message sharing and SIMKL-library sharing remain separate choices. A supported general taste statement can create a proposal only when Taste Memory is enabled; it becomes durable only after the user confirms it. Confirmed explicit statements use `user_explicit`, corrections use `user_correction`, and inferred statements use `confirmed_inference`. The existing proposal card shows the proposed change (including Before/After for corrections) and offers save or dismiss actions. Retrying a saved turn resends its original draft and turn ID.
 
 When local/catalog/provider tools are insufficient, the runtime should use `web_search` (Tavily-backed) for current, external, or uncertain facts before finalizing answers.
 
@@ -101,7 +104,8 @@ Visible stop control is required during active streaming.
 
 Writes that change durable memory or product state follow different paths:
 
-- explicit clear preference/correction writes can persist directly when the user is unambiguous
+- supported saved-thread preference statements use a proposal and require Taste Memory consent plus separate confirmation
+- a title-specific viewing reaction remains conversation context and does not create durable memory
 - inferred memory writes stream inline memory proposal cards and must be approved before commit
 - other product actions, like watchlist or hide/block changes, still use explicit confirmation
 

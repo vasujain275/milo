@@ -27,7 +27,7 @@ Related docs:
 
 - Postgres is canonical product truth
 - Phase 1 durable memory = explicit preference/correction writes plus lightweight inferred signals only after inline or user confirmation
-- clear explicit preference statements and direct corrections persist directly
+- clear explicit preference statements and direct corrections require Taste Memory consent and a separate proposal confirmation before persistence
 - inferred writes are proposal-first and require confirmation before persistence
 - no automatic raw transcript mining
 - no global raw transcript semantic retrieval
@@ -40,13 +40,16 @@ Related docs:
 
 Phase 1 writes may come from:
 
-- explicit preference statements
-- direct corrections from the user
-- inferred signals only after the user confirms an inline proposal
+- explicit preference statements after the user confirms a Taste Memory proposal
+- direct corrections after the user confirms a proposal tied to the existing preference
+- inferred signals only after the user confirms an inline proposal; the current typed-discussion reaction path does not infer a durable preference
+
+Confirmed writes preserve provenance: explicit statements use `user_explicit`, corrections use `user_correction`, and inferred statements use `confirmed_inference`.
 
 Phase 1 does not write from:
 
 - raw assistant inference alone
+- a title-specific viewing reaction such as “I liked this episode,” which stays in the discussion thread and does not establish a general preference
 - hidden transcript mining
 - speculative long-term memory extraction
 - global raw transcript replay

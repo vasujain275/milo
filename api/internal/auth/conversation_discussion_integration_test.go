@@ -123,6 +123,72 @@ func TestConversationDiscussionTargetIsTypedScopedAndReplayablePostgres(t *testi
 	}
 }
 
+func TestTypedDiscussionReactionDoesNotWriteTastePostgres(t *testing.T) {
+	if testing.Short() || testingDatabaseURL() == "" {
+		t.Skip("set MILO_TEST_DATABASE_URL to a disposable PostgreSQL cluster")
+	}
+	db := flowDatabase(t)
+	fixture := newLibraryFixture(t)
+	h, tokens := libraryTestHandler(t, db, fixture, 1231)
+	modelClient := &conversationCaptureModel{}
+	h.conversation = conversation.New(modelClient)
+	h.conversationEnabled = true
+	if _, err := db.Exec(`UPDATE public.simkl_members SET taste_memory_enabled=true WHERE simkl_user_id=1231`); err != nil {
+		t.Fatal(err)
+	}
+	h.catalogCachePut("discussion:show:fixture reflection show", []catalogTitle{{ID: "12311", Type: "show", Title: "Fixture Reflection Show"}}, false, time.Hour)
+	threadID := uuid.NewString()
+	if created := conversationThreadHTTP(h, http.MethodPost, "/api/v1/conversation/threads", tokens[1231], `{"thread_id":"`+threadID+`"}`); created.Code != http.StatusCreated {
+		t.Fatalf("create thread = %d %s", created.Code, created.Body.String())
+	}
+	threadPath := "/api/v1/conversation/threads/" + threadID
+	turnID := uuid.NewString()
+	body := `{"turn_id":"` + turnID + `","text":"I liked this episode","discussion":{"type":"show","title":"Fixture Reflection Show"}}`
+	turn := conversationThreadHTTP(h, http.MethodPost, threadPath+"/turns", tokens[1231], body)
+	var result struct {
+		Reply         string            `json:"reply"`
+		TasteProposal *tasteProposalDTO `json:"taste_proposal"`
+	}
+	if turn.Code != http.StatusOK || json.Unmarshal(turn.Body.Bytes(), &result) != nil || result.TasteProposal != nil || !strings.Contains(result.Reply, "Glad you enjoyed it") {
+		t.Fatalf("typed reaction = %d %s", turn.Code, turn.Body.String())
+	}
+	if len(modelClient.calls) != 0 {
+		t.Fatalf("typed reaction called model %d times", len(modelClient.calls))
+	}
+	var preferences, proposals int
+	if err := db.QueryRow(`SELECT count(*) FROM public.simkl_taste_preferences WHERE simkl_user_id=1231`).Scan(&preferences); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRow(`SELECT count(*) FROM public.simkl_taste_proposals WHERE simkl_user_id=1231`).Scan(&proposals); err != nil {
+		t.Fatal(err)
+	}
+	if preferences != 0 || proposals != 0 {
+		t.Fatalf("title reaction wrote taste data: preferences=%d proposals=%d", preferences, proposals)
+	}
+
+	groupTurn := conversationThreadHTTP(h, http.MethodPost, threadPath+"/turns", tokens[1231], `{"turn_id":"`+uuid.NewString()+`","text":"My friends liked this show","discussion":{"type":"show","title":"Fixture Reflection Show"}}`)
+	if groupTurn.Code != http.StatusOK {
+		t.Fatalf("group discussion = %d %s", groupTurn.Code, groupTurn.Body.String())
+	}
+	if err := db.QueryRow(`SELECT count(*) FROM public.simkl_taste_preferences WHERE simkl_user_id=1231`).Scan(&preferences); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRow(`SELECT count(*) FROM public.simkl_taste_proposals WHERE simkl_user_id=1231`).Scan(&proposals); err != nil {
+		t.Fatal(err)
+	}
+	if preferences != 0 || proposals != 0 {
+		t.Fatalf("group discussion wrote taste data: preferences=%d proposals=%d", preferences, proposals)
+	}
+
+	if deleted := conversationThreadHTTP(h, http.MethodDelete, threadPath, tokens[1231], ""); deleted.Code != http.StatusNoContent {
+		t.Fatalf("delete thread = %d %s", deleted.Code, deleted.Body.String())
+	}
+	deletedTurn := conversationThreadHTTP(h, http.MethodPost, threadPath+"/turns", tokens[1231], `{"turn_id":"`+uuid.NewString()+`","text":"I liked this show","discussion":{"type":"show","title":"Fixture Reflection Show"}}`)
+	if deletedTurn.Code != http.StatusNotFound {
+		t.Fatalf("deleted thread accepted reaction: %d %s", deletedTurn.Code, deletedTurn.Body.String())
+	}
+}
+
 func TestConversationDiscussionVerifiesShowAndNativeAnimeEpisodesPostgres(t *testing.T) {
 	if testing.Short() || testingDatabaseURL() == "" {
 		t.Skip("set MILO_TEST_DATABASE_URL to a disposable PostgreSQL cluster")

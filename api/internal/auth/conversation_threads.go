@@ -551,7 +551,7 @@ func (h *Handler) ConversationThreadTurn(w http.ResponseWriter, r *http.Request)
 		writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
 		return
 	}
-	if taste, ok := parseTasteStatement(req.Text); ok {
+	if taste, ok := parseTasteStatement(req.Text); ok && !(req.Discussion != nil && discussionReaction(req.Text) != "") {
 		h.completeTasteStatement(w, r, userID, role, threadID, turnID, generation, runToken, taste)
 		return
 	}

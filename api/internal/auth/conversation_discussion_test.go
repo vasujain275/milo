@@ -35,6 +35,29 @@ func TestValidateDiscussionRequest(t *testing.T) {
 	}
 }
 
+func TestDiscussionReactionIsTitleLocalAndFirstPerson(t *testing.T) {
+	tests := []struct {
+		text string
+		want string
+	}{
+		{"I liked this episode", "like"},
+		{"I love this movie.", "like"},
+		{"I didn't like it", "dislike"},
+		{"I dislike that show", "dislike"},
+		{"I like mysteries", ""},
+		{"I like this genre", ""},
+		{"We liked this show", ""},
+		{"My friend liked this episode", ""},
+	}
+	for _, test := range tests {
+		t.Run(test.text, func(t *testing.T) {
+			if got := discussionReaction(test.text); got != test.want {
+				t.Fatalf("discussionReaction(%q) = %q, want %q", test.text, got, test.want)
+			}
+		})
+	}
+}
+
 func TestConversationTurnRejectsUntrustedDiscussionFields(t *testing.T) {
 	for _, body := range []string{
 		`{"text":"Discuss","discussion":{"type":"show","title":"Example","id":"123"}}`,

@@ -39,6 +39,10 @@ class ConversationThreadScreen extends ConsumerStatefulWidget {
 class _ConversationThreadScreenState
     extends ConsumerState<ConversationThreadScreen> {
   final _input = TextEditingController();
+  final _discussionTitle = TextEditingController();
+  final _discussionYear = TextEditingController();
+  final _discussionSeason = TextEditingController();
+  final _discussionEpisode = TextEditingController();
   final _scroll = ScrollController();
   late final _voice = ref.read(voiceInputProvider);
   late final AppLifecycleListener _lifecycle;
@@ -66,6 +70,7 @@ class _ConversationThreadScreenState
   bool _historyConsent = false;
   bool _libraryConsent = false;
   bool _spoilers = false;
+  String _discussionType = 'movie';
 
   ({Object session, String thread}) get _key =>
       (session: widget.session, thread: widget.thread);
@@ -270,6 +275,10 @@ class _ConversationThreadScreenState
     _proposalClock?.cancel();
     if (_playing != null) _voice.stopSpeaking().ignore();
     _input.dispose();
+    _discussionTitle.dispose();
+    _discussionYear.dispose();
+    _discussionSeason.dispose();
+    _discussionEpisode.dispose();
     _scroll.dispose();
     super.dispose();
   }
@@ -299,12 +308,69 @@ class _ConversationThreadScreenState
       setState(() => _notice = 'Write a shorter message (up to 2,000 bytes).');
       return;
     }
+    final title = _discussionTitle.text.trim();
+    final hasTargetDetail =
+        _discussionYear.text.trim().isNotEmpty ||
+        _discussionSeason.text.trim().isNotEmpty ||
+        _discussionEpisode.text.trim().isNotEmpty;
+    if (title.isEmpty && hasTargetDetail) {
+      setState(
+        () => _notice = 'Add an exact title to use release or episode details.',
+      );
+      return;
+    }
+    if (title.isNotEmpty &&
+        (utf8.encode(title).length < 2 || utf8.encode(title).length > 120)) {
+      setState(
+        () => _notice = 'Use an exact title between 2 and 120 bytes.',
+      );
+      return;
+    }
+    ConversationDiscussion? discussion;
+    if (title.isNotEmpty) {
+      final yearText = _discussionYear.text.trim();
+      final year = yearText.isEmpty ? null : int.tryParse(yearText);
+      final seasonText = _discussionSeason.text.trim();
+      final episodeText = _discussionEpisode.text.trim();
+      final season = seasonText.isEmpty ? null : int.tryParse(seasonText);
+      final episode = episodeText.isEmpty ? null : int.tryParse(episodeText);
+      final validYear =
+          yearText.isEmpty || (year != null && year >= 1800 && year <= 9999);
+      final hasEpisode = seasonText.isNotEmpty || episodeText.isNotEmpty;
+      final validEpisode =
+          !hasEpisode ||
+          (episode != null &&
+              episode >= 1 &&
+              episode <= 10000 &&
+              (_discussionType == 'anime' ||
+                  (season != null && season >= 1 && season <= 1000)));
+      if (!validYear || !validEpisode) {
+        setState(
+          () => _notice =
+              'Use year 1800–9999 and complete episode values in range.',
+        );
+        return;
+      }
+      discussion = ConversationDiscussion(
+        type: _discussionType,
+        title: title,
+        year: year,
+        episode: hasEpisode
+            ? ConversationEpisodeDiscussion(
+                numbering: _discussionType == 'anime' ? 'absolute' : 'season',
+                season: _discussionType == 'show' ? season : null,
+                number: episode!,
+              )
+            : null,
+      );
+    }
     final draft = ConversationDraft(
       id: newConversationId(),
       text: text,
       contextConsent: _historyConsent,
       libraryConsent: _libraryConsent,
       spoilers: _spoilers,
+      discussion: discussion,
     );
     _armed = null;
     _recordingProposal = null;
@@ -316,6 +382,11 @@ class _ConversationThreadScreenState
       _lastResult = null;
       _notice = null;
       _voiceOpen = false;
+      _discussionTitle.clear();
+      _discussionYear.clear();
+      _discussionSeason.clear();
+      _discussionEpisode.clear();
+      _spoilers = false;
       if (!voiced) _input.clear();
     });
     unawaited(_send(draft));
@@ -685,7 +756,7 @@ class _ConversationThreadScreenState
                 contentPadding: EdgeInsets.zero,
                 title: const Text('Use earlier messages'),
                 subtitle: const Text(
-                  'Send up to four recent messages from this thread to the model.',
+                  'Share up to four recent messages from this thread. This is separate from title context and spoiler permission.',
                 ),
                 value: _historyConsent,
                 onChanged: (value) {
@@ -705,14 +776,111 @@ class _ConversationThreadScreenState
                   change(() {});
                 },
               ),
-              SwitchListTile.adaptive(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Allow spoilers'),
-                value: _spoilers,
+              const Divider(),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  'Discuss a title in the next message',
+                  style: Theme.of(context).textTheme.titleSmall,
+                ),
+              ),
+              const SizedBox(height: 8),
+              DropdownButtonFormField<String>(
+                initialValue: _discussionType,
+                decoration: const InputDecoration(labelText: 'Media type'),
+                items: const [
+                  DropdownMenuItem(value: 'movie', child: Text('Movie')),
+                  DropdownMenuItem(value: 'show', child: Text('Show')),
+                  DropdownMenuItem(value: 'anime', child: Text('Anime')),
+                ],
                 onChanged: (value) {
-                  setState(() => _spoilers = value);
+                  if (value == null) return;
+                  setState(() {
+                    _discussionType = value;
+                    _spoilers = false;
+                    _discussionSeason.clear();
+                    _discussionEpisode.clear();
+                  });
                   change(() {});
                 },
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: _discussionTitle,
+                textCapitalization: TextCapitalization.words,
+                decoration: const InputDecoration(
+                  labelText: 'Exact title',
+                  hintText: 'Optional',
+                ),
+                onChanged: (_) {
+                  setState(() => _spoilers = false);
+                  change(() {});
+                },
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: _discussionYear,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(
+                  labelText: 'Release year (optional)',
+                  helperText: '1800–9999',
+                ),
+                onChanged: (_) {
+                  setState(() => _spoilers = false);
+                  change(() {});
+                },
+              ),
+              if (_discussionType != 'movie') ...[
+                const SizedBox(height: 8),
+                if (_discussionType == 'show')
+                  TextField(
+                    controller: _discussionSeason,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(
+                      labelText: 'Season (optional)',
+                      helperText: '1–1000',
+                    ),
+                    onChanged: (_) {
+                      setState(() => _spoilers = false);
+                      change(() {});
+                    },
+                  ),
+                if (_discussionType == 'show') const SizedBox(height: 8),
+                TextField(
+                  controller: _discussionEpisode,
+                  keyboardType: TextInputType.number,
+                  decoration: InputDecoration(
+                    labelText: _discussionType == 'anime'
+                        ? 'Absolute episode number (optional)'
+                        : 'Episode number (optional)',
+                    helperText: '1–10000',
+                  ),
+                  onChanged: (_) {
+                    setState(() => _spoilers = false);
+                    change(() {});
+                  },
+                ),
+              ],
+              SwitchListTile.adaptive(
+                contentPadding: EdgeInsets.zero,
+                title: Text(
+                  _discussionTitle.text.trim().isEmpty
+                      ? 'Allow spoilers for this title'
+                      : 'Allow spoilers for ${_discussionTitle.text.trim()}',
+                ),
+                subtitle: const Text(
+                  'Applies to the next message only. Off by default; resets after sending or changing the title.',
+                ),
+                value: _spoilers,
+                onChanged: _discussionTitle.text.trim().isEmpty
+                    ? null
+                    : (value) {
+                        setState(() => _spoilers = value);
+                        change(() {});
+                      },
+              ),
+              const Text(
+                'Title context and spoiler permission are separate from earlier-message and SIMKL-library sharing.',
               ),
             ],
           ),
@@ -1158,7 +1326,7 @@ class _ConversationThreadScreenState
               !_busy &&
               result.id == _draft?.id)
             TextButton(
-              onPressed: () => _submit(turn.text, voiced: _wasVoiced),
+              onPressed: _draft == null ? null : () => _send(_draft!),
               child: const Text('Retry message'),
             ),
           if (result.state == 'completed' && result.cards.isNotEmpty)
