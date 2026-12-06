@@ -18,6 +18,7 @@ class TonightScreen extends ConsumerStatefulWidget {
 class _TonightScreenState extends ConsumerState<TonightScreen> {
   final _resultAnchor = GlobalKey();
   final _controlsAnchor = GlobalKey();
+  final _refinementText = TextEditingController();
   CatalogMedia? _media;
   int? _minutes;
   int? _episodes;
@@ -25,13 +26,16 @@ class _TonightScreenState extends ConsumerState<TonightScreen> {
   bool _showAlternatives = false;
   int _selectedItem = 0;
   TonightRequest? _request;
+  TonightResponse? _lastResponse;
+  TonightResponse? _retainedResponse;
+  int _retainedItem = 0;
+  ({CatalogMedia? media, int? minutes, int? episodes})? _appliedControls;
+  TonightRefinementKind? _refinementKind;
+  bool _refinementExpanded = false;
 
   void _adjust(VoidCallback update) {
     setState(() {
       update();
-      _request = null;
-      _selectedItem = 0;
-      _showAlternatives = false;
     });
   }
 
@@ -46,6 +50,85 @@ class _TonightScreenState extends ConsumerState<TonightScreen> {
       );
       _selectedItem = 0;
       _showAlternatives = false;
+      _retainedResponse = null;
+      _lastResponse = null;
+      _appliedControls = (
+        media: _media,
+        minutes: _minutes,
+        episodes: _episodes,
+      );
+    });
+  }
+
+  @override
+  void dispose() {
+    _refinementText.dispose();
+    super.dispose();
+  }
+
+  void _submitRefinement() {
+    final response = _lastResponse ?? _retainedResponse;
+    if (response == null || response.items.isEmpty) return;
+    final sourceIndex = _lastResponse == null ? _retainedItem : _selectedItem;
+    final sourceItem =
+        response.items[sourceIndex.clamp(0, response.items.length - 1)];
+    final baseline = _appliedControls;
+    final clear = <String>{};
+    CatalogMedia? media;
+    int? minutes;
+    int? episodes;
+    if (baseline != null && _media != baseline.media) {
+      if (_media == null) {
+        clear.add('media_types');
+      } else {
+        media = _media;
+      }
+    }
+    if (baseline != null && _minutes != baseline.minutes) {
+      if (_minutes == null) {
+        clear.add('available_minutes');
+      } else {
+        minutes = _minutes;
+      }
+    }
+    final effectiveEpisodes = _media == CatalogMedia.movie ? null : _episodes;
+    if (baseline != null && effectiveEpisodes != baseline.episodes) {
+      if (effectiveEpisodes == null) {
+        clear.add('episode_count');
+      } else {
+        episodes = effectiveEpisodes;
+      }
+    }
+    final mood = _refinementText.text.trim();
+    setState(() {
+      _retainedResponse = response;
+      _retainedItem = sourceIndex;
+      _request = TonightRequest.create(
+        mediaTypes: media == null ? null : {media},
+        availableMinutes: minutes,
+        episodeCount: episodes,
+        useTasteProfile: _useTaste,
+        mood: mood.isEmpty ? null : mood,
+        refinementKind: _refinementKind,
+        refineFrom: TonightRefineFrom(
+          impressionId: response.impressionId,
+          candidateImpressionId: sourceItem.candidateImpressionId,
+        ),
+        clearConstraints: clear,
+      );
+      _lastResponse = null;
+      _selectedItem = 0;
+      _showAlternatives = false;
+    });
+  }
+
+  void _selectRefinement(TonightRefinementKind kind, String phrase) {
+    setState(() {
+      _refinementKind = kind;
+      _refinementText.text = phrase;
+      _refinementText.selection = TextSelection.collapsed(
+        offset: _refinementText.text.length,
+      );
     });
   }
 
@@ -74,6 +157,19 @@ class _TonightScreenState extends ConsumerState<TonightScreen> {
       ref.listen(tonightProvider(key), (_, next) {
         if (!next.hasValue && !next.hasError) return;
         WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (next.hasValue && mounted) {
+            setState(() {
+              _lastResponse = next.value;
+              if (request?.refineFrom != null) {
+                _retainedResponse = null;
+                _appliedControls = (
+                  media: _media,
+                  minutes: _minutes,
+                  episodes: _media == CatalogMedia.movie ? null : _episodes,
+                );
+              }
+            });
+          }
           final anchor = _resultAnchor.currentContext;
           if (mounted && anchor != null) {
             Scrollable.ensureVisible(
@@ -125,7 +221,10 @@ class _TonightScreenState extends ConsumerState<TonightScreen> {
                     CatalogMedia.anime: 'Anime',
                   },
                   selected: _media,
-                  onSelected: (value) => _adjust(() => _media = value),
+                  onSelected: (value) => _adjust(() {
+                    _media = value;
+                    if (value == CatalogMedia.movie) _episodes = null;
+                  }),
                 ),
                 const SizedBox(height: 16),
                 _ChoiceSection<int?>(
@@ -186,6 +285,9 @@ class _TonightScreenState extends ConsumerState<TonightScreen> {
                       error: (error, _) => _RequestError(
                         error: error,
                         onRetry: () => ref.invalidate(tonightProvider(key!)),
+                        onStartFresh: request?.refineFrom == null
+                            ? null
+                            : _submit,
                         onUseWithoutTaste: _useTaste
                             ? () => _adjust(() => _useTaste = false)
                             : null,
@@ -216,9 +318,37 @@ class _TonightScreenState extends ConsumerState<TonightScreen> {
                         onRemoveEpisodeLimit: _episodes == null
                             ? null
                             : () => _adjust(() => _episodes = null),
+                        refinementExpanded: _refinementExpanded,
+                        refinementText: _refinementText,
+                        onOpenRefinement: () => setState(
+                          () => _refinementExpanded = !_refinementExpanded,
+                        ),
+                        onSelectRefinement: _selectRefinement,
+                        onRefinementTextChanged: (value) => setState(() {
+                          _refinementKind = _kindForPhrase(value);
+                        }),
+                        onSubmitRefinement: _submitRefinement,
                       ),
                     ),
                   ),
+                  if (result.hasError && _retainedResponse != null) ...[
+                    const SizedBox(height: 12),
+                    _RetainedPick(
+                      response: _retainedResponse!,
+                      selectedItem: _retainedItem,
+                    ),
+                    if (_retainedResponse!.status == TonightStatus.ready) ...[
+                      const SizedBox(height: 8),
+                      _RefinementEditor(
+                        textController: _refinementText,
+                        onSelect: _selectRefinement,
+                        onTextChanged: (value) => setState(() {
+                          _refinementKind = _kindForPhrase(value);
+                        }),
+                        onSubmit: _submitRefinement,
+                      ),
+                    ],
+                  ],
                 ],
               ],
             ),
@@ -383,20 +513,31 @@ class _RequestError extends StatelessWidget {
   const _RequestError({
     required this.error,
     required this.onRetry,
+    this.onStartFresh,
     this.onUseWithoutTaste,
   });
 
   final Object error;
   final VoidCallback onRetry;
+  final VoidCallback? onStartFresh;
   final VoidCallback? onUseWithoutTaste;
 
   @override
   Widget build(BuildContext context) {
-    final message =
-        error == TonightFailure.tasteMemoryDisabled ||
-            error == InstanceFailure.tasteMemoryDisabled
-        ? 'Taste memory was turned off. Turn it off for this request and try again.'
-        : 'Could not get a pick right now. Check your connection and try again.';
+    final message = switch (error) {
+      TonightFailure.tasteMemoryDisabled ||
+      InstanceFailure.tasteMemoryDisabled => 'Taste memory was turned off. Turn it off for this request and try again.',
+      TonightFailure.refinementRuntimeUnknown =>
+        'I can’t verify a shorter runtime for this title.',
+      TonightFailure.refinementSourceUnavailable =>
+        'I can’t verify this title’s genres right now.',
+      TonightFailure.refinementConstraintsInvalid =>
+        'Those limits conflict. Adjust or remove a limit and try again.',
+      TonightFailure.refinementNotFound => 'This pick can’t be refined now. Start a fresh pick with your current limits.',
+      TonightFailure.unsupportedFeature => 'That refinement isn’t supported yet. Try one of the available options.',
+      _ =>
+        'Could not get a pick right now. Check your connection and try again.',
+    };
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -418,6 +559,12 @@ class _RequestError extends StatelessWidget {
                     onPressed: onUseWithoutTaste,
                     child: const Text('Use choices only'),
                   ),
+                if (onStartFresh != null)
+                  TextButton(
+                    key: const ValueKey('tonight-refinement-fresh'),
+                    onPressed: onStartFresh,
+                    child: const Text('Start a fresh pick'),
+                  ),
               ],
             ),
           ],
@@ -438,6 +585,12 @@ class _PickResult extends StatelessWidget {
     required this.onAdjust,
     required this.onRemoveTimeLimit,
     required this.onRemoveEpisodeLimit,
+    required this.refinementExpanded,
+    required this.refinementText,
+    required this.onOpenRefinement,
+    required this.onSelectRefinement,
+    required this.onRefinementTextChanged,
+    required this.onSubmitRefinement,
   });
 
   final TonightResponse response;
@@ -449,6 +602,12 @@ class _PickResult extends StatelessWidget {
   final VoidCallback onAdjust;
   final VoidCallback? onRemoveTimeLimit;
   final VoidCallback? onRemoveEpisodeLimit;
+  final bool refinementExpanded;
+  final TextEditingController refinementText;
+  final VoidCallback onOpenRefinement;
+  final void Function(TonightRefinementKind, String) onSelectRefinement;
+  final ValueChanged<String> onRefinementTextChanged;
+  final VoidCallback onSubmitRefinement;
 
   @override
   Widget build(BuildContext context) {
@@ -599,10 +758,154 @@ class _PickResult extends StatelessWidget {
                   onTap: () => onSelect(index),
                 ),
               ),
+        if (response.status == TonightStatus.ready) ...[
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            key: const ValueKey('tonight-refine-open'),
+            onPressed: onOpenRefinement,
+            icon: Icon(
+              refinementExpanded
+                  ? Icons.expand_less_rounded
+                  : Icons.tune_rounded,
+            ),
+            label: Text(
+              refinementExpanded ? 'Close refinement' : 'Refine this pick',
+            ),
+          ),
+          if (refinementExpanded)
+            _RefinementEditor(
+              textController: refinementText,
+              onSelect: onSelectRefinement,
+              onTextChanged: onRefinementTextChanged,
+              onSubmit: onSubmitRefinement,
+            ),
+        ],
       ],
     );
   }
 }
+
+class _RefinementEditor extends StatelessWidget {
+  const _RefinementEditor({
+    required this.textController,
+    required this.onSelect,
+    required this.onTextChanged,
+    required this.onSubmit,
+  });
+
+  final TextEditingController textController;
+  final void Function(TonightRefinementKind, String) onSelect;
+  final ValueChanged<String> onTextChanged;
+  final VoidCallback onSubmit;
+
+  @override
+  Widget build(BuildContext context) => Card(
+    key: const ValueKey('tonight-refinement-editor'),
+    margin: const EdgeInsets.only(top: 8),
+    child: Padding(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('What would you change?'),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 4,
+            children: [
+              _refinementChip(
+                'Shorter',
+                'tonight-refinement-shorter',
+                TonightRefinementKind.shorter,
+                'shorter',
+              ),
+              _refinementChip(
+                'Less scary',
+                'tonight-refinement-less-scary',
+                TonightRefinementKind.lessScary,
+                'less scary',
+              ),
+              _refinementChip(
+                'More like this',
+                'tonight-refinement-more-like-this',
+                TonightRefinementKind.moreLikeThis,
+                'more like this',
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          TextField(
+            key: const ValueKey('tonight-refinement-text'),
+            controller: textController,
+            maxLength: 120,
+            textCapitalization: TextCapitalization.sentences,
+            decoration: const InputDecoration(
+              labelText: 'Refine this pick',
+              counterText: '',
+              border: OutlineInputBorder(),
+            ),
+            onChanged: onTextChanged,
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'Only the listed refinement phrases are supported right now.',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+          const SizedBox(height: 8),
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton.icon(
+              key: const ValueKey('tonight-refine-submit'),
+              onPressed: onSubmit,
+              icon: const Icon(Icons.auto_awesome_rounded),
+              label: const Text('Refine pick'),
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+
+  Widget _refinementChip(
+    String label,
+    String key,
+    TonightRefinementKind kind,
+    String phrase,
+  ) => ActionChip(
+    key: ValueKey(key),
+    label: Text(label),
+    onPressed: () => onSelect(kind, phrase),
+  );
+}
+
+class _RetainedPick extends StatelessWidget {
+  const _RetainedPick({required this.response, required this.selectedItem});
+
+  final TonightResponse response;
+  final int selectedItem;
+
+  @override
+  Widget build(BuildContext context) {
+    if (response.items.isEmpty) return const SizedBox.shrink();
+    final item =
+        response.items[selectedItem.clamp(0, response.items.length - 1)];
+    return Card(
+      child: ListTile(
+        leading: const Icon(Icons.bookmark_outline_rounded),
+        title: Text(item.title),
+        subtitle: const Text('Your previous pick is still available.'),
+      ),
+    );
+  }
+}
+
+TonightRefinementKind? _kindForPhrase(String phrase) =>
+    switch (phrase.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ')) {
+      'shorter' => TonightRefinementKind.shorter,
+      'less scary' => TonightRefinementKind.lessScary,
+      'more like this' => TonightRefinementKind.moreLikeThis,
+      _ => null,
+    };
 
 class _FreshnessNotice extends StatelessWidget {
   const _FreshnessNotice({

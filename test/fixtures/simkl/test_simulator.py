@@ -469,7 +469,13 @@ class SimulatorSelfCheck(unittest.TestCase):
         featured_movie = feed["movies"][0]
         self.assertEqual(featured_movie["ids"]["simkl_id"], 9111)
         self.assertEqual(featured_movie["title"], "Fixture Catalog Collision")
+        self.assertEqual(featured_movie["runtime"], "112m")
+        self.assertEqual(featured_movie["genres"], ["Mystery", "Drama"])
         self.assertNotIn("poster", featured_movie, "the featured Discovery title exercises missing-art rendering")
+        short_movie = feed["movies"][1]
+        self.assertEqual(short_movie["ids"]["simkl_id"], 9113)
+        self.assertEqual(short_movie["runtime"], "82m")
+        self.assertEqual(short_movie["genres"], ["Mystery", "Drama"])
         self.assertEqual(feed["tv"][0]["ids"]["simkl_id"], 9111)
         self.assertEqual(feed["tv"][1]["ids"]["simkl_id"], 9160)
         self.assertNotIn("poster", feed["tv"][1])

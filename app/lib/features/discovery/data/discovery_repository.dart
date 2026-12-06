@@ -35,7 +35,23 @@ enum TonightFailure {
   requestConflict,
   tasteProfileChanged,
   unsupportedFeature,
+  refinementConstraintsInvalid,
+  refinementRuntimeUnknown,
+  refinementSourceUnavailable,
+  refinementNotFound,
   unexpectedResponse,
+}
+
+enum TonightRefinementKind { shorter, lessScary, moreLikeThis }
+
+class TonightRefineFrom {
+  const TonightRefineFrom({
+    required this.impressionId,
+    required this.candidateImpressionId,
+  });
+
+  final String impressionId;
+  final String candidateImpressionId;
 }
 
 class TonightRequest {
@@ -48,6 +64,10 @@ class TonightRequest {
     bool together = false,
     int? viewerCount,
     Set<String> contentLimits = const {},
+    String? mood,
+    TonightRefinementKind? refinementKind,
+    TonightRefineFrom? refineFrom,
+    Set<String> clearConstraints = const {},
   }) {
     final id = requestId ?? newTonightRequestId();
     if (!_isTonightUUID(id)) throw ArgumentError.value(requestId, 'requestId');
@@ -75,6 +95,33 @@ class TonightRequest {
     if (contentLimits.any((value) => !_tonightContentLimits.contains(value))) {
       throw ArgumentError.value(contentLimits, 'contentLimits');
     }
+    if (mood != null && (mood.trim().isEmpty || mood.runes.length > 120)) {
+      throw ArgumentError.value(mood, 'mood');
+    }
+    if (refineFrom != null &&
+        (!_isTonightUUID(refineFrom.impressionId) ||
+            !_isTonightUUID(refineFrom.candidateImpressionId))) {
+      throw ArgumentError.value(refineFrom, 'refineFrom');
+    }
+    if ((refinementKind != null ||
+            mood != null ||
+            clearConstraints.isNotEmpty) &&
+        refineFrom == null) {
+      throw ArgumentError('Refinements require a source impression and card.');
+    }
+    if (clearConstraints.any(
+          (field) => !_tonightClearableConstraints.contains(field),
+        ) ||
+        clearConstraints.contains('media_types') && mediaTypes != null ||
+        clearConstraints.contains('available_minutes') &&
+            availableMinutes != null ||
+        clearConstraints.contains('episode_count') && episodeCount != null ||
+        clearConstraints.contains('together') && together ||
+        clearConstraints.contains('viewer_count') && viewerCount != null ||
+        clearConstraints.contains('content_limits') &&
+            contentLimits.isNotEmpty) {
+      throw ArgumentError.value(clearConstraints, 'clearConstraints');
+    }
     return TonightRequest._(
       requestId: id,
       mediaTypes: mediaTypes == null ? null : Set.unmodifiable(mediaTypes),
@@ -84,6 +131,10 @@ class TonightRequest {
       together: together,
       viewerCount: viewerCount,
       contentLimits: Set.unmodifiable(contentLimits),
+      mood: mood,
+      refinementKind: refinementKind,
+      refineFrom: refineFrom,
+      clearConstraints: Set.unmodifiable(clearConstraints),
     );
   }
 
@@ -96,6 +147,10 @@ class TonightRequest {
     required this.together,
     required this.viewerCount,
     required this.contentLimits,
+    required this.mood,
+    required this.refinementKind,
+    required this.refineFrom,
+    required this.clearConstraints,
   });
 
   final String requestId;
@@ -106,6 +161,10 @@ class TonightRequest {
   final bool together;
   final int? viewerCount;
   final Set<String> contentLimits;
+  final String? mood;
+  final TonightRefinementKind? refinementKind;
+  final TonightRefineFrom? refineFrom;
+  final Set<String> clearConstraints;
 
   Map<String, Object?> toJson() {
     final constraints = <String, Object?>{
@@ -115,6 +174,7 @@ class TonightRequest {
       if (viewerCount != null) 'viewer_count': viewerCount,
       if (contentLimits.isNotEmpty)
         'content_limits': contentLimits.toList()..sort(),
+      if (mood != null) 'mood': mood,
     };
     return {
       'request_id': requestId,
@@ -125,6 +185,15 @@ class TonightRequest {
             .toList(growable: false),
       if (constraints.isNotEmpty) 'constraints': constraints,
       'use_taste_profile': useTasteProfile,
+      if (refineFrom case final source?)
+        'refine_from': {
+          'impression_id': source.impressionId,
+          'candidate_impression_id': source.candidateImpressionId,
+        },
+      if (refinementKind != null)
+        'refinement_kind': _refinementKindName(refinementKind!),
+      if (clearConstraints.isNotEmpty)
+        'clear_constraints': clearConstraints.toList()..sort(),
     };
   }
 }
@@ -192,6 +261,21 @@ const _tonightContentLimits = {
   'language',
   'substance_use',
   'frightening',
+};
+
+const _tonightClearableConstraints = {
+  'media_types',
+  'available_minutes',
+  'episode_count',
+  'together',
+  'viewer_count',
+  'content_limits',
+};
+
+String _refinementKindName(TonightRefinementKind kind) => switch (kind) {
+  TonightRefinementKind.shorter => 'shorter',
+  TonightRefinementKind.lessScary => 'less_scary',
+  TonightRefinementKind.moreLikeThis => 'more_like_this',
 };
 
 String newTonightRequestId() {
@@ -466,14 +550,16 @@ TonightItem _parseTonightItem(
   for (final entry in rawMatch.entries) {
     final key = entry.key;
     final value = entry.value;
-    final requested = switch (key) {
-      'available_minutes' => request.availableMinutes != null,
-      'episode_count' => request.episodeCount != null,
-      'content_limits' => request.contentLimits.isNotEmpty,
-      'together' => request.together,
-      'viewer_count' => request.viewerCount != null,
-      _ => false,
-    };
+    final requested =
+        request.refineFrom != null ||
+        switch (key) {
+          'available_minutes' => request.availableMinutes != null,
+          'episode_count' => request.episodeCount != null,
+          'content_limits' => request.contentLimits.isNotEmpty,
+          'together' => request.together,
+          'viewer_count' => request.viewerCount != null,
+          _ => false,
+        };
     if (key is! String ||
         !supportedMatches.contains(key) ||
         !requested ||
@@ -523,6 +609,13 @@ TonightFailure tonightFailureForResponse(Response<dynamic> response) {
     (409, 'taste_profile_changed') => TonightFailure.tasteProfileChanged,
     (422, 'mood_not_supported' || 'refinement_not_supported') =>
       TonightFailure.unsupportedFeature,
+    (422, 'refinement_runtime_unknown') =>
+      TonightFailure.refinementRuntimeUnknown,
+    (422, 'refinement_constraints_invalid') =>
+      TonightFailure.refinementConstraintsInvalid,
+    (422, 'refinement_source_unavailable') =>
+      TonightFailure.refinementSourceUnavailable,
+    (404, 'refinement_not_found') => TonightFailure.refinementNotFound,
     (final int status, _) when status >= 500 =>
       TonightFailure.serviceUnavailable,
     _ => TonightFailure.unexpectedResponse,

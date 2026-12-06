@@ -34,6 +34,7 @@ REQUIRED_SCOPE = "media:read media:write"
 MEDIA_TYPES = {"shows", "movies", "anime"}
 CATALOG = [
     {"title": "Fixture Catalog Collision", "year": 2024, "endpoint_type": "movies", "poster": "https://simkl.test/poster/9111", "url": "https://simkl.test/movies/9111", "ids": {"simkl_id": 9111, "slug": "fixture-catalog-collision-movie"}, "details": {"overview": "A detective returns to the city where a vanished film was last seen.", "genres": ["Mystery", "Drama"], "runtime": 112, "ratings": {"simkl": {"rating": 8.1}}, "total_episodes": 1, "ids": {"simkl": 9111, "slug": "fixture-catalog-collision-movie"}}},
+    {"title": "Fixture Quick Mystery", "year": 2025, "endpoint_type": "movies", "poster": None, "url": "https://simkl.test/movies/9113/fixture-quick-mystery", "ids": {"simkl_id": 9113, "slug": "fixture-quick-mystery"}, "details": {"overview": "A compact mystery unfolds over one evening.", "genres": ["Mystery", "Drama"], "runtime": 82, "total_episodes": 1, "ids": {"simkl": 9113, "slug": "fixture-quick-mystery"}}},
     {"title": "Fixture Catalog Collision", "year": 2023, "endpoint_type": "tv", "poster": "https://simkl.test/poster/9111", "url": "https://simkl.test/tv/9111", "ids": {"simkl_id": 9111, "slug": "fixture-catalog-collision-tv"}, "details": {"ids": {"simkl": 9111, "slug": "fixture-catalog-collision-tv"}}},
     {"title": "Fixture Catalog Collision", "year": 2022, "endpoint_type": "anime", "poster": "https://simkl.test/poster/9111", "url": "https://simkl.test/anime/9111", "ids": {"simkl_id": 9111, "slug": "fixture-catalog-collision-anime"}, "details": {"ids": {"simkl": 9111, "slug": "fixture-catalog-collision-anime"}}},
     {"title": "Fixture Airing Coercion", "year": 2025, "endpoint_type": "tv", "poster": "https://simkl.test/poster/9112", "url": "https://simkl.test/tv/9112", "ids": {"simkl_id": 9112, "slug": "fixture-airing-coercion"}, "details": {"ids": {"simkl": 9112, "slug": "fixture-airing-coercion"}}},
@@ -51,13 +52,22 @@ def _trending_feed() -> dict:
             "title": target["title"], "year": target["year"],
             "url": f"/{endpoint}/9111/{target['ids']['slug']}", "ids": {"simkl_id": 9111},
         })
+        if section == "movies":
+            sections[section][0]["runtime"] = f'{target["details"]["runtime"]}m'
+            sections[section][0]["genres"] = target["details"]["genres"]
+            short = next(row for row in CATALOG if row["ids"]["simkl_id"] == 9113)
+            sections[section].append({
+                "title": short["title"], "year": short["year"],
+                "url": "/movies/9113/fixture-quick-mystery", "ids": {"simkl_id": 9113},
+                "runtime": f'{short["details"]["runtime"]}m', "genres": short["details"]["genres"],
+            })
         if section == "tv":
             row = next(row for row in CATALOG if row["ids"]["simkl_id"] == 9160)
             sections[section].append({
                 "title": row["title"], "year": row["year"],
                 "url": f"/tv/9160/{row['ids']['slug']}", "ids": {"simkl_id": 9160},
             })
-        for index in range(1, 99 if section == "tv" else 100):
+        for index in range(1, 99 if section in {"tv", "movies"} else 100):
             simkl_id = 12000 + (0 if section == "movies" else 100 if section == "tv" else 200) + index
             sections[section].append({
                 "title": f"Fixture Trending {title_kind} {index}", "year": 2020 + index % 7,

@@ -57,6 +57,60 @@ void main() {
     );
   });
 
+  test('refinement sends typed source, mood, kind and explicit clears', () {
+    final request = TonightRequest.create(
+      requestId: '00000000-0000-4000-8000-000000000003',
+      availableMinutes: 90,
+      mood: 'less scary',
+      refinementKind: TonightRefinementKind.lessScary,
+      refineFrom: const TonightRefineFrom(
+        impressionId: '00000000-0000-4000-8000-000000000001',
+        candidateImpressionId: '00000000-0000-4000-8000-000000000002',
+      ),
+      clearConstraints: const {'episode_count'},
+    );
+
+    expect(request.toJson(), {
+      'request_id': '00000000-0000-4000-8000-000000000003',
+      'constraints': {'available_minutes': 90, 'mood': 'less scary'},
+      'use_taste_profile': false,
+      'refine_from': {
+        'impression_id': '00000000-0000-4000-8000-000000000001',
+        'candidate_impression_id': '00000000-0000-4000-8000-000000000002',
+      },
+      'refinement_kind': 'less_scary',
+      'clear_constraints': ['episode_count'],
+    });
+    expect(request.toJson(), request.toJson(), reason: 'retry is immutable');
+  });
+
+  test(
+    'refinement fields validate source IDs, bounds, and clear conflicts',
+    () {
+      expect(() => TonightRequest.create(mood: 'shorter'), throwsArgumentError);
+      expect(
+        () => TonightRequest.create(
+          refineFrom: const TonightRefineFrom(
+            impressionId: 'bad',
+            candidateImpressionId: '00000000-0000-4000-8000-000000000002',
+          ),
+        ),
+        throwsArgumentError,
+      );
+      expect(
+        () => TonightRequest.create(
+          refineFrom: const TonightRefineFrom(
+            impressionId: '00000000-0000-4000-8000-000000000001',
+            candidateImpressionId: '00000000-0000-4000-8000-000000000002',
+          ),
+          availableMinutes: 60,
+          clearConstraints: const {'available_minutes'},
+        ),
+        throwsArgumentError,
+      );
+    },
+  );
+
   test('parses a strict ready response with canonical typed identities', () {
     final response = parseTonightResponse(
       _envelope(items: [_item()]),
@@ -73,6 +127,42 @@ void main() {
     expect(response.items.single.constraintMatch, {
       'available_minutes': 'matched',
     });
+  });
+
+  test('refinement accepts verified metadata for inherited constraints', () {
+    final request = TonightRequest.create(
+      refinementKind: TonightRefinementKind.shorter,
+      refineFrom: const TonightRefineFrom(
+        impressionId: '00000000-0000-4000-8000-000000000001',
+        candidateImpressionId: '00000000-0000-4000-8000-000000000002',
+      ),
+    );
+    expect(request.availableMinutes, isNull);
+
+    final response = parseTonightResponse(
+      _envelope(items: [_item()]),
+      request: request,
+    );
+    expect(response.items.single.constraintMatch, {
+      'available_minutes': 'matched',
+    });
+
+    expect(
+      () => parseTonightResponse(
+        _envelope(items: [_item()]),
+        request: TonightRequest.create(),
+      ),
+      throwsA(TonightFailure.unexpectedResponse),
+    );
+    final unknownAxis = _item()
+      ..['constraint_match'] = {'unknown_axis': 'matched'};
+    expect(
+      () => parseTonightResponse(
+        _envelope(items: [unknownAxis]),
+        request: request,
+      ),
+      throwsA(TonightFailure.unexpectedResponse),
+    );
   });
 
   test('accepts omitted optional reason evidence fields', () {
@@ -158,6 +248,18 @@ void main() {
     expect(
       tonightFailureForResponse(response(422, 'mood_not_supported')),
       TonightFailure.unsupportedFeature,
+    );
+    expect(
+      tonightFailureForResponse(response(422, 'refinement_runtime_unknown')),
+      TonightFailure.refinementRuntimeUnknown,
+    );
+    expect(
+      tonightFailureForResponse(response(422, 'refinement_source_unavailable')),
+      TonightFailure.refinementSourceUnavailable,
+    );
+    expect(
+      tonightFailureForResponse(response(404, 'refinement_not_found')),
+      TonightFailure.refinementNotFound,
     );
     expect(
       tonightFailureForResponse(response(503, 'recommendations_unavailable')),

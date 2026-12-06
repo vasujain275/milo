@@ -155,7 +155,12 @@ Slice 12 models the public `GET /discover/trending/today_100.json` feed with
 100 ordered rows each under `tv`, `anime`, and `movies`. The feed's first row
 in each section is the existing SIMKL ID `9111` catalog collision, with
 relative item URLs and no poster fields so local app journeys use fallback art
-without CDN requests. Its deterministic `Last-Modified` is
+without CDN requests. The movie rows carry verified fixture facts for local
+Tonight tests: ID `9111` has a verified 112-minute runtime and `Mystery`/`Drama`
+genres, while the second movie, `Fixture Quick Mystery` (ID `9113`), has an
+82-minute runtime and the same genres. The trending feed encodes these
+durations as strings (`112m` and `82m`). The catalog title-detail fixture keeps
+runtime as an integer number of minutes. Its deterministic `Last-Modified` is
 `Mon, 30 Nov 2026 00:00:00 GMT`; a matching `If-Modified-Since` returns an
 empty `304`. Loopback controls accept `trending_unavailable_next` (one-shot
 503), `trending_malformed_next`, and `trending_oversize_next` for bounded

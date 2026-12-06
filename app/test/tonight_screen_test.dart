@@ -37,6 +37,7 @@ const _show = TonightItem(
 );
 
 TonightResponse _response({
+  String impressionId = '10000000-0000-4000-8000-000000000001',
   TonightStatus status = TonightStatus.ready,
   bool stale = false,
   bool libraryStale = false,
@@ -44,7 +45,7 @@ TonightResponse _response({
   List<String> noFitAxes = const [],
 }) => TonightResponse(
   status: status,
-  impressionId: '10000000-0000-4000-8000-000000000001',
+  impressionId: impressionId,
   source: 'SIMKL',
   updatedAt: DateTime.utc(2026, 12, 5),
   stale: stale,
@@ -124,7 +125,10 @@ void main() {
       await tester.ensureVisible(
         find.byKey(const ValueKey('tonight-use-taste')),
       );
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('tonight-use-taste')));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byKey(const ValueKey('tonight-submit')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('tonight-submit')));
       await tester.pumpAndSettle();
@@ -213,7 +217,7 @@ void main() {
     expect(find.textContaining('episode_count'), findsOneWidget);
     await tester.tap(find.text('Remove episode limit'));
     await tester.pumpAndSettle();
-    expect(find.text('No verified titles fit those limits.'), findsNothing);
+    expect(find.text('No verified titles fit those limits.'), findsOneWidget);
     await tester.scrollUntilVisible(
       find.byKey(const ValueKey('tonight-submit')),
       -120,
@@ -421,6 +425,152 @@ void main() {
     await tester.pumpAndSettle();
     expect(requests.map((request) => request.useTasteProfile), [true, false]);
     expect(find.text('The Long Way Home'), findsOneWidget);
+  });
+
+  testWidgets('refinement keeps its source and retries the same request', (
+    tester,
+  ) async {
+    final requests = <TonightRequest>[];
+    var refinementAttempts = 0;
+    await _pump(tester, [
+      tonightProvider.overrideWith((ref, key) async {
+        requests.add(key.request);
+        if (key.request.refineFrom != null) {
+          refinementAttempts++;
+          if (refinementAttempts == 1) {
+            throw TonightFailure.refinementRuntimeUnknown;
+          }
+          return _response(
+            impressionId: '10000000-0000-4000-8000-000000000009',
+            items: const [
+              TonightItem(
+                candidateImpressionId: '20000000-0000-4000-8000-000000000009',
+                id: '19',
+                type: CatalogMedia.movie,
+                title: 'The Shorter Way Home',
+                year: 2025,
+                poster: null,
+                url: 'https://simkl.com/movies/19',
+                reason: 'A verified shorter runtime.',
+                reasonKey: 'refinement_shorter',
+                evidenceIds: ['genre:drama'],
+                constraintMatch: {},
+              ),
+            ],
+          );
+        }
+        return _response(items: const [_movie]);
+      }),
+    ]);
+    final router = ProviderScope.containerOf(
+      tester.element(find.byType(_TestApp)),
+    ).read(routerProvider);
+    router.go('/discover/tonight');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('tonight-submit')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('tonight-refine-open')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('tonight-refine-open')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('tonight-refinement-shorter')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('tonight-refinement-shorter')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('tonight-refine-submit')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('tonight-refine-submit')));
+    await tester.pumpAndSettle();
+
+    final refinement = requests.last;
+    expect(refinement.refinementKind, TonightRefinementKind.shorter);
+    expect(refinement.mood, 'shorter');
+    expect(refinement.refineFrom?.impressionId, _response().impressionId);
+    expect(
+      refinement.refineFrom?.candidateImpressionId,
+      _movie.candidateImpressionId,
+    );
+    expect(
+      find.text('I can’t verify a shorter runtime for this title.'),
+      findsOneWidget,
+    );
+    expect(find.text('The Long Way Home'), findsOneWidget);
+    expect(find.text('shorter'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('tonight-retry')));
+    await tester.pumpAndSettle();
+    expect(requests.last.requestId, refinement.requestId);
+    expect(requests.last.toJson(), refinement.toJson());
+    expect(find.text('The Shorter Way Home'), findsOneWidget);
+    expect(
+      requests.last.refineFrom?.impressionId,
+      '10000000-0000-4000-8000-000000000001',
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('adjusting choices refines by explicit override and clear', (
+    tester,
+  ) async {
+    final requests = <TonightRequest>[];
+    await _pump(tester, [
+      tonightProvider.overrideWith((ref, key) async {
+        requests.add(key.request);
+        return _response(items: const [_movie]);
+      }),
+    ]);
+    final router = ProviderScope.containerOf(
+      tester.element(find.byType(_TestApp)),
+    ).read(routerProvider);
+    router.go('/discover/tonight');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Movie'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('60 min'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('tonight-submit')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('tonight-adjust-choices')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Series'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Series'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('No limit').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('No limit').first);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('One episode'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('One episode'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('tonight-refine-open')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('tonight-refine-open')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('tonight-refine-submit')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('tonight-refine-submit')));
+    await tester.pumpAndSettle();
+
+    final refined = requests.last.toJson();
+    expect(refined['media_types'], ['show']);
+    expect(refined['constraints'], {'episode_count': 1});
+    expect(refined['clear_constraints'], ['available_minutes']);
+    expect(refined['refine_from'], {
+      'impression_id': '10000000-0000-4000-8000-000000000001',
+      'candidate_impression_id': _movie.candidateImpressionId,
+    });
   });
 }
 

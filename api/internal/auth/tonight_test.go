@@ -38,6 +38,66 @@ func TestDecodeTonightRequestValidatesBoundsAndNulls(t *testing.T) {
 	}
 }
 
+func TestTonightRefinementKindAcceptsOnlyExactSupportedPhrases(t *testing.T) {
+	ref := &tonightRefinement{ImpressionID: "a206b092-c109-4f60-9cb4-bd8e33178a90", CandidateImpressionID: "30c6b09c-8c8e-49aa-9fd9-af2458b749cf"}
+	for _, test := range []struct {
+		text string
+		kind string
+	}{
+		{"  SHORTER  ", "shorter"},
+		{"Less   scary", "less_scary"},
+		{"More like this", "more_like_this"},
+	} {
+		got, err := tonightRefinementKind(tonightRequest{RefineFrom: ref, Constraints: tonightConstraints{Mood: &test.text}})
+		if err != nil || got != test.kind {
+			t.Fatalf("tonightRefinementKind(%q) = %q, %v; want %q", test.text, got, err, test.kind)
+		}
+	}
+	unsupported := "less scary, please"
+	if _, err := tonightRefinementKind(tonightRequest{RefineFrom: ref, Constraints: tonightConstraints{Mood: &unsupported}}); err == nil {
+		t.Fatal("unsupported refinement text was accepted")
+	}
+	mismatch := "less scary"
+	if _, err := tonightRefinementKind(tonightRequest{RefineFrom: ref, RefinementKind: "shorter", Constraints: tonightConstraints{Mood: &mismatch}}); err == nil {
+		t.Fatal("mismatched explicit kind and text were accepted")
+	}
+}
+
+func TestInheritTonightControlsRequiresExplicitClears(t *testing.T) {
+	prior := tonightControls{
+		MediaTypes: []string{"show", "anime"}, AvailableMinutes: intPointer(180), EpisodeCount: intPointer(1),
+		ContentLimits: []string{"violence"}, Together: true, ViewerCount: intPointer(3),
+	}
+	ref := &tonightRefinement{ImpressionID: "a206b092-c109-4f60-9cb4-bd8e33178a90", CandidateImpressionID: "30c6b09c-8c8e-49aa-9fd9-af2458b749cf"}
+	req := tonightRequest{RefineFrom: ref, Constraints: tonightConstraints{ContentLimits: []string{}}}
+	if err := inheritTonightControls(&req, prior); err != nil {
+		t.Fatal(err)
+	}
+	if !equalTonightStrings(req.MediaTypes, prior.MediaTypes) || req.Constraints.AvailableMinutes == nil || *req.Constraints.AvailableMinutes != 180 || req.Constraints.EpisodeCount == nil || *req.Constraints.EpisodeCount != 1 || !equalTonightStrings(req.Constraints.ContentLimits, prior.ContentLimits) || req.Constraints.Together == nil || !*req.Constraints.Together || req.Constraints.ViewerCount == nil || *req.Constraints.ViewerCount != 3 {
+		t.Fatalf("omitted/empty controls did not inherit: %#v", req)
+	}
+
+	req = tonightRequest{RefineFrom: ref, ClearConstraints: []string{"media_types", "together", "content_limits"}}
+	if err := inheritTonightControls(&req, prior); err != nil {
+		t.Fatal(err)
+	}
+	if !equalTonightStrings(req.MediaTypes, tonightMediaTypes) || req.Constraints.Together == nil || *req.Constraints.Together || req.Constraints.ViewerCount != nil || len(req.Constraints.ContentLimits) != 0 || req.Constraints.AvailableMinutes == nil || *req.Constraints.AvailableMinutes != 180 {
+		t.Fatalf("explicit clears did not relax only named controls: %#v", req)
+	}
+}
+
+func equalTonightStrings(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
 func TestRankTonightEnforcesVerifiedRuntimeAndUnsupportedHardFacts(t *testing.T) {
 	minutes := 90
 	now := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
@@ -71,6 +131,43 @@ func TestRankTonightEnforcesVerifiedRuntimeAndUnsupportedHardFacts(t *testing.T)
 	}
 }
 
+func TestRankTonightRefinementsUseOnlyVerifiedFacts(t *testing.T) {
+	now := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
+	priorRuntime, shorterRuntime, equalRuntime, longRuntime := 112, 90, 112, 130
+	priorGenres := []string{"Mystery", "Drama"}
+	drama := []string{"Drama"}
+	comedy := []string{"Comedy"}
+	horror := []string{"Horror"}
+	discovery := discoveryResponse{Source: "SIMKL", UpdatedAt: now, Sections: []discoverySection{{Type: "movie", Items: []discoveryItem{
+		{ID: "700", Type: "movie", Title: "Prior", URL: "https://simkl.com/movies/700/prior", runtimeMinutes: &priorRuntime, genres: &priorGenres},
+		{ID: "701", Type: "movie", Title: "Short drama", URL: "https://simkl.com/movies/701/short-drama", runtimeMinutes: &shorterRuntime, genres: &drama},
+		{ID: "702", Type: "movie", Title: "Equal runtime", URL: "https://simkl.com/movies/702/equal", runtimeMinutes: &equalRuntime, genres: &drama},
+		{ID: "703", Type: "movie", Title: "Long comedy", URL: "https://simkl.com/movies/703/comedy", runtimeMinutes: &longRuntime, genres: &comedy},
+		{ID: "704", Type: "movie", Title: "Horror comedy", URL: "https://simkl.com/movies/704/horror", runtimeMinutes: &shorterRuntime, genres: &horror},
+		{ID: "705", Type: "movie", Title: "Unknown genres", URL: "https://simkl.com/movies/705/unknown", runtimeMinutes: &shorterRuntime},
+	}}}}
+	source := &tonightRefinementSource{MediaType: "movie", ItemID: 700, Card: tonightItem{Title: "Prior"}}
+	available := 150
+	req := tonightRequest{MediaTypes: []string{"movie"}, Constraints: tonightConstraints{AvailableMinutes: &available}}
+	got, ranked := rankTonightRefined(discovery, nil, nil, true, req, nil, source, "shorter", findTonightDiscoveryItem(discovery, "movie", "700"))
+	if got.Status != "ready" || len(ranked) != 3 || ranked[0].Item.ID != "701" || ranked[1].Item.ID != "704" || ranked[2].Item.ID != "705" {
+		t.Fatalf("shorter did not require a proven strict runtime or exclude source: %#v", ranked)
+	}
+	got, ranked = rankTonightRefined(discovery, nil, nil, true, req, nil, source, "less_scary", nil)
+	if got.Status != "ready" || len(ranked) != 4 {
+		t.Fatalf("less scary should exclude only known Horror: %#v", ranked)
+	}
+	for _, item := range got.Items {
+		if item.ID == "704" || item.Reason != "No Horror genre label; intensity is unknown." {
+			t.Fatalf("less-scary result overclaimed or included known Horror: %#v", item)
+		}
+	}
+	got, ranked = rankTonightRefined(discovery, nil, nil, true, req, nil, source, "more_like_this", findTonightDiscoveryItem(discovery, "movie", "700"))
+	if got.Status != "ready" || len(ranked) != 5 || ranked[0].Item.ID != "701" || !strings.Contains(got.Items[0].Reason, "verified Drama genre") {
+		t.Fatalf("more-like did not prefer verified overlap with fact-based reason: %#v / %#v", got, ranked)
+	}
+}
+
 func intPointer(value int) *int { return &value }
 
 func TestTonightRejectsUnsupportedMoodExplicitly(t *testing.T) {
@@ -80,6 +177,15 @@ func TestTonightRejectsUnsupportedMoodExplicitly(t *testing.T) {
 	h.Tonight(w, r)
 	if w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), `"error":"mood_not_supported"`) {
 		t.Fatalf("unsupported mood response = %d %s", w.Code, w.Body.String())
+	}
+}
+
+func TestTonightRejectsUnsupportedRefinementTextWithStableCode(t *testing.T) {
+	body := `{"request_id":"2d0a673e-e0bc-4a98-9b1e-1742346f16fd","refine_from":{"impression_id":"a206b092-c109-4f60-9cb4-bd8e33178a90","candidate_impression_id":"30c6b09c-8c8e-49aa-9fd9-af2458b749cf"},"constraints":{"mood":"make it more hopeful"}}`
+	w := httptest.NewRecorder()
+	(&Handler{}).Tonight(w, httptest.NewRequest(http.MethodPost, "/", strings.NewReader(body)))
+	if w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), `"error":"refinement_not_supported"`) {
+		t.Fatalf("unsupported refinement text response = %d %s", w.Code, w.Body.String())
 	}
 }
 

@@ -185,6 +185,70 @@ func TestTonightTasteReplayStopsAfterConsentRevocation(t *testing.T) {
 	}
 }
 
+func TestTonightRefinementPersistsOwnerScopedLinksAndInheritedControls(t *testing.T) {
+	if testing.Short() || testingDatabaseURL() == "" {
+		t.Skip("set MILO_TEST_DATABASE_URL to a disposable PostgreSQL cluster")
+	}
+	db := flowDatabase(t)
+	fixture := newLibraryFixture(t)
+	h, tokens := libraryTestHandler(t, db, fixture, 961, 962)
+	now := time.Now().UTC().Truncate(time.Second)
+	var feedCalls atomic.Int32
+	feed := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		feedCalls.Add(1)
+		w.Header().Set("Last-Modified", now.Format(http.TimeFormat))
+		_, _ = w.Write([]byte(`{"movies":[{"title":"Prior pick","year":2024,"url":"/movies/810/prior-pick","runtime":"1h 52m","genres":["Drama","Mystery"],"ids":{"simkl_id":810}},{"title":"Similar shorter pick","year":2023,"url":"/movies/811/shorter-pick","runtime":"1h 30m","genres":["Drama"],"ids":{"simkl_id":811}},{"title":"Horror pick","year":2022,"url":"/movies/812/horror-pick","runtime":"1h 20m","genres":["Horror"],"ids":{"simkl_id":812}}],"tv":[],"anime":[]}`))
+	}))
+	defer feed.Close()
+	h.discovery = newDiscoveryState()
+	h.discovery.client = feed.Client()
+	h.discovery.feedURL = feed.URL
+	firstID := uuid.NewString()
+	firstBody := `{"request_id":"` + firstID + `","media_types":["movie"],"constraints":{"available_minutes":180,"together":true,"viewer_count":2}}`
+	first := sendTonightRequest(h, tokens[961], firstBody)
+	var initial tonightResponse
+	if first.Code != http.StatusOK || json.Unmarshal(first.Body.Bytes(), &initial) != nil || initial.Status != "ready" || len(initial.Items) != 3 || initial.Items[0].ID != "810" {
+		t.Fatalf("initial pick = %d %s", first.Code, first.Body.String())
+	}
+	refinementID := uuid.NewString()
+	refinementBody := `{"request_id":"` + refinementID + `","refine_from":{"impression_id":"` + initial.ImpressionID + `","candidate_impression_id":"` + initial.Items[0].CandidateImpressionID + `"},"refinement_kind":"shorter"}`
+	refined := sendTonightRequest(h, tokens[961], refinementBody)
+	var shorter tonightResponse
+	if refined.Code != http.StatusOK || json.Unmarshal(refined.Body.Bytes(), &shorter) != nil || shorter.ImpressionID == initial.ImpressionID || shorter.Status != "ready" || len(shorter.Items) == 0 || shorter.Items[0].ID == "810" {
+		t.Fatalf("shorter refinement = %d %s", refined.Code, refined.Body.String())
+	}
+	if shorter.Items[0].ConstraintMatch["available_minutes"] != "matched" || shorter.Items[0].Reason != "Shorter than Prior pick using verified runtimes." {
+		t.Fatalf("shorter refinement lacks verified evidence: %#v", shorter.Items[0])
+	}
+	var parentID, cardID uuid.UUID
+	var controls []byte
+	if err := db.QueryRow(`SELECT refine_from_impression_id,refine_from_candidate_id,controls FROM public.simkl_tonight_impressions WHERE simkl_user_id=961 AND request_id=$1`, refinementID).Scan(&parentID, &cardID, &controls); err != nil {
+		t.Fatal(err)
+	}
+	var saved tonightControls
+	if err := json.Unmarshal(controls, &saved); err != nil {
+		t.Fatal(err)
+	}
+	if parentID.String() != initial.ImpressionID || cardID.String() != initial.Items[0].CandidateImpressionID || saved.AvailableMinutes == nil || *saved.AvailableMinutes != 111 || !saved.Together || saved.ViewerCount == nil || *saved.ViewerCount != 2 {
+		t.Fatalf("refinement links/effective controls = %s %s %#v", parentID, cardID, saved)
+	}
+	replay := sendTonightRequest(h, tokens[961], refinementBody)
+	if replay.Code != http.StatusOK || replay.Body.String() != refined.Body.String() || feedCalls.Load() != 1 {
+		t.Fatalf("refinement replay was not exact/no-provider: %d calls=%d %s", replay.Code, feedCalls.Load(), replay.Body.String())
+	}
+	if _, err := uuid.Parse(shorter.Items[0].CandidateImpressionID); err != nil {
+		t.Fatalf("refined card ID is not a UUID: %v", err)
+	}
+	foreign := sendTonightRequest(h, tokens[962], `{"request_id":"`+uuid.NewString()+`","refine_from":{"impression_id":"`+initial.ImpressionID+`","candidate_impression_id":"`+initial.Items[0].CandidateImpressionID+`"},"refinement_kind":"more_like_this"}`)
+	if foreign.Code != http.StatusNotFound || !strings.Contains(foreign.Body.String(), `"error":"refinement_not_found"`) || feedCalls.Load() != 1 {
+		t.Fatalf("foreign refinement reference = %d calls=%d %s", foreign.Code, feedCalls.Load(), foreign.Body.String())
+	}
+	mismatched := sendTonightRequest(h, tokens[961], `{"request_id":"`+uuid.NewString()+`","refine_from":{"impression_id":"`+shorter.ImpressionID+`","candidate_impression_id":"`+initial.Items[0].CandidateImpressionID+`"},"refinement_kind":"less_scary"}`)
+	if mismatched.Code != http.StatusNotFound || !strings.Contains(mismatched.Body.String(), `"error":"refinement_not_found"`) || feedCalls.Load() != 1 {
+		t.Fatalf("mismatched refinement reference = %d calls=%d %s", mismatched.Code, feedCalls.Load(), mismatched.Body.String())
+	}
+}
+
 func sendTonightRequest(h *Handler, token, body string) *httptest.ResponseRecorder {
 	r := httptest.NewRequest(http.MethodPost, "/api/v1/recommendations/tonight", strings.NewReader(body))
 	r.Header.Set("Authorization", "Bearer "+token)

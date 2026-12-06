@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -28,6 +29,7 @@ type tonightRequest struct {
 	UseTasteProfile  bool               `json:"use_taste_profile"`
 	ClearConstraints []string           `json:"clear_constraints"`
 	RefineFrom       *tonightRefinement `json:"refine_from"`
+	RefinementKind   string             `json:"refinement_kind"`
 }
 
 type tonightConstraints struct {
@@ -52,6 +54,10 @@ var tonightContentLimits = map[string]struct{}{
 
 var tonightClearable = map[string]struct{}{
 	"media_types": {}, "available_minutes": {}, "episode_count": {}, "content_limits": {}, "together": {}, "viewer_count": {},
+}
+
+var tonightRefinementKinds = map[string]struct{}{
+	"shorter": {}, "less_scary": {}, "more_like_this": {},
 }
 
 func decodeTonightRequest(w http.ResponseWriter, r *http.Request) (tonightRequest, error) {
@@ -134,7 +140,10 @@ func validateTonightRequest(req tonightRequest) error {
 		}
 	}
 	together := req.Constraints.Together != nil && *req.Constraints.Together
-	if req.Constraints.ViewerCount != nil && (!together || *req.Constraints.ViewerCount < 2 || *req.Constraints.ViewerCount > 12) {
+	if req.RefineFrom == nil && req.Constraints.ViewerCount != nil && (!together || *req.Constraints.ViewerCount < 2 || *req.Constraints.ViewerCount > 12) {
+		return errors.New("invalid viewer count")
+	}
+	if req.RefineFrom != nil && req.Constraints.ViewerCount != nil && (*req.Constraints.ViewerCount < 2 || *req.Constraints.ViewerCount > 12) {
 		return errors.New("invalid viewer count")
 	}
 	if err := validateUniqueAllowed(req.Constraints.ContentLimits, tonightContentLimits); err != nil {
@@ -164,6 +173,14 @@ func validateTonightRequest(req tonightRequest) error {
 		}
 		if _, err := uuid.Parse(req.RefineFrom.CandidateImpressionID); err != nil {
 			return errors.New("invalid refinement candidate id")
+		}
+	}
+	if req.RefinementKind != "" {
+		if _, ok := tonightRefinementKinds[req.RefinementKind]; !ok {
+			return errors.New("invalid refinement kind")
+		}
+		if req.RefineFrom == nil {
+			return errors.New("refinement kind requires refinement source")
 		}
 	}
 	return nil
@@ -220,6 +237,19 @@ type tonightItem struct {
 }
 
 func rankTonight(discovery discoveryResponse, library []libraryItem, libraryUpdatedAt *time.Time, libraryStale bool, req tonightRequest, taste []tasteSignal) (tonightResponse, []rankedCandidate) {
+	return rankTonightRefined(discovery, library, libraryUpdatedAt, libraryStale, req, taste, nil, "", nil)
+}
+
+type tonightRefinementSource struct {
+	ImpressionID uuid.UUID
+	CandidateID  uuid.UUID
+	MediaType    string
+	ItemID       int64
+	Card         tonightItem
+	Controls     tonightControls
+}
+
+func rankTonightRefined(discovery discoveryResponse, library []libraryItem, libraryUpdatedAt *time.Time, libraryStale bool, req tonightRequest, taste []tasteSignal, source *tonightRefinementSource, kind string, target *discoveryItem) (tonightResponse, []rankedCandidate) {
 	types := req.MediaTypes
 	if len(types) == 0 {
 		types = tonightMediaTypes
@@ -229,6 +259,13 @@ func rankTonight(discovery discoveryResponse, library []libraryItem, libraryUpda
 		allowedTypes[mediaType] = struct{}{}
 	}
 	seen, counts := recommendationLibrarySignals(library)
+	excluded := make(map[string]struct{}, len(seen)+1)
+	for key := range seen {
+		excluded[key] = struct{}{}
+	}
+	if source != nil {
+		excluded[source.MediaType+":"+strconv.FormatInt(source.ItemID, 10)] = struct{}{}
+	}
 	candidates := make([]discoveryItem, 0)
 	matchingCandidates := 0
 	availableCandidates := 0
@@ -238,6 +275,9 @@ func rankTonight(discovery discoveryResponse, library []libraryItem, libraryUpda
 			continue
 		}
 		for _, item := range section.Items {
+			if source != nil && item.Type == source.MediaType && item.ID == strconv.FormatInt(source.ItemID, 10) {
+				continue
+			}
 			matchingCandidates++
 			if _, excluded := seen[item.Type+":"+item.ID]; excluded {
 				libraryExcludedCandidates++
@@ -247,9 +287,15 @@ func rankTonight(discovery discoveryResponse, library []libraryItem, libraryUpda
 			if len(req.Constraints.ContentLimits) > 0 {
 				continue
 			}
+			if kind == "less_scary" && item.genres != nil && candidateHasGenre(*item.genres, "Horror") {
+				continue
+			}
 			// Trending has no verified per-episode duration, and movies do not
 			// satisfy an episode-count request. No candidate can prove this fit.
 			if req.Constraints.EpisodeCount != nil || (req.Constraints.AvailableMinutes != nil && item.Type != "movie") {
+				continue
+			}
+			if kind == "shorter" && (item.Type != "movie" || item.runtimeMinutes == nil || target == nil || target.runtimeMinutes == nil || *item.runtimeMinutes >= *target.runtimeMinutes) {
 				continue
 			}
 			candidates = append(candidates, item)
@@ -257,9 +303,14 @@ func rankTonight(discovery discoveryResponse, library []libraryItem, libraryUpda
 	}
 	constraints := rankingConstraints{MaxRuntime: req.Constraints.AvailableMinutes}
 	ranked := rankCandidates(rankingRequest{
-		Candidates: candidates, Excluded: seen, TypeCounts: counts,
+		Candidates: candidates, Excluded: excluded, TypeCounts: counts,
 		Constraints: constraints, Facts: discoveryFacts(candidates), Taste: taste,
 	})
+	if kind == "more_like_this" && target != nil && target.genres != nil {
+		sort.SliceStable(ranked, func(i, j int) bool {
+			return len(sharedTonightGenres(ranked[i].Item.genres, *target.genres)) > len(sharedTonightGenres(ranked[j].Item.genres, *target.genres))
+		})
+	}
 	noFitAxes := make([]string, 0, 3)
 	if len(ranked) == 0 {
 		if matchingCandidates == 0 {
@@ -287,7 +338,17 @@ func rankTonight(discovery discoveryResponse, library []libraryItem, libraryUpda
 			match["available_minutes"] = "matched"
 		}
 		reason := candidate.Reason
-		if reason == "" && req.Constraints.AvailableMinutes != nil {
+		if kind == "shorter" && source != nil {
+			reason = "Shorter than " + source.Card.Title + " using verified runtimes."
+		} else if kind == "less_scary" {
+			reason = "No Horror genre label; intensity is unknown."
+		} else if kind == "more_like_this" {
+			if genres := sharedTonightGenres(candidate.Item.genres, targetGenres(target)); len(genres) > 0 && target != nil {
+				reason = "Shares the verified " + genres[0] + " genre with " + target.Title + "."
+			} else {
+				reason = "No verified genre overlap is available; this pick follows your constraints."
+			}
+		} else if reason == "" && req.Constraints.AvailableMinutes != nil {
 			reason = fmt.Sprintf("Fits your %d-minute time limit.", *req.Constraints.AvailableMinutes)
 		}
 		if reason == "" {
@@ -320,6 +381,38 @@ func rankTonight(discovery discoveryResponse, library []libraryItem, libraryUpda
 	return response, ranked
 }
 
+func targetGenres(target *discoveryItem) []string {
+	if target == nil || target.genres == nil {
+		return nil
+	}
+	return *target.genres
+}
+
+func sharedTonightGenres(candidate *[]string, target []string) []string {
+	if candidate == nil || len(*candidate) == 0 || len(target) == 0 {
+		return nil
+	}
+	matched := make([]string, 0)
+	seen := make(map[string]struct{})
+	for _, genre := range target {
+		canonical := canonicalGenre(genre)
+		if canonical == "" {
+			continue
+		}
+		if _, ok := seen[canonical]; ok {
+			continue
+		}
+		for _, candidateGenre := range *candidate {
+			if canonicalGenre(candidateGenre) == canonical {
+				matched = append(matched, candidateGenre)
+				seen[canonical] = struct{}{}
+				break
+			}
+		}
+	}
+	return matched
+}
+
 func tonightBodyError(w http.ResponseWriter) {
 	writeError(w, http.StatusBadRequest, "invalid_request")
 }
@@ -340,18 +433,89 @@ type tonightControls struct {
 	ViewerCount      *int     `json:"viewer_count"`
 }
 
+func tonightRefinementKind(req tonightRequest) (string, error) {
+	kind := req.RefinementKind
+	if req.Constraints.Mood != nil {
+		phrase := strings.ToLower(strings.Join(strings.Fields(*req.Constraints.Mood), " "))
+		mapped := map[string]string{"shorter": "shorter", "less scary": "less_scary", "more like this": "more_like_this"}[phrase]
+		if mapped == "" || (kind != "" && kind != mapped) {
+			return "", errors.New("unsupported refinement text")
+		}
+		kind = mapped
+	}
+	if req.RefineFrom == nil && kind != "" {
+		return "", errors.New("refinement requires source")
+	}
+	return kind, nil
+}
+
+func inheritTonightControls(req *tonightRequest, prior tonightControls) error {
+	clear := make(map[string]struct{}, len(req.ClearConstraints))
+	for _, field := range req.ClearConstraints {
+		clear[field] = struct{}{}
+	}
+	if _, ok := clear["media_types"]; ok {
+		req.MediaTypes = append([]string(nil), tonightMediaTypes...)
+	} else if req.MediaTypes == nil {
+		req.MediaTypes = append([]string(nil), prior.MediaTypes...)
+	}
+	c := &req.Constraints
+	if _, ok := clear["available_minutes"]; ok {
+		c.AvailableMinutes = nil
+	} else if c.AvailableMinutes == nil {
+		c.AvailableMinutes = prior.AvailableMinutes
+	}
+	if _, ok := clear["episode_count"]; ok {
+		c.EpisodeCount = nil
+	} else if c.EpisodeCount == nil {
+		c.EpisodeCount = prior.EpisodeCount
+	}
+	if _, ok := clear["content_limits"]; ok {
+		c.ContentLimits = []string{}
+	} else if len(c.ContentLimits) == 0 {
+		c.ContentLimits = append([]string{}, prior.ContentLimits...)
+	}
+	if _, ok := clear["together"]; ok {
+		c.Together = tonightBoolPointer(false)
+		c.ViewerCount = nil
+	} else if c.Together == nil {
+		c.Together = tonightBoolPointer(prior.Together)
+	}
+	if _, ok := clear["viewer_count"]; ok {
+		c.ViewerCount = nil
+	} else if c.ViewerCount == nil && c.Together != nil && *c.Together {
+		c.ViewerCount = prior.ViewerCount
+	}
+	req.ClearConstraints = nil
+	return validateEffectiveTonightControls(*req)
+}
+
+func validateEffectiveTonightControls(req tonightRequest) error {
+	if req.Constraints.EpisodeCount != nil && !containsTonightString(req.MediaTypes, "show") && !containsTonightString(req.MediaTypes, "anime") {
+		return errors.New("episode count requires episodic media type")
+	}
+	together := req.Constraints.Together != nil && *req.Constraints.Together
+	if req.Constraints.ViewerCount != nil && (!together || *req.Constraints.ViewerCount < 2 || *req.Constraints.ViewerCount > 12) {
+		return errors.New("invalid viewer count")
+	}
+	return nil
+}
+
+func tonightBoolPointer(value bool) *bool { return &value }
+
 func (h *Handler) Tonight(w http.ResponseWriter, r *http.Request) {
 	req, err := decodeTonightRequest(w, r)
 	if err != nil {
 		tonightBodyError(w)
 		return
 	}
-	if req.RefineFrom != nil || len(req.ClearConstraints) > 0 {
-		writeError(w, http.StatusUnprocessableEntity, "refinement_not_supported")
-		return
-	}
-	if req.Constraints.Mood != nil {
-		writeError(w, http.StatusUnprocessableEntity, "mood_not_supported")
+	kind, err := tonightRefinementKind(req)
+	if err != nil {
+		code := "refinement_not_supported"
+		if req.RefineFrom == nil {
+			code = "mood_not_supported"
+		}
+		writeError(w, http.StatusUnprocessableEntity, code)
 		return
 	}
 	requestID, _ := uuid.Parse(req.RequestID)
@@ -391,6 +555,22 @@ func (h *Handler) Tonight(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, response)
 		return
 	}
+	var source *tonightRefinementSource
+	if req.RefineFrom != nil {
+		source, err = loadTonightRefinementSource(r.Context(), tx, userID, req.RefineFrom)
+		if errors.Is(err, sql.ErrNoRows) {
+			writeError(w, http.StatusNotFound, "refinement_not_found")
+			return
+		}
+		if err != nil {
+			writeTonightUnavailable(w)
+			return
+		}
+		if err := inheritTonightControls(&req, source.Controls); err != nil || validateEffectiveTonightControls(req) != nil {
+			writeError(w, http.StatusUnprocessableEntity, "refinement_constraints_invalid")
+			return
+		}
+	}
 
 	library, err := readLibrarySnapshot(r.Context(), tx, userID)
 	if err != nil {
@@ -419,12 +599,26 @@ func (h *Handler) Tonight(w http.ResponseWriter, r *http.Request) {
 		writeTonightUnavailable(w)
 		return
 	}
+	var target *discoveryItem
+	if source != nil {
+		target = findTonightDiscoveryItem(discovery, source.MediaType, strconv.FormatInt(source.ItemID, 10))
+	}
+	if kind == "shorter" {
+		if target == nil || target.runtimeMinutes == nil || *target.runtimeMinutes < 2 {
+			writeError(w, http.StatusUnprocessableEntity, "refinement_runtime_unknown")
+			return
+		}
+		strictlyShorter := *target.runtimeMinutes - 1
+		if req.Constraints.AvailableMinutes == nil || strictlyShorter < *req.Constraints.AvailableMinutes {
+			req.Constraints.AvailableMinutes = &strictlyShorter
+		}
+	}
 	now := h.now().UTC()
 	updatedAt := library.LastSuccessAt
 	libraryStale := updatedAt == nil ||
 		(library.LastAttemptAt != nil && library.LastAttemptAt.After(*updatedAt)) ||
 		(library.RetryAt != nil && library.RetryAt.After(now))
-	response, _ := rankTonight(discovery, library.Items, updatedAt, libraryStale, req, taste)
+	response, _ := rankTonightRefined(discovery, library.Items, updatedAt, libraryStale, req, taste, source, kind, target)
 	response.ImpressionID = uuid.NewString()
 	for i := range response.Items {
 		response.Items[i].CandidateImpressionID = uuid.NewString()
@@ -486,6 +680,21 @@ func (h *Handler) Tonight(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, replayed)
 		return
 	}
+	if source != nil {
+		latestSource, sourceErr := loadTonightRefinementSource(r.Context(), writeTx, userID, req.RefineFrom)
+		if errors.Is(sourceErr, sql.ErrNoRows) {
+			writeError(w, http.StatusNotFound, "refinement_not_found")
+			return
+		}
+		if sourceErr != nil {
+			writeTonightUnavailable(w)
+			return
+		}
+		if latestSource.MediaType != source.MediaType || latestSource.ItemID != source.ItemID || latestSource.ImpressionID != source.ImpressionID {
+			writeError(w, http.StatusNotFound, "refinement_not_found")
+			return
+		}
+	}
 	if req.UseTasteProfile {
 		latestTaste, enabled, tasteErr := loadTasteSignals(r, writeTx, userID, role)
 		if tasteErr != nil {
@@ -511,7 +720,11 @@ func (h *Handler) Tonight(w http.ResponseWriter, r *http.Request) {
 	} else {
 		memberID = userID
 	}
-	_, err = writeTx.ExecContext(r.Context(), `INSERT INTO public.simkl_tonight_impressions (id,simkl_user_id,admin_user_id,member_user_id,request_id,request_fingerprint,taste_fingerprint,controls,response,taste_profile_used,refine_from_impression_id,refine_from_candidate_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9::jsonb,$10,NULL,NULL)`, resultID, userID, adminID, memberID, requestID, fingerprint, nullableBytes(tasteFingerprint), controlsJSON, responseJSON, response.TasteProfileUsed)
+	var parentImpressionID, selectedCandidateID any
+	if source != nil {
+		parentImpressionID, selectedCandidateID = source.ImpressionID, source.CandidateID
+	}
+	_, err = writeTx.ExecContext(r.Context(), `INSERT INTO public.simkl_tonight_impressions (id,simkl_user_id,admin_user_id,member_user_id,request_id,request_fingerprint,taste_fingerprint,controls,response,taste_profile_used,refine_from_impression_id,refine_from_candidate_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9::jsonb,$10,$11,$12)`, resultID, userID, adminID, memberID, requestID, fingerprint, nullableBytes(tasteFingerprint), controlsJSON, responseJSON, response.TasteProfileUsed, parentImpressionID, selectedCandidateID)
 	if err != nil {
 		writeTonightUnavailable(w)
 		return
@@ -588,6 +801,55 @@ func getTonightByRequest(ctx context.Context, tx *sql.Tx, userID int64, requestI
 	var stored tonightStored
 	err := tx.QueryRowContext(ctx, `SELECT request_fingerprint,taste_fingerprint,taste_profile_used,response FROM public.simkl_tonight_impressions WHERE simkl_user_id=$1 AND request_id=$2 AND expires_at>now()`, userID, requestID).Scan(&stored.RequestFingerprint, &stored.TasteFingerprint, &stored.TasteProfileUsed, &stored.Response)
 	return stored, err
+}
+
+func loadTonightRefinementSource(ctx context.Context, tx *sql.Tx, userID int64, ref *tonightRefinement) (*tonightRefinementSource, error) {
+	var source tonightRefinementSource
+	var candidateID, impressionID, cardJSON, controlsJSON string
+	err := tx.QueryRowContext(ctx, `SELECT c.id::text,c.impression_id::text,c.media_type,c.simkl_item_id,c.card::text,p.controls::text
+FROM public.simkl_tonight_impression_cards c
+JOIN public.simkl_tonight_impressions p ON p.simkl_user_id=c.simkl_user_id AND p.id=c.impression_id
+WHERE c.simkl_user_id=$1 AND c.id=$2::uuid AND p.id=$3::uuid AND p.expires_at>now()`, userID, ref.CandidateImpressionID, ref.ImpressionID).
+		Scan(&candidateID, &impressionID, &source.MediaType, &source.ItemID, &cardJSON, &controlsJSON)
+	if err != nil {
+		return nil, err
+	}
+	var errParse error
+	source.CandidateID, errParse = uuid.Parse(candidateID)
+	if errParse != nil {
+		return nil, errors.New("invalid stored candidate impression id")
+	}
+	source.ImpressionID, errParse = uuid.Parse(impressionID)
+	if errParse != nil {
+		return nil, errors.New("invalid stored impression id")
+	}
+	if err := json.Unmarshal([]byte(cardJSON), &source.Card); err != nil {
+		return nil, err
+	}
+	if source.Card.CandidateImpressionID != candidateID || source.Card.Type != source.MediaType || source.Card.ID != strconv.FormatInt(source.ItemID, 10) || source.Card.Title == "" {
+		return nil, errors.New("stored candidate card does not match its typed identity")
+	}
+	if err := json.Unmarshal([]byte(controlsJSON), &source.Controls); err != nil {
+		return nil, err
+	}
+	if len(source.Controls.MediaTypes) == 0 {
+		return nil, errors.New("stored refinement controls are invalid")
+	}
+	return &source, nil
+}
+
+func findTonightDiscoveryItem(discovery discoveryResponse, mediaType, id string) *discoveryItem {
+	for _, section := range discovery.Sections {
+		if section.Type != mediaType {
+			continue
+		}
+		for i := range section.Items {
+			if section.Items[i].Type == mediaType && section.Items[i].ID == id {
+				return &section.Items[i]
+			}
+		}
+	}
+	return nil
 }
 
 func deleteExpiredTonightPicks(ctx context.Context, tx *sql.Tx, userID int64) error {

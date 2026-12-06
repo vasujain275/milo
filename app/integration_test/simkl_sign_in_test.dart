@@ -78,6 +78,8 @@ void main() {
     Completer<void>? heldTasteMemoryRead;
     var failNextTonightRequest = false;
     var markNextTonightResponseStale = false;
+    final tonightRequests = <Map<String, Object?>>[];
+    final tonightResponses = <Map<String, Object?>>[];
     const adminTitle = 'Admin fixture movie';
     const memberTitle = 'Member fixture anime';
     TokenStorage fixtureStorage(String prefix) => TokenStorage(
@@ -267,6 +269,24 @@ void main() {
             dio.interceptors.add(
               InterceptorsWrapper(
                 onRequest: (options, handler) async {
+                  if (tonightJourney &&
+                      options.uri.path.endsWith(
+                        '/api/v1/recommendations/tonight',
+                      ) &&
+                      options.data is Map) {
+                    final body = Map<String, dynamic>.from(options.data as Map);
+                    final constraints = body['constraints'] is Map
+                        ? Map<String, dynamic>.from(body['constraints'] as Map)
+                        : <String, dynamic>{};
+                    tonightRequests.add({
+                      'request_id': body['request_id'],
+                      'media_types': body['media_types'],
+                      'available_minutes': constraints['available_minutes'],
+                      'episode_count': constraints['episode_count'],
+                      'refinement_kind': body['refinement_kind'],
+                      'refine_from': body['refine_from'],
+                    });
+                  }
                   if (options.uri.path.endsWith(
                         '/api/v1/recommendations/tonight',
                       ) &&
@@ -317,6 +337,36 @@ void main() {
                             ..['stale'] = true
                             ..['library_stale'] = true;
                       response.data = data;
+                    }
+                    if (tonightJourney && response.data is Map) {
+                      final payload = Map<String, dynamic>.from(
+                        response.data as Map,
+                      );
+                      final items = payload['items'] is List
+                          ? (payload['items'] as List)
+                                .whereType<Map>()
+                                .map((item) {
+                                  final card = Map<String, dynamic>.from(item);
+                                  return <String, Object?>{
+                                    'id': card['id'],
+                                    'type': card['type'],
+                                    'reason': card['reason'],
+                                    'reason_key': card['reason_key'],
+                                    'candidate_impression_id':
+                                        card['candidate_impression_id'],
+                                    'constraint_match':
+                                        card['constraint_match'],
+                                  };
+                                })
+                                .toList(growable: false)
+                          : const <Map<String, Object?>>[];
+                      if (payload['impression_id'] is String) {
+                        tonightResponses.add({
+                          'status': payload['status'],
+                          'impression_id': payload['impression_id'],
+                          'items': items,
+                        });
+                      }
                     }
                   }
                   handler.next(response);
@@ -603,6 +653,8 @@ void main() {
           tester,
           failNextRequest: () => failNextTonightRequest = true,
           markNextResponseStale: () => markNextTonightResponseStale = true,
+          requests: tonightRequests,
+          responses: tonightResponses,
         );
         return;
       }
@@ -920,6 +972,8 @@ void main() {
         tester,
         failNextRequest: () => failNextTonightRequest = true,
         markNextResponseStale: () => markNextTonightResponseStale = true,
+        requests: tonightRequests,
+        responses: tonightResponses,
       );
     }
     if (catalogJourney || discoveryJourney || recommendationsJourney) {
@@ -1515,6 +1569,8 @@ Future<void> _verifyTonightJourney(
   WidgetTester tester, {
   required VoidCallback failNextRequest,
   required VoidCallback markNextResponseStale,
+  required List<Map<String, Object?>> requests,
+  required List<Map<String, Object?>> responses,
 }) async {
   tester.platformDispatcher.platformBrightnessTestValue = Brightness.light;
   await tester.pumpAndSettle();
@@ -1539,10 +1595,24 @@ Future<void> _verifyTonightJourney(
   await _visible(tester, 'No verified titles fit those limits.');
   await _captureTonightEvidence(tester, 'tonight-02-no-fit', state: 'no-fit');
   await _tap(tester, 'Remove time limit');
-
+  await tester.tap(find.widgetWithText(ChoiceChip, '2 hours'));
+  final initialRequestCount = requests.length;
+  final initialResponseCount = responses.length;
   await tester.tap(find.byKey(const ValueKey('tonight-submit')));
+  await _waitUntil(tester, () => requests.length == initialRequestCount + 1);
+  await _waitUntil(tester, () => responses.length == initialResponseCount + 1);
   await _visible(tester, 'Your pick');
-  final originalIdentity = _tonightSelectedIdentity(tester);
+  expect(requests, hasLength(initialRequestCount + 1));
+  expect(responses, hasLength(initialResponseCount + 1));
+  final initialRequest = requests[initialRequestCount];
+  final initialResponse = responses[initialResponseCount];
+  expect(initialRequest['media_types'], ['movie']);
+  expect(initialRequest['available_minutes'], 120);
+  expect(initialRequest['refinement_kind'], isNull);
+  expect(initialResponse['status'], 'ready');
+  final initialCard = (initialResponse['items'] as List).first as Map;
+  expect(initialCard['id'], '9111');
+  expect(initialCard['type'], 'movie');
   expect(
     find.byKey(const ValueKey('tonight-show-alternatives')),
     findsOneWidget,
@@ -1553,6 +1623,117 @@ Future<void> _verifyTonightJourney(
     'tonight-03-ready',
     state: 'ready-collapsed-alternatives',
   );
+
+  final refinementToggle = find.byKey(const ValueKey('tonight-refine-open'));
+  await _ensureTonightVisible(tester, refinementToggle);
+  if (find
+      .descendant(of: refinementToggle, matching: find.text('Refine this pick'))
+      .evaluate()
+      .isNotEmpty) {
+    await _tapTonight(tester, refinementToggle);
+  } else {
+    expect(find.text('Close refinement'), findsOneWidget);
+  }
+  expect(
+    find.byKey(const ValueKey('tonight-refinement-editor')),
+    findsOneWidget,
+  );
+  final refinementChip = find.byKey(
+    const ValueKey('tonight-refinement-shorter'),
+  );
+  await _ensureTonightVisible(tester, refinementChip);
+  await _captureTonightEvidence(
+    tester,
+    'tonight-03a-refinement-draft',
+    state: 'shorter-refinement-draft-scrolled',
+  );
+  await _tapTonight(tester, refinementChip);
+  final refinementSubmit = find.byKey(const ValueKey('tonight-refine-submit'));
+  await _ensureTonightVisible(tester, refinementSubmit);
+  tester.platformDispatcher.textScaleFactorTestValue = 2.0;
+  try {
+    await tester.pumpAndSettle();
+    await _ensureTonightVisible(tester, refinementChip);
+    await _captureTonightEvidence(
+      tester,
+      'tonight-03aa-refinement-draft-large-text',
+      state: 'shorter-refinement-draft-scrolled',
+      textScale: 2.0,
+    );
+  } finally {
+    tester.platformDispatcher.clearTextScaleFactorTestValue();
+    await tester.pumpAndSettle();
+  }
+  final refinedRequestCount = requests.length;
+  final refinedResponseCount = responses.length;
+  await _tapTonight(tester, refinementSubmit);
+  await _waitUntil(tester, () => requests.length == refinedRequestCount + 1);
+  await _waitUntil(tester, () => responses.length == refinedResponseCount + 1);
+  await _visible(tester, 'Your pick');
+  await _visible(tester, 'Fixture Quick Mystery');
+  expect(requests, hasLength(refinedRequestCount + 1));
+  expect(responses, hasLength(refinedResponseCount + 1));
+  final refinedRequest = requests[refinedRequestCount];
+  final refinedResponse = responses[refinedResponseCount];
+  expect(refinedRequest['media_types'], isNull);
+  expect(refinedRequest['available_minutes'], isNull);
+  expect(refinedRequest['refinement_kind'], 'shorter');
+  final refineFrom = refinedRequest['refine_from'] as Map;
+  expect(refineFrom['impression_id'], initialResponse['impression_id']);
+  expect(
+    refineFrom['candidate_impression_id'],
+    initialCard['candidate_impression_id'],
+  );
+  expect(refinedResponse['status'], 'ready');
+  expect(
+    refinedResponse['impression_id'],
+    isNot(initialResponse['impression_id']),
+  );
+  final refinedItems = refinedResponse['items'] as List;
+  expect(refinedItems, hasLength(1));
+  final refinedCard = refinedItems.single as Map;
+  expect(refinedCard['id'], '9113');
+  expect(refinedCard['type'], 'movie');
+  expect(refinedCard['reason'], contains('Shorter than'));
+  expect(
+    refinedCard['constraint_match'],
+    containsPair('available_minutes', 'matched'),
+  );
+  await _captureTonightEvidence(
+    tester,
+    'tonight-03b-refinement-result',
+    state: 'shorter-refinement-result-scrolled',
+  );
+  tester.platformDispatcher.textScaleFactorTestValue = 2.0;
+  try {
+    await tester.pumpAndSettle();
+    await _ensureTonightVisible(tester, find.text('Fixture Quick Mystery'));
+    await _captureTonightEvidence(
+      tester,
+      'tonight-03bb-refinement-result-large-text',
+      state: 'shorter-refinement-result-scrolled',
+      textScale: 2.0,
+    );
+  } finally {
+    tester.platformDispatcher.clearTextScaleFactorTestValue();
+    await tester.pumpAndSettle();
+  }
+
+  final freshSubmit = find.byKey(const ValueKey('tonight-submit'));
+  await _ensureTonightVisible(tester, freshSubmit);
+  final freshRequestCount = requests.length;
+  final freshResponseCount = responses.length;
+  await _tapTonight(tester, freshSubmit);
+  await _waitUntil(tester, () => requests.length == freshRequestCount + 1);
+  await _waitUntil(tester, () => responses.length == freshResponseCount + 1);
+  await _visible(tester, 'Your pick');
+  expect(requests, hasLength(freshRequestCount + 1));
+  expect(responses, hasLength(freshResponseCount + 1));
+  expect(requests[freshRequestCount]['media_types'], ['movie']);
+  expect(requests[freshRequestCount]['available_minutes'], 120);
+  expect(responses[freshResponseCount]['status'], 'ready');
+  final originalIdentity = _tonightSelectedIdentity(tester);
+  expect(originalIdentity, contains('Fixture Catalog Collision'));
 
   tester.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
   try {
@@ -1683,7 +1864,11 @@ Future<void> _verifyTonightJourney(
     await tester.pumpAndSettle();
   }
 
-  await tester.tap(find.byKey(const ValueKey('tonight-show-alternatives')));
+  final showAlternatives = find.byKey(
+    const ValueKey('tonight-show-alternatives'),
+  );
+  await _ensureTonightVisible(tester, showAlternatives);
+  await _tapTonight(tester, showAlternatives);
   await _visible(tester, 'Hide alternatives');
   await _captureTonightEvidence(
     tester,
@@ -1691,7 +1876,11 @@ Future<void> _verifyTonightJourney(
     state: 'alternatives-expanded',
   );
 
-  await tester.tap(find.byKey(const ValueKey('tonight-title-details')));
+  final titleDetailsAction = find.byKey(
+    const ValueKey('tonight-title-details'),
+  );
+  await _ensureTonightVisible(tester, titleDetailsAction);
+  await _tapTonight(tester, titleDetailsAction);
   await _visible(tester, 'Title details');
   await _captureTonightEvidence(
     tester,
@@ -1701,8 +1890,7 @@ Future<void> _verifyTonightJourney(
   await tester.pageBack();
   await _visible(tester, 'Your pick');
   final tryAnother = find.byKey(const ValueKey('tonight-try-another'));
-  await tester.ensureVisible(tryAnother);
-  await tester.tap(tryAnother);
+  await _tapTonight(tester, tryAnother);
   await tester.pumpAndSettle();
   final alternateIdentity = _tonightSelectedIdentity(tester);
   expect(alternateIdentity, isNot(equals(originalIdentity)));
@@ -1714,8 +1902,10 @@ Future<void> _verifyTonightJourney(
 
   markNextResponseStale();
   final submit = find.byKey(const ValueKey('tonight-submit'));
-  await tester.ensureVisible(submit);
-  await tester.tap(submit);
+  await _ensureTonightVisible(tester, submit);
+  final staleRequestCount = requests.length;
+  await _tapTonight(tester, submit);
+  await _waitUntil(tester, () => requests.length == staleRequestCount + 1);
   await _visible(tester, 'Showing the last available recommendation data.');
   await _visible(tester, 'Your library snapshot may be out of date.');
   await _captureTonightEvidence(
@@ -1726,8 +1916,11 @@ Future<void> _verifyTonightJourney(
   );
 
   failNextRequest();
-  await tester.ensureVisible(submit);
-  await tester.tap(submit);
+  await _scrollTonightToTop(tester);
+  await _ensureTonightVisible(tester, submit);
+  final failedRequestCount = requests.length;
+  await _tapTonight(tester, submit);
+  await _waitUntil(tester, () => requests.length == failedRequestCount + 1);
   await _visible(
     tester,
     'Could not get a pick right now. Check your connection and try again.',
@@ -1739,8 +1932,12 @@ Future<void> _verifyTonightJourney(
     fixture: 'simkl-local-service-unavailable-response-injected',
   );
   final retry = find.byKey(const ValueKey('tonight-retry'));
-  await tester.ensureVisible(retry);
-  await tester.tap(retry);
+  await _ensureTonightVisible(tester, retry);
+  final retryRequestCount = requests.length;
+  final retryResponseCount = responses.length;
+  await _tapTonight(tester, retry);
+  await _waitUntil(tester, () => requests.length == retryRequestCount + 1);
+  await _waitUntil(tester, () => responses.length == retryResponseCount + 1);
   await tester.pumpAndSettle();
   await _visible(tester, 'Your pick');
   await _captureTonightEvidence(
@@ -1748,6 +1945,80 @@ Future<void> _verifyTonightJourney(
     'tonight-13-retry-ready',
     state: 'retry-after-test-overlay',
     fixture: 'simkl-local-retry-uses-real-api',
+  );
+
+  final unknownRuntimeRequestCount = requests.length;
+  final unknownRuntimeResponseCount = responses.length;
+  await _scrollTonightToTop(tester);
+  await _tapTonight(tester, find.widgetWithText(ChoiceChip, 'Series'));
+  // The time limit is independent of the episode selector; clear the 2-hour
+  // limit inherited from the movie flow before exercising unknown show runtime.
+  await _tapTonight(tester, find.widgetWithText(ChoiceChip, 'No limit').first);
+  await _scrollTonightToTop(tester);
+  await _tapTonight(tester, submit);
+  await _waitUntil(
+    tester,
+    () => requests.length == unknownRuntimeRequestCount + 1,
+  );
+  await _waitUntil(
+    tester,
+    () => responses.length == unknownRuntimeResponseCount + 1,
+  );
+  expect(requests[unknownRuntimeRequestCount]['media_types'], ['show']);
+  expect(requests[unknownRuntimeRequestCount]['available_minutes'], isNull);
+  expect(requests[unknownRuntimeRequestCount]['episode_count'], isNull);
+  await _visible(tester, 'Your pick');
+  expect(requests, hasLength(unknownRuntimeRequestCount + 1));
+  expect(responses, hasLength(unknownRuntimeResponseCount + 1));
+  final seriesResponse = responses[unknownRuntimeResponseCount];
+  expect(seriesResponse['status'], 'ready');
+  final seriesItems = seriesResponse['items'] as List;
+  expect(seriesItems, isNotEmpty);
+  final seriesCard = seriesItems.first as Map;
+  expect(seriesCard['type'], 'show');
+  final seriesRefinementToggle = find.byKey(
+    const ValueKey('tonight-refine-open'),
+  );
+  await _ensureTonightVisible(tester, seriesRefinementToggle);
+  if (find
+      .descendant(
+        of: seriesRefinementToggle,
+        matching: find.text('Refine this pick'),
+      )
+      .evaluate()
+      .isNotEmpty) {
+    await _tapTonight(tester, seriesRefinementToggle);
+  } else {
+    expect(find.text('Close refinement'), findsOneWidget);
+  }
+  expect(
+    find.byKey(const ValueKey('tonight-refinement-editor')),
+    findsOneWidget,
+  );
+  await _ensureTonightVisible(
+    tester,
+    find.byKey(const ValueKey('tonight-refinement-shorter')),
+  );
+  await _tapTonight(
+    tester,
+    find.byKey(const ValueKey('tonight-refinement-shorter')),
+  );
+  final unknownRefinementRequestCount = requests.length;
+  await _ensureTonightVisible(
+    tester,
+    find.byKey(const ValueKey('tonight-refine-submit')),
+  );
+  await _tapTonight(
+    tester,
+    find.byKey(const ValueKey('tonight-refine-submit')),
+  );
+  await _visible(tester, 'I can’t verify a shorter runtime for this title.');
+  expect(requests, hasLength(unknownRefinementRequestCount + 1));
+  expect(requests[unknownRefinementRequestCount]['refinement_kind'], 'shorter');
+  await _captureTonightEvidence(
+    tester,
+    'tonight-14-unknown-runtime-refinement',
+    state: 'runtime-unknown-refinement-error',
   );
 
   tester.platformDispatcher.clearPlatformBrightnessTestValue();
@@ -1768,37 +2039,49 @@ String _tonightSelectedIdentity(WidgetTester tester) {
 
 Future<void> _ensureTonightVisible(WidgetTester tester, Finder finder) async {
   if (finder.evaluate().isEmpty) {
-    final scrollable = find
-        .descendant(
-          of: find.byType(ListView),
-          matching: find.byType(Scrollable),
-        )
-        .first;
+    final scrollable = _tonightVerticalScrollable(tester);
     await tester.scrollUntilVisible(finder, 240, scrollable: scrollable);
-  } else {
-    await tester.ensureVisible(finder);
   }
+  await Scrollable.ensureVisible(
+    tester.element(finder),
+    alignment: 0.5,
+    duration: Duration.zero,
+  );
   await tester.pumpAndSettle();
   expect(finder, findsOneWidget);
-  final rect = tester.getRect(finder);
-  final height = tester.view.physicalSize.height / tester.view.devicePixelRatio;
-  expect(rect.top, greaterThanOrEqualTo(0));
-  expect(rect.top, lessThan(height));
-  expect(rect.bottom, greaterThan(0));
+  expect(finder.hitTestable(), findsOneWidget);
+}
+
+Future<void> _tapTonight(WidgetTester tester, Finder finder) async {
+  await _ensureTonightVisible(tester, finder);
+  await tester.tap(finder.hitTestable());
+  await tester.pump();
 }
 
 Future<void> _scrollTonightToTop(WidgetTester tester) async {
-  final list = find.byType(ListView).first;
-  await tester.drag(list, const Offset(0, 1600));
+  final scrollable = tester.state<ScrollableState>(
+    _tonightVerticalScrollable(tester),
+  );
+  scrollable.position.jumpTo(scrollable.position.minScrollExtent);
   await tester.pumpAndSettle();
   final intro = find.text('A few choices, then one grounded pick.');
   expect(intro, findsOneWidget);
-  final rect = tester.getRect(intro);
-  expect(rect.top, greaterThanOrEqualTo(0));
-  expect(
-    rect.top,
-    lessThan(tester.view.physicalSize.height / tester.view.devicePixelRatio),
+}
+
+Finder _tonightVerticalScrollable(WidgetTester tester) {
+  final candidates = find.descendant(
+    of: find.byKey(const ValueKey('tonight-screen')),
+    matching: find.byType(Scrollable),
   );
+  final vertical = candidates.evaluate().where((element) {
+    final candidate = find.byElementPredicate(
+      (other) => identical(other, element),
+    );
+    return tester.widget<Scrollable>(candidate).axisDirection ==
+        AxisDirection.down;
+  }).toList();
+  expect(vertical, hasLength(1));
+  return find.byElementPredicate((other) => identical(other, vertical.single));
 }
 
 Future<void> _captureTonightEvidence(
