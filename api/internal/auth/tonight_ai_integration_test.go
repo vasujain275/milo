@@ -326,10 +326,83 @@ func TestTonightAIHandlerNoFitAndInvalidOutputDoNotPersistImpressionsPostgres(t 
 	}
 	modelClient.setContent("")
 	modelClient.setError(errors.New("fixture model unavailable"))
-	unavailable := sendTonightRequest(h, tokens[1291], `{"request_id":"`+uuid.NewString()+`","mode":"ai"}`)
+	unavailableBody := `{"request_id":"` + uuid.NewString() + `","mode":"ai"}`
+	beforeCalls, _ := modelClient.snapshot()
+	unavailable := sendTonightRequest(h, tokens[1291], unavailableBody)
 	var unavailableResponse tonightResponse
 	if unavailable.Code != http.StatusServiceUnavailable || json.Unmarshal(unavailable.Body.Bytes(), &unavailableResponse) != nil || unavailableResponse.Status != "provider_unavailable" || len(unavailableResponse.Items) != 0 {
 		t.Fatalf("model outage did not return honest status: %d %s", unavailable.Code, unavailable.Body.String())
+	}
+	if calls, _ := modelClient.snapshot(); calls != beforeCalls+1 {
+		t.Fatalf("initial provider failure calls=%d, want %d", calls, beforeCalls+1)
+	}
+	unavailableReplay := sendTonightRequest(h, tokens[1291], unavailableBody)
+	if unavailableReplay.Code != http.StatusServiceUnavailable || unavailableReplay.Body.String() != unavailable.Body.String() {
+		t.Fatalf("provider failure replay changed: initial=%d %s replay=%d %s", unavailable.Code, unavailable.Body.String(), unavailableReplay.Code, unavailableReplay.Body.String())
+	}
+	if calls, _ := modelClient.snapshot(); calls != beforeCalls+1 {
+		t.Fatalf("provider failure replay called model; calls=%d", calls)
+	}
+
+	// A real request-context deadline must be durably replayed with HTTP 504.
+	modelClient.setError(nil)
+	modelClient.setDelay(5 * time.Second)
+	timeoutBody := `{"request_id":"` + uuid.NewString() + `","mode":"ai"}`
+	beforeCalls, _ = modelClient.snapshot()
+	timeoutCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	timeoutResponse := sendTonightRequestContext(h, tokens[1291], timeoutBody, timeoutCtx)
+	cancel()
+	var timeoutResult tonightResponse
+	if timeoutResponse.Code != http.StatusGatewayTimeout || json.Unmarshal(timeoutResponse.Body.Bytes(), &timeoutResult) != nil || timeoutResult.Status != "timeout" {
+		t.Fatalf("selector deadline = %d %s", timeoutResponse.Code, timeoutResponse.Body.String())
+	}
+	if calls, _ := modelClient.snapshot(); calls != beforeCalls+1 {
+		t.Fatalf("timeout call count=%d, want %d", calls, beforeCalls+1)
+	}
+	timeoutReplay := sendTonightRequest(h, tokens[1291], timeoutBody)
+	if timeoutReplay.Code != http.StatusGatewayTimeout || timeoutReplay.Body.String() != timeoutResponse.Body.String() {
+		t.Fatalf("timeout replay changed: initial=%d %s replay=%d %s", timeoutResponse.Code, timeoutResponse.Body.String(), timeoutReplay.Code, timeoutReplay.Body.String())
+	}
+	if calls, _ := modelClient.snapshot(); calls != beforeCalls+1 {
+		t.Fatalf("timeout replay called model; calls=%d", calls)
+	}
+	modelClient.setDelay(0)
+
+	// A lease that expired before a retry is frozen as indeterminate; replay must not call the model.
+	indeterminateID := uuid.NewString()
+	indeterminateBody := `{"request_id":"` + indeterminateID + `","mode":"ai"}`
+	seedRequest := httptest.NewRequest(http.MethodPost, "/api/v1/recommendations/tonight", strings.NewReader(indeterminateBody))
+	seedRequest.Header.Set("Authorization", "Bearer "+tokens[1291])
+	seedReq, err := decodeTonightRequest(httptest.NewRecorder(), seedRequest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seedInput, seedUserID, _, err := h.loadTonightAIInput(seedRequest, seedReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	requestFingerprint, err := tonightFingerprint(h.config.TokenEncryptKey, "request", seedReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	evidenceFingerprint, err := tonightFingerprint(h.config.TokenEncryptKey, "ai-evidence", tonightAIEvidence(seedInput))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO public.simkl_tonight_ai_requests(simkl_user_id,request_id,request_fingerprint,evidence_fingerprint,run_token,state,status,reservation_expires_at) VALUES($1,$2,$3,$4,$5,'pending','in_progress',$6)`, seedUserID, seedReq.RequestID, requestFingerprint, evidenceFingerprint, uuid.New(), h.now().Add(-time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	beforeCalls, _ = modelClient.snapshot()
+	indeterminate := sendTonightRequest(h, tokens[1291], indeterminateBody)
+	if indeterminate.Code != http.StatusConflict || !strings.Contains(indeterminate.Body.String(), `"status":"indeterminate"`) {
+		t.Fatalf("expired selector lease = %d %s", indeterminate.Code, indeterminate.Body.String())
+	}
+	indeterminateReplay := sendTonightRequest(h, tokens[1291], indeterminateBody)
+	if indeterminateReplay.Code != http.StatusConflict || indeterminateReplay.Body.String() != indeterminate.Body.String() {
+		t.Fatalf("indeterminate replay changed: initial=%d %s replay=%d %s", indeterminate.Code, indeterminate.Body.String(), indeterminateReplay.Code, indeterminateReplay.Body.String())
+	}
+	if calls, _ := modelClient.snapshot(); calls != beforeCalls {
+		t.Fatalf("indeterminate retry called model; before=%d after=%d", beforeCalls, calls)
 	}
 	if err := db.QueryRow(`SELECT count(*) FROM public.simkl_tonight_impressions WHERE simkl_user_id=1291`).Scan(&impressions); err != nil {
 		t.Fatal(err)
@@ -337,4 +410,12 @@ func TestTonightAIHandlerNoFitAndInvalidOutputDoNotPersistImpressionsPostgres(t 
 	if impressions != 0 {
 		t.Fatalf("model outage persisted %d impression(s)", impressions)
 	}
+}
+
+func sendTonightRequestContext(h *Handler, token, body string, ctx context.Context) *httptest.ResponseRecorder {
+	r := httptest.NewRequest(http.MethodPost, "/api/v1/recommendations/tonight", strings.NewReader(body)).WithContext(ctx)
+	r.Header.Set("Authorization", "Bearer "+token)
+	w := httptest.NewRecorder()
+	h.Tonight(w, r)
+	return w
 }

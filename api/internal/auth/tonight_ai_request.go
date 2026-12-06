@@ -114,7 +114,7 @@ func (h *Handler) tonightAI(w http.ResponseWriter, r *http.Request, req tonightR
 		return
 	}
 	if terminal {
-		writeTonightAI(w, http.StatusOK, response)
+		writeTonightAI(w, tonightAIHTTPStatus(response.Status), response)
 		return
 	}
 
@@ -188,7 +188,7 @@ func (h *Handler) tonightAI(w http.ResponseWriter, r *http.Request, req tonightR
 			writeTonightAI(w, http.StatusServiceUnavailable, tonightAIErrorResponse("in_progress"))
 			return
 		}
-		writeTonightAI(w, http.StatusServiceUnavailable, response)
+		writeTonightAI(w, tonightAIHTTPStatus(response.Status), response)
 		return
 	}
 	if persistedTerminal != nil {
@@ -460,7 +460,7 @@ func (h *Handler) reserveTonightAI(ctx context.Context, userID int64, requestID 
 		if err := tx.Commit(); err != nil {
 			return false, tonightAIErrorResponse("provider_unavailable"), http.StatusServiceUnavailable
 		}
-		return true, response, http.StatusOK
+		return true, response, tonightAIHTTPStatus(response.Status)
 	}
 	if err := tx.Commit(); err != nil {
 		return false, tonightAIErrorResponse("provider_unavailable"), http.StatusServiceUnavailable
