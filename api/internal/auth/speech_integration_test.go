@@ -26,7 +26,7 @@ func TestTranscribePostgresAuthAndAccountLimit(t *testing.T) {
 	defer closeFixture()
 	instance := httptest.NewRecorder()
 	h.Instance(instance, httptest.NewRequest(http.MethodGet, "/api/v1/instance", nil))
-	if instance.Code != http.StatusOK || !strings.Contains(instance.Body.String(), `"speech":"custom"`) {
+	if instance.Code != http.StatusOK || !strings.Contains(instance.Body.String(), `"speech":"custom"`) || !strings.Contains(instance.Body.String(), `"tonight_ai":"disabled"`) {
 		t.Fatalf("instance speech metadata = %d %s", instance.Code, instance.Body.String())
 	}
 

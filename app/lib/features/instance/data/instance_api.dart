@@ -41,6 +41,13 @@ enum SpeechProvider { disabled, openai, groq, custom }
 
 enum ConversationProvider { disabled, openai, compatible }
 
+enum AIWorkflowCapability { disabled, misconfigured, available }
+
+typedef InstanceAICapabilities = ({
+  AIWorkflowCapability aiWorkflows,
+  AIWorkflowCapability tonightAI,
+});
+
 enum TranscriptionFailure implements Exception {
   disabled,
   invalidAudio,
@@ -107,6 +114,28 @@ class InstanceApi {
       _ => ConversationProvider.disabled,
     };
   }
+
+  Future<InstanceAICapabilities> aiCapabilities() async {
+    final response = await _request('GET', '/api/v1/instance');
+    if (response.statusCode != 200) throw InstanceFailure.unexpectedResponse;
+    final data = response.data;
+    if (data is! Map) {
+      return (
+        aiWorkflows: AIWorkflowCapability.disabled,
+        tonightAI: AIWorkflowCapability.disabled,
+      );
+    }
+    return (
+      aiWorkflows: _aiWorkflowCapability(data['ai_workflows']),
+      tonightAI: _aiWorkflowCapability(data['tonight_ai']),
+    );
+  }
+
+  AIWorkflowCapability _aiWorkflowCapability(Object? value) => switch (value) {
+    'available' => AIWorkflowCapability.available,
+    'misconfigured' => AIWorkflowCapability.misconfigured,
+    _ => AIWorkflowCapability.disabled,
+  };
 
   Future<Response<dynamic>> conversationRequest(
     String method,

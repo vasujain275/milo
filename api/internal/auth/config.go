@@ -26,6 +26,7 @@ type Config struct {
 	ConversationEndpoint        string
 	ConversationModel           string
 	AIWorkflowsEnabled          bool
+	TonightAIEnabled            bool
 	RecommendationRankerEnabled bool
 }
 

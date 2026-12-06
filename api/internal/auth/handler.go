@@ -75,6 +75,24 @@ func (h *Handler) AIWorkflowsAvailable() bool {
 	return h.AIWorkflowsCapability() == AIWorkflowsAvailable
 }
 
+type TonightAICapability string
+
+const (
+	TonightAIDisabled      TonightAICapability = "disabled"
+	TonightAIMisconfigured TonightAICapability = "misconfigured"
+	TonightAIAvailable     TonightAICapability = "available"
+)
+
+func (h *Handler) TonightAICapability() TonightAICapability {
+	if !h.config.TonightAIEnabled {
+		return TonightAIDisabled
+	}
+	if h.conversation == nil || !h.conversation.Enabled() || !h.conversationEnabled {
+		return TonightAIMisconfigured
+	}
+	return TonightAIAvailable
+}
+
 func NewHandler(db *sql.DB, config Config) (*Handler, error) {
 	if db == nil {
 		return nil, errors.New("auth database is required")
@@ -125,7 +143,7 @@ func (h *Handler) Instance(w http.ResponseWriter, r *http.Request) {
 	if conversationMode == "" {
 		conversationMode = "disabled"
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"setup_required": !exists, "speech": h.speech.mode, "conversation": conversationMode, "ai_workflows": h.AIWorkflowsCapability()})
+	writeJSON(w, http.StatusOK, map[string]any{"setup_required": !exists, "speech": h.speech.mode, "conversation": conversationMode, "ai_workflows": h.AIWorkflowsCapability(), "tonight_ai": h.TonightAICapability()})
 }
 
 type createAttemptRequest struct {
