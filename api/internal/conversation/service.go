@@ -79,14 +79,15 @@ type Request struct {
 }
 
 type Recommendation struct {
-	ID        string  `json:"id"`
-	Type      string  `json:"type"`
-	Title     string  `json:"title"`
-	Year      *int    `json:"year"`
-	Poster    *string `json:"poster"`
-	URL       *string `json:"url"`
-	Reason    string  `json:"reason"`
-	ReasonKey string  `json:"reason_key,omitempty"`
+	ID                    string  `json:"id"`
+	Type                  string  `json:"type"`
+	Title                 string  `json:"title"`
+	Year                  *int    `json:"year"`
+	Poster                *string `json:"poster"`
+	URL                   *string `json:"url"`
+	Reason                string  `json:"reason"`
+	ReasonKey             string  `json:"reason_key,omitempty"`
+	CandidateImpressionID string  `json:"candidate_impression_id,omitempty"`
 }
 
 type Response struct {

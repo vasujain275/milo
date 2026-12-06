@@ -287,7 +287,7 @@ func verifyPivotMarker(ctx context.Context, conn *sql.Conn) error {
 	if err := conn.QueryRowContext(ctx, `SELECT schema_version FROM public.milo_schema WHERE singleton`).Scan(&version); err != nil {
 		return schemaFailure(schemaErrorConnectivity, "prepare schema: read Milo schema version", err)
 	}
-	if version < 1 || version > 19 {
+	if version < 1 || version > 20 {
 		return schemaFailure(schemaErrorUnknown, "prepare schema: Milo schema marker has an unsupported version", nil)
 	}
 	wantConstraints := map[string]bool{
@@ -305,7 +305,7 @@ func verifyPivotMarker(ctx context.Context, conn *sql.Conn) error {
 		}
 	}
 	var rowsFound int
-	if err := conn.QueryRowContext(ctx, `SELECT count(*) FROM public.milo_schema WHERE singleton AND schema_name = 'simkl' AND schema_version BETWEEN 1 AND 19`).Scan(&rowsFound); err != nil {
+	if err := conn.QueryRowContext(ctx, `SELECT count(*) FROM public.milo_schema WHERE singleton AND schema_name = 'simkl' AND schema_version BETWEEN 1 AND 20`).Scan(&rowsFound); err != nil {
 		return schemaFailure(schemaErrorConnectivity, "prepare schema: read Milo schema marker", err)
 	}
 	if rowsFound != 1 {
@@ -373,7 +373,7 @@ func verifyGooseHistory(ctx context.Context, conn *sql.Conn) error {
 	if schemaVersion == 17 {
 		expected = append(expected, [2]int64{2, 1}, [2]int64{3, 1}, [2]int64{4, 1}, [2]int64{5, 1}, [2]int64{6, 1}, [2]int64{7, 1}, [2]int64{8, 1}, [2]int64{9, 1}, [2]int64{10, 1}, [2]int64{11, 1}, [2]int64{12, 1}, [2]int64{13, 1}, [2]int64{14, 1}, [2]int64{15, 1}, [2]int64{16, 1}, [2]int64{17, 1})
 	}
-	if schemaVersion == 18 || schemaVersion == 19 {
+	if schemaVersion == 18 || schemaVersion == 19 || schemaVersion == 20 {
 		for version := int64(2); version <= schemaVersion; version++ {
 			expected = append(expected, [2]int64{version, 1})
 		}
@@ -845,7 +845,7 @@ func verifyLibrarySchema(ctx context.Context, conn *sql.Conn, version int) error
 							return err
 						}
 						if version >= 19 {
-							return verifyTonightPickSchema(ctx, conn)
+							return verifyTonightPickSchema(ctx, conn, int(version))
 						}
 						return nil
 					}
@@ -1548,7 +1548,7 @@ func verifyTasteProposalSchema(ctx context.Context, conn *sql.Conn) error {
 	return nil
 }
 
-func verifyTonightPickSchema(ctx context.Context, conn *sql.Conn) error {
+func verifyTonightPickSchema(ctx context.Context, conn *sql.Conn, version int) error {
 	tables := map[string]map[string][2]string{
 		"simkl_tonight_impressions": {
 			"id": {"uuid", "NO"}, "simkl_user_id": {"int8", "NO"},
@@ -1564,6 +1564,9 @@ func verifyTonightPickSchema(ctx context.Context, conn *sql.Conn) error {
 			"impression_id": {"uuid", "NO"}, "media_type": {"text", "NO"},
 			"simkl_item_id": {"int8", "NO"}, "position": {"int2", "NO"}, "card": {"jsonb", "NO"},
 		},
+	}
+	if version >= 20 {
+		tables["simkl_tonight_impressions"]["source"] = [2]string{"text", "NO"}
 	}
 	for table, wantColumns := range tables {
 		rows, err := conn.QueryContext(ctx, `SELECT column_name,udt_name,is_nullable FROM information_schema.columns WHERE table_schema='public' AND table_name=$1`, table)
@@ -1599,12 +1602,17 @@ func verifyTonightPickSchema(ctx context.Context, conn *sql.Conn) error {
 		"simkl_tonight_impressions_response_check", "simkl_tonight_impressions_account_check",
 		"simkl_tonight_impressions_owner_check", "simkl_tonight_impressions_refinement_check",
 		"simkl_tonight_impressions_admin_user_id_fkey", "simkl_tonight_impressions_member_user_id_fkey",
-		"simkl_tonight_impressions_owner_id_key", "simkl_tonight_impressions_request_id_key",
+		"simkl_tonight_impressions_owner_id_key",
 		"simkl_tonight_impression_cards_pkey", "simkl_tonight_impression_cards_media_type_check",
 		"simkl_tonight_impression_cards_item_id_check", "simkl_tonight_impression_cards_position_check",
 		"simkl_tonight_impression_cards_card_check", "simkl_tonight_impression_cards_account_check",
 		"simkl_tonight_impression_cards_owner_impression_fkey", "simkl_tonight_impression_cards_owner_id_key",
 		"simkl_tonight_impression_cards_owner_typed_item_key", "simkl_tonight_impression_cards_owner_position_key",
+	}
+	if version >= 20 {
+		wantConstraints = append(wantConstraints, "simkl_tonight_impressions_source_check", "simkl_tonight_impressions_non_tonight_data_check", "simkl_tonight_impressions_taste_source_check", "simkl_tonight_impressions_owner_source_request_key")
+	} else {
+		wantConstraints = append(wantConstraints, "simkl_tonight_impressions_request_id_key")
 	}
 	var constraintCount int
 	if err := conn.QueryRowContext(ctx, `SELECT count(*) FROM pg_constraint WHERE connamespace='public'::regnamespace AND conrelid IN ('public.simkl_tonight_impressions'::regclass,'public.simkl_tonight_impression_cards'::regclass) AND conname = ANY($1::text[])`, wantConstraints).Scan(&constraintCount); err != nil {

@@ -226,6 +226,7 @@ type SimklTonightImpression struct {
 	RefineFromCandidateID  pgtype.UUID        `json:"refine_from_candidate_id"`
 	CreatedAt              pgtype.Timestamptz `json:"created_at"`
 	ExpiresAt              pgtype.Timestamptz `json:"expires_at"`
+	Source                 string             `json:"source"`
 }
 
 type SimklTonightImpressionCard struct {

@@ -108,6 +108,150 @@ func TestConversationThreadsPostgresScopeReplayCancelAndDelete(t *testing.T) {
 	}
 }
 
+func TestConversationRecommendationImpressionsReplayAndOutliveThreadPostgres(t *testing.T) {
+	if testing.Short() || testingDatabaseURL() == "" {
+		t.Skip("set MILO_TEST_DATABASE_URL to a disposable PostgreSQL cluster")
+	}
+	db := flowDatabase(t)
+	fixture := newLibraryFixture(t)
+	h, tokens := libraryTestHandler(t, db, fixture, 1041)
+	h.conversation = conversation.New(&proposalConversationClient{content: `{"reply":"Try these.","recommendations":[{"key":"c1","reason":"A match."},{"key":"c2","reason":"Another match."},{"key":"c3","reason":"A third match."}]}`})
+	h.conversationEnabled = true
+	now := time.Now().UTC()
+	h.now = func() time.Time { return now }
+	h.discovery.hasSnapshot = true
+	h.discovery.fetchedAt = now
+	h.discovery.sections = []discoverySection{
+		{Type: "movie", Items: []discoveryItem{}},
+		{Type: "show", Items: []discoveryItem{
+			{ID: "10410", Type: "show", Title: "Impression Fixture Show"},
+			{ID: "10411", Type: "show", Title: "Impression Fixture Show Two"},
+			{ID: "10412", Type: "show", Title: "Impression Fixture Show Three"},
+		}},
+		{Type: "anime", Items: []discoveryItem{}},
+	}
+
+	threadID, turnID := uuid.NewString(), uuid.NewString()
+	if created := conversationThreadHTTP(h, http.MethodPost, "/api/v1/conversation/threads", tokens[1041], `{"thread_id":"`+threadID+`"}`); created.Code != http.StatusCreated {
+		t.Fatalf("create thread = %d %s", created.Code, created.Body.String())
+	}
+	path := "/api/v1/conversation/threads/" + threadID + "/turns"
+	body := `{"turn_id":"` + turnID + `","text":"Suggest a show","library_consent":false}`
+	turn := conversationThreadHTTP(h, http.MethodPost, path, tokens[1041], body)
+	var response conversation.Response
+	if turn.Code != http.StatusOK || json.Unmarshal(turn.Body.Bytes(), &response) != nil || len(response.Recommendations) != 3 {
+		t.Fatalf("saved conversation recommendation = %d %s", turn.Code, turn.Body.String())
+	}
+	cardID := response.Recommendations[0].CandidateImpressionID
+	for _, recommendation := range response.Recommendations {
+		if recommendation.CandidateImpressionID == "" {
+			t.Fatalf("saved conversation card missing impression ID: %#v", recommendation)
+		}
+	}
+	replay := conversationThreadHTTP(h, http.MethodPost, path, tokens[1041], body)
+	var replayResponse conversation.Response
+	if replay.Code != http.StatusOK || json.Unmarshal(replay.Body.Bytes(), &replayResponse) != nil || len(replayResponse.Recommendations) != 3 {
+		t.Fatalf("saved conversation replay changed impression ID = %d %s", replay.Code, replay.Body.String())
+	}
+	for i, recommendation := range response.Recommendations {
+		if replayResponse.Recommendations[i].CandidateImpressionID != recommendation.CandidateImpressionID {
+			t.Fatalf("saved conversation replay changed card %d impression ID", i)
+		}
+	}
+	if cardID == "" {
+		t.Fatal("first chat card impression ID is empty")
+	}
+	var source, mediaType string
+	var simklItemID int64
+	if err := db.QueryRow(`SELECT i.source,c.media_type,c.simkl_item_id FROM public.simkl_tonight_impression_cards c JOIN public.simkl_tonight_impressions i ON i.simkl_user_id=c.simkl_user_id AND i.id=c.impression_id WHERE c.simkl_user_id=$1 AND c.id=$2`, 1041, cardID).Scan(&source, &mediaType, &simklItemID); err != nil || source != "chat" || mediaType != "show" || simklItemID != 10410 {
+		t.Fatalf("saved chat card impression source/identity = %q %q %d, err %v", source, mediaType, simklItemID, err)
+	}
+	if removed := conversationThreadHTTP(h, http.MethodDelete, "/api/v1/conversation/threads/"+threadID, tokens[1041], ""); removed.Code != http.StatusNoContent {
+		t.Fatalf("delete thread = %d %s", removed.Code, removed.Body.String())
+	}
+	if err := db.QueryRow(`SELECT count(*) FROM public.simkl_tonight_impression_cards WHERE simkl_user_id=$1 AND impression_id=(SELECT impression_id FROM public.simkl_tonight_impression_cards WHERE simkl_user_id=$1 AND id=$2)`, 1041, cardID).Scan(&simklItemID); err != nil || simklItemID != 3 {
+		t.Fatalf("chat impression did not retain exactly the three returned cards after its thread expired: count=%d err=%v", simklItemID, err)
+	}
+
+	stateless := conversationRequest(h, tokens[1041], `{"text":"Suggest a show","library_consent":false}`)
+	var statelessResponse conversation.Response
+	if stateless.Code != http.StatusOK || json.Unmarshal(stateless.Body.Bytes(), &statelessResponse) != nil || len(statelessResponse.Recommendations) != 3 {
+		t.Fatalf("stateless conversation impression = %d %s", stateless.Code, stateless.Body.String())
+	}
+	for _, recommendation := range statelessResponse.Recommendations {
+		if recommendation.CandidateImpressionID == "" || recommendation.CandidateImpressionID == cardID {
+			t.Fatalf("stateless chat card did not receive a fresh impression ID: %#v", recommendation)
+		}
+	}
+}
+
+func TestConversationThreadStolenLeaseReturnsWinnerResultPostgres(t *testing.T) {
+	if testing.Short() || testingDatabaseURL() == "" {
+		t.Skip("set MILO_TEST_DATABASE_URL to a disposable PostgreSQL cluster")
+	}
+	db := flowDatabase(t)
+	fixture := newLibraryFixture(t)
+	h, tokens := libraryTestHandler(t, db, fixture, 1043)
+	h.conversationEnabled = true
+	h.catalogCachePut("conversation:show:fixture catalog collision", []catalogTitle{{ID: "9111", Type: "show", Title: "Fixture Catalog Collision"}}, false, time.Hour)
+	h.discovery.hasSnapshot = true
+	h.discovery.fetchedAt = time.Now().UTC()
+	h.discovery.sections = []discoverySection{{Type: "movie", Items: []discoveryItem{}}, {Type: "show", Items: []discoveryItem{}}, {Type: "anime", Items: []discoveryItem{}}}
+
+	loserClient := &delayedResultConversationClient{
+		started: make(chan struct{}, 1),
+		release: make(chan struct{}),
+		content: `{"reply":"loser reply","recommendations":[{"key":"c1","reason":"Loser reason."}]}`,
+	}
+	h.conversation = conversation.New(loserClient)
+	threadID, turnID := uuid.NewString(), uuid.NewString()
+	if created := conversationThreadHTTP(h, http.MethodPost, "/api/v1/conversation/threads", tokens[1043], `{"thread_id":"`+threadID+`"}`); created.Code != http.StatusCreated {
+		t.Fatalf("create thread = %d %s", created.Code, created.Body.String())
+	}
+	threadPath := "/api/v1/conversation/threads/" + threadID
+	body := `{"turn_id":"` + turnID + `","text":"Add show Fixture Catalog Collision to my watchlist","library_consent":true}`
+	loserResult := make(chan *httptest.ResponseRecorder, 1)
+	go func() {
+		loserResult <- conversationThreadHTTP(h, http.MethodPost, threadPath+"/turns", tokens[1043], body)
+	}()
+	select {
+	case <-loserClient.started:
+	case <-time.After(3 * time.Second):
+		t.Fatal("losing model run did not start")
+	}
+	if _, err := db.Exec(`UPDATE public.simkl_conversation_turns SET lease_until=now()-interval '1 second' WHERE simkl_user_id=$1 AND thread_id=$2 AND turn_id=$3 AND state='pending'`, 1043, threadID, turnID); err != nil {
+		t.Fatal(err)
+	}
+	h.conversation = conversation.New(&proposalConversationClient{content: `{"reply":"winner reply","recommendations":[{"key":"c1","reason":"Winner reason."}],"proposal":{"key":"c1"}}`})
+	winner := conversationThreadHTTP(h, http.MethodPost, threadPath+"/turns", tokens[1043], body)
+	var winnerResponse savedConversationTurn
+	if winner.Code != http.StatusOK || json.Unmarshal(winner.Body.Bytes(), &winnerResponse) != nil || winnerResponse.State != "completed" || winnerResponse.Reply != "winner reply" || winnerResponse.Proposal == nil || len(winnerResponse.Recommendations) != 1 {
+		t.Fatalf("winning turn = %d %s", winner.Code, winner.Body.String())
+	}
+	close(loserClient.release)
+	var loserResponse savedConversationTurn
+	select {
+	case result := <-loserResult:
+		if result.Code != http.StatusOK || json.Unmarshal(result.Body.Bytes(), &loserResponse) != nil {
+			t.Fatalf("losing turn response = %d %s", result.Code, result.Body.String())
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("losing model run did not finish")
+	}
+	if loserResponse.State != "completed" || loserResponse.Reply != winnerResponse.Reply || loserResponse.Proposal == nil || loserResponse.Proposal.ID != winnerResponse.Proposal.ID || len(loserResponse.Recommendations) != len(winnerResponse.Recommendations) {
+		t.Fatalf("lease loser did not return winner's stored turn: winner=%s loser=%#v", winner.Body.String(), loserResponse)
+	}
+	for i := range winnerResponse.Recommendations {
+		if winnerResponse.Recommendations[i].CandidateImpressionID == "" || loserResponse.Recommendations[i].CandidateImpressionID != winnerResponse.Recommendations[i].CandidateImpressionID || loserResponse.Recommendations[i].Reason != winnerResponse.Recommendations[i].Reason {
+			t.Fatalf("lease loser returned noncanonical card: winner=%#v loser=%#v", winnerResponse.Recommendations[i], loserResponse.Recommendations[i])
+		}
+	}
+	var impressionCount int
+	if err := db.QueryRow(`SELECT count(*) FROM public.simkl_tonight_impressions WHERE simkl_user_id=$1 AND source='chat'`, 1043).Scan(&impressionCount); err != nil || impressionCount != 1 {
+		t.Fatalf("lease loser persisted its own cards: impression count=%d err=%v", impressionCount, err)
+	}
+}
+
 func TestTasteConversationProposalPostgresConsentReplayAndProvenance(t *testing.T) {
 	if testing.Short() || testingDatabaseURL() == "" {
 		t.Skip("set MILO_TEST_DATABASE_URL to a disposable PostgreSQL cluster")
@@ -469,6 +613,22 @@ type proposalConversationClient struct{ content string }
 
 func (c *proposalConversationClient) Complete(context.Context, []model.Message) (string, error) {
 	return c.content, nil
+}
+
+type delayedResultConversationClient struct {
+	started chan struct{}
+	release chan struct{}
+	content string
+}
+
+func (c *delayedResultConversationClient) Complete(ctx context.Context, _ []model.Message) (string, error) {
+	c.started <- struct{}{}
+	select {
+	case <-c.release:
+		return c.content, nil
+	case <-ctx.Done():
+		return "", ctx.Err()
+	}
 }
 
 type blockingConversationClient struct {

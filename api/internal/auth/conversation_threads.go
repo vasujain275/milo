@@ -585,12 +585,33 @@ func (h *Handler) ConversationThreadTurn(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	defer func() { _ = finalTx.Rollback() }()
-	_, err = finalTx.ExecContext(finalCtx, `UPDATE public.simkl_conversation_turns SET state=$1,reply=$2,recommendations=$3,lease_until=NULL,run_token=NULL,updated_at=now(),completed_at=now() WHERE simkl_user_id=$4 AND thread_id=$5 AND turn_id=$6 AND run_token=$7 AND state='pending' AND EXISTS(SELECT 1 FROM public.simkl_conversation_threads t WHERE t.simkl_user_id=$4 AND t.id=$5 AND t.generation=$8) AND EXISTS(SELECT 1 FROM public.milo_sessions s WHERE s.simkl_user_id=$4 AND s.revoked_at IS NULL AND s.expires_at>now() AND s.token_hash=$9) AND (EXISTS(SELECT 1 FROM public.simkl_admin a WHERE a.simkl_user_id=$4) OR EXISTS(SELECT 1 FROM public.simkl_members m WHERE m.simkl_user_id=$4 AND m.status='active'))`, state, reply, recommendations, userID, threadID, turnID, runToken, generation, sessionHashForRequest(r))
+	finalize, err := finalTx.ExecContext(finalCtx, `UPDATE public.simkl_conversation_turns SET state=$1,reply=$2,recommendations=$3,lease_until=NULL,run_token=NULL,updated_at=now(),completed_at=now() WHERE simkl_user_id=$4 AND thread_id=$5 AND turn_id=$6 AND run_token=$7 AND state='pending' AND EXISTS(SELECT 1 FROM public.simkl_conversation_threads t WHERE t.simkl_user_id=$4 AND t.id=$5 AND t.generation=$8) AND EXISTS(SELECT 1 FROM public.milo_sessions s WHERE s.simkl_user_id=$4 AND s.revoked_at IS NULL AND s.expires_at>now() AND s.token_hash=$9) AND (EXISTS(SELECT 1 FROM public.simkl_admin a WHERE a.simkl_user_id=$4) OR EXISTS(SELECT 1 FROM public.simkl_members m WHERE m.simkl_user_id=$4 AND m.status='active'))`, state, reply, recommendations, userID, threadID, turnID, runToken, generation, sessionHashForRequest(r))
 	if err != nil {
 		writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
 		return
 	}
-	if persistedProposal != nil {
+	finalized, err := finalize.RowsAffected()
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
+		return
+	}
+	if finalized == 1 && state == "completed" && len(response.Recommendations) > 0 {
+		fingerprint := sha256.Sum256([]byte(uuid.NewString()))
+		if err := persistConversationImpression(finalCtx, finalTx, userID, role, fingerprint[:], response.Recommendations); err != nil {
+			writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
+			return
+		}
+		recommendations, err = json.Marshal(response.Recommendations)
+		if err != nil {
+			writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
+			return
+		}
+		if _, err := finalTx.ExecContext(finalCtx, `UPDATE public.simkl_conversation_turns SET recommendations=$1 WHERE simkl_user_id=$2 AND thread_id=$3 AND turn_id=$4 AND state='completed'`, recommendations, userID, threadID, turnID); err != nil {
+			writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
+			return
+		}
+	}
+	if finalized == 1 && persistedProposal != nil {
 		target, _ := json.Marshal(persistedProposal.Target)
 		_, err = finalTx.ExecContext(finalCtx, `INSERT INTO public.simkl_conversation_proposals(simkl_user_id,thread_id,turn_id,id,session_hash,action,target,state,expires_at) VALUES($1,$2,$3,$4,$5,$6,$7,'pending',$8)`, userID, threadID, turnID, persistedProposal.ID, sessionHashForRequest(r), persistedProposal.Action, target, h.now().Add(conversationProposalLifetime))
 		if err != nil {
@@ -598,6 +619,46 @@ func (h *Handler) ConversationThreadTurn(w http.ResponseWriter, r *http.Request)
 			return
 		}
 		persistedProposal.ExpiresAt = h.now().Add(conversationProposalLifetime)
+	}
+	if finalized == 0 {
+		var stored savedConversationTurn
+		var recommendationJSON []byte
+		stored.TurnID = turnID.String()
+		if err := finalTx.QueryRowContext(finalCtx, `SELECT c.state,COALESCE(c.reply,''),COALESCE(c.recommendations,'[]'::jsonb),c.created_at,c.completed_at FROM public.simkl_conversation_turns c JOIN public.simkl_conversation_threads t ON t.simkl_user_id=c.simkl_user_id AND t.id=c.thread_id AND t.generation=$4 AND t.expires_at>now() WHERE c.simkl_user_id=$1 AND c.thread_id=$2 AND c.turn_id=$3 AND EXISTS(SELECT 1 FROM public.milo_sessions s WHERE s.simkl_user_id=$1 AND s.revoked_at IS NULL AND s.expires_at>now() AND s.token_hash=$5) AND (EXISTS(SELECT 1 FROM public.simkl_admin a WHERE a.simkl_user_id=$1) OR EXISTS(SELECT 1 FROM public.simkl_members m WHERE m.simkl_user_id=$1 AND m.status='active'))`, userID, threadID, turnID, generation, sessionHashForRequest(r)).Scan(&stored.State, &stored.Reply, &recommendationJSON, &stored.CreatedAt, &stored.CompletedAt); errors.Is(err, sql.ErrNoRows) {
+			writeError(w, http.StatusNotFound, "conversation_thread_not_found")
+			return
+		} else if err != nil {
+			writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
+			return
+		}
+		if err := json.Unmarshal(recommendationJSON, &stored.Recommendations); err != nil {
+			writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
+			return
+		}
+		if stored.Recommendations == nil {
+			stored.Recommendations = []conversation.Recommendation{}
+		}
+		if stored.State == "completed" {
+			stored.Proposal, err = h.conversationProposalForTurn(r, finalTx, userID, threadID, turnID)
+			if err != nil {
+				writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
+				return
+			}
+		}
+		if err := finalTx.Commit(); err != nil {
+			writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
+			return
+		}
+		if stored.State != "completed" {
+			stored.Reply = ""
+			stored.Recommendations = []conversation.Recommendation{}
+		}
+		if stored.State == "pending" {
+			writeJSON(w, http.StatusAccepted, map[string]any{"turn_id": turnID.String(), "state": "pending"})
+			return
+		}
+		writeJSON(w, http.StatusOK, stored)
+		return
 	}
 	if err := finalTx.Commit(); err != nil {
 		writeError(w, 503, "conversation_unavailable")

@@ -227,7 +227,7 @@ func TestPrepareSchemaPostgres(t *testing.T) {
 			t.Fatalf("upgrade version 18 schema: %v", err)
 		}
 		if err := PrepareSchema(context.Background(), db, false); err != nil {
-			t.Fatalf("verify version 19 schema: %v", err)
+			t.Fatalf("verify version 20 schema: %v", err)
 		}
 		const impressionID = "00000000-0000-0000-0000-000000000019"
 		const requestID = "00000000-0000-0000-0000-000000000029"
@@ -238,6 +238,17 @@ func TestPrepareSchemaPostgres(t *testing.T) {
 		if _, err := db.Exec(`INSERT INTO public.simkl_tonight_impression_cards(id,simkl_user_id,impression_id,media_type,simkl_item_id,position,card) VALUES($1,9001,$2,'movie',42,0,'{}')`, cardID, impressionID); err != nil {
 			t.Fatalf("insert typed candidate card: %v", err)
 		}
+		const discoverID = "00000000-0000-0000-0000-000000000089"
+		if _, err := db.Exec(`INSERT INTO public.simkl_tonight_impressions(id,simkl_user_id,admin_user_id,request_id,request_fingerprint,controls,response,taste_profile_used,source) VALUES($1,9001,9001,'00000000-0000-0000-0000-000000000059',decode(repeat('ef',32),'hex'),'{}','{}',false,'discover')`, discoverID); err != nil {
+			t.Fatalf("insert Discover impression: %v", err)
+		}
+		if _, err := db.Exec(`INSERT INTO public.simkl_tonight_impression_cards(id,simkl_user_id,impression_id,media_type,simkl_item_id,position,card) VALUES('00000000-0000-0000-0000-000000000069',9001,$1,'anime',43,11,'{}')`, discoverID); err != nil {
+			t.Fatalf("insert bounded Discover card: %v", err)
+		}
+		var source string
+		if err := db.QueryRow(`SELECT source FROM public.simkl_tonight_impressions WHERE id=$1`, impressionID).Scan(&source); err != nil || source != "tonight" {
+			t.Fatalf("legacy impression source=%q err=%v, want tonight", source, err)
+		}
 		var expiresAt time.Time
 		if err := db.QueryRow(`SELECT expires_at FROM public.simkl_tonight_impressions WHERE id=$1`, impressionID).Scan(&expiresAt); err != nil {
 			t.Fatal(err)
@@ -245,14 +256,14 @@ func TestPrepareSchemaPostgres(t *testing.T) {
 		if expiresAt.Before(time.Now().Add(29*24*time.Hour)) || expiresAt.After(time.Now().Add(31*24*time.Hour)) {
 			t.Fatalf("generated expiry is %v, want about 30 days from creation", expiresAt)
 		}
-		if _, err := db.Exec(`INSERT INTO public.simkl_tonight_impressions(id,simkl_user_id,admin_user_id,request_id,request_fingerprint,controls,response,taste_profile_used,created_at,expires_at) VALUES('00000000-0000-0000-0000-000000000049',9001,9001,'00000000-0000-0000-0000-000000000059',decode(repeat('cd',32),'hex'),'{}','{}',false,now()-interval '31 days',now()-interval '1 day')`); err != nil {
+		if _, err := db.Exec(`INSERT INTO public.simkl_tonight_impressions(id,simkl_user_id,admin_user_id,request_id,request_fingerprint,controls,response,taste_profile_used,created_at,expires_at) VALUES('00000000-0000-0000-0000-000000000099',9001,9001,'00000000-0000-0000-0000-000000000109',decode(repeat('cd',32),'hex'),'{}','{}',false,now()-interval '31 days',now()-interval '1 day')`); err != nil {
 			t.Fatalf("insert expired impression fixture: %v", err)
 		}
 		if _, err := db.Exec(`DELETE FROM public.simkl_tonight_impressions WHERE simkl_user_id=9001 AND expires_at<=now()`); err != nil {
 			t.Fatalf("delete expired impression: %v", err)
 		}
 		var expiredCount, expiredCards int
-		if err := db.QueryRow(`SELECT count(*) FROM public.simkl_tonight_impressions WHERE id='00000000-0000-0000-0000-000000000049'`).Scan(&expiredCount); err != nil {
+		if err := db.QueryRow(`SELECT count(*) FROM public.simkl_tonight_impressions WHERE id='00000000-0000-0000-0000-000000000099'`).Scan(&expiredCount); err != nil {
 			t.Fatal(err)
 		}
 		if err := db.QueryRow(`SELECT count(*) FROM public.simkl_tonight_impression_cards WHERE id=$1`, cardID).Scan(&expiredCards); err != nil {

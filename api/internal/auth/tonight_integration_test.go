@@ -73,6 +73,65 @@ func TestTonightPostgresPersistsAndReplaysWithoutDiscovery(t *testing.T) {
 	}
 }
 
+func TestTonightPostgresFencesSharedImpressionSourceAndRequestNamespace(t *testing.T) {
+	if testing.Short() || testingDatabaseURL() == "" {
+		t.Skip("set MILO_TEST_DATABASE_URL to a disposable PostgreSQL cluster")
+	}
+	db := flowDatabase(t)
+	fixture := newLibraryFixture(t)
+	h, tokens := libraryTestHandler(t, db, fixture, 951)
+	now := time.Now().UTC().Truncate(time.Second)
+	feed := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Last-Modified", now.Format(http.TimeFormat))
+		_, _ = w.Write([]byte(`{"movies":[{"title":"Short pick","year":2024,"url":"/movies/700/short-pick","runtime":"1h 20m","ids":{"simkl_id":700}}],"tv":[],"anime":[]}`))
+	}))
+	defer feed.Close()
+	h.discovery = newDiscoveryState()
+	h.discovery.client = feed.Client()
+	h.discovery.feedURL = feed.URL
+	h.now = func() time.Time { return now }
+
+	requestID := uuid.NewString()
+	tonight := sendTonightRequest(h, tokens[951], `{"request_id":"`+requestID+`","constraints":{"available_minutes":90}}`)
+	var tonightResult tonightResponse
+	if tonight.Code != http.StatusOK || json.Unmarshal(tonight.Body.Bytes(), &tonightResult) != nil || len(tonightResult.Items) != 1 {
+		t.Fatalf("Tonight result = %d %s", tonight.Code, tonight.Body.String())
+	}
+
+	discoverImpressionID, discoverCardID := uuid.New(), uuid.New()
+	if _, err := db.Exec(`INSERT INTO public.simkl_tonight_impressions
+(id,simkl_user_id,member_user_id,request_id,request_fingerprint,controls,response,taste_profile_used,source)
+VALUES($1,951,951,$2,decode(repeat('cd',32),'hex'),'{}','{}',false,'discover')`, discoverImpressionID, requestID); err != nil {
+		t.Fatalf("insert Discover impression sharing the Tonight request ID: %v", err)
+	}
+	cardJSON, err := json.Marshal(map[string]any{
+		"candidate_impression_id": discoverCardID.String(),
+		"type":                    "movie",
+		"id":                      "700",
+		"title":                   "Discover pick",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO public.simkl_tonight_impression_cards
+(id,simkl_user_id,impression_id,media_type,simkl_item_id,position,card)
+VALUES($1,951,$2,'movie',700,0,$3::jsonb)`, discoverCardID, discoverImpressionID, cardJSON); err != nil {
+		t.Fatalf("insert Discover card: %v", err)
+	}
+	var sources int
+	if err := db.QueryRow(`SELECT count(DISTINCT source) FROM public.simkl_tonight_impressions WHERE simkl_user_id=951 AND request_id=$1`, requestID).Scan(&sources); err != nil {
+		t.Fatal(err)
+	}
+	if sources != 2 {
+		t.Fatalf("same-owner request ID was not isolated by source: found %d sources", sources)
+	}
+
+	refinement := sendTonightRequest(h, tokens[951], `{"request_id":"`+uuid.NewString()+`","refine_from":{"impression_id":"`+discoverImpressionID.String()+`","candidate_impression_id":"`+discoverCardID.String()+`"},"refinement_kind":"shorter"}`)
+	if refinement.Code != http.StatusNotFound || !strings.Contains(refinement.Body.String(), `"error":"refinement_not_found"`) {
+		t.Fatalf("Discover card was accepted as a Tonight refinement: %d %s", refinement.Code, refinement.Body.String())
+	}
+}
+
 func TestTonightPostgresUnavailableRetryNoFitAndStaleCache(t *testing.T) {
 	if testing.Short() || testingDatabaseURL() == "" {
 		t.Skip("set MILO_TEST_DATABASE_URL to a disposable PostgreSQL cluster")

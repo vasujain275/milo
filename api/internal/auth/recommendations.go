@@ -1,22 +1,30 @@
 package auth
 
 import (
+	"crypto/subtle"
+	"database/sql"
+	"encoding/json"
+	"errors"
 	"net/http"
 	"sort"
 	"strconv"
 	"time"
+
+	"github.com/google/uuid"
 )
 
 const recommendationLimit = 12
 
 type recommendationItem struct {
 	discoveryItem
-	Reason      string   `json:"reason"`
-	ReasonKey   string   `json:"reason_key,omitempty"`
-	EvidenceIDs []string `json:"evidence_ids,omitempty"`
+	Reason                string   `json:"reason"`
+	ReasonKey             string   `json:"reason_key,omitempty"`
+	EvidenceIDs           []string `json:"evidence_ids,omitempty"`
+	CandidateImpressionID string   `json:"candidate_impression_id,omitempty"`
 }
 
 type recommendationsResponse struct {
+	ImpressionID     string               `json:"impression_id,omitempty"`
 	Source           string               `json:"source"`
 	UpdatedAt        time.Time            `json:"updated_at"`
 	Stale            bool                 `json:"stale"`
@@ -27,23 +35,38 @@ type recommendationsResponse struct {
 }
 
 func (h *Handler) Recommendations(w http.ResponseWriter, r *http.Request) {
+	requestID, keyed, ok := recommendationRequestID(w, r)
+	if !ok {
+		return
+	}
+	fingerprint, err := tonightFingerprint(h.config.TokenEncryptKey, "discover-request", h.config.RecommendationRankerEnabled)
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, "recommendations_unavailable")
+		return
+	}
 	tx, userID, role, _, err := h.beginCachedLibrarySession(r)
 	if err != nil {
 		h.writeLibraryAuthError(w, err)
 		return
 	}
 	defer func() { _ = tx.Rollback() }()
-	library, err := readLibrarySnapshot(r.Context(), tx, userID)
-	if err != nil {
-		writeError(w, http.StatusServiceUnavailable, "recommendations_unavailable")
-		return
-	}
-	var taste []tasteSignal
-	var tasteMemoryEnabled bool
-	if h.config.RecommendationRankerEnabled {
-		taste, tasteMemoryEnabled, err = loadTasteSignals(r, tx, userID, role)
-		if err != nil {
+	if keyed {
+		stored, lookupErr := getRecommendationImpressionByRequest(r.Context(), tx, userID, "discover", requestID)
+		if lookupErr != nil && !errors.Is(lookupErr, sql.ErrNoRows) {
 			writeError(w, http.StatusServiceUnavailable, "recommendations_unavailable")
+			return
+		}
+		if lookupErr == nil {
+			replayed, status := h.replayDiscover(r, tx, userID, role, stored, fingerprint)
+			if status != 0 {
+				writeDiscoverReplayError(w, status)
+				return
+			}
+			if err := tx.Commit(); err != nil {
+				writeError(w, http.StatusServiceUnavailable, "recommendations_unavailable")
+				return
+			}
+			writeJSON(w, http.StatusOK, replayed)
 			return
 		}
 	}
@@ -56,6 +79,50 @@ func (h *Handler) Recommendations(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusServiceUnavailable, "recommendations_unavailable")
 		return
 	}
+	writeTx, writeUserID, writeRole, _, err := h.beginCachedLibrarySession(r)
+	if err != nil {
+		h.writeLibraryAuthError(w, err)
+		return
+	}
+	defer func() { _ = writeTx.Rollback() }()
+	if writeUserID != userID || writeRole != role {
+		h.writeLibraryAuthError(w, errSessionInvalid)
+		return
+	}
+	if keyed {
+		stored, lookupErr := getRecommendationImpressionByRequest(r.Context(), writeTx, userID, "discover", requestID)
+		if lookupErr != nil && !errors.Is(lookupErr, sql.ErrNoRows) {
+			writeError(w, http.StatusServiceUnavailable, "recommendations_unavailable")
+			return
+		}
+		if lookupErr == nil {
+			replayed, status := h.replayDiscover(r, writeTx, userID, role, stored, fingerprint)
+			if status != 0 {
+				writeDiscoverReplayError(w, status)
+				return
+			}
+			if err := writeTx.Commit(); err != nil {
+				writeError(w, http.StatusServiceUnavailable, "recommendations_unavailable")
+				return
+			}
+			writeJSON(w, http.StatusOK, replayed)
+			return
+		}
+	}
+	library, err := readLibrarySnapshot(r.Context(), writeTx, userID)
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, "recommendations_unavailable")
+		return
+	}
+	var taste []tasteSignal
+	var tasteMemoryEnabled bool
+	if h.config.RecommendationRankerEnabled {
+		taste, tasteMemoryEnabled, err = loadTasteSignals(r, writeTx, userID, role)
+		if err != nil {
+			writeError(w, http.StatusServiceUnavailable, "recommendations_unavailable")
+			return
+		}
+	}
 	now := h.now().UTC()
 	updatedAt := library.LastSuccessAt
 	libraryStale := updatedAt == nil ||
@@ -67,11 +134,108 @@ func (h *Handler) Recommendations(w http.ResponseWriter, r *http.Request) {
 	} else {
 		response = legacyRankRecommendations(discoveryPresentation(discovery), library.Items, updatedAt, libraryStale)
 	}
+	impressionID := uuid.New()
+	response.ImpressionID = impressionID.String()
+	cards := make([]recommendationImpressionCard, 0, len(response.Items))
+	for i := range response.Items {
+		cardID := uuid.New()
+		response.Items[i].CandidateImpressionID = cardID.String()
+		itemID, parseErr := strconv.ParseInt(response.Items[i].ID, 10, 64)
+		cardJSON, marshalErr := json.Marshal(response.Items[i])
+		if parseErr != nil || marshalErr != nil {
+			writeError(w, http.StatusServiceUnavailable, "recommendations_unavailable")
+			return
+		}
+		cards = append(cards, recommendationImpressionCard{ID: cardID, MediaType: response.Items[i].Type, ItemID: itemID, Position: int16(i), Card: cardJSON})
+	}
+	responseJSON, err := json.Marshal(response)
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, "recommendations_unavailable")
+		return
+	}
+	tasteUsed := h.config.RecommendationRankerEnabled && tasteMemoryEnabled
+	var tasteFingerprint []byte
+	if tasteUsed {
+		latestFingerprint, fpErr := tonightFingerprint(h.config.TokenEncryptKey, "taste", taste)
+		if fpErr != nil {
+			writeError(w, http.StatusConflict, "recommendation_request_conflict")
+			return
+		}
+		tasteFingerprint = latestFingerprint
+	}
+	storedResponse := json.RawMessage(`{}`)
+	if keyed {
+		storedResponse = responseJSON
+	}
+	if !keyed {
+		requestID = impressionID
+	}
+	if err := createRecommendationImpression(r.Context(), writeTx, userID, role, "discover", impressionID, requestID, fingerprint, tasteFingerprint, tasteUsed, json.RawMessage(`{}`), storedResponse, cards); err != nil {
+		writeError(w, http.StatusServiceUnavailable, "recommendations_unavailable")
+		return
+	}
+	if err := writeTx.Commit(); err != nil {
+		writeError(w, http.StatusServiceUnavailable, "recommendations_unavailable")
+		return
+	}
 	writeJSON(w, http.StatusOK, response)
 	h.recommendationTelemetry.recordRecommendations(
 		RecommendationCohort(h.config.RecommendationRankerEnabled, tasteMemoryEnabled),
 		tasteMemoryEnabled, len(taste), response,
 	)
+}
+
+func writeDiscoverReplayError(w http.ResponseWriter, status int) {
+	if status == http.StatusServiceUnavailable {
+		writeError(w, status, "recommendations_unavailable")
+		return
+	}
+	writeError(w, status, "recommendation_request_conflict")
+}
+
+func recommendationRequestID(w http.ResponseWriter, r *http.Request) (uuid.UUID, bool, bool) {
+	values, exists := r.URL.Query()["request_id"]
+	if !exists {
+		return uuid.Nil, false, true
+	}
+	if len(values) != 1 {
+		writeError(w, http.StatusBadRequest, "invalid_request_id")
+		return uuid.Nil, false, false
+	}
+	requestID, err := uuid.Parse(values[0])
+	if err != nil || requestID == uuid.Nil {
+		writeError(w, http.StatusBadRequest, "invalid_request_id")
+		return uuid.Nil, false, false
+	}
+	return requestID, true, true
+}
+
+func (h *Handler) replayDiscover(r *http.Request, tx *sql.Tx, userID int64, role string, stored recommendationImpressionStored, fingerprint []byte) (recommendationsResponse, int) {
+	var response recommendationsResponse
+	if !equalBytes(stored.RequestFingerprint, fingerprint) {
+		return response, http.StatusConflict
+	}
+	if stored.TasteProfileUsed {
+		if !h.config.RecommendationRankerEnabled {
+			return response, http.StatusConflict
+		}
+		latestTaste, enabled, err := loadTasteSignals(r, tx, userID, role)
+		if err != nil {
+			return response, http.StatusServiceUnavailable
+		}
+		latestFingerprint, err := tonightFingerprint(h.config.TokenEncryptKey, "taste", latestTaste)
+		if err != nil || !enabled || !equalBytes(latestFingerprint, stored.TasteFingerprint) {
+			return response, http.StatusConflict
+		}
+	}
+	if err := json.Unmarshal(stored.Response, &response); err != nil {
+		return response, http.StatusServiceUnavailable
+	}
+	return response, 0
+}
+
+func equalBytes(a, b []byte) bool {
+	return len(a) == len(b) && subtle.ConstantTimeCompare(a, b) == 1
 }
 
 // legacyRankRecommendations preserves the pre-shared-ranker order for rollback.

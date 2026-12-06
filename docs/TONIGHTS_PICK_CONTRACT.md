@@ -2,7 +2,7 @@
 
 **Status:** Accepted contract. The active backend and focused Flutter client are available at `/discover/tonight` from signed-in Discover. They support bounded initial requests, account library and shared Discovery projections, optional consented Taste Memory, persisted result replay, typed title-detail handoff, three evidence-bounded refinements, and a Together mode with bounded viewer/content controls and one supported group-genre preference. General mood interpretation and persistent group sessions remain future work.
 
-This contract aligns Plans 01–04: Plan 01 supplies typed candidates, verified facts, and the shared ranker. Plan 02 supplies optional account-owned Taste Memory. Plan 03 owns session constraints and recommendation impressions. Plan 04 consumes the per-card impression IDs for feedback. The current Recommendations GET and chat behavior are documented separately and are unchanged by the initial Tonight endpoint.
+This contract aligns Plans 01–04: Plan 01 supplies typed candidates, verified facts, and the shared ranker. Plan 02 supplies optional account-owned Taste Memory. Plan 03 owns session constraints and recommendation impressions. Plan 04 consumes the per-card impression IDs for feedback. The active shared impression slice extends Recommendations GET and Chat with emitted-card IDs and optional source-scoped Discover replay; see [API implementation status](API_IMPLEMENTATION.md). This does not change Tonight's request/refinement contract. The IDs record API emission, not client rendering, and Plan 04 feedback UI/action remains unimplemented.
 
 ## Route and access
 

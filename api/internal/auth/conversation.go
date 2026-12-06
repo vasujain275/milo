@@ -2,6 +2,9 @@ package auth
 
 import (
 	"context"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/json"
 	"errors"
 	"math"
 	"net/http"
@@ -12,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/vasujain275/milo/internal/conversation"
 	"github.com/vasujain275/milo/internal/conversation/model"
 )
@@ -91,7 +95,54 @@ func (h *Handler) ConversationTurn(w http.ResponseWriter, r *http.Request) {
 		writeError(w, status, code)
 		return
 	}
+	impressionTx, finishUserID, finishRole, _, err := h.beginCachedLibrarySession(r)
+	if err != nil {
+		h.writeLibraryAuthError(w, err)
+		return
+	}
+	if finishUserID != userID || finishRole != role {
+		if impressionTx != nil {
+			_ = impressionTx.Rollback()
+		}
+		h.writeLibraryAuthError(w, errSessionInvalid)
+		return
+	}
+	defer func() { _ = impressionTx.Rollback() }()
+	if response.State == "completed" && len(response.Recommendations) > 0 {
+		fingerprint := sha256.Sum256([]byte(uuid.NewString()))
+		if err := persistConversationImpression(r.Context(), impressionTx, userID, role, fingerprint[:], response.Recommendations); err != nil {
+			writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
+			return
+		}
+	}
+	if err := impressionTx.Commit(); err != nil {
+		writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
+		return
+	}
 	writeConversationState(w, status, response)
+}
+
+func persistConversationImpression(ctx context.Context, tx *sql.Tx, userID int64, role string, fingerprint []byte, recommendations []conversation.Recommendation) error {
+	impressionID, requestID := uuid.New(), uuid.New()
+	cards := make([]recommendationImpressionCard, 0, len(recommendations))
+	for position := range recommendations {
+		recommendation := &recommendations[position]
+		itemID, err := strconv.ParseInt(recommendation.ID, 10, 64)
+		if err != nil || itemID <= 0 || !recommendationMediaType(recommendation.Type) {
+			return errors.New("invalid conversation recommendation identity")
+		}
+		cardID := uuid.New()
+		card, err := json.Marshal(struct {
+			Type string `json:"type"`
+			ID   string `json:"id"`
+		}{recommendation.Type, recommendation.ID})
+		if err != nil {
+			return err
+		}
+		recommendation.CandidateImpressionID = cardID.String()
+		cards = append(cards, recommendationImpressionCard{ID: cardID, MediaType: recommendation.Type, ItemID: itemID, Position: int16(position), Card: card})
+	}
+	return createRecommendationImpression(ctx, tx, userID, role, "chat", impressionID, requestID, fingerprint, nil, false, json.RawMessage(`{}`), json.RawMessage(`{}`), cards)
 }
 
 func (h *Handler) runConversation(ctx context.Context, userID int64, accessToken string, req conversationTurnRequest, library []libraryItem, signals map[string]int, taste []tasteSignal, tasteEnabled, libraryFresh, allowActionFallback bool) (conversation.Response, int, string) {

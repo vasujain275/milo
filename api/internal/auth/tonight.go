@@ -793,7 +793,7 @@ func (h *Handler) Tonight(w http.ResponseWriter, r *http.Request) {
 			writeTonightUnavailable(w)
 			return
 		}
-		if _, err := writeTx.ExecContext(r.Context(), `INSERT INTO public.simkl_tonight_impression_cards (id,simkl_user_id,impression_id,media_type,simkl_item_id,position,card) VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb)`, cardID, userID, resultID, item.Type, itemID, i, cardJSON); err != nil {
+		if err := insertRecommendationImpressionCard(r.Context(), writeTx, userID, resultID, recommendationImpressionCard{ID: cardID, MediaType: item.Type, ItemID: itemID, Position: int16(i), Card: cardJSON}); err != nil {
 			writeTonightUnavailable(w)
 			return
 		}
@@ -855,7 +855,7 @@ func tonightReplayError(status int, stored tonightStored, fingerprint []byte) st
 
 func getTonightByRequest(ctx context.Context, tx *sql.Tx, userID int64, requestID uuid.UUID) (tonightStored, error) {
 	var stored tonightStored
-	err := tx.QueryRowContext(ctx, `SELECT request_fingerprint,taste_fingerprint,taste_profile_used,response FROM public.simkl_tonight_impressions WHERE simkl_user_id=$1 AND request_id=$2 AND expires_at>now()`, userID, requestID).Scan(&stored.RequestFingerprint, &stored.TasteFingerprint, &stored.TasteProfileUsed, &stored.Response)
+	err := tx.QueryRowContext(ctx, `SELECT request_fingerprint,taste_fingerprint,taste_profile_used,response FROM public.simkl_tonight_impressions WHERE simkl_user_id=$1 AND source='tonight' AND request_id=$2 AND expires_at>now()`, userID, requestID).Scan(&stored.RequestFingerprint, &stored.TasteFingerprint, &stored.TasteProfileUsed, &stored.Response)
 	return stored, err
 }
 
@@ -865,7 +865,7 @@ func loadTonightRefinementSource(ctx context.Context, tx *sql.Tx, userID int64, 
 	err := tx.QueryRowContext(ctx, `SELECT c.id::text,c.impression_id::text,c.media_type,c.simkl_item_id,c.card::text,p.controls::text
 FROM public.simkl_tonight_impression_cards c
 JOIN public.simkl_tonight_impressions p ON p.simkl_user_id=c.simkl_user_id AND p.id=c.impression_id
-WHERE c.simkl_user_id=$1 AND c.id=$2::uuid AND p.id=$3::uuid AND p.expires_at>now()`, userID, ref.CandidateImpressionID, ref.ImpressionID).
+WHERE c.simkl_user_id=$1 AND c.id=$2::uuid AND p.id=$3::uuid AND p.source='tonight' AND p.expires_at>now()`, userID, ref.CandidateImpressionID, ref.ImpressionID).
 		Scan(&candidateID, &impressionID, &source.MediaType, &source.ItemID, &cardJSON, &controlsJSON)
 	if err != nil {
 		return nil, err

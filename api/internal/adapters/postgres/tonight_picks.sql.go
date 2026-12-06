@@ -15,16 +15,16 @@ const createTonightPick = `-- name: CreateTonightPick :one
 INSERT INTO public.simkl_tonight_impressions (
     id, simkl_user_id, admin_user_id, member_user_id, request_id,
     request_fingerprint, taste_fingerprint, controls, response, taste_profile_used,
-    refine_from_impression_id, refine_from_candidate_id
+    refine_from_impression_id, refine_from_candidate_id, source
 )
 VALUES (
     $1, $2, $3, $4, $5,
     $6, $7, $8, $9, $10,
-    $11, $12
+    $11, $12, 'tonight'
 )
 RETURNING id, simkl_user_id, request_id, request_fingerprint, taste_fingerprint,
           controls, response, taste_profile_used, refine_from_impression_id,
-          refine_from_candidate_id, created_at, expires_at
+          refine_from_candidate_id, source, created_at, expires_at
 `
 
 type CreateTonightPickParams struct {
@@ -53,6 +53,7 @@ type CreateTonightPickRow struct {
 	TasteProfileUsed       bool               `json:"taste_profile_used"`
 	RefineFromImpressionID pgtype.UUID        `json:"refine_from_impression_id"`
 	RefineFromCandidateID  pgtype.UUID        `json:"refine_from_candidate_id"`
+	Source                 string             `json:"source"`
 	CreatedAt              pgtype.Timestamptz `json:"created_at"`
 	ExpiresAt              pgtype.Timestamptz `json:"expires_at"`
 }
@@ -84,6 +85,7 @@ func (q *Queries) CreateTonightPick(ctx context.Context, arg CreateTonightPickPa
 		&i.TasteProfileUsed,
 		&i.RefineFromImpressionID,
 		&i.RefineFromCandidateID,
+		&i.Source,
 		&i.CreatedAt,
 		&i.ExpiresAt,
 	)
@@ -133,9 +135,9 @@ func (q *Queries) DeleteExpiredTonightPicks(ctx context.Context, simklUserID int
 const getTonightPickByID = `-- name: GetTonightPickByID :one
 SELECT id, simkl_user_id, request_id, request_fingerprint, taste_fingerprint,
        controls, response, taste_profile_used, refine_from_impression_id,
-       refine_from_candidate_id, created_at, expires_at
+       refine_from_candidate_id, source, created_at, expires_at
 FROM public.simkl_tonight_impressions
-WHERE simkl_user_id = $1 AND id = $2 AND expires_at > now()
+WHERE simkl_user_id = $1 AND source = 'tonight' AND id = $2 AND expires_at > now()
 `
 
 type GetTonightPickByIDParams struct {
@@ -154,6 +156,7 @@ type GetTonightPickByIDRow struct {
 	TasteProfileUsed       bool               `json:"taste_profile_used"`
 	RefineFromImpressionID pgtype.UUID        `json:"refine_from_impression_id"`
 	RefineFromCandidateID  pgtype.UUID        `json:"refine_from_candidate_id"`
+	Source                 string             `json:"source"`
 	CreatedAt              pgtype.Timestamptz `json:"created_at"`
 	ExpiresAt              pgtype.Timestamptz `json:"expires_at"`
 }
@@ -172,6 +175,7 @@ func (q *Queries) GetTonightPickByID(ctx context.Context, arg GetTonightPickByID
 		&i.TasteProfileUsed,
 		&i.RefineFromImpressionID,
 		&i.RefineFromCandidateID,
+		&i.Source,
 		&i.CreatedAt,
 		&i.ExpiresAt,
 	)
@@ -181,9 +185,9 @@ func (q *Queries) GetTonightPickByID(ctx context.Context, arg GetTonightPickByID
 const getTonightPickByRequest = `-- name: GetTonightPickByRequest :one
 SELECT id, simkl_user_id, request_id, request_fingerprint, taste_fingerprint,
        controls, response, taste_profile_used, refine_from_impression_id,
-       refine_from_candidate_id, created_at, expires_at
+       refine_from_candidate_id, source, created_at, expires_at
 FROM public.simkl_tonight_impressions
-WHERE simkl_user_id = $1 AND request_id = $2 AND expires_at > now()
+WHERE simkl_user_id = $1 AND source = 'tonight' AND request_id = $2 AND expires_at > now()
 `
 
 type GetTonightPickByRequestParams struct {
@@ -202,6 +206,7 @@ type GetTonightPickByRequestRow struct {
 	TasteProfileUsed       bool               `json:"taste_profile_used"`
 	RefineFromImpressionID pgtype.UUID        `json:"refine_from_impression_id"`
 	RefineFromCandidateID  pgtype.UUID        `json:"refine_from_candidate_id"`
+	Source                 string             `json:"source"`
 	CreatedAt              pgtype.Timestamptz `json:"created_at"`
 	ExpiresAt              pgtype.Timestamptz `json:"expires_at"`
 }
@@ -220,6 +225,7 @@ func (q *Queries) GetTonightPickByRequest(ctx context.Context, arg GetTonightPic
 		&i.TasteProfileUsed,
 		&i.RefineFromImpressionID,
 		&i.RefineFromCandidateID,
+		&i.Source,
 		&i.CreatedAt,
 		&i.ExpiresAt,
 	)
@@ -233,7 +239,7 @@ SELECT c.id, c.simkl_user_id, c.impression_id, c.media_type, c.simkl_item_id,
 FROM public.simkl_tonight_impression_cards c
 JOIN public.simkl_tonight_impressions p
   ON p.simkl_user_id = c.simkl_user_id AND p.id = c.impression_id
-WHERE c.simkl_user_id = $1 AND c.id = $2 AND p.expires_at > now()
+WHERE c.simkl_user_id = $1 AND c.id = $2 AND p.source = 'tonight' AND p.expires_at > now()
 `
 
 type GetTonightPickCardForOwnerParams struct {
