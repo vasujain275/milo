@@ -1989,7 +1989,11 @@ Future<void> _verifyConversation(
       expect(voice.calls.last, 'stopSpeaking');
     }
   }
-  await _visible(tester, secondReply);
+  final latestReply = _replyInConversationTurn(spoken, secondReply);
+  await _waitUntil(tester, () => latestReply.evaluate().isNotEmpty);
+  expect(latestReply, findsOneWidget);
+  await tester.ensureVisible(latestReply);
+  await tester.pumpAndSettle();
   await _capture(tester, '28-conversation-refinement');
   final chatControl = _chatFeedbackControl('9111', requireImpressionId: true);
   await tester.ensureVisible(chatControl);
@@ -2303,13 +2307,16 @@ Future<void> _verifyConversation(
   final reopenedTimeline = find
       .descendant(of: find.byType(ListView), matching: find.byType(Scrollable))
       .first;
-  final savedReply = find.text(secondReply);
+  final savedQuestion = find.text(spoken);
   await tester.scrollUntilVisible(
-    savedReply,
+    savedQuestion,
     280,
     scrollable: reopenedTimeline,
   );
-  await _visible(tester, secondReply);
+  final savedReply = _replyInConversationTurn(spoken, secondReply);
+  expect(savedReply, findsOneWidget);
+  await tester.ensureVisible(savedReply);
+  await tester.pumpAndSettle();
   if (actions) {
     final timeline = find
         .descendant(
@@ -3774,6 +3781,16 @@ Future<void> _visible(WidgetTester tester, String text) async {
         .join(' | '),
   );
   await tester.ensureVisible(finder);
+}
+
+Finder _replyInConversationTurn(String question, String reply) {
+  final turn = find.ancestor(
+    of: find.text(question),
+    matching: find.byWidgetPredicate(
+      (widget) => widget is Padding && widget.key is ValueKey<String>,
+    ),
+  );
+  return find.descendant(of: turn, matching: find.text(reply));
 }
 
 Future<void> _waitUntil(
