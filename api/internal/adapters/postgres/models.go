@@ -246,6 +246,20 @@ type SimklTasteProposal struct {
 	UpdatedAt     pgtype.Timestamptz `json:"updated_at"`
 }
 
+type SimklTonightAiRequest struct {
+	SimklUserID          int64              `json:"simkl_user_id"`
+	RequestID            pgtype.UUID        `json:"request_id"`
+	RequestFingerprint   []byte             `json:"request_fingerprint"`
+	EvidenceFingerprint  []byte             `json:"evidence_fingerprint"`
+	RunToken             pgtype.UUID        `json:"run_token"`
+	State                string             `json:"state"`
+	Status               string             `json:"status"`
+	Response             []byte             `json:"response"`
+	CreatedAt            pgtype.Timestamptz `json:"created_at"`
+	ReservationExpiresAt pgtype.Timestamptz `json:"reservation_expires_at"`
+	ExpiresAt            pgtype.Timestamptz `json:"expires_at"`
+}
+
 type SimklTonightImpression struct {
 	ID                     pgtype.UUID        `json:"id"`
 	SimklUserID            int64              `json:"simkl_user_id"`

@@ -148,7 +148,7 @@ func inspectSchema(ctx context.Context, conn *sql.Conn) (schemaState, error) {
 	     AND t.typtype IN ('e', 'd', 'r') AND t.typrelid = 0),
 		  (SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
 		   WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p', 'v', 'm', 'f', 'S', 'c')
-		    AND c.relname NOT IN ('milo_schema', 'goose_db_version', 'simkl_admin', 'auth_attempts', 'auth_attempts_expiry_idx', 'milo_sessions', 'simkl_invites', 'simkl_invites_expiry_idx', 'simkl_members', 'auth_attempts_invite_expiry_idx', 'simkl_library_sync', 'simkl_library_sync_pkey', 'simkl_library_items', 'simkl_library_items_pkey', 'simkl_library_items_user_type_status_idx', 'simkl_episode_operations', 'simkl_episode_operations_pkey', 'simkl_episode_operations_target_idx', 'simkl_command_confirmations', 'simkl_command_confirmations_pkey', 'simkl_command_confirmations_expiry_idx', 'simkl_watchlist_operations', 'simkl_watchlist_operations_pkey', 'simkl_watchlist_operations_account_idx', 'simkl_conversation_threads', 'simkl_conversation_threads_pkey', 'simkl_conversation_threads_simkl_user_id_id_key', 'simkl_conversation_threads_account_idx', 'simkl_conversation_turns', 'simkl_conversation_turns_pkey', 'simkl_conversation_turns_thread_idx', 'simkl_conversation_turns_lease_idx', 'simkl_conversation_proposals', 'simkl_conversation_proposals_pkey', 'simkl_conversation_proposals_simkl_user_id_id_key', 'simkl_conversation_proposals_simkl_user_id_thread_id_turn_id_key', 'simkl_conversation_proposals_simkl_user_id_thread_id_turn__fkey', 'simkl_conversation_proposals_simkl_user_id_thread_id_turn_i_key', 'simkl_conversation_proposals_expiry_idx', 'simkl_taste_preferences', 'simkl_taste_preferences_pkey', 'simkl_taste_preferences_value_idx', 'simkl_taste_preferences_account_idx', 'simkl_taste_proposals', 'simkl_taste_proposals_pkey', 'simkl_taste_proposals_simkl_user_id_thread_id_turn_id_key', 'simkl_taste_proposals_simkl_user_id_thread_id_turn_id_fkey', 'simkl_taste_proposals_expiry_idx', 'simkl_tonight_impressions', 'simkl_tonight_impressions_pkey', 'simkl_tonight_impressions_simkl_user_id_id_key', 'simkl_tonight_impressions_simkl_user_id_request_id_key', 'simkl_tonight_impressions_expiry_idx', 'simkl_tonight_impression_cards', 'simkl_tonight_impression_cards_pkey', 'simkl_tonight_impression_cards_simkl_user_id_id_key', 'simkl_tonight_impression_cards_simkl_user_id_impression_id_media_type_simkl_item_id_key', 'simkl_tonight_impression_cards_simkl_user_id_impression_id_position_key', 'simkl_recommendation_feedback', 'simkl_recommendation_feedback_pkey', 'simkl_recommendation_feedback_owner_candidate_key', 'simkl_recommendation_feedback_expiry_idx', 'simkl_recommendation_feedback_requests', 'simkl_recommendation_feedback_requests_pkey', 'simkl_recommendation_feedback_requests_expiry_idx', 'simkl_recommendation_outcomes', 'simkl_recommendation_outcomes_pkey', 'simkl_recommendation_outcomes_expiry_idx', 'simkl_tonight_impression_cards_owner_title_idx')
+		    AND c.relname NOT IN ('milo_schema', 'goose_db_version', 'simkl_admin', 'auth_attempts', 'auth_attempts_expiry_idx', 'milo_sessions', 'simkl_invites', 'simkl_invites_expiry_idx', 'simkl_members', 'auth_attempts_invite_expiry_idx', 'simkl_library_sync', 'simkl_library_sync_pkey', 'simkl_library_items', 'simkl_library_items_pkey', 'simkl_library_items_user_type_status_idx', 'simkl_episode_operations', 'simkl_episode_operations_pkey', 'simkl_episode_operations_target_idx', 'simkl_command_confirmations', 'simkl_command_confirmations_pkey', 'simkl_command_confirmations_expiry_idx', 'simkl_watchlist_operations', 'simkl_watchlist_operations_pkey', 'simkl_watchlist_operations_account_idx', 'simkl_conversation_threads', 'simkl_conversation_threads_pkey', 'simkl_conversation_threads_simkl_user_id_id_key', 'simkl_conversation_threads_account_idx', 'simkl_conversation_turns', 'simkl_conversation_turns_pkey', 'simkl_conversation_turns_thread_idx', 'simkl_conversation_turns_lease_idx', 'simkl_conversation_proposals', 'simkl_conversation_proposals_pkey', 'simkl_conversation_proposals_simkl_user_id_id_key', 'simkl_conversation_proposals_simkl_user_id_thread_id_turn_id_key', 'simkl_conversation_proposals_simkl_user_id_thread_id_turn__fkey', 'simkl_conversation_proposals_simkl_user_id_thread_id_turn_i_key', 'simkl_conversation_proposals_expiry_idx', 'simkl_taste_preferences', 'simkl_taste_preferences_pkey', 'simkl_taste_preferences_value_idx', 'simkl_taste_preferences_account_idx', 'simkl_taste_proposals', 'simkl_taste_proposals_pkey', 'simkl_taste_proposals_simkl_user_id_thread_id_turn_id_key', 'simkl_taste_proposals_simkl_user_id_thread_id_turn_id_fkey', 'simkl_taste_proposals_expiry_idx', 'simkl_tonight_impressions', 'simkl_tonight_impressions_pkey', 'simkl_tonight_impressions_simkl_user_id_id_key', 'simkl_tonight_impressions_simkl_user_id_request_id_key', 'simkl_tonight_impressions_expiry_idx', 'simkl_tonight_impression_cards', 'simkl_tonight_impression_cards_pkey', 'simkl_tonight_impression_cards_simkl_user_id_id_key', 'simkl_tonight_impression_cards_simkl_user_id_impression_id_media_type_simkl_item_id_key', 'simkl_tonight_impression_cards_simkl_user_id_impression_id_position_key', 'simkl_recommendation_feedback', 'simkl_recommendation_feedback_pkey', 'simkl_recommendation_feedback_owner_candidate_key', 'simkl_recommendation_feedback_expiry_idx', 'simkl_recommendation_feedback_requests', 'simkl_recommendation_feedback_requests_pkey', 'simkl_recommendation_feedback_requests_expiry_idx', 'simkl_recommendation_outcomes', 'simkl_recommendation_outcomes_pkey', 'simkl_recommendation_outcomes_expiry_idx', 'simkl_tonight_impression_cards_owner_title_idx', 'simkl_tonight_ai_requests', 'simkl_tonight_ai_requests_pkey', 'simkl_tonight_ai_requests_expiry_idx')
 	     AND NOT (c.relname = 'goose_db_version_id_seq' AND c.relkind = 'S' AND EXISTS (
 	       SELECT 1 FROM pg_depend d
 	       JOIN pg_class parent ON parent.oid = d.refobjid
@@ -287,7 +287,7 @@ func verifyPivotMarker(ctx context.Context, conn *sql.Conn) error {
 	if err := conn.QueryRowContext(ctx, `SELECT schema_version FROM public.milo_schema WHERE singleton`).Scan(&version); err != nil {
 		return schemaFailure(schemaErrorConnectivity, "prepare schema: read Milo schema version", err)
 	}
-	if version < 1 || version > 23 {
+	if version < 1 || version > 24 {
 		return schemaFailure(schemaErrorUnknown, "prepare schema: Milo schema marker has an unsupported version", nil)
 	}
 	wantConstraints := map[string]bool{
@@ -305,7 +305,7 @@ func verifyPivotMarker(ctx context.Context, conn *sql.Conn) error {
 		}
 	}
 	var rowsFound int
-	if err := conn.QueryRowContext(ctx, `SELECT count(*) FROM public.milo_schema WHERE singleton AND schema_name = 'simkl' AND schema_version BETWEEN 1 AND 23`).Scan(&rowsFound); err != nil {
+	if err := conn.QueryRowContext(ctx, `SELECT count(*) FROM public.milo_schema WHERE singleton AND schema_name = 'simkl' AND schema_version BETWEEN 1 AND 24`).Scan(&rowsFound); err != nil {
 		return schemaFailure(schemaErrorConnectivity, "prepare schema: read Milo schema marker", err)
 	}
 	if rowsFound != 1 {
@@ -373,7 +373,7 @@ func verifyGooseHistory(ctx context.Context, conn *sql.Conn) error {
 	if schemaVersion == 17 {
 		expected = append(expected, [2]int64{2, 1}, [2]int64{3, 1}, [2]int64{4, 1}, [2]int64{5, 1}, [2]int64{6, 1}, [2]int64{7, 1}, [2]int64{8, 1}, [2]int64{9, 1}, [2]int64{10, 1}, [2]int64{11, 1}, [2]int64{12, 1}, [2]int64{13, 1}, [2]int64{14, 1}, [2]int64{15, 1}, [2]int64{16, 1}, [2]int64{17, 1})
 	}
-	if schemaVersion >= 18 && schemaVersion <= 23 {
+	if schemaVersion >= 18 && schemaVersion <= 24 {
 		for version := int64(2); version <= schemaVersion; version++ {
 			expected = append(expected, [2]int64{version, 1})
 		}
@@ -1592,6 +1592,15 @@ func verifyTonightPickSchema(ctx context.Context, conn *sql.Conn, version int) e
 			"observed_at": {"timestamptz", "NO"}, "expires_at": {"timestamptz", "NO"},
 		}
 	}
+	if version >= 24 {
+		tables["simkl_tonight_ai_requests"] = map[string][2]string{
+			"simkl_user_id": {"int8", "NO"}, "request_id": {"uuid", "NO"},
+			"request_fingerprint": {"bytea", "NO"}, "evidence_fingerprint": {"bytea", "NO"},
+			"run_token": {"uuid", "NO"}, "state": {"text", "NO"}, "status": {"text", "NO"},
+			"response": {"jsonb", "YES"}, "created_at": {"timestamptz", "NO"},
+			"reservation_expires_at": {"timestamptz", "NO"}, "expires_at": {"timestamptz", "NO"},
+		}
+	}
 	for table, wantColumns := range tables {
 		rows, err := conn.QueryContext(ctx, `SELECT column_name,udt_name,is_nullable FROM information_schema.columns WHERE table_schema='public' AND table_name=$1`, table)
 		if err != nil {
@@ -1652,6 +1661,9 @@ func verifyTonightPickSchema(ctx context.Context, conn *sql.Conn, version int) e
 	if version >= 23 {
 		wantConstraints = append(wantConstraints, "simkl_recommendation_outcomes_pkey", "simkl_recommendation_outcomes_media_type_check", "simkl_recommendation_outcomes_item_id_check", "simkl_recommendation_outcomes_kind_check", "simkl_recommendation_outcomes_rating_check", "simkl_recommendation_outcomes_owner_check", "simkl_recommendation_outcomes_kind_value_check", "simkl_recommendation_outcomes_owner_card_fkey")
 	}
+	if version >= 24 {
+		wantConstraints = append(wantConstraints, "simkl_tonight_ai_requests_fingerprint_check", "simkl_tonight_ai_requests_evidence_check", "simkl_tonight_ai_requests_state_check", "simkl_tonight_ai_requests_status_check", "simkl_tonight_ai_requests_response_check", "simkl_tonight_ai_requests_owner_check", "simkl_tonight_ai_requests_pkey", "simkl_tonight_ai_requests_state_response_check")
+	}
 	var constraintCount int
 	constraintQuery := `SELECT count(*) FROM pg_constraint WHERE connamespace='public'::regnamespace AND conrelid IN ('public.simkl_tonight_impressions'::regclass,'public.simkl_tonight_impression_cards'::regclass) AND conname = ANY($1::text[])`
 	if version >= 21 {
@@ -1662,6 +1674,9 @@ func verifyTonightPickSchema(ctx context.Context, conn *sql.Conn, version int) e
 	}
 	if version >= 23 {
 		constraintQuery = `SELECT count(*) FROM pg_constraint WHERE connamespace='public'::regnamespace AND (conrelid IN ('public.simkl_tonight_impressions'::regclass,'public.simkl_tonight_impression_cards'::regclass) OR conrelid='public.simkl_recommendation_feedback'::regclass OR conrelid='public.simkl_recommendation_feedback_requests'::regclass OR conrelid='public.simkl_recommendation_outcomes'::regclass) AND conname = ANY($1::text[])`
+	}
+	if version >= 24 {
+		constraintQuery = `SELECT count(*) FROM pg_constraint WHERE connamespace='public'::regnamespace AND (conrelid IN ('public.simkl_tonight_impressions'::regclass,'public.simkl_tonight_impression_cards'::regclass) OR conrelid='public.simkl_recommendation_feedback'::regclass OR conrelid='public.simkl_recommendation_feedback_requests'::regclass OR conrelid='public.simkl_recommendation_outcomes'::regclass OR conrelid='public.simkl_tonight_ai_requests'::regclass) AND conname = ANY($1::text[])`
 	}
 	if err := conn.QueryRowContext(ctx, constraintQuery, wantConstraints).Scan(&constraintCount); err != nil {
 		return schemaFailure(schemaErrorConnectivity, "prepare schema: inspect tonight pick constraints", err)
@@ -1683,6 +1698,19 @@ func verifyTonightPickSchema(ctx context.Context, conn *sql.Conn, version int) e
 	wantIndexCount := 8
 	if version >= 23 {
 		wantIndexCount++
+	}
+	if version >= 24 {
+		var requestIndexCount int
+		if err := conn.QueryRowContext(ctx, `SELECT count(*) FROM pg_index WHERE indrelid='public.simkl_tonight_ai_requests'::regclass`).Scan(&requestIndexCount); err != nil {
+			return schemaFailure(schemaErrorConnectivity, "prepare schema: inspect Tonight AI request indexes", err)
+		}
+		var requestExpiryIndexOK bool
+		if err := conn.QueryRowContext(ctx, `SELECT i.indisvalid AND i.indisready AND pg_get_indexdef(i.indexrelid) LIKE '%(simkl_user_id, expires_at)%' FROM pg_index i WHERE i.indexrelid='public.simkl_tonight_ai_requests_expiry_idx'::regclass`).Scan(&requestExpiryIndexOK); err != nil {
+			return schemaFailure(schemaErrorConnectivity, "prepare schema: inspect Tonight AI request expiry index", err)
+		}
+		if requestIndexCount != 2 || !requestExpiryIndexOK {
+			return schemaFailure(schemaErrorUnknown, "prepare schema: Tonight AI request indexes are incomplete", nil)
+		}
 	}
 	if indexCount != wantIndexCount {
 		return schemaFailure(schemaErrorUnknown, "prepare schema: tonight pick indexes are incomplete", nil)

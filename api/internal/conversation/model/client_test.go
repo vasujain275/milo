@@ -127,6 +127,31 @@ func TestCompleteHostedAndCompatibleFixtures(t *testing.T) {
 	}
 }
 
+func TestCompleteWithMaxTokensUsesRequestedLimit(t *testing.T) {
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			MaxTokens int `json:"max_completion_tokens"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Errorf("decode request: %v", err)
+		}
+		if body.MaxTokens != 200 {
+			t.Errorf("max_completion_tokens = %d, want 200", body.MaxTokens)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = fmt.Fprint(w, fixtureReply)
+	}))
+	defer server.Close()
+
+	c := fixtureClient(server)
+	if _, err := c.CompleteWithMaxTokens(context.Background(), []Message{{Role: "user", Content: "Select one."}}, 200); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.CompleteWithMaxTokens(context.Background(), []Message{{Role: "user", Content: "Select one."}}, maxCompletionTokens+1); err == nil {
+		t.Fatal("invalid token budget was accepted")
+	}
+}
+
 func TestCompleteFailuresAndBounds(t *testing.T) {
 	tests := []struct {
 		name        string

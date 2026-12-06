@@ -36,6 +36,16 @@ func TestPrepareSchemaPostgres(t *testing.T) {
 		if err := PrepareSchema(context.Background(), db, false); err != nil {
 			t.Fatalf("verify pivot schema: %v", err)
 		}
+		var schemaVersion, receiptTableCount int
+		if err := db.QueryRow(`SELECT schema_version FROM public.milo_schema WHERE singleton`).Scan(&schemaVersion); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.QueryRow(`SELECT count(*) FROM pg_class WHERE relnamespace='public'::regnamespace AND relkind IN ('r','p') AND relname='simkl_tonight_ai_requests'`).Scan(&receiptTableCount); err != nil {
+			t.Fatal(err)
+		}
+		if schemaVersion != 24 || receiptTableCount != 1 {
+			t.Fatalf("prepared schema version=%d Tonight AI receipt tables=%d, want 24/1", schemaVersion, receiptTableCount)
+		}
 	})
 
 	t.Run("version 12 verifies and upgrades to version 13", func(t *testing.T) {

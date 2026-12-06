@@ -18,10 +18,42 @@ type fakeClient struct {
 	last    []model.Message
 }
 
+type boundedFakeClient struct {
+	fakeClient
+	maxTokens int
+}
+
+func (f *boundedFakeClient) CompleteWithMaxTokens(ctx context.Context, messages []model.Message, maxTokens int) (string, error) {
+	f.maxTokens = maxTokens
+	return f.Complete(ctx, messages)
+}
+
 func (f *fakeClient) Complete(_ context.Context, messages []model.Message) (string, error) {
 	f.calls++
 	f.last = append([]model.Message(nil), messages...)
 	return f.content, f.err
+}
+
+func TestSelectTonightUsesBoundedConfiguredClient(t *testing.T) {
+	client := &boundedFakeClient{fakeClient: fakeClient{content: `{"candidate_key":"c1","evidence_ids":["c1-f1"]}`}}
+	service := New(client)
+	messages := []model.Message{{Role: "system", Content: "Select one."}, {Role: "user", Content: `{"candidates":[{"key":"c1"}]}`}}
+	if _, err := service.SelectTonight(context.Background(), messages); err != nil {
+		t.Fatal(err)
+	}
+	if client.maxTokens != 200 || client.calls != 1 {
+		t.Fatalf("maxTokens=%d calls=%d", client.maxTokens, client.calls)
+	}
+	if _, err := service.SelectTonight(context.Background(), []model.Message{{Role: "user", Content: "No system boundary"}, messages[1]}); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("invalid message shape error = %v", err)
+	}
+	tooLarge := []model.Message{{Role: "system", Content: "Select one."}, {Role: "user", Content: strings.Repeat("x", 2000)}}
+	if _, err := service.SelectTonight(context.Background(), tooLarge); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("oversize request error = %v", err)
+	}
+	if client.calls != 1 {
+		t.Fatalf("invalid requests reached model %d times", client.calls)
+	}
 }
 
 func TestRunMapsOnlySuppliedCandidateKeys(t *testing.T) {

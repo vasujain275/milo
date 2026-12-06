@@ -23,13 +23,15 @@ import (
 const tonightRequestLimit = 8 << 10
 
 type tonightRequest struct {
-	RequestID        string             `json:"request_id"`
-	MediaTypes       []string           `json:"media_types"`
-	Constraints      tonightConstraints `json:"constraints"`
-	UseTasteProfile  bool               `json:"use_taste_profile"`
-	ClearConstraints []string           `json:"clear_constraints"`
-	RefineFrom       *tonightRefinement `json:"refine_from"`
-	RefinementKind   string             `json:"refinement_kind"`
+	RequestID          string             `json:"request_id"`
+	Mode               string             `json:"mode,omitempty"`
+	MediaTypes         []string           `json:"media_types"`
+	Constraints        tonightConstraints `json:"constraints"`
+	UseTasteProfile    bool               `json:"use_taste_profile"`
+	UseLibraryEvidence bool               `json:"use_library_evidence,omitempty"`
+	ClearConstraints   []string           `json:"clear_constraints"`
+	RefineFrom         *tonightRefinement `json:"refine_from"`
+	RefinementKind     string             `json:"refinement_kind"`
 }
 
 type tonightConstraints struct {
@@ -125,6 +127,12 @@ func containsJSONNull(value any) bool {
 }
 
 func validateTonightRequest(req tonightRequest) error {
+	if req.Mode != "" && req.Mode != "ai" {
+		return errors.New("unsupported recommendation mode")
+	}
+	if req.UseLibraryEvidence && req.Mode != "ai" {
+		return errors.New("library evidence requires AI mode")
+	}
 	if req.MediaTypes != nil && len(req.MediaTypes) == 0 {
 		return errors.New("media types cannot be empty")
 	}
@@ -269,6 +277,8 @@ type tonightItem struct {
 	Poster                *string           `json:"poster"`
 	URL                   string            `json:"url"`
 	Reason                string            `json:"reason"`
+	SourceClass           string            `json:"source_class,omitempty"`
+	Uncertainty           string            `json:"uncertainty,omitempty"`
 	ReasonKey             string            `json:"reason_key,omitempty"`
 	EvidenceIDs           []string          `json:"evidence_ids,omitempty"`
 	ConstraintMatch       map[string]string `json:"constraint_match"`
@@ -570,6 +580,10 @@ func (h *Handler) Tonight(w http.ResponseWriter, r *http.Request) {
 	req, err := decodeTonightRequest(w, r)
 	if err != nil {
 		tonightBodyError(w)
+		return
+	}
+	if req.Mode == "ai" {
+		h.tonightAI(w, r, req)
 		return
 	}
 	kind, err := tonightRefinementKind(req)

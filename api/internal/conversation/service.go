@@ -129,6 +129,30 @@ func New(client model.Client) *Service {
 
 func (s *Service) Enabled() bool { return s != nil && s.client != nil }
 
+// SelectTonight reuses the configured client with the recommendation-specific
+// request budget and does not include conversation history or account context.
+func (s *Service) SelectTonight(ctx context.Context, messages []model.Message) (string, error) {
+	if s == nil || s.client == nil || len(messages) != 2 || messages[0].Role != "system" || messages[1].Role != "user" {
+		return "", ErrInvalidInput
+	}
+	total := 0
+	for _, message := range messages {
+		if strings.TrimSpace(message.Content) == "" {
+			return "", ErrInvalidInput
+		}
+		total += len(message.Content)
+	}
+	if total > 2000 {
+		return "", ErrInvalidInput
+	}
+	if bounded, ok := s.client.(interface {
+		CompleteWithMaxTokens(context.Context, []model.Message, int) (string, error)
+	}); ok {
+		return bounded.CompleteWithMaxTokens(ctx, messages, 200)
+	}
+	return s.client.Complete(ctx, messages)
+}
+
 func (s *Service) Run(ctx context.Context, accountID int64, req Request, candidates []Candidate, librarySignals map[string]int) (Response, error) {
 	if accountID <= 0 || s == nil || s.client == nil {
 		return Response{}, ErrInvalidInput

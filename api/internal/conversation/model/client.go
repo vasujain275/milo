@@ -117,6 +117,19 @@ func providerHTTPClient(base *http.Client) *http.Client {
 }
 
 func (c client) Complete(ctx context.Context, messages []Message) (string, error) {
+	return c.complete(ctx, messages, maxCompletionTokens)
+}
+
+// CompleteWithMaxTokens keeps feature-specific completion budgets on the
+// configured client without changing the Client interface used by fixtures.
+func (c client) CompleteWithMaxTokens(ctx context.Context, messages []Message, maxTokens int) (string, error) {
+	if maxTokens < 1 || maxTokens > maxCompletionTokens {
+		return "", errors.New("conversation model token limit is invalid")
+	}
+	return c.complete(ctx, messages, maxTokens)
+}
+
+func (c client) complete(ctx context.Context, messages []Message, maxTokens int) (string, error) {
 	if c.disabled {
 		return "", ErrDisabled
 	}
@@ -128,7 +141,7 @@ func (c client) Complete(ctx context.Context, messages []Message) (string, error
 		Messages  []Message `json:"messages"`
 		MaxTokens int       `json:"max_completion_tokens"`
 		Stream    bool      `json:"stream"`
-	}{Model: c.model, Messages: messages, MaxTokens: maxCompletionTokens, Stream: false})
+	}{Model: c.model, Messages: messages, MaxTokens: maxTokens, Stream: false})
 	if err != nil || len(payload) > maxRequestBytes {
 		return "", errors.New("conversation model request exceeds limits")
 	}

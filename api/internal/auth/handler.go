@@ -39,6 +39,9 @@ type Handler struct {
 	recommendationTelemetry RecommendationTelemetry
 	conversationRunMu       sync.Mutex
 	conversationRuns        map[conversationRunKey]context.CancelFunc
+	tonightAIMu             sync.Mutex
+	tonightAIRequests       map[int64][]time.Time
+	tonightAIInstanceStarts []time.Time
 	speechMu                sync.Mutex
 	speechByAccount         map[int64]*speechAccountLimit
 	catalogMu               sync.Mutex
