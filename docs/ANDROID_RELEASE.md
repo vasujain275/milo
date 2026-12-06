@@ -1,4 +1,4 @@
-# Local Android candidate
+# Android release verification
 
 This document covers GitHub releases and local, sideloadable Android builds. The APK asks the user to select an instance at runtime; it does not embed a Google OAuth client ID or a fixed API base URL. SIMKL OAuth belongs to the operator's Go API configuration ([`infra/README.md`](../infra/README.md)).
 
@@ -27,6 +27,12 @@ The full integrated runner passed on 2026-12-01 at `/var/tmp/milo-acceptance-202
 The latest signed x86_64 candidate is `/var/tmp/milo-acceptance-20261201T041025Z-2178015/milo-release.apk`. Its SHA-256 is `604ef6630564d6d9492baa797145bb7d07b79e256077ee6061918e254da9cfb5`; the temporary signing key was generated for this run. The candidate was installed and launched on the API 36 emulator. The run artifacts include fixture logs, account stats, signature details, and screenshot inventory. This remains a local test-key candidate, not a distributed build.
 
 Plan 04 full fixture acceptance passed on 2026-12-06 at `/var/tmp/milo-plan04-release-acceptance-20261206` (exit 0). Both model-disabled and compatible-model Android profiles passed, including Tonight and feedback journeys. The compatible profile made four model calls, two typed Watchlist writes, and three exact episode records; neither profile made admin writes, and the disabled profile made no model or status writes. The run refused the synthetic old schema while preserving its row, verified Goose schema version 23, and installed and launched the signed x86_64 APK on emulator `emulator-5556`. It captured 206 screenshots with valid relative references. This is local fixture/emulator evidence only; it does not verify live SIMKL/provider behavior or physical Android hardware, and is not a public release.
+
+## Plan 05 focused Android acceptance
+
+The focused Slice 2.2 compatible-model Android acceptance passed on 2026-12-06. Its local artifacts are under `$HOME/.local/state/milo-acceptance/plan05-final9-artifacts`. The compatible chat-only journey passed and the signed x86_64 APK installed and launched on headless Android emulator `emulator-5556`. Its manifest records 69 screenshots, including exact title discussion, one-card pick, **Not for me**, no-fit, uncertainty, narrow and wide layouts, and 2× text checks for the pick reason and feedback controls. An independent visual review passed and found no system-dialog overlays. The local APK SHA-256 is `c6451a24744ad888f7cbc7c3be89b75b2d5c5f87de07f032d8cb44636218cd59`. This focused run used synthetic accounts and local SIMKL/model fixtures with a disposable signing key; it does not verify live provider behavior or physical-device behavior.
+
+The model-disabled profile passed in the first Plan 05 integrated run on 2026-12-06. Its member account recorded the expected watched anime episode E403 and TV S1E9; there were no model, Watchlist, or status writes, and the admin account made no writes. The compatible profile did not complete: the initial combined run stopped at a stale reply-count assertion, and the rerun after that fixture correction was interrupted by an Android emulator disconnect. Artifacts from the first run are local under `$HOME/.local/state/milo-acceptance/plan05-release-46ababf`; the rerun artifacts are under `$HOME/.local/state/milo-acceptance/plan05-release-rerun`. These results do not constitute a full Plan 05 integrated acceptance pass. The focused compatible-model chat-only PASS above is separate and does not replace the incomplete model-disabled/full library-action run.
 
 ## Manual local signed build
 

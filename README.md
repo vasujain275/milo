@@ -18,6 +18,8 @@ v0.6.0 also correlates incremental SIMKL `last_watched_at` and `user_rated_at` e
 
 Tonight’s Pick is available from the signed-in Discover screen. Choose Surprise me, Movie, Series, or Anime, then optionally set a time or episode count and opt in to saved Taste Memory for that request. The result explains its fit, offers up to two alternatives, and opens the existing typed title-details screen. **Pick again** submits a new request; **Try again** retries the current request. A ready result can be refined with **Shorter**, **Less scary**, or **More like this**. These choices use only verified movie runtimes and genre labels. Less scary excludes a known Horror label and does not assert intensity. Together mode adds an optional 2–12 viewer count, hard content-limit choices, and a soft preference for one supported genre. It remains one signed-in account request, with no co-viewer identities or library data. Raw prompt text is excluded from stored controls and responses; the [contract](docs/TONIGHTS_PICK_CONTRACT.md) describes the persisted 30-day structured controls. General mood interpretation and persistent group sessions remain future work. Movie runtime is verified and episode runtime is not, so a time or episode limit can return no fit. See the [Discover product notes](docs/DISCOVER_SURFACE.md), [API reference](api/docs/recommendations.md), and [Tonight’s Pick contract](docs/TONIGHTS_PICK_CONTRACT.md).
 
+v0.7.0 extends saved conversations with an optional exact-title discussion context and a separate one-turn spoiler permission. **Find one thing to watch** requires per-turn library consent and a fresh account library snapshot, then checks the shared SIMKL Trending cache, including its bounded stale fallback. It excludes titles already in that library, active exact-title **Not for me** feedback, and any exactly resolved discussion target. It returns at most one card, with a fixed reason only when a requested verified genre or eligible saved genre like supports the pick. Taste Memory is a separate opt-in. See the [conversation guide](app/README.md), [API contract](api/docs/conversation.md), [Android release guide](docs/ANDROID_RELEASE.md), and [GitHub Releases](https://github.com/vasujain275/milo/releases).
+
 - [Host the backend, install Milo, and test it on Android](docs/manual-testing-scenarios.md)
 - [Backend hosting, HTTPS, and SIMKL operator setup](infra/README.md)
 - [Development toolchain and test commands](docs/DEVELOPMENT.md)
@@ -87,6 +89,19 @@ Setup and screenshots marked “fixture” use synthetic data. The other signed-
     <td align="center"><a href="docs/images/screenshots/ai-episode-review.webp"><img src="docs/images/screenshots/ai-episode-review.webp" width="190" alt="Episode proposal showing season 2, episode 4 with spoken confirmation guidance and Confirm and Cancel buttons" /></a><br /><strong>Voice episode proposal · fixture</strong><br /><sub>Review the exact episode and confirm by voice or touch.</sub></td>
   </tr>
 </table>
+
+#### Conversation · fixture
+
+<table>
+  <tr>
+    <td align="center"><a href="docs/images/screenshots/conversation-discussion-options.webp"><img src="docs/images/screenshots/conversation-discussion-options.webp" width="190" alt="Conversation options with an exact title discussion target and one-turn spoiler permission" /></a><br /><strong>Title discussion options</strong><br /><sub>Set an exact title and one-turn spoiler choice.</sub></td>
+    <td align="center"><a href="docs/images/screenshots/conversation-discussion-unknown.webp"><img src="docs/images/screenshots/conversation-discussion-unknown.webp" width="190" alt="Conversation finds a matching title and asks the viewer to confirm their progress" /></a><br /><strong>Unknown viewing progress</strong><br /><sub>Confirm where you stopped before discussing a title.</sub></td>
+    <td align="center"><a href="docs/images/screenshots/conversation-next-pick.webp"><img src="docs/images/screenshots/conversation-next-pick.webp" width="190" alt="Conversation offers one evidence-grounded title card for Find one thing to watch" /></a><br /><strong>One thing to watch</strong><br /><sub>Get one card with its fixed match reason.</sub></td>
+    <td align="center"><a href="docs/images/screenshots/conversation-next-pick-uncertain.webp"><img src="docs/images/screenshots/conversation-next-pick-uncertain.webp" width="190" alt="Conversation explains that available evidence is insufficient to choose a title" /></a><br /><strong>Insufficient evidence</strong><br /><sub>See when the available signals cannot support a pick.</sub></td>
+  </tr>
+</table>
+
+These synthetic fixture captures illustrate the exact-title discussion and model-free one-card flow. See the [conversation guide](docs/CHAT_EXPERIENCE.md) and [Android verification notes](docs/ANDROID_RELEASE.md) for behavior and local evidence limits.
 
 ### Commands and episode tracking
 
