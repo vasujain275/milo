@@ -225,7 +225,7 @@ func TestConversationThreadStolenLeaseReturnsWinnerResultPostgres(t *testing.T) 
 	h.conversation = conversation.New(&proposalConversationClient{content: `{"reply":"winner reply","recommendations":[{"key":"c1","reason":"Winner reason."}],"proposal":{"key":"c1"}}`})
 	winner := conversationThreadHTTP(h, http.MethodPost, threadPath+"/turns", tokens[1043], body)
 	var winnerResponse savedConversationTurn
-	if winner.Code != http.StatusOK || json.Unmarshal(winner.Body.Bytes(), &winnerResponse) != nil || winnerResponse.State != "completed" || winnerResponse.Reply != "winner reply" || winnerResponse.Proposal == nil || len(winnerResponse.Recommendations) != 1 {
+	if winner.Code != http.StatusOK || json.Unmarshal(winner.Body.Bytes(), &winnerResponse) != nil || winnerResponse.State != "completed" || winnerResponse.Reply != "Review the prepared action and confirm if it looks right." || strings.Contains(winner.Body.String(), "winner reply") || winnerResponse.Proposal == nil || len(winnerResponse.Recommendations) != 1 {
 		t.Fatalf("winning turn = %d %s", winner.Code, winner.Body.String())
 	}
 	close(loserClient.release)

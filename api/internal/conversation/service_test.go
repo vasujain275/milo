@@ -49,9 +49,6 @@ func TestRunMapsOnlySuppliedCandidateKeys(t *testing.T) {
 			t.Fatalf("private card identity or destination leaked to model: %s", message.Content)
 		}
 	}
-	if !strings.Contains(client.last[0].Content, "spoiler-safe") {
-		t.Fatal("system prompt does not require spoiler-safe behavior")
-	}
 }
 
 func TestBuildResponseUsesGenericReasonWhenEvidenceIsMissing(t *testing.T) {
@@ -109,8 +106,51 @@ func TestRunCancelDoesNotCallModelAndMalformedContentFallsBackToText(t *testing.
 		t.Fatalf("cancel response=%#v err=%v calls=%d", response, err, client.calls)
 	}
 	response, err = service.Run(context.Background(), 1, Request{Text: "Explain the tone"}, nil, nil)
-	if err != nil || response.State != "completed" || response.Reply != "plain answer without cards" || len(response.Recommendations) != 0 {
+	if err != nil || response.State != "completed" || response.Reply != "I can help with recommendations or discuss your viewing at a high level. What would you like?" || len(response.Recommendations) != 0 {
 		t.Fatalf("plain fallback response=%#v err=%v", response, err)
+	}
+}
+
+func TestRunUsesServerReplyForModelOutputAndKeepsAllowedChoices(t *testing.T) {
+	const plotText = "PLOT_SENTINEL: the final scene reveals the hidden identity"
+	client := &fakeClient{content: `{"reply":"` + plotText + `","recommendations":[{"key":"c1","reason":"invented reason"},{"key":"c3","reason":"discussion only"}],"proposal":{"key":"c2"}}`}
+	year := 2024
+	service := New(client)
+	response, err := service.Run(context.Background(), 1, Request{Text: "What happened at the end?", SpoilersAllowed: true}, []Candidate{
+		{ID: "11", Type: "movie", Title: "Eligible pick", Reason: "Supported reason", Year: &year},
+		{ID: "12", Type: "show", Title: "Prepared title", Offer: &ActionOffer{Action: "watchlist", CurrentStatus: nil}},
+		{ID: "13", Type: "movie", Title: "Discussion only", DiscussionOnly: true},
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if response.Reply != "Review the prepared action and confirm if it looks right." || strings.Contains(response.Reply, plotText) {
+		t.Fatalf("model prose reached proposal response: %q", response.Reply)
+	}
+	if len(response.Recommendations) != 1 || response.Recommendations[0].ID != "11" || response.Recommendations[0].Reason != "Supported reason" {
+		t.Fatalf("server-resolved recommendation changed: %#v", response.Recommendations)
+	}
+	if response.Proposal == nil || response.Proposal.Candidate.ID != "12" {
+		t.Fatalf("server-resolved proposal was lost: %#v", response.Proposal)
+	}
+	var prompt map[string]any
+	if err := json.Unmarshal([]byte(client.last[len(client.last)-1].Content), &prompt); err != nil {
+		t.Fatal(err)
+	}
+	if _, exists := prompt["spoilers_allowed"]; exists {
+		t.Fatal("spoiler permission was presented as model authority")
+	}
+}
+
+func TestRunSuppressesMalformedPlotOutputEvenWhenSpoilersAreAllowed(t *testing.T) {
+	const plotText = "PLOT_SENTINEL: the final scene reveals the hidden identity"
+	client := &fakeClient{content: plotText}
+	response, err := New(client).Run(context.Background(), 1, Request{Text: "What happened at the end?", SpoilersAllowed: true}, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if response.Reply != "I can help with recommendations or discuss your viewing at a high level. What would you like?" || strings.Contains(response.Reply, plotText) || len(response.Recommendations) != 0 {
+		t.Fatalf("malformed model output reached response: %#v", response)
 	}
 }
 

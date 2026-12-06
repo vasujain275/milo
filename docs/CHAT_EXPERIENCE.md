@@ -64,6 +64,8 @@ Chat should support:
 
 Chat should not pretend to be a general autonomous workspace.
 
+For current conversation API behavior, assistant reply copy is fixed by the server. The model can choose only from eligible supplied title or action keys; the server supplies card details, reasons, and confirmation copy. Invalid model output returns a fixed general reply with no cards or action offer. Typed title discussions use a separate fixed response based on resolved title and available viewing evidence. A `spoilers_allowed` choice applies only to that title discussion turn; it does not authorize general model-generated plot text. No plot-text source is currently approved.
+
 When local/catalog/provider tools are insufficient, the runtime should use `web_search` (Tavily-backed) for current, external, or uncertain facts before finalizing answers.
 
 ---

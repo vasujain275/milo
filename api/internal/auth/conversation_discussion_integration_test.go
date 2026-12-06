@@ -82,8 +82,10 @@ func TestConversationDiscussionTargetIsTypedScopedAndReplayablePostgres(t *testi
 	}
 	// Use a fresh in-memory rate limiter after the boundary cases above.
 	h.conversation = conversation.New(modelClient)
+	const plotText = "PLOT_SENTINEL: the finale reveals the hidden identity"
+	modelClient.content = `{"reply":"` + plotText + `","recommendations":[]}`
 	spoilersAllowed := conversationRequest(h, tokens[1101], strings.Replace(body, `"discussion"`, `"spoilers_allowed":true,"discussion"`, 1))
-	if spoilersAllowed.Code != http.StatusOK || json.Unmarshal(spoilersAllowed.Body.Bytes(), &result) != nil || !strings.Contains(result.Reply, "What would you like to discuss?") {
+	if spoilersAllowed.Code != http.StatusOK || json.Unmarshal(spoilersAllowed.Body.Bytes(), &result) != nil || !strings.Contains(result.Reply, "What would you like to discuss?") || strings.Contains(spoilersAllowed.Body.String(), plotText) {
 		t.Fatalf("current-turn spoiler permission was ignored: %d %s", spoilersAllowed.Code, spoilersAllowed.Body.String())
 	}
 	withoutPermission := conversationRequest(h, tokens[1101], body)

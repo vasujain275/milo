@@ -61,13 +61,14 @@ func TestConversationPostgresWatchedDiscussionAndNewTitleExclusion(t *testing.T)
 	defer feed.Close()
 	h.discovery.client = feed.Client()
 	h.discovery.feedURL = feed.URL
-	modelClient.content = `{"reply":"It is a serialized drama.","recommendations":[{"key":"c1","reason":"A fit."}]}`
+	const plotText = "PLOT_SENTINEL: the finale reveals the hidden identity"
+	modelClient.content = `{"reply":"` + plotText + `","recommendations":[{"key":"c1","reason":"A fit."}]}`
 	queryRequest := conversationRequest(h, tokens[891], `{"text":"Can you tell me a little about it?","title_query":"Watched title","title_type":"show","library_consent":true}`)
 	if queryRequest.Code != http.StatusOK {
 		t.Fatalf("watched title discussion = %d %s", queryRequest.Code, queryRequest.Body.String())
 	}
 	var discussion conversation.Response
-	if err := json.Unmarshal(queryRequest.Body.Bytes(), &discussion); err != nil || discussion.Reply != "It is a serialized drama." || len(discussion.Recommendations) != 0 {
+	if err := json.Unmarshal(queryRequest.Body.Bytes(), &discussion); err != nil || discussion.Reply != "I can help with recommendations or discuss your viewing at a high level. What would you like?" || strings.Contains(queryRequest.Body.String(), plotText) || len(discussion.Recommendations) != 0 {
 		t.Fatalf("watched title was not discussion-only: response=%#v err=%v", discussion, err)
 	}
 	if len(modelClient.calls) != 1 || !strings.Contains(modelClient.calls[0][1].Content, "Watched queried title") || !strings.Contains(modelClient.calls[0][1].Content, `"discussion_only":true`) {
