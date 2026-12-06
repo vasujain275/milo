@@ -12,6 +12,12 @@ The resolver can return the first Next Up target, a bounded list of choices, a c
 
 `POST /api/v1/commands/cancel` can cancel a matching pending confirmation. It cannot undo a claimed watched operation. The Flutter client displays the series title and episode coordinate before confirmation, and uses the shared watched-operation status and recovery UI ([`commands.go:311-352`](../internal/auth/commands.go:311), [`commands_screen.dart:329-375`](../../app/lib/features/commands/presentation/commands_screen.dart:329)).
 
+## Instruction contract status
+
+`instruction_contract.go` defines a package-private, version-1 intent vocabulary for a planned shared router. Source/shape values and typed route slots are deferred to Slice 0.2.2. No intent is connected to `/commands/resolve`; this handler continues to use `parseCommand` and its current deterministic response states. The declared model/read/token/deadline values are planning ceilings only, with no runtime enforcement in this file ([`instruction_contract.go:5-32`](../internal/auth/instruction_contract.go:5), [`commands.go:71-115`](../internal/auth/commands.go:71)).
+
+Voice remains transcription followed by user-reviewed command text. Transcription returns text and does not resolve or confirm an action. Only the existing authenticated confirm endpoint can claim the exact pending target ([`speech.go:64-105`](../internal/auth/speech.go:64), [`commands.go:188-309`](../internal/auth/commands.go:188)).
+
 ## 2. Files
 
 | File | Lines | Purpose |
