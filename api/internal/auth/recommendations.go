@@ -115,9 +115,15 @@ func (h *Handler) Recommendations(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var taste []tasteSignal
+	var feedback []directFeedbackSignal
 	var tasteMemoryEnabled bool
 	if h.config.RecommendationRankerEnabled {
 		taste, tasteMemoryEnabled, err = loadTasteSignals(r, writeTx, userID, role)
+		if err != nil {
+			writeError(w, http.StatusServiceUnavailable, "recommendations_unavailable")
+			return
+		}
+		feedback, err = loadDirectFeedbackSignals(r.Context(), writeTx, userID, h.now())
 		if err != nil {
 			writeError(w, http.StatusServiceUnavailable, "recommendations_unavailable")
 			return
@@ -130,7 +136,7 @@ func (h *Handler) Recommendations(w http.ResponseWriter, r *http.Request) {
 		(library.RetryAt != nil && library.RetryAt.After(now))
 	var response recommendationsResponse
 	if h.config.RecommendationRankerEnabled {
-		response = rankRecommendationsWithTaste(discovery, library.Items, updatedAt, libraryStale, taste)
+		response = rankRecommendationsWithTasteAndFeedback(discovery, library.Items, updatedAt, libraryStale, taste, feedback)
 	} else {
 		response = legacyRankRecommendations(discoveryPresentation(discovery), library.Items, updatedAt, libraryStale)
 	}
@@ -336,13 +342,27 @@ func rankRecommendationsWithCounts(discovery discoveryResponse, excluded map[str
 }
 
 func rankRecommendationsWithCountsAndTaste(discovery discoveryResponse, excluded map[string]struct{}, counts map[string]int, libraryUpdatedAt *time.Time, libraryStale bool, taste []tasteSignal) recommendationsResponse {
+	return rankRecommendationsWithCountsAndTasteAndFeedback(discovery, excluded, counts, libraryUpdatedAt, libraryStale, taste, nil)
+}
+
+func rankRecommendationsWithCountsAndTasteAndFeedback(discovery discoveryResponse, excluded map[string]struct{}, counts map[string]int, libraryUpdatedAt *time.Time, libraryStale bool, taste []tasteSignal, feedback []directFeedbackSignal) recommendationsResponse {
+	items := rankRecommendationItems(discovery, excluded, counts, taste, feedback)
+	return recommendationsResponse{
+		Source: discovery.Source, UpdatedAt: discovery.UpdatedAt.UTC(), Stale: discovery.Stale,
+		LibraryUpdatedAt: libraryUpdatedAt, LibraryStale: libraryStale,
+		ColdStart: counts["movie"]+counts["show"]+counts["anime"] == 0,
+		Items:     items[:min(len(items), recommendationLimit)],
+	}
+}
+
+func rankRecommendationItems(discovery discoveryResponse, excluded map[string]struct{}, counts map[string]int, taste []tasteSignal, feedback []directFeedbackSignal) []recommendationItem {
 	coldStart := counts["movie"]+counts["show"]+counts["anime"] == 0
-	items := make([]recommendationItem, 0, recommendationLimit)
+	items := make([]recommendationItem, 0)
 	candidates := make([]discoveryItem, 0)
 	for _, section := range discovery.Sections {
 		candidates = append(candidates, section.Items...)
 	}
-	for _, candidate := range rankCandidates(rankingRequest{Candidates: candidates, Excluded: excluded, TypeCounts: counts, Facts: discoveryFacts(candidates), Taste: taste}) {
+	for _, candidate := range rankCandidates(rankingRequest{Candidates: candidates, Excluded: excluded, TypeCounts: counts, Facts: discoveryFacts(candidates), Taste: taste, Feedback: feedback}) {
 		reason := candidate.Reason
 		if reason == "" && coldStart {
 			reason = "A trending pick to get you started."
@@ -356,20 +376,13 @@ func rankRecommendationsWithCountsAndTaste(discovery discoveryResponse, excluded
 			}
 		}
 		items = append(items, recommendationItem{discoveryItem: candidate.Item, Reason: reason, ReasonKey: candidate.ReasonKey, EvidenceIDs: evidenceIDs})
-		if len(items) == recommendationLimit {
-			break
-		}
 	}
-	return recommendationsResponse{
-		Source: discovery.Source, UpdatedAt: discovery.UpdatedAt.UTC(), Stale: discovery.Stale,
-		LibraryUpdatedAt: libraryUpdatedAt, LibraryStale: libraryStale,
-		ColdStart: coldStart, Items: items,
-	}
+	return items
 }
 
-func rankRecommendationsWithTaste(discovery discoveryResponse, library []libraryItem, libraryUpdatedAt *time.Time, libraryStale bool, taste []tasteSignal) recommendationsResponse {
+func rankRecommendationsWithTasteAndFeedback(discovery discoveryResponse, library []libraryItem, libraryUpdatedAt *time.Time, libraryStale bool, taste []tasteSignal, feedback []directFeedbackSignal) recommendationsResponse {
 	seen, counts := recommendationLibrarySignals(library)
-	return rankRecommendationsWithCountsAndTaste(discovery, seen, counts, libraryUpdatedAt, libraryStale, taste)
+	return rankRecommendationsWithCountsAndTasteAndFeedback(discovery, seen, counts, libraryUpdatedAt, libraryStale, taste, feedback)
 }
 
 func discoveryFacts(candidates []discoveryItem) map[string]verifiedCandidateFacts {

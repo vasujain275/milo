@@ -3,16 +3,17 @@ package auth
 import (
 	"math"
 	"sort"
+	"strconv"
 	"strings"
 )
 
 // Ranking weights are deliberately small and bounded: account-level type
-// counts contribute at most 0.25 and optional taste contributes at most 0.60.
-// The remaining order is the stable source (trending) order.
+// counts contribute at most 0.25, taste at most 0.60, and feedback 0.12.
 const (
-	maxLibraryScore = 0.25
-	maxTasteScore   = 0.60
-	maxTasteWeight  = 1.0
+	maxLibraryScore  = 0.25
+	maxTasteScore    = 0.60
+	maxTasteWeight   = 1.0
+	maxFeedbackScore = 0.12
 )
 
 // rankingRequest keeps durable account taste separate from per-request
@@ -24,6 +25,7 @@ type rankingRequest struct {
 	Constraints rankingConstraints
 	Facts       map[string]verifiedCandidateFacts
 	Taste       []tasteSignal
+	Feedback    []directFeedbackSignal
 }
 
 type rankingConstraints struct {
@@ -68,12 +70,29 @@ type rankedCandidate struct {
 }
 
 func rankCandidates(req rankingRequest) []rankedCandidate {
+	feedbackExcluded := make(map[string]struct{})
+	for _, signal := range req.Feedback {
+		if signal.Action == "not_for_me" {
+			feedbackExcluded[signal.MediaType+":"+strconv.FormatInt(signal.ItemID, 10)] = struct{}{}
+		}
+	}
+	if len(feedbackExcluded) > 0 {
+		excluded := make(map[string]struct{}, len(req.Excluded)+len(feedbackExcluded))
+		for key := range req.Excluded {
+			excluded[key] = struct{}{}
+		}
+		for key := range feedbackExcluded {
+			excluded[key] = struct{}{}
+		}
+		req.Excluded = excluded
+	}
 	counts := req.TypeCounts
 	coldStart := counts["movie"]+counts["show"]+counts["anime"] == 0
 	candidates := req.Candidates
 	if coldStart {
 		candidates = roundRobinCandidates(candidates, req.Excluded)
 	}
+	feedbackGenres, feedbackTitles := lovedFeedbackGenres(req.Facts, req.Feedback)
 	unique := make([]rankedCandidate, 0, len(candidates))
 	seen := make(map[string]struct{}, len(req.Candidates))
 	for _, item := range candidates {
@@ -102,11 +121,20 @@ func rankCandidates(req rankingRequest) []rankedCandidate {
 		}
 		tasteScore, tasteEvidence, reasonKey := tasteMatchScore(facts, item.Type, req.Taste)
 		candidate.Score += tasteScore
+		feedbackMatch := !hasExplicitGenreTaste(facts, item.Type, req.Taste) && feedbackSupportsCandidate(key, facts, feedbackGenres, feedbackTitles)
+		if feedbackMatch {
+			candidate.Score += maxFeedbackScore
+			reasonKey = "recommendation.feedback.loved_related"
+		}
 		candidate.Score = math.Max(-maxTasteScore*0.5, math.Min(1, candidate.Score))
 		candidate.Evidence = append(candidate.Evidence, tasteEvidence...)
 		candidate.ReasonKey = reasonKey
 		if reasonKey != "" {
-			candidate.Reason = tasteReason(reasonKey)
+			if reasonKey == "recommendation.feedback.loved_related" {
+				candidate.Reason = "Related to a title you marked as loved."
+			} else {
+				candidate.Reason = tasteReason(reasonKey)
+			}
 		}
 		for _, evidence := range candidate.Evidence {
 			switch evidence.Kind {
@@ -120,10 +148,55 @@ func rankCandidates(req rankingRequest) []rankedCandidate {
 		}
 		unique = append(unique, candidate)
 	}
-	if !coldStart || len(req.Taste) != 0 {
+	if !coldStart || len(req.Taste) != 0 || len(req.Feedback) != 0 {
 		sort.SliceStable(unique, func(i, j int) bool { return unique[i].Score > unique[j].Score })
 	}
 	return unique
+}
+
+func hasExplicitGenreTaste(facts verifiedCandidateFacts, mediaType string, signals []tasteSignal) bool {
+	for _, signal := range matchingTasteSignals(facts, mediaType, signals) {
+		if signal.Source == "user_explicit" || signal.Source == "user_correction" {
+			return true
+		}
+	}
+	return false
+}
+
+func lovedFeedbackGenres(facts map[string]verifiedCandidateFacts, feedback []directFeedbackSignal) (map[string]struct{}, map[string]struct{}) {
+	genres := make(map[string]struct{})
+	titles := make(map[string]struct{})
+	for _, signal := range feedback {
+		if signal.Action != "loved" {
+			continue
+		}
+		seedKey := signal.MediaType + ":" + strconv.FormatInt(signal.ItemID, 10)
+		seedFacts, ok := facts[seedKey]
+		if !ok || len(seedFacts.Genres) == 0 {
+			continue
+		}
+		titles[seedKey] = struct{}{}
+		for _, seedGenre := range seedFacts.Genres {
+			if genre := canonicalGenre(seedGenre); genre != "" {
+				genres[genre] = struct{}{}
+			}
+		}
+	}
+	return genres, titles
+}
+
+func feedbackSupportsCandidate(candidateKey string, candidateFacts verifiedCandidateFacts, genres, titles map[string]struct{}) bool {
+	if _, seed := titles[candidateKey]; seed {
+		return false
+	}
+	for _, candidateGenre := range candidateFacts.Genres {
+		if genre := canonicalGenre(candidateGenre); genre != "" {
+			if _, matched := genres[genre]; matched {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func tasteReason(reasonKey string) string {

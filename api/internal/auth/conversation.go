@@ -62,6 +62,7 @@ func (h *Handler) ConversationTurn(w http.ResponseWriter, r *http.Request) {
 	var library []libraryItem
 	var signals = make(map[string]int)
 	var taste []tasteSignal
+	var feedback []directFeedbackSignal
 	var tasteEnabled, libraryFresh bool
 	if req.LibraryConsent {
 		var snapshot librarySnapshot
@@ -84,13 +85,18 @@ func (h *Handler) ConversationTurn(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
 			return
 		}
+		feedback, err = loadDirectFeedbackSignals(r.Context(), tx, userID, h.now())
+		if err != nil {
+			writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
+			return
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
 		return
 	}
 
-	response, status, code := h.runConversation(r.Context(), userID, accessToken, req, library, signals, taste, tasteEnabled, libraryFresh, false)
+	response, status, code := h.runConversation(r.Context(), userID, accessToken, req, library, signals, taste, feedback, tasteEnabled, libraryFresh, false)
 	if code != "" {
 		writeError(w, status, code)
 		return
@@ -145,7 +151,7 @@ func persistConversationImpression(ctx context.Context, tx *sql.Tx, userID int64
 	return createRecommendationImpression(ctx, tx, userID, role, "chat", impressionID, requestID, fingerprint, nil, false, json.RawMessage(`{}`), json.RawMessage(`{}`), cards)
 }
 
-func (h *Handler) runConversation(ctx context.Context, userID int64, accessToken string, req conversationTurnRequest, library []libraryItem, signals map[string]int, taste []tasteSignal, tasteEnabled, libraryFresh, allowActionFallback bool) (conversation.Response, int, string) {
+func (h *Handler) runConversation(ctx context.Context, userID int64, accessToken string, req conversationTurnRequest, library []libraryItem, signals map[string]int, taste []tasteSignal, feedback []directFeedbackSignal, tasteEnabled, libraryFresh, allowActionFallback bool) (conversation.Response, int, string) {
 	query := strings.TrimSpace(req.TitleQuery)
 	mediaType := req.TitleType
 	intent := parseConversationActionIntent(req.Text)
@@ -302,7 +308,7 @@ func (h *Handler) runConversation(ctx context.Context, userID int64, accessToken
 	if !h.config.RecommendationRankerEnabled {
 		base = rankRecommendations(discoveryPresentation(discovery), nil, nil, false).Items
 	} else {
-		base = rankRecommendationsWithCountsAndTaste(discovery, nil, signals, nil, false, rankingTaste).Items
+		base = rankRecommendationItems(discovery, nil, signals, rankingTaste, feedback)
 	}
 	for _, item := range base {
 		poster := safeConversationPoster(item.Poster)
@@ -345,7 +351,7 @@ func (h *Handler) runConversation(ctx context.Context, userID int64, accessToken
 		for _, section := range discovery.Sections {
 			discovered = append(discovered, section.Items...)
 		}
-		candidates = rankConversationCandidates(candidates, signals, rankingTaste, discoveryFacts(discovered))
+		candidates = rankConversationCandidates(candidates, signals, rankingTaste, discoveryFacts(discovered), feedback)
 	}
 
 	ctx, cancel := context.WithTimeout(ctx, 25*time.Second)
@@ -373,10 +379,11 @@ func (h *Handler) runConversation(ctx context.Context, userID int64, accessToken
 	}
 }
 
-func rankConversationCandidates(candidates []conversation.Candidate, signals map[string]int, taste []tasteSignal, facts map[string]verifiedCandidateFacts) []conversation.Candidate {
+func rankConversationCandidates(candidates []conversation.Candidate, signals map[string]int, taste []tasteSignal, facts map[string]verifiedCandidateFacts, feedback ...[]directFeedbackSignal) []conversation.Candidate {
 	byID := make(map[string]conversation.Candidate, len(candidates))
 	items := make([]discoveryItem, 0, len(candidates))
 	ordered := make([]conversation.Candidate, 0, len(candidates))
+	requested := make(map[string]struct{})
 	for _, candidate := range candidates {
 		if candidate.Offer != nil {
 			ordered = append(ordered, candidate)
@@ -387,9 +394,18 @@ func rankConversationCandidates(candidates []conversation.Candidate, signals map
 		items = append(items, discoveryItem{ID: candidate.ID, Type: candidate.Type, Title: candidate.Title, Year: candidate.Year, Poster: candidate.Poster})
 		if candidate.Requested {
 			delete(facts, key)
+			requested[key] = struct{}{}
 		}
 	}
-	for _, ranked := range rankCandidates(rankingRequest{Candidates: items, TypeCounts: signals, Taste: taste, Facts: facts}) {
+	var feedbackSignals []directFeedbackSignal
+	if len(feedback) > 0 {
+		for _, signal := range feedback[0] {
+			if _, isRequested := requested[signal.MediaType+":"+strconv.FormatInt(signal.ItemID, 10)]; !isRequested {
+				feedbackSignals = append(feedbackSignals, signal)
+			}
+		}
+	}
+	for _, ranked := range rankCandidates(rankingRequest{Candidates: items, TypeCounts: signals, Taste: taste, Facts: facts, Feedback: feedbackSignals}) {
 		key := ranked.Item.Type + ":" + ranked.Item.ID
 		candidate := byID[key]
 		if ranked.Reason != "" {

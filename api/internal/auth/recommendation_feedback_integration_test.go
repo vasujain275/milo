@@ -3,6 +3,7 @@
 package auth
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -149,6 +150,146 @@ VALUES(953,$1,$2,'show',80,'loved','solo',now()-interval '1 second')`, staleRequ
 	if accepted != 1 || rejected != 1 {
 		t.Fatalf("concurrent card claims accepted/rejected=%d/%d, want 1/1", accepted, rejected)
 	}
+}
+
+func TestRecommendationFeedbackRankingSignalsAreOwnerScopedAndCurrent(t *testing.T) {
+	if testing.Short() || testingDatabaseURL() == "" {
+		t.Skip("set MILO_TEST_DATABASE_URL to a disposable PostgreSQL cluster")
+	}
+	db := flowDatabase(t)
+	fixture := newLibraryFixture(t)
+	_, _ = libraryTestHandler(t, db, fixture, 951, 952)
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	type row struct {
+		owner   int64
+		item    int64
+		action  string
+		scope   string
+		updated time.Time
+		expires time.Time
+	}
+	rows := []row{
+		{951, 42, "loved", "solo", now.Add(-time.Hour), now.Add(24 * time.Hour)},
+		{951, 42, "not_for_me", "solo", now.Add(-time.Minute), now.Add(24 * time.Hour)},
+		{951, 43, "loved", "group_session", now, now.Add(24 * time.Hour)},
+		{951, 44, "loved", "solo", now, now.Add(-time.Second)},
+		{952, 45, "loved", "solo", now, now.Add(24 * time.Hour)},
+	}
+	for _, feedback := range rows {
+		owner := feedback.owner
+		parentID := uuid.New()
+		if _, err := db.Exec(`INSERT INTO public.simkl_tonight_impressions
+(id,simkl_user_id,member_user_id,request_id,request_fingerprint,controls,response,taste_profile_used,source,expires_at)
+		VALUES($1,$2,$2,$3,decode(repeat('ac',32),'hex'),'{}','{}',false,'tonight',$4)`, parentID, owner, uuid.New(), now.Add(30*24*time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+		cardID := uuid.New()
+		if _, err := db.Exec(`INSERT INTO public.simkl_tonight_impression_cards
+(id,simkl_user_id,impression_id,media_type,simkl_item_id,position,card) VALUES($1,$2,$3,'movie',$4,0,'{}')`, cardID, owner, parentID, feedback.item); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Exec(`INSERT INTO public.simkl_recommendation_feedback
+(simkl_user_id,request_id,candidate_impression_id,media_type,simkl_item_id,action,scope,updated_at,expires_at)
+VALUES($1,$2,$3,'movie',$4,$5,$6,$7,$8)`, owner, uuid.New(), cardID, feedback.item, feedback.action, feedback.scope, feedback.updated, feedback.expires); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tx, err := db.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	got, err := loadDirectFeedbackSignals(context.Background(), tx, 951, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got, []directFeedbackSignal{{MediaType: "movie", ItemID: 42, Action: "not_for_me"}}) {
+		t.Fatalf("active solo feedback for owner 951 = %#v", got)
+	}
+	other, err := loadDirectFeedbackSignals(context.Background(), tx, 952, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(other, []directFeedbackSignal{{MediaType: "movie", ItemID: 45, Action: "loved"}}) {
+		t.Fatalf("active solo feedback for owner 952 = %#v", other)
+	}
+	if _, err := db.Exec(`UPDATE public.simkl_recommendation_feedback SET action='not_tonight',updated_at=$1 WHERE simkl_user_id=951 AND simkl_item_id=42 AND action='not_for_me'`, now.Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	afterRevision, err := loadDirectFeedbackSignals(context.Background(), tx, 951, now)
+	if err != nil || len(afterRevision) != 1 || afterRevision[0].Action != "loved" {
+		t.Fatalf("feedback signal after revising latest row to not_tonight = %#v, %v", afterRevision, err)
+	}
+	if _, err := db.Exec(`DELETE FROM public.simkl_recommendation_feedback WHERE simkl_user_id=951 AND simkl_item_id=42 AND action='not_tonight'`); err != nil {
+		t.Fatal(err)
+	}
+	afterDelete, err := loadDirectFeedbackSignals(context.Background(), tx, 951, now)
+	if err != nil || len(afterDelete) != 1 || afterDelete[0].Action != "loved" {
+		t.Fatalf("older independent feedback signal after deleting revised row = %#v, %v", afterDelete, err)
+	}
+}
+
+func TestRecommendationsFreshResponseReflectsFeedbackRevision(t *testing.T) {
+	if testing.Short() || testingDatabaseURL() == "" {
+		t.Skip("set MILO_TEST_DATABASE_URL to a disposable PostgreSQL cluster")
+	}
+	db := flowDatabase(t)
+	fixture := newLibraryFixture(t)
+	config := Config{ClientID: flowClientID, ClientSecret: flowClientSecret, RedirectURL: flowRedirect, TokenEncryptKey: strings.Repeat("k", 32), RecommendationRankerEnabled: true}
+	h, tokens := libraryTestHandlerWithConfig(t, db, fixture, config, 956)
+	now := time.Now().UTC().Truncate(time.Second)
+	h.now = func() time.Time { return now }
+	h.discovery = newDiscoveryState()
+	h.discovery.hasSnapshot, h.discovery.updatedAt, h.discovery.fetchedAt = true, now, now
+	h.discovery.sections = recommendationFixture().Sections
+	first := recommendationsRequest(h, tokens[956])
+	var before recommendationsResponse
+	if first.Code != http.StatusOK || json.Unmarshal(first.Body.Bytes(), &before) != nil {
+		t.Fatalf("initial Discover request = %d %s", first.Code, first.Body.String())
+	}
+	var card *recommendationItem
+	for i := range before.Items {
+		if before.Items[i].Type == "movie" && before.Items[i].ID == "42" {
+			card = &before.Items[i]
+			break
+		}
+	}
+	if card == nil {
+		t.Fatalf("fixture did not recommend movie:42: %#v", before.Items)
+	}
+	candidateID, err := uuid.Parse(card.CandidateImpressionID)
+	if err != nil {
+		t.Fatalf("candidate impression id = %q: %v", card.CandidateImpressionID, err)
+	}
+	postBody := `{"request_id":"` + uuid.NewString() + `","candidate_impression_id":"` + candidateID.String() + `","media_type":"movie","simkl_item_id":"42","action":"not_for_me"}`
+	if posted := sendRecommendationFeedback(h, tokens[956], postBody); posted.Code != http.StatusOK {
+		t.Fatalf("submit direct feedback = %d %s", posted.Code, posted.Body.String())
+	}
+	fresh := recommendationsRequest(h, tokens[956])
+	var suppressed recommendationsResponse
+	if fresh.Code != http.StatusOK || json.Unmarshal(fresh.Body.Bytes(), &suppressed) != nil {
+		t.Fatalf("fresh Discover request after feedback = %d %s", fresh.Code, fresh.Body.String())
+	}
+	for _, item := range suppressed.Items {
+		if item.Type == "movie" && item.ID == "42" {
+			t.Fatalf("fresh response kept exact disliked title: %#v", item)
+		}
+	}
+	revision := `{"request_id":"` + uuid.NewString() + `","media_type":"movie","simkl_item_id":"42","action":"not_tonight"}`
+	if revised := sendRecommendationFeedbackMutation(h, tokens[956], http.MethodPut, candidateID, revision); revised.Code != http.StatusOK {
+		t.Fatalf("revise direct feedback = %d %s", revised.Code, revised.Body.String())
+	}
+	refreshed := recommendationsRequest(h, tokens[956])
+	var afterRevision recommendationsResponse
+	if refreshed.Code != http.StatusOK || json.Unmarshal(refreshed.Body.Bytes(), &afterRevision) != nil {
+		t.Fatalf("fresh Discover request after revision = %d %s", refreshed.Code, refreshed.Body.String())
+	}
+	for _, item := range afterRevision.Items {
+		if item.Type == "movie" && item.ID == "42" {
+			return
+		}
+	}
+	t.Fatalf("revised not_tonight row continued suppressing exact title: %#v", afterRevision.Items)
 }
 
 func TestRecommendationFeedbackPostgresReadReviseDeleteAndExactRetries(t *testing.T) {

@@ -15,7 +15,7 @@ func TestSavedExactActionWithoutLibraryConsentGuidesWithoutCallingModel(t *testi
 		"Add movie The Grand Budapest Hotel to my watchlist",
 		"Mark the show Fixture Catalog Collision S2E4 watched",
 	} {
-		response, status, code := h.runConversation(context.Background(), 1, "", conversationTurnRequest{Request: conversation.Request{Text: text}}, nil, nil, nil, false, false, true)
+		response, status, code := h.runConversation(context.Background(), 1, "", conversationTurnRequest{Request: conversation.Request{Text: text}}, nil, nil, nil, nil, false, false, true)
 		if status != 200 || code != "" || response.State != "completed" || response.Proposal != nil || len(response.Recommendations) != 0 {
 			t.Fatalf("runConversation(%q) = %#v, %d, %q", text, response, status, code)
 		}

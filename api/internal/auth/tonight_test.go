@@ -168,6 +168,76 @@ func TestRankTonightRefinementsUseOnlyVerifiedFacts(t *testing.T) {
 	}
 }
 
+func TestTonightRefinementFeedbackReasonPreservesRefinementEvidence(t *testing.T) {
+	priorRuntime, shorterRuntime := 112, 90
+	priorGenres := []string{"Mystery", "Drama"}
+	drama := []string{"Drama"}
+	comedy := []string{"Comedy"}
+	discovery := discoveryResponse{Sections: []discoverySection{{Type: "movie", Items: []discoveryItem{
+		{ID: "700", Type: "movie", Title: "Prior", runtimeMinutes: &priorRuntime, genres: &priorGenres},
+		{ID: "701", Type: "movie", Title: "Short drama", runtimeMinutes: &shorterRuntime, genres: &drama},
+		{ID: "702", Type: "movie", Title: "Other drama", runtimeMinutes: &priorRuntime, genres: &drama},
+		{ID: "703", Type: "movie", Title: "Comedy", runtimeMinutes: &shorterRuntime, genres: &comedy},
+		{ID: "706", Type: "movie", Title: "Loved drama", runtimeMinutes: &shorterRuntime, genres: &drama},
+	}}}}
+	source := &tonightRefinementSource{MediaType: "movie", ItemID: 700, Card: tonightItem{Title: "Prior"}}
+	target := findTonightDiscoveryItem(discovery, "movie", "700")
+	request := tonightRequest{MediaTypes: []string{"movie"}}
+	feedback := []directFeedbackSignal{{MediaType: "movie", ItemID: 706, Action: "loved"}}
+	for _, test := range []struct {
+		kind   string
+		prefix string
+	}{
+		{kind: "shorter", prefix: "Shorter than Prior using verified runtimes."},
+		{kind: "less_scary", prefix: "No Horror genre label; intensity is unknown."},
+		{kind: "more_like_this", prefix: "Shares the verified Drama genre with Prior."},
+	} {
+		t.Run(test.kind, func(t *testing.T) {
+			response, _ := rankTonightRefined(discovery, nil, nil, true, request, nil, source, test.kind, target, feedback)
+			found := false
+			for _, candidate := range response.Items {
+				if candidate.ReasonKey != "recommendation.feedback.loved_related" {
+					continue
+				}
+				if !strings.HasPrefix(candidate.Reason, test.prefix+" Related to a title you marked as loved.") {
+					t.Fatalf("refinement evidence was lost: %q", candidate.Reason)
+				}
+				found = true
+				break
+			}
+			if !found {
+				t.Fatalf("no returned title carried the Loved feedback boost: %#v", response.Items)
+			}
+		})
+	}
+}
+
+func TestRankTonightFeedbackIsSoloOnly(t *testing.T) {
+	mystery := []string{"Mystery"}
+	comedy := []string{"Comedy"}
+	discovery := discoveryResponse{Sections: []discoverySection{{Type: "movie", Items: []discoveryItem{
+		{ID: "3", Type: "movie", Title: "Other", genres: &comedy},
+		{ID: "2", Type: "movie", Title: "Related", genres: &mystery},
+		{ID: "1", Type: "movie", Title: "Loved seed", genres: &mystery},
+	}}}}
+	feedback := []directFeedbackSignal{{MediaType: "movie", ItemID: 1, Action: "loved"}}
+	request := tonightRequest{MediaTypes: []string{"movie"}}
+	response, solo := rankTonightRefined(discovery, nil, nil, true, request, nil, nil, "", nil, feedback)
+	if len(solo) != 3 || solo[0].Item.ID != "2" || solo[0].ReasonKey != "recommendation.feedback.loved_related" {
+		t.Fatalf("solo Tonight did not use related feedback: %#v", solo)
+	}
+	feedbackReason := "Related to a title you marked as loved."
+	if response.Items[0].ReasonKey != "recommendation.feedback.loved_related" || strings.Count(response.Items[0].Reason, feedbackReason) != 1 {
+		t.Fatalf("initial solo Tonight feedback reason should appear once: %#v", response.Items[0])
+	}
+	together := true
+	request.Constraints.Together = &together
+	_, group := rankTonightRefined(discovery, nil, nil, true, request, nil, nil, "", nil, feedback)
+	if len(group) != 3 || group[0].Item.ID != "3" || group[0].ReasonKey != "" {
+		t.Fatalf("group Tonight used solo feedback: %#v", group)
+	}
+}
+
 func intPointer(value int) *int { return &value }
 
 func TestTonightRejectsUnsupportedMoodExplicitly(t *testing.T) {

@@ -42,6 +42,18 @@ func TestRankConversationCandidatesUsesConsentSignalsAndKeepsActionFirst(t *test
 	}
 }
 
+func TestRankConversationCandidatesKeepsRequestedFeedbackTitleAndActionOffers(t *testing.T) {
+	offer := &conversation.ActionOffer{Action: "watchlist"}
+	got := rankConversationCandidates([]conversation.Candidate{
+		{ID: "11", Type: "movie", Title: "Requested", Requested: true},
+		{ID: "12", Type: "movie", Title: "Other"},
+		{ID: "13", Type: "anime", Title: "Action", Offer: offer},
+	}, nil, nil, nil, []directFeedbackSignal{{MediaType: "movie", ItemID: 11, Action: "not_for_me"}})
+	if len(got) != 3 || got[0].Offer != offer || got[1].ID != "11" || !got[1].Requested {
+		t.Fatalf("requested title/action offer after feedback = %#v", got)
+	}
+}
+
 func TestRankRecommendationsUsesPositiveTypeCountsAndStableTies(t *testing.T) {
 	discovery := recommendationFixture()
 	discovery.Sections[1].Items = append(discovery.Sections[1].Items, discovery.Sections[1].Items[1])
@@ -93,6 +105,30 @@ func TestRankerUsesWiderCandidatePoolOnlyWhenEnabled(t *testing.T) {
 	rollback := legacyRankRecommendations(discoveryPresentation(discovery), library, nil, false)
 	if len(rollback.Items) != 0 {
 		t.Fatalf("flag-off fallback searched beyond its previous 12 candidates: %#v", rollback.Items)
+	}
+}
+
+func TestConversationFeedbackRanksFullDiscoveryPoolBeforeCandidateCap(t *testing.T) {
+	comedy, mystery := []string{"Comedy"}, []string{"Mystery"}
+	items := make([]discoveryItem, 14)
+	for i := 0; i < 12; i++ {
+		items[i] = discoveryItem{ID: strconv.Itoa(i + 1), Type: "movie", Title: "Comedy", genres: &comedy}
+	}
+	items[12] = discoveryItem{ID: "13", Type: "movie", Title: "Loved seed", genres: &mystery}
+	items[13] = discoveryItem{ID: "14", Type: "movie", Title: "Related", genres: &mystery}
+	discovery := discoveryResponse{Sections: []discoverySection{{Type: "movie", Items: items}}}
+
+	withoutFeedback := rankRecommendationItems(discovery, nil, nil, nil, nil)
+	if len(withoutFeedback) < maxConversationCandidates || withoutFeedback[0].ID != "1" {
+		t.Fatalf("baseline discovery ranking = %#v", withoutFeedback)
+	}
+	feedback := []directFeedbackSignal{{MediaType: "movie", ItemID: 13, Action: "loved"}}
+	withFeedback := rankRecommendationItems(discovery, nil, nil, nil, feedback)
+	if len(withFeedback) < maxConversationCandidates || withFeedback[0].ID != "14" || withFeedback[0].ReasonKey != "recommendation.feedback.loved_related" {
+		t.Fatalf("feedback did not rank related title before the conversation cap: %#v", withFeedback[:maxConversationCandidates])
+	}
+	if len(withFeedback[:maxConversationCandidates]) != maxConversationCandidates {
+		t.Fatalf("conversation candidate cap changed: %d", len(withFeedback[:maxConversationCandidates]))
 	}
 }
 
@@ -221,6 +257,62 @@ func TestRankCandidatesSoftTasteReordersWithoutFilteringAndIsOptIn(t *testing.T)
 	}
 	if withTaste[0].Score > maxTasteScore || withTaste[1].Score > maxTasteScore {
 		t.Fatalf("taste score exceeded documented bound: %#v", withTaste)
+	}
+}
+
+func TestRankCandidatesDirectFeedbackIsTypedBoundedAndBelowExplicitTaste(t *testing.T) {
+	candidates := []discoveryItem{
+		{ID: "11", Type: "movie"},
+		{ID: "12", Type: "show"},
+		{ID: "13", Type: "movie"},
+		{ID: "14", Type: "movie"},
+	}
+	facts := map[string]verifiedCandidateFacts{
+		"movie:11": {Genres: []string{"Mystery"}},
+		"show:12":  {Genres: []string{"Mystery"}},
+		"movie:13": {Genres: []string{"Mystery"}},
+		"movie:14": {Genres: []string{"Comedy"}},
+	}
+	feedback := []directFeedbackSignal{{MediaType: "movie", ItemID: 11, Action: "loved"}}
+	got := rankCandidates(rankingRequest{Candidates: candidates, Facts: facts, Feedback: feedback})
+	if len(got) != 4 || got[0].Item.ID != "12" || got[0].ReasonKey != "recommendation.feedback.loved_related" || got[0].Reason != "Related to a title you marked as loved." {
+		t.Fatalf("related feedback ranking = %#v", got)
+	}
+	for _, candidate := range got {
+		if candidate.Item.ID == "11" && candidate.ReasonKey != "" {
+			t.Fatalf("the loved title supported itself: %#v", candidate)
+		}
+	}
+	got = rankCandidates(rankingRequest{Candidates: candidates, Facts: facts, Feedback: append(feedback, directFeedbackSignal{MediaType: "movie", ItemID: 13, Action: "loved"})})
+	if got[0].Item.ID != "12" || got[0].Score-got[1].Score > maxFeedbackScore {
+		t.Fatalf("repeated related feedback exceeded its cap: %#v", got[:2])
+	}
+	got = rankCandidates(rankingRequest{Candidates: candidates, Facts: facts, Feedback: []directFeedbackSignal{{MediaType: "movie", ItemID: 11, Action: "not_for_me"}}})
+	if len(got) != 3 || got[0].Item.Type+":"+got[0].Item.ID == "movie:11" {
+		t.Fatalf("typed negative feedback did not suppress exact title: %#v", got)
+	}
+	got = rankCandidates(rankingRequest{Candidates: candidates, Facts: facts, Feedback: []directFeedbackSignal{{MediaType: "show", ItemID: 11, Action: "not_for_me"}}})
+	if len(got) != 4 {
+		t.Fatalf("negative feedback crossed media type: %#v", got)
+	}
+	got = rankCandidates(rankingRequest{
+		Candidates: candidates, Facts: facts, Feedback: feedback,
+		Taste: []tasteSignal{{Kind: "genre", Value: "comedy", Scope: "movie", Weight: 1, Polarity: "like", Source: "user_explicit"}},
+	})
+	if got[0].Item.ID != "14" || got[0].ReasonKey != "taste.preference.like" {
+		t.Fatalf("direct feedback overtook explicit saved taste: %#v", got)
+	}
+	got = rankCandidates(rankingRequest{
+		Candidates: candidates, Facts: facts, Feedback: feedback,
+		Taste: []tasteSignal{{Kind: "genre", Value: "mystery", Scope: "all", Weight: 1, Polarity: "avoid", Source: "user_explicit"}},
+	})
+	if got[0].Item.ID != "14" {
+		t.Fatalf("Loved feedback overrode explicit saved avoid: %#v", got)
+	}
+	for _, candidate := range got {
+		if candidate.Item.ID == "12" && (candidate.ReasonKey != "taste.preference.avoid" || candidate.Score >= 0) {
+			t.Fatalf("Loved boost overrode explicit saved avoid: %#v", candidate)
+		}
 	}
 }
 

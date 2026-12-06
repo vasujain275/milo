@@ -287,7 +287,7 @@ type tonightRefinementSource struct {
 	Controls     tonightControls
 }
 
-func rankTonightRefined(discovery discoveryResponse, library []libraryItem, libraryUpdatedAt *time.Time, libraryStale bool, req tonightRequest, taste []tasteSignal, source *tonightRefinementSource, kind string, target *discoveryItem) (tonightResponse, []rankedCandidate) {
+func rankTonightRefined(discovery discoveryResponse, library []libraryItem, libraryUpdatedAt *time.Time, libraryStale bool, req tonightRequest, taste []tasteSignal, source *tonightRefinementSource, kind string, target *discoveryItem, feedback ...[]directFeedbackSignal) (tonightResponse, []rankedCandidate) {
 	types := req.MediaTypes
 	if len(types) == 0 {
 		types = tonightMediaTypes
@@ -340,9 +340,13 @@ func rankTonightRefined(discovery discoveryResponse, library []libraryItem, libr
 		}
 	}
 	constraints := rankingConstraints{MaxRuntime: req.Constraints.AvailableMinutes}
+	var feedbackSignals []directFeedbackSignal
+	if (req.Constraints.Together == nil || !*req.Constraints.Together) && len(feedback) > 0 {
+		feedbackSignals = feedback[0]
+	}
 	ranked := rankCandidates(rankingRequest{
 		Candidates: candidates, Excluded: excluded, TypeCounts: counts,
-		Constraints: constraints, Facts: discoveryFacts(candidates), Taste: taste,
+		Constraints: constraints, Facts: discoveryFacts(candidates), Taste: taste, Feedback: feedbackSignals,
 	})
 	if kind == "more_like_this" && target != nil && target.genres != nil {
 		sort.SliceStable(ranked, func(i, j int) bool {
@@ -399,6 +403,9 @@ func rankTonightRefined(discovery discoveryResponse, library []libraryItem, libr
 		}
 		if reason == "" {
 			reason = "Fits the titles and constraints available for tonight."
+		}
+		if candidate.ReasonKey == "recommendation.feedback.loved_related" && !strings.Contains(reason, "Related to a title you marked as loved.") {
+			reason += " Related to a title you marked as loved."
 		}
 		evidenceIDs := make([]string, 0, len(candidate.Evidence))
 		for _, evidence := range candidate.Evidence {
@@ -634,6 +641,14 @@ func (h *Handler) Tonight(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var taste []tasteSignal
+	var feedback []directFeedbackSignal
+	if req.Constraints.Together == nil || !*req.Constraints.Together {
+		feedback, err = loadDirectFeedbackSignals(r.Context(), tx, userID, h.now())
+		if err != nil {
+			writeTonightUnavailable(w)
+			return
+		}
+	}
 	if req.UseTasteProfile {
 		var enabled bool
 		taste, enabled, err = loadTasteSignals(r, tx, userID, role)
@@ -674,7 +689,7 @@ func (h *Handler) Tonight(w http.ResponseWriter, r *http.Request) {
 	libraryStale := updatedAt == nil ||
 		(library.LastAttemptAt != nil && library.LastAttemptAt.After(*updatedAt)) ||
 		(library.RetryAt != nil && library.RetryAt.After(now))
-	response, _ := rankTonightRefined(discovery, library.Items, updatedAt, libraryStale, req, taste, source, kind, target)
+	response, _ := rankTonightRefined(discovery, library.Items, updatedAt, libraryStale, req, taste, source, kind, target, feedback)
 	response.ImpressionID = uuid.NewString()
 	for i := range response.Items {
 		response.Items[i].CandidateImpressionID = uuid.NewString()
