@@ -199,9 +199,10 @@ func (h *Handler) ConversationTurn(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_conversation_request")
 		return
 	}
-	requestContext, cancelRequest := instructionRequestContext(r.Context(), conversationRoute(req, false))
+	route := conversationRoute(req, false)
+	requestContext, cancelRequest := instructionRequestContext(r.Context(), route)
 	defer cancelRequest()
-	r = r.WithContext(requestContext)
+	r = r.WithContext(withInstructionReadBudget(requestContext))
 
 	tx, userID, role, accessToken, err := h.beginLibrarySession(r)
 	if err != nil {
@@ -212,45 +213,51 @@ func (h *Handler) ConversationTurn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer func() { _ = tx.Rollback() }()
+	if route.RequiresModel && !h.AIWorkflowsAvailable() {
+		writeConversationState(w, http.StatusServiceUnavailable, conversation.Response{State: conversationStateForCapability(h.AIWorkflowsCapability()), Recommendations: []conversation.Recommendation{}})
+		return
+	}
 	var library []libraryItem
 	var signals = make(map[string]int)
 	var taste []tasteSignal
 	var feedback []directFeedbackSignal
 	var tasteEnabled, libraryFresh bool
-	if req.LibraryConsent {
-		var snapshot librarySnapshot
-		snapshot, err = readLibrarySnapshot(r.Context(), tx, userID)
-		if err != nil {
-			if writeConversationCanceledIfDone(w, r) {
-				return
-			}
-			writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
-			return
-		}
-		library = snapshot.Items
-		libraryFresh = librarySnapshotFresh(snapshot, h.now())
-		req.discussionLibraryFresh = libraryFresh && discussionLibrarySnapshotFresh(snapshot.LastSuccessAt, h.now())
-		for _, item := range library {
-			if item.Status == "completed" || item.Status == "watching" {
-				signals[item.Type]++
-			}
-		}
-	}
 	_, isNextPick := req.nextPickIntent()
-	if req.Discussion == nil {
-		if shouldLoadConversationTaste(req) && (h.config.RecommendationRankerEnabled || isNextPick) {
-			taste, tasteEnabled, err = loadTasteSignals(r, tx, userID, role)
-			if err != nil {
-				if writeConversationCanceledIfDone(w, r) {
-					return
+	needsAccountContext := (req.LibraryConsent || (req.Discussion == nil && (h.config.RecommendationRankerEnabled || isNextPick))) && route.Intent != instructionClarify && route.Intent != instructionCancel && route.Intent != instructionUnsupported
+	if needsAccountContext {
+		err = runInstructionEvidence(r.Context(), func(ctx context.Context) error {
+			if req.LibraryConsent {
+				snapshot, readErr := readLibrarySnapshot(ctx, tx, userID)
+				if readErr != nil {
+					return readErr
 				}
-				writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
-				return
+				library = snapshot.Items
+				libraryFresh = librarySnapshotFresh(snapshot, h.now())
+				req.discussionLibraryFresh = libraryFresh && discussionLibrarySnapshotFresh(snapshot.LastSuccessAt, h.now())
+				for _, item := range library {
+					if item.Status == "completed" || item.Status == "watching" {
+						signals[item.Type]++
+					}
+				}
 			}
-		}
-		if h.config.RecommendationRankerEnabled || isNextPick {
-			feedback, err = loadDirectFeedbackSignals(r.Context(), tx, userID, h.now())
-		}
+			if req.Discussion == nil {
+				if shouldLoadConversationTaste(req) && (h.config.RecommendationRankerEnabled || isNextPick) {
+					loadedTaste, enabled, readErr := loadTasteSignals(r.WithContext(ctx), tx, userID, role)
+					if readErr != nil {
+						return readErr
+					}
+					taste, tasteEnabled = loadedTaste, enabled
+				}
+				if h.config.RecommendationRankerEnabled || isNextPick {
+					loadedFeedback, readErr := loadDirectFeedbackSignals(ctx, tx, userID, h.now())
+					if readErr != nil {
+						return readErr
+					}
+					feedback = loadedFeedback
+				}
+			}
+			return nil
+		})
 		if err != nil {
 			if writeConversationCanceledIfDone(w, r) {
 				return
@@ -348,7 +355,11 @@ func validateDiscussionRequest(req conversationTurnRequest) error {
 }
 
 func (h *Handler) runDiscussion(ctx context.Context, accessToken string, req conversationTurnRequest, library []libraryItem) (conversation.Response, int, string) {
+	ctx = withInstructionReadBudget(ctx)
 	discussion := req.Discussion
+	if err := takeInstructionRead(ctx, instructionReadTitleSearch); err != nil {
+		return conversation.Response{State: "unavailable", Recommendations: []conversation.Recommendation{}}, http.StatusServiceUnavailable, ""
+	}
 	matches, hasMore, err := h.exactDiscussionMatches(ctx, accessToken, discussion)
 	if err != nil {
 		if ctx.Err() != nil {
@@ -376,6 +387,9 @@ func (h *Handler) runDiscussion(ctx context.Context, accessToken string, req con
 	} else if req.LibraryConsent && owned && item.Status == "watching" && discussion.Episode != nil && req.discussionLibraryFresh {
 		episode := discussion.Episode
 		watch := watchedEpisodeRequest{Type: title.Type, ID: title.ID, Numbering: episode.Numbering, Season: episode.Season, Number: episode.Number}
+		if err := takeInstructionRead(ctx, instructionReadEpisodeVerification); err != nil {
+			return conversation.Response{State: "unavailable", Recommendations: []conversation.Recommendation{}}, http.StatusServiceUnavailable, ""
+		}
 		watched, _, err := h.provider.verifyWatchedEpisode(ctx, accessToken, watch)
 		if err == nil && watched {
 			discussionContext.Progress, discussionContext.Episode, discussionContext.Evidence = "partial", episode, "account_provider_episode_watch"
@@ -502,6 +516,7 @@ func instructionRequestContext(parent context.Context, route instructionRoute) (
 }
 
 func (h *Handler) runConversation(ctx context.Context, userID int64, accessToken string, req conversationTurnRequest, library []libraryItem, signals map[string]int, taste []tasteSignal, feedback []directFeedbackSignal, tasteEnabled, libraryFresh, allowActionFallback bool) (conversation.Response, int, string) {
+	ctx = withInstructionReadBudget(ctx)
 	route := conversationRoute(req, allowActionFallback)
 	result, err := runInstructionRoute(ctx, route, h.AIWorkflowsAvailable(), func(ctx context.Context, intent instructionIntent) (instructionDispatchResult[conversationResult], error) {
 		var response conversation.Response
@@ -516,6 +531,15 @@ func (h *Handler) runConversation(ctx context.Context, userID int64, accessToken
 			response, status, code = h.runDiscussion(ctx, accessToken, req, library)
 		case instructionClarify:
 			response, status = completedDiscussion(conversationClarification(req)), http.StatusOK
+		case instructionWatchlistProposal, instructionEpisodeWatchedProposal:
+			result, err := runInstructionActionProposal(ctx, intent, func(ctx context.Context) conversationResult {
+				response, status, code := h.runConversationLegacy(ctx, userID, accessToken, req, library, signals, taste, feedback, tasteEnabled, libraryFresh, allowActionFallback)
+				return conversationResult{Response: response, Status: status, Code: code}
+			})
+			if err != nil {
+				return instructionDispatchResult[conversationResult]{}, err
+			}
+			return instructionDispatchResult[conversationResult]{Intent: intent, Value: result}, nil
 		default:
 			response, status, code = h.runConversationLegacy(ctx, userID, accessToken, req, library, signals, taste, feedback, tasteEnabled, libraryFresh, allowActionFallback)
 		}
@@ -598,6 +622,9 @@ func (h *Handler) runConversationLegacy(ctx context.Context, userID int64, acces
 		}, http.StatusOK, ""
 	}
 
+	if err := takeInstructionRead(ctx, instructionReadDiscovery); err != nil {
+		return conversation.Response{State: "unavailable", Recommendations: []conversation.Recommendation{}}, http.StatusServiceUnavailable, ""
+	}
 	discovery, discoveryErr := h.discoverySnapshot(ctx)
 	rankingTaste := append([]tasteSignal(nil), taste...)
 	if h.config.RecommendationRankerEnabled && tasteEnabled && req.LibraryConsent && libraryFresh && discoveryErr == nil {
@@ -620,7 +647,7 @@ func (h *Handler) runConversationLegacy(ctx context.Context, userID int64, acces
 			return
 		}
 		candidate.DiscussionOnly = watched
-		if req.LibraryConsent && intent.action == "watchlist" && intent.title != "" && normalizeActionTitle(candidate.Title) == normalizeActionTitle(intent.title) && (intent.mediaType == "" || candidate.Type == intent.mediaType) {
+		if allowActionFallback && req.LibraryConsent && intent.action == "watchlist" && intent.title != "" && normalizeActionTitle(candidate.Title) == normalizeActionTitle(intent.title) && (intent.mediaType == "" || candidate.Type == intent.mediaType) {
 			matches := 0
 			for _, existing := range candidates {
 				if existing.Offer != nil && existing.Offer.Action == "watchlist" {
@@ -646,7 +673,7 @@ func (h *Handler) runConversationLegacy(ctx context.Context, userID int64, acces
 		candidates = append(candidates, candidate)
 	}
 	contextEpisodeCandidate := false
-	if req.LibraryConsent && intent.action == "episode_watched" && intent.title == "" {
+	if allowActionFallback && req.LibraryConsent && intent.action == "episode_watched" && intent.title == "" {
 		var ready *libraryItem
 		for i := range library {
 			item := &library[i]
@@ -670,6 +697,9 @@ func (h *Handler) runConversationLegacy(ctx context.Context, userID int64, acces
 	}
 	searchAvailable := false
 	if query != "" {
+		if err := takeInstructionRead(ctx, instructionReadTitleSearch); err != nil {
+			return conversation.Response{State: "unavailable", Recommendations: []conversation.Recommendation{}}, http.StatusServiceUnavailable, ""
+		}
 		key := "conversation:" + mediaType + ":" + strings.ToLower(query)
 		results, _, cached := h.catalogCacheGet(key)
 		if !cached {
@@ -724,7 +754,7 @@ func (h *Handler) runConversationLegacy(ctx context.Context, userID int64, acces
 		page := safeConversationURL(&item.URL)
 		appendCandidate(conversation.Candidate{ID: item.ID, Type: item.Type, Title: item.Title, Year: item.Year, Reason: item.Reason, Poster: poster, URL: page}, req.LibraryConsent)
 	}
-	if req.LibraryConsent && intent.action == "episode_watched" {
+	if allowActionFallback && req.LibraryConsent && intent.action == "episode_watched" {
 		matches := 0
 		for i := range candidates {
 			candidate := &candidates[i]
@@ -773,6 +803,9 @@ func (h *Handler) runConversationLegacy(ctx context.Context, userID int64, acces
 	if ctx.Err() != nil {
 		return canceledConversationResponse()
 	}
+	if !allowActionFallback {
+		response.Proposal = nil
+	}
 	if allowActionFallback && response.State == "completed" && response.Proposal == nil {
 		response.Proposal = fallbackConversationAction(req.Request, intent, candidates)
 		if response.Proposal != nil {
@@ -802,10 +835,14 @@ func writeConversationCanceledIfDone(w http.ResponseWriter, r *http.Request) boo
 }
 
 func (h *Handler) runNextPick(ctx context.Context, accessToken string, req conversationTurnRequest, library []libraryItem, taste []tasteSignal, feedback []directFeedbackSignal, tasteEnabled, libraryFresh bool, pick *nextPickRequest) conversation.Response {
+	ctx = withInstructionReadBudget(ctx)
 	uncertain := func() conversation.Response {
 		return conversation.Response{State: "completed", Reply: nextPickUncertainReply, Recommendations: []conversation.Recommendation{}}
 	}
 	if !req.LibraryConsent || !libraryFresh {
+		return uncertain()
+	}
+	if err := takeInstructionRead(ctx, instructionReadDiscovery); err != nil {
 		return uncertain()
 	}
 	discovery, err := h.discoverySnapshot(ctx)
@@ -814,6 +851,9 @@ func (h *Handler) runNextPick(ctx context.Context, accessToken string, req conve
 	}
 	var target *discoveryItem
 	if req.Discussion != nil {
+		if err := takeInstructionRead(ctx, instructionReadTitleSearch); err != nil {
+			return uncertain()
+		}
 		matches, hasMore, err := h.exactDiscussionMatches(ctx, accessToken, req.Discussion)
 		if err != nil {
 			return uncertain()

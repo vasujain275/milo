@@ -414,7 +414,7 @@ func (h *Handler) ConversationThreadTurn(w http.ResponseWriter, r *http.Request)
 	}
 	requestContext, cancelRequest := instructionRequestContext(r.Context(), route)
 	defer cancelRequest()
-	r = r.WithContext(requestContext)
+	r = r.WithContext(withInstructionReadBudget(requestContext))
 
 	tx, userID, role, accessToken, err := h.beginLibrarySession(r)
 	if err != nil {
@@ -443,95 +443,6 @@ func (h *Handler) ConversationThreadTurn(w http.ResponseWriter, r *http.Request)
 		}
 		writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
 		return
-	}
-	var library []libraryItem
-	var signals = make(map[string]int)
-	var taste []tasteSignal
-	var feedback []directFeedbackSignal
-	var tasteEnabled, libraryFresh bool
-	if req.LibraryConsent {
-		snapshot, readErr := readLibrarySnapshot(r.Context(), tx, userID)
-		if readErr != nil {
-			if writeConversationCanceledIfDone(w, r) {
-				return
-			}
-			writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
-			return
-		}
-		library = snapshot.Items
-		libraryFresh = librarySnapshotFresh(snapshot, h.now())
-		req.discussionLibraryFresh = libraryFresh && discussionLibrarySnapshotFresh(snapshot.LastSuccessAt, h.now())
-		for _, item := range library {
-			if item.Status == "completed" || item.Status == "watching" {
-				signals[item.Type]++
-			}
-		}
-	}
-	_, isNextPick := req.nextPickIntent()
-	if req.Discussion == nil {
-		if shouldLoadConversationTaste(req) && (h.config.RecommendationRankerEnabled || isNextPick) {
-			taste, tasteEnabled, err = loadTasteSignals(r, tx, userID, role)
-			if err != nil {
-				if writeConversationCanceledIfDone(w, r) {
-					return
-				}
-				writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
-				return
-			}
-		}
-		if h.config.RecommendationRankerEnabled || isNextPick {
-			feedback, err = loadDirectFeedbackSignals(r.Context(), tx, userID, h.now())
-		}
-		if err != nil {
-			if writeConversationCanceledIfDone(w, r) {
-				return
-			}
-			writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
-			return
-		}
-	}
-	var priorContext []model.Message
-	if req.ContextConsent {
-		tasteMemoryEnabled, tasteErr := requireTasteMemory(r, tx, userID, role)
-		if tasteErr != nil {
-			if writeConversationCanceledIfDone(w, r) {
-				return
-			}
-			writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
-			return
-		}
-		rows, err := tx.QueryContext(r.Context(), `SELECT request_json,request_json->>'text',reply FROM public.simkl_conversation_turns WHERE simkl_user_id=$1 AND thread_id=$2 AND state='completed' ORDER BY created_at DESC,turn_id DESC LIMIT 2`, userID, threadID)
-		if err != nil {
-			if writeConversationCanceledIfDone(w, r) {
-				return
-			}
-			writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
-			return
-		}
-		var reversed []model.Message
-		for rows.Next() {
-			var text, reply string
-			var previousJSON []byte
-			if err := rows.Scan(&previousJSON, &text, &reply); err != nil {
-				rows.Close()
-				writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
-				return
-			}
-			var previous conversationTurnRequest
-			if json.Unmarshal(previousJSON, &previous) == nil && usesRevokedTasteMemory(previous, tasteMemoryEnabled) {
-				continue
-			}
-			reversed = append(reversed, model.Message{Role: "user", Content: text}, model.Message{Role: "assistant", Content: reply})
-		}
-		if err := rows.Err(); err != nil {
-			rows.Close()
-			writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
-			return
-		}
-		rows.Close()
-		for i := len(reversed) - 2; i >= 0; i -= 2 {
-			priorContext = append(priorContext, reversed[i], reversed[i+1])
-		}
 	}
 	requestJSON, err := json.Marshal(req)
 	if err != nil {
@@ -617,6 +528,88 @@ func (h *Handler) ConversationThreadTurn(w http.ResponseWriter, r *http.Request)
 		changed, _ := result.RowsAffected()
 		if changed != 1 {
 			writeError(w, http.StatusConflict, "conversation_busy")
+			return
+		}
+	}
+	var library []libraryItem
+	var signals = make(map[string]int)
+	var taste []tasteSignal
+	var feedback []directFeedbackSignal
+	var tasteEnabled, libraryFresh bool
+	var priorContext []model.Message
+	_, isNextPick := req.nextPickIntent()
+	needsAccountContext := (req.LibraryConsent || req.ContextConsent || (req.Discussion == nil && (h.config.RecommendationRankerEnabled || isNextPick))) && route.Intent != instructionClarify && route.Intent != instructionCancel && route.Intent != instructionUnsupported
+	if needsAccountContext {
+		err = runInstructionEvidence(r.Context(), func(ctx context.Context) error {
+			if req.LibraryConsent {
+				snapshot, readErr := readLibrarySnapshot(ctx, tx, userID)
+				if readErr != nil {
+					return readErr
+				}
+				library = snapshot.Items
+				libraryFresh = librarySnapshotFresh(snapshot, h.now())
+				req.discussionLibraryFresh = libraryFresh && discussionLibrarySnapshotFresh(snapshot.LastSuccessAt, h.now())
+				for _, item := range library {
+					if item.Status == "completed" || item.Status == "watching" {
+						signals[item.Type]++
+					}
+				}
+			}
+			if req.Discussion == nil {
+				if shouldLoadConversationTaste(req) && (h.config.RecommendationRankerEnabled || isNextPick) {
+					loadedTaste, enabled, readErr := loadTasteSignals(r.WithContext(ctx), tx, userID, role)
+					if readErr != nil {
+						return readErr
+					}
+					taste, tasteEnabled = loadedTaste, enabled
+				}
+				if h.config.RecommendationRankerEnabled || isNextPick {
+					loadedFeedback, readErr := loadDirectFeedbackSignals(ctx, tx, userID, h.now())
+					if readErr != nil {
+						return readErr
+					}
+					feedback = loadedFeedback
+				}
+			}
+			if req.ContextConsent {
+				tasteMemoryEnabled, tasteErr := requireTasteMemory(r.WithContext(ctx), tx, userID, role)
+				if tasteErr != nil {
+					return tasteErr
+				}
+				rows, queryErr := tx.QueryContext(ctx, `SELECT request_json,request_json->>'text',reply FROM public.simkl_conversation_turns WHERE simkl_user_id=$1 AND thread_id=$2 AND state='completed' ORDER BY created_at DESC,turn_id DESC LIMIT 2`, userID, threadID)
+				if queryErr != nil {
+					return queryErr
+				}
+				var reversed []model.Message
+				for rows.Next() {
+					var text, reply string
+					var previousJSON []byte
+					if scanErr := rows.Scan(&previousJSON, &text, &reply); scanErr != nil {
+						rows.Close()
+						return scanErr
+					}
+					var previous conversationTurnRequest
+					if json.Unmarshal(previousJSON, &previous) == nil && usesRevokedTasteMemory(previous, tasteMemoryEnabled) {
+						continue
+					}
+					reversed = append(reversed, model.Message{Role: "user", Content: text}, model.Message{Role: "assistant", Content: reply})
+				}
+				if rowsErr := rows.Err(); rowsErr != nil {
+					rows.Close()
+					return rowsErr
+				}
+				rows.Close()
+				for i := len(reversed) - 2; i >= 0; i -= 2 {
+					priorContext = append(priorContext, reversed[i], reversed[i+1])
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			if writeConversationCanceledIfDone(w, r) {
+				return
+			}
+			writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
 			return
 		}
 	}
