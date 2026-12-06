@@ -26,6 +26,8 @@ The full integrated runner passed on 2026-12-01 at `/var/tmp/milo-acceptance-202
 
 The latest signed x86_64 candidate is `/var/tmp/milo-acceptance-20261201T041025Z-2178015/milo-release.apk`. Its SHA-256 is `604ef6630564d6d9492baa797145bb7d07b79e256077ee6061918e254da9cfb5`; the temporary signing key was generated for this run. The candidate was installed and launched on the API 36 emulator. The run artifacts include fixture logs, account stats, signature details, and screenshot inventory. This remains a local test-key candidate, not a distributed build.
 
+Plan 04 full fixture acceptance passed on 2026-12-06 at `/var/tmp/milo-plan04-release-acceptance-20261206` (exit 0). Both model-disabled and compatible-model Android profiles passed, including Tonight and feedback journeys. The compatible profile made four model calls, two typed Watchlist writes, and three exact episode records; neither profile made admin writes, and the disabled profile made no model or status writes. The run refused the synthetic old schema while preserving its row, verified Goose schema version 23, and installed and launched the signed x86_64 APK on emulator `emulator-5556`. It captured 206 screenshots with valid relative references. This is local fixture/emulator evidence only; it does not verify live SIMKL/provider behavior or physical Android hardware, and is not a public release.
+
 ## Manual local signed build
 
 The Android release build reads these environment variables in `app/android/app/build.gradle.kts`:
