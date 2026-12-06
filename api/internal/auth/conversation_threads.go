@@ -365,6 +365,10 @@ func (h *Handler) ConversationThreadTurn(w http.ResponseWriter, r *http.Request)
 		writeError(w, http.StatusBadRequest, "invalid_conversation_request")
 		return
 	}
+	if err := validateDiscussionRequest(req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_conversation_request")
+		return
+	}
 	if h.conversation == nil || !h.conversationEnabled {
 		writeConversationState(w, http.StatusServiceUnavailable, conversation.Response{State: "disabled", Recommendations: []conversation.Recommendation{}})
 		return
@@ -402,13 +406,14 @@ func (h *Handler) ConversationThreadTurn(w http.ResponseWriter, r *http.Request)
 		}
 		library = snapshot.Items
 		libraryFresh = librarySnapshotFresh(snapshot, h.now())
+		req.discussionLibraryFresh = libraryFresh && discussionLibrarySnapshotFresh(snapshot.LastSuccessAt, h.now())
 		for _, item := range library {
 			if item.Status == "completed" || item.Status == "watching" {
 				signals[item.Type]++
 			}
 		}
 	}
-	if h.config.RecommendationRankerEnabled {
+	if h.config.RecommendationRankerEnabled && req.Discussion == nil {
 		taste, tasteEnabled, err = loadTasteSignals(r, tx, userID, role)
 		if err != nil {
 			writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
@@ -730,6 +735,9 @@ func (h *Handler) CancelConversationThreadTurn(w http.ResponseWriter, r *http.Re
 
 func validateConversationTitleQuery(req conversationTurnRequest) error {
 	query := strings.TrimSpace(req.TitleQuery)
+	if req.Discussion != nil && (query != "" || req.TitleType != "") {
+		return conversation.ErrInvalidInput
+	}
 	if query != "" && (len(query) < 2 || len(query) > 120 || (req.TitleType != "" && !validSearchType(req.TitleType))) {
 		return conversation.ErrInvalidInput
 	}

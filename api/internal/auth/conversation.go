@@ -25,9 +25,35 @@ const maxRatedTitlesForTaste = 20
 
 type conversationTurnRequest struct {
 	conversation.Request
-	TitleQuery string `json:"title_query,omitempty"`
-	TitleType  string `json:"title_type,omitempty"`
-	TurnID     string `json:"turn_id,omitempty"`
+	TitleQuery             string             `json:"title_query,omitempty"`
+	TitleType              string             `json:"title_type,omitempty"`
+	TurnID                 string             `json:"turn_id,omitempty"`
+	Discussion             *discussionRequest `json:"discussion,omitempty"`
+	discussionLibraryFresh bool
+}
+
+type discussionRequest struct {
+	Type    string             `json:"type"`
+	Title   string             `json:"title"`
+	Year    *int               `json:"year,omitempty"`
+	Episode *discussionEpisode `json:"episode,omitempty"`
+}
+
+type discussionEpisode struct {
+	Numbering string `json:"numbering"`
+	Season    *int   `json:"season,omitempty"`
+	Number    int    `json:"number"`
+}
+
+type discussionContext struct {
+	Key          string
+	Title        string
+	Year         *int
+	Progress     string
+	Episode      *discussionEpisode
+	Evidence     string
+	SpoilerScope string
+	SpoilersOK   bool
 }
 
 func (h *Handler) ConversationTurn(w http.ResponseWriter, r *http.Request) {
@@ -45,6 +71,10 @@ func (h *Handler) ConversationTurn(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	} else if mediaType != "" {
+		writeError(w, http.StatusBadRequest, "invalid_conversation_request")
+		return
+	}
+	if validateDiscussionRequest(req) != nil {
 		writeError(w, http.StatusBadRequest, "invalid_conversation_request")
 		return
 	}
@@ -73,13 +103,14 @@ func (h *Handler) ConversationTurn(w http.ResponseWriter, r *http.Request) {
 		}
 		library = snapshot.Items
 		libraryFresh = librarySnapshotFresh(snapshot, h.now())
+		req.discussionLibraryFresh = libraryFresh && discussionLibrarySnapshotFresh(snapshot.LastSuccessAt, h.now())
 		for _, item := range library {
 			if item.Status == "completed" || item.Status == "watching" {
 				signals[item.Type]++
 			}
 		}
 	}
-	if h.config.RecommendationRankerEnabled {
+	if h.config.RecommendationRankerEnabled && req.Discussion == nil {
 		taste, tasteEnabled, err = loadTasteSignals(r, tx, userID, role)
 		if err != nil {
 			writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
@@ -126,6 +157,113 @@ func (h *Handler) ConversationTurn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeConversationState(w, status, response)
+}
+
+func validateDiscussionRequest(req conversationTurnRequest) error {
+	if req.Discussion == nil {
+		return nil
+	}
+	discussion := req.Discussion
+	if strings.TrimSpace(req.TitleQuery) != "" || req.TitleType != "" || len(strings.TrimSpace(discussion.Title)) < 2 || len(discussion.Title) > 120 || !validSearchType(discussion.Type) || discussion.Type == "all" {
+		return conversation.ErrInvalidInput
+	}
+	if discussion.Year != nil && (*discussion.Year < 1800 || *discussion.Year > 9999) {
+		return conversation.ErrInvalidInput
+	}
+	if discussion.Episode == nil {
+		return nil
+	}
+	episode := discussion.Episode
+	if episode.Number < 1 || episode.Number > 10000 {
+		return conversation.ErrInvalidInput
+	}
+	switch discussion.Type {
+	case "show":
+		if episode.Numbering != "season" || episode.Season == nil || *episode.Season < 1 || *episode.Season > 1000 {
+			return conversation.ErrInvalidInput
+		}
+	case "anime":
+		if episode.Numbering != "absolute" || episode.Season != nil {
+			return conversation.ErrInvalidInput
+		}
+	default:
+		return conversation.ErrInvalidInput
+	}
+	return nil
+}
+
+func (h *Handler) runDiscussion(ctx context.Context, accessToken string, req conversationTurnRequest, library []libraryItem) (conversation.Response, int, string) {
+	discussion := req.Discussion
+	cacheKey := "discussion:" + discussion.Type + ":" + strings.ToLower(strings.TrimSpace(discussion.Title))
+	results, hasMore, cached := h.catalogCacheGet(cacheKey)
+	if !cached {
+		var err error
+		results, hasMore, err = h.provider.searchTitles(ctx, accessToken, discussion.Type, strings.TrimSpace(discussion.Title), 1, 5)
+		if err != nil {
+			status := http.StatusServiceUnavailable
+			var providerErr providerHTTPError
+			if errors.As(err, &providerErr) && providerErr.status == http.StatusTooManyRequests {
+				status = http.StatusTooManyRequests
+			}
+			return conversation.Response{State: "unavailable", Recommendations: []conversation.Recommendation{}}, status, ""
+		}
+		h.catalogCachePut(cacheKey, results, hasMore, 5*time.Minute)
+	}
+	var matches []catalogTitle
+	for _, result := range results {
+		if result.Type == discussion.Type && normalizeActionTitle(result.Title) == normalizeActionTitle(discussion.Title) && (discussion.Year == nil || (result.Year != nil && *result.Year == *discussion.Year)) {
+			matches = append(matches, result)
+		}
+	}
+	if len(matches) != 1 || hasMore {
+		reply := "I couldn’t identify one exact title. Add its release year or clarify which version you mean."
+		if len(matches) > 1 {
+			reply = "I found more than one matching version. Add its release year or clarify which version you mean."
+		}
+		return completedDiscussion(reply), http.StatusOK, ""
+	}
+	title := matches[0]
+	discussionContext := &discussionContext{Key: title.Type + ":" + title.ID, Title: title.Title, Year: title.Year, Progress: "unknown", SpoilerScope: "title_turn", SpoilersOK: req.SpoilersAllowed}
+	item, owned := libraryItemByID(library, title.Type, title.ID)
+	if req.LibraryConsent && owned && req.discussionLibraryFresh && item.Status == "completed" {
+		discussionContext.Progress, discussionContext.Evidence = "complete", "account_library_completed"
+	} else if req.LibraryConsent && owned && item.Status == "watching" && discussion.Episode != nil && req.discussionLibraryFresh {
+		episode := discussion.Episode
+		watch := watchedEpisodeRequest{Type: title.Type, ID: title.ID, Numbering: episode.Numbering, Season: episode.Season, Number: episode.Number}
+		watched, _, err := h.provider.verifyWatchedEpisode(ctx, accessToken, watch)
+		if err == nil && watched {
+			discussionContext.Progress, discussionContext.Episode, discussionContext.Evidence = "partial", episode, "account_provider_episode_watch"
+		}
+	}
+	if req.SpoilersAllowed {
+		discussionContext.Progress = "user_authorized_spoilers"
+	}
+	reply := "I found a matching title. What have you reached so far? I’ll keep the conversation within that point."
+	if discussionContext.Progress == "complete" {
+		reply = "Your library shows the title as complete. What stood out to you?"
+	} else if discussionContext.Progress == "partial" {
+		reply = "I verified that episode as watched. What did you think of it?"
+	} else if req.SpoilersAllowed {
+		reply = "I found a matching title. What would you like to discuss?"
+	}
+	return completedDiscussion(reply), http.StatusOK, ""
+}
+
+func completedDiscussion(reply string) conversation.Response {
+	return conversation.Response{State: "completed", Reply: reply, Recommendations: []conversation.Recommendation{}}
+}
+
+func libraryItemByID(library []libraryItem, mediaType, id string) (libraryItem, bool) {
+	for _, item := range library {
+		if item.Type == mediaType && item.ID == id {
+			return item, true
+		}
+	}
+	return libraryItem{}, false
+}
+
+func discussionLibrarySnapshotFresh(successAt *time.Time, now time.Time) bool {
+	return successAt != nil && !successAt.After(now) && now.Sub(*successAt) <= 30*time.Minute
 }
 
 func persistConversationImpression(ctx context.Context, tx *sql.Tx, userID int64, role string, fingerprint []byte, recommendations []conversation.Recommendation) error {
@@ -186,6 +324,10 @@ func (h *Handler) runConversation(ctx context.Context, userID int64, accessToken
 			return conversation.Response{}, http.StatusBadRequest, "invalid_conversation_request"
 		}
 		return response, http.StatusOK, ""
+	}
+	if req.Discussion != nil {
+		response, status, code := h.runDiscussion(ctx, accessToken, req, library)
+		return response, status, code
 	}
 	if allowActionFallback && !req.LibraryConsent && (intent.action == "watchlist" || intent.action == "episode_watched") {
 		return conversation.Response{

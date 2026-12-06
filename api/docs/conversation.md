@@ -16,11 +16,11 @@ For the stateless compatibility route, callers may include up to four user/assis
 
 | File | Lines | Purpose |
 |------|------:|---------|
-| [`api/internal/auth/conversation.go`](../internal/auth/conversation.go) | 649 | Stateless turn handler, optional SIMKL search, bounded candidates and exact action-intent matching. |
+| [`api/internal/auth/conversation.go`](../internal/auth/conversation.go) | 807 | Stateless turn handler, optional SIMKL search, bounded candidates, typed discussion resolution, and exact action-intent matching. |
 | [`api/internal/auth/recommendation_impressions.go`](../internal/auth/recommendation_impressions.go) | 88 | Shared owner-scoped typed-card impression writes and request lookup/expiry cleanup. |
 | [`api/internal/auth/ranking.go`](../internal/auth/ranking.go) | 204 | Shared pure candidate ranker; score and evidence remain internal, while server-derived reasons are carried to response mapping. |
 | [`api/internal/auth/conversation_action_test.go`](../internal/auth/conversation_action_test.go) | 42 | Exact compact and spelled-out episode action phrase parsing, punctuation, context intents and rejected near-matches. |
-| [`api/internal/auth/conversation_threads.go`](../internal/auth/conversation_threads.go) | 742 | Owner-scoped thread lifecycle, turn persistence, idempotency, cancellation, proposal persistence, lease reclaim, expiry cleanup. |
+| [`api/internal/auth/conversation_threads.go`](../internal/auth/conversation_threads.go) | 756 | Owner-scoped thread lifecycle, turn persistence, idempotency, cancellation, proposal persistence, lease reclaim, expiry cleanup. |
 | [`api/internal/auth/conversation_proposals.go`](../internal/auth/conversation_proposals.go) | 432 | Session/thread-scoped proposal retrieval, atomic operation reservation and confirmation claim, existing-operation dispatch, verify/retry and cancellation. |
 | [`api/internal/auth/taste_conversation.go`](../internal/auth/taste_conversation.go) | 406 | Bounded deterministic taste-statement parser, per-turn proposal projection, and consent-gated confirmation/cancellation. |
 | [`api/internal/conversation/service.go`](../internal/conversation/service.go) | 370 | Request bounds, consent checks, account rate/concurrency limits, prompt construction, cancellation, and server-side model-output resolution. |
@@ -28,6 +28,8 @@ For the stateless compatibility route, callers may include up to four user/assis
 | [`api/internal/conversation/model/client.go`](../internal/conversation/model/client.go) | 201 | Disabled/OpenAI/compatible provider configuration and bounded chat-completions transport. |
 | [`api/internal/conversation/model/client_test.go`](../internal/conversation/model/client_test.go) | 245 | Provider configuration and local TLS transport contract tests. |
 | [`api/internal/auth/conversation_integration_test.go`](../internal/auth/conversation_integration_test.go) | 234 | PostgreSQL-backed route coverage for watched-title discussion-only handling, paraphrase card exclusion, and new-title exclusion. |
+| [`api/internal/auth/conversation_discussion_test.go`](../internal/auth/conversation_discussion_test.go) | 51 | Strict typed discussion request validation and rejection of client-supplied IDs, progress, or evidence. |
+| [`api/internal/auth/conversation_discussion_integration_test.go`](../internal/auth/conversation_discussion_integration_test.go) | 217 | PostgreSQL-backed typed title resolution, owner/consent/freshness boundaries, saved-turn replay, and show/native-anime episode evidence fixtures. |
 | [`api/internal/auth/conversation_threads_integration_test.go`](../internal/auth/conversation_threads_integration_test.go) | 703 | PostgreSQL-backed saved-thread ownership, replay, cancellation, deletion, request-size, proposal lifecycle, persisted Next Up target loading, unique context-episode targeting, crash-gap recovery, and stolen-lease winner replay coverage. |
 | [`api/internal/auth/config.go`](../internal/auth/config.go) | 86 | Conversation environment fields and startup validation. |
 | [`api/internal/auth/handler.go`](../internal/auth/handler.go) | 1004 | Creates the model client and conversation service during handler startup. |
@@ -53,7 +55,15 @@ The endpoint is `POST /api/v1/conversation/turn` and requires the normal authent
 }
 ```
 
+For a typed episode discussion, use `discussion` instead of `title_query`/`title_type`:
+
+```json
+{"text":"Discuss this episode","library_consent":true,"discussion":{"type":"show","title":"The Expanse","year":2015,"episode":{"numbering":"season","season":1,"number":3}}}
+```
+
 `text` is required. `context` accepts only `user` or `assistant` roles. `context_consent` and `library_consent` default to false and are independent. `spoilers_allowed` defaults false. `exclude` contains typed SIMKL IDs. `title_query` and `title_type` are an optional catalog search input; when a query is present it must be 2–120 bytes, and the optional type must be `all`, `movie`, `show`, or `anime` (omitted type means `all`). A type without a query is invalid ([`conversation.go:17-45`](../internal/auth/conversation.go:17), [`service.go:49-56`](../internal/conversation/service.go:49), [`service.go:170-204`](../internal/conversation/service.go:170)). The complete HTTP body is limited to 16 KiB ([`conversation.go:15-27`](../internal/auth/conversation.go:15)).
+
+The optional strict `discussion` object resolves one title by typed SIMKL search of at most five results. `type` is `movie`, `show`, or `anime`; `title` is matched case-insensitively with collapsed whitespace, and optional `year` disambiguates versions. Results with another page or zero/multiple matches return a fixed clarification with no model call or cards. `episode` accepts `numbering:"season"` with positive `season` and `number` for shows, or `numbering:"absolute"` with positive `number` for anime. It cannot be combined with `title_query`/`title_type`; unknown nested fields such as client IDs, progress, or evidence are rejected. With `library_consent`, a matching title's progress is read only from the authenticated account's successful library snapshot no older than 30 minutes: `completed` establishes complete, while `watching` alone does not. Partial progress is considered only with `library_consent`, a matching account-owned `watching` record, and a successful snapshot no older than 30 minutes; then the optional episode must be verified through provider watched evidence using the typed title ID and stated numbering. Otherwise progress stays unknown. `spoilers_allowed` applies after exact title resolution to that request's title discussion and is not stored for later turns. The handler returns fixed text and no recommendation cards without calling the model. Saved turns use the same contract and replay their stored response ([`conversation.go:162-266`](../internal/auth/conversation.go:162), [`conversation.go:328-330`](../internal/auth/conversation.go:328), [`conversation_threads.go:368-416`](../internal/auth/conversation_threads.go:368), [`conversation_threads.go:548-591`](../internal/auth/conversation_threads.go:548)).
 
 Successful and canceled turns return:
 
