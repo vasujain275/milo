@@ -91,6 +91,7 @@ void main() {
                               }),
                               reason:
                                   'A short season built around one mystery.',
+                              candidateImpressionId: null,
                             ),
                             (
                               item: parseDiscoveryItem({
@@ -100,6 +101,7 @@ void main() {
                                 'year': 2025,
                               }),
                               reason: 'A lighter take on first contact.',
+                              candidateImpressionId: null,
                             ),
                           ],
                   ),

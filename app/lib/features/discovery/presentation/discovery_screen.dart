@@ -9,6 +9,7 @@ import '../../catalog/data/catalog_repository.dart';
 import '../../instance/controller/instance_controller.dart';
 import '../data/discovery_repository.dart';
 import 'discovery_card.dart';
+import 'recommendation_feedback_controls.dart';
 
 class DiscoveryScreen extends ConsumerStatefulWidget {
   const DiscoveryScreen({super.key});
@@ -97,7 +98,10 @@ class _DiscoveryScreenState extends ConsumerState<DiscoveryScreen> {
                             recommendationRequest,
                             'SIMKL recommendations',
                             'SIMKL recommendations are unavailable.',
-                            (feed) => _RecommendationsList(feed: feed),
+                            (feed) => _RecommendationsList(
+                              feed: feed,
+                              session: session,
+                            ),
                           )
                         : _feed(
                             discoveryProvider(session),
@@ -285,9 +289,10 @@ class _DiscoveryList extends StatelessWidget {
 }
 
 class _RecommendationsList extends StatelessWidget {
-  const _RecommendationsList({required this.feed});
+  const _RecommendationsList({required this.feed, required this.session});
 
   final Recommendations feed;
+  final Object session;
 
   @override
   Widget build(BuildContext context) {
@@ -320,12 +325,30 @@ class _RecommendationsList extends StatelessWidget {
       physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
       itemCount: lead.length + feed.items.length,
-      itemBuilder: (context, index) => index < lead.length
-          ? lead[index]
-          : DiscoveryCard(
-              item: feed.items[index - lead.length].item,
-              reason: feed.items[index - lead.length].reason,
+      itemBuilder: (context, index) {
+        if (index < lead.length) return lead[index];
+        final recommendation = feed.items[index - lead.length];
+        final item = recommendation.item;
+        final key = ValueKey((
+          session,
+          recommendation.candidateImpressionId ?? item.title.key,
+          item.title.key.type,
+          item.title.key.id,
+        ));
+        return Column(
+          key: key,
+          children: [
+            DiscoveryCard(item: item, reason: recommendation.reason),
+            RecommendationFeedbackControls(
+              key: ValueKey(('feedback', key.value)),
+              session: session,
+              candidateImpressionId: recommendation.candidateImpressionId,
+              mediaType: item.title.key.type,
+              simklItemId: item.title.key.id,
             ),
+          ],
+        );
+      },
     );
   }
 }

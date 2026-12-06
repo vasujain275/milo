@@ -21,6 +21,7 @@ import 'package:milo/features/commands/data/voice_input.dart';
 import 'package:milo/features/conversation/data/conversation_proposal.dart';
 import 'package:milo/features/conversation/presentation/conversation_action_card.dart';
 import 'package:milo/features/discovery/presentation/discovery_card.dart';
+import 'package:milo/features/discovery/presentation/recommendation_feedback_controls.dart';
 import 'package:milo/features/instance/controller/instance_controller.dart';
 import 'package:milo/features/instance/data/instance_api.dart';
 
@@ -78,8 +79,16 @@ void main() {
     Completer<void>? heldTasteMemoryRead;
     var failNextTonightRequest = false;
     var markNextTonightResponseStale = false;
+    var markNextRecommendationMissingImpression = false;
+    var markNextConversationMissingImpression = false;
+    String? legacyConversationTurnId;
+    var legacyConversationImpressionRemoved = false;
+    var failNextFeedbackRequest = false;
+    Completer<void>? heldFeedbackRequest;
     final tonightRequests = <Map<String, Object?>>[];
     final tonightResponses = <Map<String, Object?>>[];
+    final feedbackRequests = <Map<String, Object?>>[];
+    final feedbackResponses = <Map<String, Object?>>[];
     const adminTitle = 'Admin fixture movie';
     const memberTitle = 'Member fixture anime';
     TokenStorage fixtureStorage(String prefix) => TokenStorage(
@@ -98,6 +107,14 @@ void main() {
     addTearDown(memberStorage.clear);
     final browser = Dio(BaseOptions(followRedirects: false))
       ..httpClientAdapter = IOHttpClientAdapter(createHttpClient: () => http);
+    Future<String> currentMemberToken() async {
+      final token = (await memberStorage.read())?.token;
+      if (token == null || token.isEmpty) {
+        throw StateError('Fixture member has no active SIMKL token');
+      }
+      return token;
+    }
+
     Future<Map<String, Object?>> fixtureStats(String accountId) async {
       final response = await browser.getUri<Map<String, Object?>>(
         oauth
@@ -310,6 +327,36 @@ void main() {
                     );
                     return;
                   }
+                  if (options.uri.path.endsWith(
+                    '/api/v1/recommendations/feedback',
+                  )) {
+                    final body = options.data is Map
+                        ? Map<String, Object?>.from(options.data as Map)
+                        : <String, Object?>{};
+                    feedbackRequests.add(body);
+                    final gate = heldFeedbackRequest;
+                    if (gate != null) {
+                      await gate.future;
+                      heldFeedbackRequest = null;
+                    }
+                    if (failNextFeedbackRequest) {
+                      failNextFeedbackRequest = false;
+                      options.extra['feedback_fixture_503_recorded'] = true;
+                      feedbackResponses.add({
+                        'request': body,
+                        'status': 503,
+                        'body': {'error': 'feedback_unavailable'},
+                      });
+                      handler.resolve(
+                        Response<dynamic>(
+                          requestOptions: options,
+                          statusCode: 503,
+                          data: {'error': 'feedback_unavailable'},
+                        ),
+                      );
+                      return;
+                    }
+                  }
                   final gate = heldTasteMemoryRead;
                   if (gate != null &&
                       options.method == 'GET' &&
@@ -328,6 +375,104 @@ void main() {
                   handler.next(options);
                 },
                 onResponse: (response, handler) {
+                  if (response.requestOptions.uri.path.endsWith(
+                        '/api/v1/recommendations/feedback',
+                      ) &&
+                      response
+                              .requestOptions
+                              .extra['feedback_fixture_503_recorded'] !=
+                          true) {
+                    feedbackResponses.add({
+                      'request': Map<String, Object?>.from(
+                        response.requestOptions.data as Map,
+                      ),
+                      'status': response.statusCode,
+                      'body': response.data is Map
+                          ? Map<String, Object?>.from(response.data as Map)
+                          : response.data,
+                    });
+                  }
+                  if (markNextRecommendationMissingImpression &&
+                      response.requestOptions.uri.path.endsWith(
+                        '/api/v1/recommendations',
+                      ) &&
+                      response.data is Map) {
+                    markNextRecommendationMissingImpression = false;
+                    final payload = Map<String, dynamic>.from(
+                      response.data as Map,
+                    );
+                    final items = payload['items'];
+                    if (items is List) {
+                      payload['items'] = items
+                          .map((item) {
+                            if (item is! Map) return item;
+                            return Map<String, Object?>.from(item)
+                              ..remove('candidate_impression_id');
+                          })
+                          .toList(growable: false);
+                    }
+                    response.data = payload;
+                  }
+                  final requestPath = response.requestOptions.uri.path;
+                  if (markNextConversationMissingImpression &&
+                      response.requestOptions.method == 'POST' &&
+                      RegExp(r'/api/v1/conversation/threads/[^/]+/turns$')
+                          .hasMatch(requestPath) &&
+                      response.requestOptions.data is Map &&
+                      (response.requestOptions.data as Map)['text'] ==
+                          'Give me a short sci-fi show' &&
+                      response.data is Map) {
+                    final payload = response.data as Map;
+                    final turnId = payload['turn_id'];
+                    if (turnId is String && turnId.isNotEmpty) {
+                      markNextConversationMissingImpression = false;
+                      legacyConversationTurnId = turnId;
+                    }
+                  }
+                  if (legacyConversationTurnId != null &&
+                      response.requestOptions.method == 'GET' &&
+                      RegExp(r'/api/v1/conversation/threads/[^/]+$')
+                          .hasMatch(requestPath) &&
+                      response.data is Map) {
+                    final payload = Map<String, dynamic>.from(
+                      response.data as Map,
+                    );
+                    final turns = payload['turns'];
+                    if (turns is List) {
+                      payload['turns'] = turns
+                          .map((turn) {
+                            if (turn is! Map ||
+                                turn['turn_id'] != legacyConversationTurnId) {
+                              return turn;
+                            }
+                            final row = Map<String, Object?>.from(turn);
+                            final recommendations = row['recommendations'];
+                            if (recommendations is List) {
+                              row['recommendations'] = recommendations
+                                  .map((item) {
+                                    if (item is! Map) return item;
+                                    final card = Map<String, Object?>.from(
+                                      item,
+                                    );
+                                    if (card['candidate_impression_id']
+                                            is String &&
+                                        (card['candidate_impression_id']
+                                                as String)
+                                            .isNotEmpty) {
+                                      legacyConversationImpressionRemoved =
+                                          true;
+                                      card.remove('candidate_impression_id');
+                                    }
+                                    return card;
+                                  })
+                                  .toList(growable: false);
+                            }
+                            return row;
+                          })
+                          .toList(growable: false);
+                    }
+                    response.data = payload;
+                  }
                   if (response.requestOptions.uri.path.endsWith(
                     '/api/v1/recommendations/tonight',
                   )) {
@@ -496,10 +641,28 @@ void main() {
     await tester.tap(find.text('Continue with SIMKL'));
     await _visible(tester, 'Trending');
     if (recommendationsJourney) {
+      markNextRecommendationMissingImpression = true;
       await _tap(tester, 'Recommendations');
       await _visible(
         tester,
         'SIMKL picks until you have enough viewing history.',
+      );
+      final unavailableControl = find
+          .byType(RecommendationFeedbackControls)
+          .first;
+      expect(find.byType(RecommendationFeedbackControls), findsWidgets);
+      expect(
+        find.descendant(
+          of: unavailableControl,
+          matching: find.text('Feedback unavailable'),
+        ),
+        findsOneWidget,
+      );
+      await _captureFeedbackEvidence(
+        tester,
+        'feedback-discover-missing-impression',
+        state: 'old-response-missing-impression-unavailable',
+        fixture: 'synthetic-old-discover-response-with-impression-id-removed',
       );
       expect(find.text('A trending pick to get you started.'), findsNothing);
       await _tapFinder(tester, find.byType(DiscoveryCard).first);
@@ -666,6 +829,7 @@ void main() {
           markNextResponseStale: () => markNextTonightResponseStale = true,
           requests: tonightRequests,
           responses: tonightResponses,
+          feedbackResponses: feedbackResponses,
         );
         return;
       }
@@ -677,6 +841,25 @@ void main() {
         actions: true,
         conversationOnly: true,
         reopen: () => openAccount(memberId, memberStorage),
+        beforeFirstChatTurn: () => markNextConversationMissingImpression = true,
+        legacyConversationImpressionWasRemoved: () =>
+            legacyConversationImpressionRemoved,
+        feedbackResponses: feedbackResponses,
+        feedbackRequests: feedbackRequests,
+        holdFeedbackRequest: () {
+          heldFeedbackRequest = Completer<void>();
+        },
+        releaseFeedbackRequest: () {
+          heldFeedbackRequest?.complete();
+        },
+        failNextFeedbackRequest: () => failNextFeedbackRequest = true,
+        replayFeedbackRequest: (body, response) async => replayFeedback(
+          browser: browser,
+          instance: instance,
+          token: await currentMemberToken(),
+          body: body,
+          expected: response,
+        ),
       );
       return;
     }
@@ -923,6 +1106,25 @@ void main() {
         findsNothing,
       );
       await _capture(tester, '20-recommendations');
+      await _exerciseDiscoverFeedback(
+        tester,
+        failNext: () => failNextFeedbackRequest = true,
+        holdRequest: () {
+          heldFeedbackRequest = Completer<void>();
+        },
+        releaseRequest: () {
+          heldFeedbackRequest?.complete();
+        },
+        requests: feedbackRequests,
+        responses: feedbackResponses,
+        replay: (body, response) async => replayFeedback(
+          browser: browser,
+          instance: instance,
+          token: await currentMemberToken(),
+          body: body,
+          expected: response,
+        ),
+      );
       final detailsBeforeRecommendation =
           (await fixtureStats(memberId))['requests'] as Map<String, Object?>;
       final recommendationDetailReads =
@@ -985,6 +1187,7 @@ void main() {
         markNextResponseStale: () => markNextTonightResponseStale = true,
         requests: tonightRequests,
         responses: tonightResponses,
+        feedbackResponses: feedbackResponses,
       );
     }
     if (catalogJourney || discoveryJourney || recommendationsJourney) {
@@ -1076,6 +1279,25 @@ void main() {
         speechDisabled: speechDisabled,
         actions: conversationActions,
         reopen: () => openAccount(memberId, memberStorage),
+        beforeFirstChatTurn: () => markNextConversationMissingImpression = true,
+        legacyConversationImpressionWasRemoved: () =>
+            legacyConversationImpressionRemoved,
+        feedbackRequests: feedbackRequests,
+        feedbackResponses: feedbackResponses,
+        holdFeedbackRequest: () {
+          heldFeedbackRequest = Completer<void>();
+        },
+        releaseFeedbackRequest: () {
+          heldFeedbackRequest?.complete();
+        },
+        failNextFeedbackRequest: () => failNextFeedbackRequest = true,
+        replayFeedbackRequest: (body, response) async => replayFeedback(
+          browser: browser,
+          instance: instance,
+          token: await currentMemberToken(),
+          body: body,
+          expected: response,
+        ),
       );
       final after = await fixtureStats(memberId);
       expect(
@@ -1298,6 +1520,18 @@ Future<void> _verifyConversation(
   required bool actions,
   bool conversationOnly = false,
   required Future<void> Function() reopen,
+  required VoidCallback beforeFirstChatTurn,
+  required bool Function() legacyConversationImpressionWasRemoved,
+  required List<Map<String, Object?>> feedbackRequests,
+  required List<Map<String, Object?>> feedbackResponses,
+  required VoidCallback holdFeedbackRequest,
+  required VoidCallback releaseFeedbackRequest,
+  required VoidCallback failNextFeedbackRequest,
+  required Future<void> Function(
+    Map<String, Object?> request,
+    Map<String, Object?> response,
+  )
+  replayFeedbackRequest,
 }) async {
   const typed = 'Give me a short sci-fi show';
   const firstReply = 'Start with the fixture sci-fi series.';
@@ -1361,8 +1595,37 @@ Future<void> _verifyConversation(
     );
   }
   await tester.enterText(find.byType(TextField), typed);
+  beforeFirstChatTurn();
   await tapTooltip('Send message');
   await _visible(tester, firstReply);
+  await _waitUntil(tester, legacyConversationImpressionWasRemoved);
+  expect(legacyConversationImpressionWasRemoved(), isTrue);
+  final chatMissingControl = _missingChatFeedbackControl('9111');
+  await _waitUntil(
+    tester,
+    () => find
+        .descendant(
+          of: chatMissingControl,
+          matching: find.text('Feedback unavailable'),
+        )
+        .evaluate()
+        .isNotEmpty,
+  );
+  expect(chatMissingControl, findsOneWidget);
+  await _centerFeedbackCard(tester, chatMissingControl);
+  expect(
+    find.descendant(
+      of: chatMissingControl,
+      matching: find.text('Feedback unavailable'),
+    ),
+    findsOneWidget,
+  );
+  await _captureFeedbackEvidence(
+    tester,
+    'feedback-chat-missing-impression',
+    state: 'old-chat-response-missing-impression-unavailable',
+    fixture: 'synthetic-old-chat-response-with-impression-id-removed',
+  );
   await _capture(tester, '26-conversation-reply');
   await _captureKeyboard(tester);
   await tapTooltip('Conversation options');
@@ -1408,15 +1671,182 @@ Future<void> _verifyConversation(
   }
   await _visible(tester, secondReply);
   await _capture(tester, '28-conversation-refinement');
-  if (actions) await _verifyTasteStatements(tester);
-  if (conversationOnly) return;
-  final card = _collisionCard('show');
-  final timeline = find
-      .descendant(of: find.byType(ListView), matching: find.byType(Scrollable))
+  final chatControl = _chatFeedbackControl('9111', requireImpressionId: true);
+  await tester.ensureVisible(chatControl);
+  await _centerFeedbackCard(tester, chatControl);
+  final chatCardColumn = find
+      .ancestor(of: chatControl, matching: find.byType(Column))
       .first;
-  await tester.scrollUntilVisible(card, -280, scrollable: timeline);
+  final card = find.descendant(
+    of: chatCardColumn,
+    matching: find.byWidgetPredicate(
+      (widget) =>
+          widget is DiscoveryCard &&
+          widget.item.title.key.type.name == 'show' &&
+          widget.item.title.key.id == '9111',
+    ),
+  );
   expect(card, findsOneWidget);
-  await tester.tap(card);
+  expect(chatControl, findsOneWidget);
+  final chatLoved = find.descendant(
+    of: chatControl,
+    matching: find.byKey(const ValueKey('feedback-loved')),
+  );
+  expect(chatLoved, findsOneWidget);
+  await _centerFeedbackCard(tester, chatControl);
+  await _captureFeedbackEvidence(
+    tester,
+    'feedback-chat-idle',
+    state: 'idle-all-actions-visible',
+    fixture: 'simkl-local-member-654321-chat-show-9111',
+  );
+  await _captureFeedbackProfile(
+    tester,
+    const Size(320, 640),
+    'feedback-chat-tight-large-light',
+    state: 'idle-all-actions-visible-tight-large-text',
+    brightness: Brightness.light,
+    textScale: 1.5,
+    fixture: 'simkl-local-member-654321-chat-show-9111',
+    prepare: () async {
+      await _centerFeedbackCard(tester, chatControl);
+      for (final actionKey in const [
+        'feedback-loved',
+        'feedback-not-for-me',
+        'feedback-not-tonight',
+      ]) {
+        expect(
+          find
+              .descendant(
+                of: chatControl,
+                matching: find.byKey(ValueKey(actionKey)),
+              )
+              .hitTestable(),
+          findsOneWidget,
+          reason: '$actionKey should be tappable at narrow large text.',
+        );
+      }
+      expect(
+        find
+            .descendant(
+              of: chatCardColumn,
+              matching: find.text(_collisionTitle),
+            )
+            .hitTestable(),
+        findsOneWidget,
+        reason:
+            'The narrow large-text capture should identify its target card.',
+      );
+    },
+  );
+  final chatFeedbackCount = feedbackResponses.length;
+  final chatRequestCount = feedbackRequests.length;
+  holdFeedbackRequest();
+  failNextFeedbackRequest();
+  final chatNotTonight = find.descendant(
+    of: chatControl,
+    matching: find.byKey(const ValueKey('feedback-not-tonight')),
+  );
+  await _centerFeedbackCard(tester, chatControl);
+  await tester.tap(chatNotTonight);
+  await _waitUntil(
+    tester,
+    () => feedbackRequests.length == chatRequestCount + 1,
+  );
+  await _waitUntil(
+    tester,
+    () => find
+        .descendant(of: chatControl, matching: find.text('Saving feedback…'))
+        .evaluate()
+        .isNotEmpty,
+  );
+  await _centerFeedbackCard(tester, chatControl);
+  expect(
+    tester
+        .widget<Semantics>(
+          find.descendant(
+            of: chatControl,
+            matching: find.byKey(const ValueKey('feedback-status')),
+          ),
+        )
+        .properties
+        .liveRegion,
+    isTrue,
+  );
+  await _captureFeedbackEvidence(
+    tester,
+    'feedback-chat-pending',
+    state: 'pending-controlled-request',
+    fixture: 'simkl-local-member-654321-chat-show-9111',
+  );
+  releaseFeedbackRequest();
+  await _waitUntil(
+    tester,
+    () => feedbackResponses.length == chatFeedbackCount + 1,
+  );
+  expect(feedbackResponses[chatFeedbackCount]['status'], 503);
+  final chatFailedRequest = feedbackRequests[chatRequestCount];
+  await _waitUntil(
+    tester,
+    () => find
+        .descendant(
+          of: chatControl,
+          matching: find.text('Couldn’t save feedback. Try again.'),
+        )
+        .evaluate()
+        .isNotEmpty,
+  );
+  await _centerFeedbackCard(tester, chatControl);
+  await _captureFeedbackEvidence(
+    tester,
+    'feedback-chat-error',
+    state: 'controlled-503-error-retry-available',
+    fixture:
+        'synthetic-chat-${chatFailedRequest['media_type']}-${chatFailedRequest['simkl_item_id']}-controlled-feedback-503',
+  );
+  final chatRetry = find.descendant(
+    of: chatControl,
+    matching: find.byKey(const ValueKey('feedback-retry')),
+  );
+  await _centerFeedbackCard(tester, chatControl);
+  await tester.ensureVisible(chatRetry);
+  await tester.tap(chatRetry);
+  await _waitUntil(
+    tester,
+    () => feedbackRequests.length == chatRequestCount + 2,
+  );
+  await _waitUntil(
+    tester,
+    () => feedbackResponses.length == chatFeedbackCount + 2,
+  );
+  expect(feedbackRequests[chatRequestCount + 1], chatFailedRequest);
+  expect(feedbackResponses[chatFeedbackCount + 1]['status'], 200);
+  await replayFeedbackRequest(
+    feedbackRequests[chatRequestCount + 1],
+    feedbackResponses[chatFeedbackCount + 1]['body'] as Map<String, Object?>,
+  );
+  await _waitUntil(
+    tester,
+    () => find
+        .descendant(
+          of: chatControl,
+          matching: find.text('Saved for this session only.'),
+        )
+        .evaluate()
+        .isNotEmpty,
+  );
+  await _centerFeedbackCard(tester, chatControl);
+  await _captureFeedbackEvidence(
+    tester,
+    'feedback-chat-success',
+    state: 'retry-success-same-request-id',
+    fixture: 'simkl-local-member-654321-chat-show-9111',
+  );
+  if (conversationOnly) {
+    if (actions) await _verifyTasteStatements(tester);
+    return;
+  }
+  await _tapFinder(tester, card);
   await _visible(tester, 'Title details');
   await tester.pumpAndSettle();
   final conversationTitlePreview = _catalogPreview();
@@ -1452,10 +1882,15 @@ Future<void> _verifyConversation(
   await _tapFinder(tester, find.byTooltip('Back').last);
   await tester.pumpAndSettle();
   await _visible(tester, 'Conversation');
+  if (actions) await _verifyTasteStatements(tester);
   if (actions) {
     await tapTooltip('Conversation options');
     await _tap(tester, 'Use my SIMKL library');
     await _tap(tester, 'Done');
+    await _waitUntil(
+      tester,
+      () => find.byType(TextField).evaluate().isNotEmpty,
+    );
     await tester.enterText(
       find.byType(TextField),
       'Add the show Fixture Catalog Collision to my Watchlist',
@@ -1576,12 +2011,175 @@ Future<void> _verifyConversation(
   await _visibleLibrary(tester);
 }
 
+Future<void> _exerciseDiscoverFeedback(
+  WidgetTester tester, {
+  required VoidCallback failNext,
+  required VoidCallback holdRequest,
+  required VoidCallback releaseRequest,
+  required List<Map<String, Object?>> requests,
+  required List<Map<String, Object?>> responses,
+  required Future<void> Function(
+    Map<String, Object?> request,
+    Map<String, Object?> response,
+  )
+  replay,
+}) async {
+  final controlRoots = find.byType(RecommendationFeedbackControls);
+  expect(controlRoots, findsWidgets);
+  final firstWidget = tester.widget<RecommendationFeedbackControls>(
+    controlRoots.first,
+  );
+  final firstFixture =
+      'simkl-local-member-654321-discover-${firstWidget.mediaType.name}-${firstWidget.simklItemId}';
+  final firstControlKey = firstWidget.key!;
+  final secondControlKey = tester
+      .widget<RecommendationFeedbackControls>(controlRoots.at(1))
+      .key!;
+  final firstControl = find.byKey(firstControlKey);
+  final secondControl = find.byKey(secondControlKey);
+  Finder inControl(Finder control, String key) =>
+      find.descendant(of: control, matching: find.byKey(ValueKey(key)));
+  Finder textInControl(Finder control, String text) =>
+      find.descendant(of: control, matching: find.text(text));
+  final loved = inControl(firstControl, 'feedback-loved');
+  expect(find.byKey(const ValueKey('feedback-loved')), findsWidgets);
+  await _centerFeedbackCard(tester, firstControl);
+  await _captureFeedbackEvidence(
+    tester,
+    'feedback-discover-idle',
+    state: 'idle-all-actions-visible',
+    fixture: firstFixture,
+  );
+  await _captureFeedbackProfile(
+    tester,
+    const Size(320, 640),
+    'feedback-discover-tight-1x-light',
+    state: 'idle-all-actions-visible-tight-1x',
+    brightness: Brightness.light,
+    textScale: 1,
+    fixture: firstFixture,
+  );
+  await _captureFeedbackProfile(
+    tester,
+    const Size(800, 850),
+    'feedback-discover-wide-large-dark',
+    state: 'idle-all-actions-visible-wide-large',
+    brightness: Brightness.dark,
+    textScale: 2,
+    fixture: firstFixture,
+  );
+
+  final requestCount = requests.length;
+  final responseCount = responses.length;
+  holdRequest();
+  await _centerFeedbackCard(tester, firstControl);
+  await tester.tap(loved);
+  await _waitUntil(tester, () => requests.length == requestCount + 1);
+  final discoverFixture =
+      'simkl-local-member-654321-discover-${requests[requestCount]['media_type']}-${requests[requestCount]['simkl_item_id']}';
+  expect(requests[requestCount]['simkl_item_id'], isNotNull);
+  await _waitUntil(
+    tester,
+    () => textInControl(firstControl, 'Saving feedback…').evaluate().isNotEmpty,
+  );
+  await _centerFeedbackCard(tester, firstControl);
+  await _captureFeedbackEvidence(
+    tester,
+    'feedback-discover-pending',
+    state: 'pending-controlled-request',
+    fixture: discoverFixture,
+  );
+  releaseRequest();
+  await _waitUntil(tester, () => responses.length == responseCount + 1);
+  await _waitUntil(
+    tester,
+    () => textInControl(firstControl, 'Feedback saved.').evaluate().isNotEmpty,
+  );
+  await _centerFeedbackCard(tester, firstControl);
+  await _captureFeedbackEvidence(
+    tester,
+    'feedback-discover-success',
+    state: 'success',
+    fixture: discoverFixture,
+  );
+  final request = requests[requestCount];
+  final response = responses[responseCount];
+  expect(response['status'], 200);
+  expect(response['request'], request);
+  expect(request['action'], 'loved');
+  await replay(request, response['body'] as Map<String, Object?>);
+
+  // The fixture returns one controlled 503; retry must replay the same ID and
+  // body, while the successful retry creates only one accepted feedback row.
+  final retryCount = requests.length;
+  final retryResponseCount = responses.length;
+  final secondCardNotForMe = inControl(secondControl, 'feedback-not-for-me');
+  await _centerFeedbackCard(tester, secondControl);
+  await tester.tap(secondCardNotForMe);
+  await tester.pumpAndSettle();
+  final secondCardReason = inControl(secondControl, 'feedback-reason-too_slow');
+  expect(secondCardReason, findsOneWidget);
+  await _centerFeedbackCard(tester, secondControl);
+  await tester.tap(secondCardReason);
+  failNext();
+  final secondCardSubmit = inControl(secondControl, 'feedback-submit');
+  expect(secondCardSubmit, findsOneWidget);
+  await _centerFeedbackCard(tester, secondControl);
+  await tester.tap(secondCardSubmit);
+  await _waitUntil(tester, () => requests.length == retryCount + 1);
+  await _waitUntil(tester, () => responses.length == retryResponseCount + 1);
+  await _waitUntil(
+    tester,
+    () => textInControl(
+      secondControl,
+      'Couldn’t save feedback. Try again.',
+    ).evaluate().isNotEmpty,
+  );
+  await _centerFeedbackCard(tester, secondControl);
+  final failedBody = requests[retryCount];
+  await _captureFeedbackEvidence(
+    tester,
+    'feedback-discover-error',
+    state: 'controlled-503-error-retry-available',
+    fixture:
+        'synthetic-discover-${failedBody['media_type']}-${failedBody['simkl_item_id']}-controlled-feedback-503',
+  );
+  expect(responses[retryResponseCount]['status'], 503);
+  expect(failedBody['action'], 'not_for_me');
+  expect(failedBody['reason'], 'too_slow');
+  final secondCardRetry = inControl(secondControl, 'feedback-retry');
+  expect(secondCardRetry, findsOneWidget);
+  await _centerFeedbackCard(tester, secondControl);
+  await tester.tap(secondCardRetry);
+  await _waitUntil(tester, () => requests.length == retryCount + 2);
+  await _waitUntil(tester, () => responses.length == retryResponseCount + 2);
+  expect(requests[retryCount + 1], failedBody);
+  expect(responses[retryResponseCount + 1]['status'], 200);
+  await _waitUntil(
+    tester,
+    () => textInControl(secondControl, 'Feedback saved.').evaluate().isNotEmpty,
+  );
+  await _centerFeedbackCard(tester, secondControl);
+  await _captureFeedbackEvidence(
+    tester,
+    'feedback-discover-retry-success',
+    state: 'retry-success-same-request-id',
+    fixture:
+        'synthetic-discover-${failedBody['media_type']}-${failedBody['simkl_item_id']}-controlled-feedback-503',
+  );
+  await replay(
+    requests[retryCount + 1],
+    responses[retryResponseCount + 1]['body'] as Map<String, Object?>,
+  );
+}
+
 Future<void> _verifyTonightJourney(
   WidgetTester tester, {
   required VoidCallback failNextRequest,
   required VoidCallback markNextResponseStale,
   required List<Map<String, Object?>> requests,
   required List<Map<String, Object?>> responses,
+  required List<Map<String, Object?>> feedbackResponses,
 }) async {
   tester.platformDispatcher.platformBrightnessTestValue = Brightness.light;
   await tester.pumpAndSettle();
@@ -1633,6 +2231,34 @@ Future<void> _verifyTonightJourney(
     tester,
     'tonight-03-ready',
     state: 'ready-collapsed-alternatives',
+  );
+
+  final tonightFeedback = find.byKey(const ValueKey('feedback-loved'));
+  expect(tonightFeedback, findsOneWidget);
+  await tester.ensureVisible(tonightFeedback);
+  await _captureFeedbackEvidence(
+    tester,
+    'feedback-tonight-idle',
+    state: 'idle-all-actions-visible',
+    fixture: 'simkl-local-member-654321-tonight-movie-9111',
+  );
+  final tonightFeedbackCount = feedbackResponses.length;
+  await tester.tap(find.byKey(const ValueKey('feedback-not-tonight')));
+  await _waitUntil(
+    tester,
+    () => feedbackResponses.length == tonightFeedbackCount + 1,
+  );
+  expect(feedbackResponses[tonightFeedbackCount]['status'], 200);
+  expect(
+    feedbackResponses[tonightFeedbackCount]['request'],
+    containsPair('action', 'not_tonight'),
+  );
+  await _visible(tester, 'Saved for this session only.');
+  await _captureFeedbackEvidence(
+    tester,
+    'feedback-tonight-success',
+    state: 'success-not-tonight',
+    fixture: 'simkl-local-member-654321-tonight-movie-9111',
   );
 
   final refinementToggle = find.byKey(const ValueKey('tonight-refine-open'));
@@ -1731,6 +2357,7 @@ Future<void> _verifyTonightJourney(
   }
 
   final freshSubmit = find.byKey(const ValueKey('tonight-submit'));
+  await _scrollTonightToTop(tester);
   await _ensureTonightVisible(tester, freshSubmit);
   final freshRequestCount = requests.length;
   final freshResponseCount = responses.length;
@@ -2306,6 +2933,71 @@ Future<void> _captureTonightEvidence(
   await _capture(tester, name);
 }
 
+Future<void> _captureFeedbackEvidence(
+  WidgetTester tester,
+  String name, {
+  required String state,
+  String fixture = 'simkl-local-member-654321-title-9111',
+}) async {
+  if (!_visuals || !Platform.isAndroid) return;
+  final logicalSize = tester.view.physicalSize / tester.view.devicePixelRatio;
+  debugPrintSynchronously(
+    'MILO_FEEDBACK_EVIDENCE $name|$state|${tester.platformDispatcher.platformBrightness.name}|dark|${logicalSize.width.round()}x${logicalSize.height.round()}-logical|${tester.platformDispatcher.textScaleFactor}|$fixture',
+  );
+  await _captureCurrentFrame(tester, name);
+}
+
+Future<void> _captureFeedbackProfile(
+  WidgetTester tester,
+  Size logicalSize,
+  String name, {
+  required String state,
+  required Brightness brightness,
+  required double textScale,
+  String fixture = 'simkl-local-member-654321-title-9111',
+  Future<void> Function()? prepare,
+}) async {
+  final originalBrightness = tester.platformDispatcher.platformBrightness;
+  tester.platformDispatcher.platformBrightnessTestValue = brightness;
+  tester.platformDispatcher.textScaleFactorTestValue = textScale;
+  try {
+    await _captureAtLogicalViewport(
+      tester,
+      logicalSize,
+      name,
+      beforeCapture: () async {
+        if (prepare case final prepare?) await prepare();
+        await _captureFeedbackEvidence(
+          tester,
+          name,
+          state: state,
+          fixture: fixture,
+        );
+      },
+    );
+  } finally {
+    tester.platformDispatcher.clearTextScaleFactorTestValue();
+    tester.platformDispatcher.platformBrightnessTestValue = originalBrightness;
+    await tester.pumpAndSettle();
+  }
+}
+
+Future<void> replayFeedback({
+  required Dio browser,
+  required Uri instance,
+  required String token,
+  required Map<String, Object?> body,
+  required Map<String, Object?> expected,
+}) async {
+  final response = await browser.postUri<Map<String, Object?>>(
+    instance.resolve('/api/v1/recommendations/feedback'),
+    data: body,
+    options: Options(headers: {'Authorization': 'Bearer $token'}),
+  );
+  expect(response.statusCode, 200);
+  expect(response.data, expected);
+}
+
 Future<void> _openRecommendations(WidgetTester tester) async {
   await tester.tap(find.byTooltip('Discovery'));
   await _tap(tester, 'Recommendations');
@@ -2700,6 +3392,36 @@ Finder _collisionCard(String type) => find.byWidgetPredicate(
       widget.item.title.key.type.name == type &&
       widget.item.title.key.id == '9111',
 );
+
+Finder _chatFeedbackControl(
+  String simklItemId, {
+  bool requireImpressionId = false,
+}) => find.byWidgetPredicate(
+  (widget) =>
+      widget is RecommendationFeedbackControls &&
+      widget.simklItemId == simklItemId &&
+      widget.mediaType.name == 'show' &&
+      (!requireImpressionId || widget.candidateImpressionId != null),
+);
+
+Finder _missingChatFeedbackControl(String simklItemId) =>
+    find.byWidgetPredicate(
+      (widget) =>
+          widget is RecommendationFeedbackControls &&
+          widget.simklItemId == simklItemId &&
+          widget.mediaType.name == 'show' &&
+          widget.candidateImpressionId == null,
+    );
+
+Future<void> _centerFeedbackCard(WidgetTester tester, Finder control) async {
+  final card = find.ancestor(of: control, matching: find.byType(Column)).first;
+  await Scrollable.ensureVisible(
+    tester.element(card),
+    alignment: 0.5,
+    duration: Duration.zero,
+  );
+  await tester.pumpAndSettle();
+}
 
 Future<void> _tapFinder(WidgetTester tester, Finder finder) async {
   await _waitUntil(tester, () => finder.evaluate().isNotEmpty);

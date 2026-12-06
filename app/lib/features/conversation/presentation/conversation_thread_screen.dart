@@ -9,6 +9,7 @@ import '../../catalog/data/watchlist_operations.dart';
 import '../../commands/data/voice_input.dart';
 import '../../discovery/data/discovery_repository.dart';
 import '../../discovery/presentation/discovery_card.dart';
+import '../../discovery/presentation/recommendation_feedback_controls.dart';
 import '../../instance/controller/instance_controller.dart';
 import '../../instance/data/instance_api.dart';
 import '../../library/controller/library_controller.dart';
@@ -1177,15 +1178,43 @@ class _ConversationThreadScreenState
                   children: [
                     for (final entry in result.cards)
                       SizedBox(
+                        key: ValueKey((
+                          widget.session,
+                          result.id,
+                          entry.candidateImpressionId ?? entry.item.title.key,
+                          entry.item.title.key.type,
+                          entry.item.title.key.id,
+                        )),
                         width: width,
-                        child: DiscoveryCard(
-                          item: entry.item,
-                          reason: entry.reason,
-                          conversationPreview: true,
-                          onOpen: () {
-                            _armed = null;
-                            _stopPlayback();
-                          },
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            DiscoveryCard(
+                              item: entry.item,
+                              reason: entry.reason,
+                              conversationPreview: true,
+                              onOpen: () {
+                                _armed = null;
+                                _stopPlayback();
+                              },
+                            ),
+                            RecommendationFeedbackControls(
+                              key: ValueKey((
+                                'feedback',
+                                widget.session,
+                                result.id,
+                                entry.candidateImpressionId ??
+                                    entry.item.title.key,
+                                entry.item.title.key.type,
+                                entry.item.title.key.id,
+                              )),
+                              session: widget.session,
+                              candidateImpressionId:
+                                  entry.candidateImpressionId,
+                              mediaType: entry.item.title.key.type,
+                              simklItemId: entry.item.title.key.id,
+                            ),
+                          ],
                         ),
                       ),
                   ],

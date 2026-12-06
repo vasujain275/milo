@@ -304,13 +304,15 @@ EOF
   capture_visuals() {
     local profile="$1" defines="$2"
     local log_path="$ARTIFACTS/flutter-$profile.log"
-    local target line path label viewport evidence
+    local target line path label viewport evidence feedback_evidence
     target="$ARTIFACTS/visuals/$profile"
     local -a pipeline_status=()
     mkdir -p "$target"; chmod 700 "$ARTIFACTS/visuals" "$target"
     evidence="$target/tonight-evidence.tsv"
+    feedback_evidence="$target/feedback-evidence.tsv"
     if [[ "$profile" == compatible && "$TONIGHT" == 1 ]]; then
       : >"$evidence"; chmod 600 "$evidence"
+      : >"$feedback_evidence"; chmod 600 "$feedback_evidence"
     fi
     adb -s "$SERIAL" uninstall me.vasujain.milo >/dev/null 2>&1 || true
     set +e
@@ -344,6 +346,13 @@ EOF
           exit 1
         fi
         printf '%s\n' "$label" >>"$evidence"
+      elif [[ "$line" == *MILO_FEEDBACK_EVIDENCE\ * ]]; then
+        label="${line#*MILO_FEEDBACK_EVIDENCE }"
+        if [[ ! "$label" =~ ^[[:alnum:]_.|:-]+$ ]]; then
+          echo "invalid feedback evidence marker" >&2
+          exit 1
+        fi
+        printf '%s\n' "$label" >>"$feedback_evidence"
       fi
     done
     pipeline_status=("${PIPESTATUS[@]}")
@@ -378,6 +387,32 @@ manifest = {
 }
 (target / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
 (target / "manifest.json").chmod(0o600)
+PY
+      python3 - "$feedback_evidence" "$target" "$SERIAL" <<'PY'
+import json, pathlib, sys
+evidence, target, serial = map(pathlib.Path, sys.argv[1:])
+rows = []
+for line in evidence.read_text().splitlines():
+    label, state, brightness, app_theme, viewport, scale, fixture = line.split("|")
+    rows.append({
+        "path": f"visuals/{target.name}/milo-visual-device-{label}.png",
+        "device": f"Android emulator {serial}",
+        "viewport": viewport,
+        "theme": app_theme,
+        "app_theme": app_theme,
+        "platform_brightness": brightness,
+        "text_scale": float(scale),
+        "state": state,
+        "synthetic_fixture": fixture,
+        "overlay": fixture if "controlled-feedback-503" in fixture or fixture.startswith("synthetic-old-") else None,
+    })
+manifest = {
+    "surface": "Recommendation feedback controls",
+    "profile": "local compatible-model fixture run",
+    "evidence": rows,
+}
+(target / "feedback-manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
+(target / "feedback-manifest.json").chmod(0o600)
 PY
     fi
   }

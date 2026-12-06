@@ -69,6 +69,7 @@ func NewAPI(db databaseReadiness, authHandler *auth.Handler, authReady bool) *AP
 			r.Get("/discovery", authHandler.Discovery)
 			r.Get("/recommendations", authHandler.Recommendations)
 			r.Post("/recommendations/tonight", authHandler.Tonight)
+			r.Post("/recommendations/feedback", authHandler.SubmitRecommendationFeedback)
 			r.Get("/taste-memory", authHandler.TasteMemory)
 			r.Put("/taste-memory", authHandler.TasteMemory)
 			r.Get("/taste-preferences", authHandler.TastePreferences)

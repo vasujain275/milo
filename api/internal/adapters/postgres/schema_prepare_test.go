@@ -227,7 +227,7 @@ func TestPrepareSchemaPostgres(t *testing.T) {
 			t.Fatalf("upgrade version 18 schema: %v", err)
 		}
 		if err := PrepareSchema(context.Background(), db, false); err != nil {
-			t.Fatalf("verify version 20 schema: %v", err)
+			t.Fatalf("verify version 21 schema: %v", err)
 		}
 		const impressionID = "00000000-0000-0000-0000-000000000019"
 		const requestID = "00000000-0000-0000-0000-000000000029"

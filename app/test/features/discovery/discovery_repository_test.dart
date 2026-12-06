@@ -2,8 +2,36 @@ import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:milo/features/catalog/data/catalog_repository.dart';
 import 'package:milo/features/discovery/data/discovery_repository.dart';
+import 'package:milo/features/discovery/data/recommendation_feedback_repository.dart';
 
 void main() {
+  test('candidate feedback IDs normalize uppercase and reject nil UUIDs', () {
+    expect(
+      normalizeCandidateImpressionId('A0000000-0000-4000-8000-000000000001'),
+      'a0000000-0000-4000-8000-000000000001',
+    );
+    expect(
+      normalizeCandidateImpressionId('00000000-0000-0000-0000-000000000000'),
+      isNull,
+    );
+    expect(normalizeCandidateImpressionId('legacy'), isNull);
+  });
+
+  test('feedback values match the endpoint allowlists', () {
+    expect(
+      RecommendationFeedbackAction.values
+          .map(recommendationFeedbackActionName)
+          .toList(),
+      ['loved', 'not_for_me', 'not_tonight'],
+    );
+    expect(
+      RecommendationFeedbackReason.values
+          .map(recommendationFeedbackReasonName)
+          .toList(),
+      ['too_slow', 'too_dark', 'too_long', 'wrong_mood', 'not_my_genre'],
+    );
+  });
+
   test('request uses a secure v4 ID and sends only selected controls', () {
     final request = TonightRequest.create(
       mediaTypes: {CatalogMedia.anime, CatalogMedia.movie},

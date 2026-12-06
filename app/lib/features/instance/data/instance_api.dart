@@ -357,6 +357,17 @@ class InstanceApi {
     allowServerErrorResponses: true,
   );
 
+  Future<Response<dynamic>> submitRecommendationFeedback(
+    String token,
+    Map<String, Object?> data,
+  ) => _catalogRequest(
+    'POST',
+    '/api/v1/recommendations/feedback',
+    token,
+    data: data,
+    allowServerErrorResponses: true,
+  );
+
   Future<Response<dynamic>> requestWatchlistOperation(
     String token,
     Map<String, Object?> data,

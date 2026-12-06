@@ -175,6 +175,19 @@ type SimklMember struct {
 	TasteMemoryEnabled     bool               `json:"taste_memory_enabled"`
 }
 
+type SimklRecommendationFeedback struct {
+	SimklUserID           int64              `json:"simkl_user_id"`
+	RequestID             pgtype.UUID        `json:"request_id"`
+	CandidateImpressionID pgtype.UUID        `json:"candidate_impression_id"`
+	MediaType             string             `json:"media_type"`
+	SimklItemID           int64              `json:"simkl_item_id"`
+	Action                string             `json:"action"`
+	Reason                pgtype.Text        `json:"reason"`
+	Scope                 string             `json:"scope"`
+	CreatedAt             pgtype.Timestamptz `json:"created_at"`
+	ExpiresAt             pgtype.Timestamptz `json:"expires_at"`
+}
+
 type SimklTastePreference struct {
 	ID            pgtype.UUID        `json:"id"`
 	SimklUserID   int64              `json:"simkl_user_id"`

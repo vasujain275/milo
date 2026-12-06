@@ -124,6 +124,7 @@ func main() {
 		r.Get("/discovery", h.Discovery)
 		r.Get("/recommendations", h.Recommendations)
 		r.Post("/recommendations/tonight", h.Tonight)
+		r.Post("/recommendations/feedback", h.SubmitRecommendationFeedback)
 		r.Get("/taste-memory", h.TasteMemory)
 		r.Put("/taste-memory", h.TasteMemory)
 		r.Get("/taste-preferences", h.TastePreferences)

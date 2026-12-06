@@ -16,7 +16,8 @@ typedef ConversationResult = ({
   String reply,
   ConversationProposal? proposal,
   TasteProposal? tasteProposal,
-  List<({DiscoveryItem item, String reason})> cards,
+  List<({DiscoveryItem item, String reason, String? candidateImpressionId})>
+  cards,
 });
 typedef SavedTurn = ({String text, ConversationResult result});
 
@@ -323,12 +324,21 @@ ConversationResult _parseResult(Object? value) {
       when isConversationId(id)) {
     final reply = value['reply'];
     final rawCards = value['recommendations'];
-    final cards = <({DiscoveryItem item, String reason})>[];
+    final cards =
+        <
+          ({DiscoveryItem item, String reason, String? candidateImpressionId})
+        >[];
     if (rawCards is List) {
       for (final card in rawCards.take(3)) {
         if (card case {'reason': final String reason}) {
           try {
-            cards.add((item: parseDiscoveryItem(card), reason: reason));
+            cards.add((
+              item: parseDiscoveryItem(card),
+              reason: reason,
+              candidateImpressionId: normalizeCandidateImpressionId(
+                card['candidate_impression_id'],
+              ),
+            ));
           } on InstanceFailure {
             // Ignore unverifiable cards while retaining the plain-text reply.
           }

@@ -8,6 +8,7 @@ import '../../instance/controller/instance_controller.dart';
 import '../../instance/data/instance_api.dart';
 import '../../taste_memory/data/taste_memory_repository.dart';
 import '../data/discovery_repository.dart';
+import 'recommendation_feedback_controls.dart';
 
 class TonightScreen extends ConsumerStatefulWidget {
   const TonightScreen({super.key});
@@ -433,6 +434,7 @@ class _TonightScreenState extends ConsumerState<TonightScreen> {
                       ),
                       data: (response) => _PickResult(
                         response: response,
+                        session: session!,
                         selectedItem: _selectedItem,
                         showAlternatives: _showAlternatives,
                         onTryAnother: response.items.length > 1
@@ -764,6 +766,7 @@ class _RequestError extends StatelessWidget {
 class _PickResult extends StatelessWidget {
   const _PickResult({
     required this.response,
+    required this.session,
     required this.selectedItem,
     required this.showAlternatives,
     required this.onTryAnother,
@@ -782,6 +785,7 @@ class _PickResult extends StatelessWidget {
   });
 
   final TonightResponse response;
+  final Object session;
   final int selectedItem;
   final bool showAlternatives;
   final VoidCallback? onTryAnother;
@@ -904,6 +908,19 @@ class _PickResult extends StatelessWidget {
               ),
             ],
           ),
+        ),
+        RecommendationFeedbackControls(
+          key: ValueKey((
+            'tonight-feedback',
+            session,
+            item.candidateImpressionId,
+            item.type,
+            item.id,
+          )),
+          session: session,
+          candidateImpressionId: item.candidateImpressionId,
+          mediaType: item.type,
+          simklItemId: item.id,
         ),
         const SizedBox(height: 8),
         Wrap(

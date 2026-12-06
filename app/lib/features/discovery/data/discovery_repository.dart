@@ -15,7 +15,11 @@ typedef DiscoveryFeed = ({
 });
 typedef DiscoverySection = ({CatalogMedia type, List<DiscoveryItem> items});
 typedef DiscoveryItem = ({CatalogTitle title, String? poster});
-typedef Recommendation = ({DiscoveryItem item, String reason});
+typedef Recommendation = ({
+  DiscoveryItem item,
+  String reason,
+  String? candidateImpressionId,
+});
 typedef Recommendations = ({
   DateTime updatedAt,
   bool stale,
@@ -713,7 +717,13 @@ Recommendations _parseRecommendations(Object? data) {
     for (final rawItem in rawItems) {
       if (rawItem case final Map item && {'reason': final String reason}
           when reason.trim().isNotEmpty) {
-        items.add((item: parseDiscoveryItem(item), reason: reason));
+        items.add((
+          item: parseDiscoveryItem(item),
+          reason: reason,
+          candidateImpressionId: normalizeCandidateImpressionId(
+            item['candidate_impression_id'],
+          ),
+        ));
       } else {
         throw InstanceFailure.unexpectedResponse;
       }
@@ -730,6 +740,17 @@ Recommendations _parseRecommendations(Object? data) {
     );
   }
   throw InstanceFailure.unexpectedResponse;
+}
+
+String? normalizeCandidateImpressionId(Object? value) {
+  if (value is! String ||
+      !RegExp(
+        r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$',
+      ).hasMatch(value) ||
+      value.replaceAll('-', '').split('').every((digit) => digit == '0')) {
+    return null;
+  }
+  return value.toLowerCase();
 }
 
 DateTime _parseUpdatedAt(String value) {
