@@ -73,6 +73,92 @@ func TestTonightPostgresPersistsAndReplaysWithoutDiscovery(t *testing.T) {
 	}
 }
 
+func TestTonightPostgresUnavailableRetryNoFitAndStaleCache(t *testing.T) {
+	if testing.Short() || testingDatabaseURL() == "" {
+		t.Skip("set MILO_TEST_DATABASE_URL to a disposable PostgreSQL cluster")
+	}
+	db := flowDatabase(t)
+	fixture := newLibraryFixture(t)
+	h, tokens := libraryTestHandler(t, db, fixture, 956)
+	now := time.Now().UTC().Truncate(time.Second)
+	var feedCalls atomic.Int32
+	feedState := "unavailable"
+	feed := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		feedCalls.Add(1)
+		if feedState == "unavailable" {
+			http.Error(w, "provider unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		w.Header().Set("Last-Modified", now.Format(http.TimeFormat))
+		if feedState == "empty" {
+			_, _ = w.Write([]byte(`{"movies":[],"tv":[],"anime":[]}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"movies":[{"title":"Cached pick","year":2024,"url":"/movies/956/cached-pick","ids":{"simkl_id":956}}],"tv":[],"anime":[]}`))
+	}))
+	defer feed.Close()
+	h.discovery = newDiscoveryState()
+	h.discovery.client = feed.Client()
+	h.discovery.feedURL = feed.URL
+	h.now = func() time.Time { return now }
+
+	requestID := uuid.NewString()
+	body := `{"request_id":"` + requestID + `"}`
+	unavailable := sendTonightRequest(h, tokens[956], body)
+	if unavailable.Code != http.StatusServiceUnavailable || !strings.Contains(unavailable.Body.String(), `"error":"recommendations_unavailable"`) {
+		t.Fatalf("initial provider outage = %d %s", unavailable.Code, unavailable.Body.String())
+	}
+	var parentCount, cardCount int
+	if err := db.QueryRow(`SELECT count(*) FROM public.simkl_tonight_impressions WHERE simkl_user_id=956 AND request_id=$1`, requestID).Scan(&parentCount); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRow(`SELECT count(*) FROM public.simkl_tonight_impression_cards WHERE simkl_user_id=956`).Scan(&cardCount); err != nil {
+		t.Fatal(err)
+	}
+	if parentCount != 0 || cardCount != 0 {
+		t.Fatalf("provider outage persisted a partial result: impressions/cards=%d/%d", parentCount, cardCount)
+	}
+	feedState = "empty"
+	now = now.Add(discoveryRetryFor + time.Second)
+	noFit := sendTonightRequest(h, tokens[956], body)
+	var empty tonightResponse
+	if noFit.Code != http.StatusOK || json.Unmarshal(noFit.Body.Bytes(), &empty) != nil || empty.Status != "no_fit" || len(empty.Items) != 0 || !containsString(empty.NoFitAxes, "media_type") {
+		t.Fatalf("empty candidate pool = %d %s", noFit.Code, noFit.Body.String())
+	}
+	replay := sendTonightRequest(h, tokens[956], body)
+	if replay.Code != http.StatusOK || replay.Body.String() != noFit.Body.String() || feedCalls.Load() != 2 {
+		t.Fatalf("no-fit retry did not replay exactly: code=%d calls=%d body=%s", replay.Code, feedCalls.Load(), replay.Body.String())
+	}
+	if err := db.QueryRow(`SELECT count(*) FROM public.simkl_tonight_impressions WHERE simkl_user_id=956 AND request_id=$1`, requestID).Scan(&parentCount); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRow(`SELECT count(*) FROM public.simkl_tonight_impression_cards WHERE simkl_user_id=956`).Scan(&cardCount); err != nil {
+		t.Fatal(err)
+	}
+	if parentCount != 1 || cardCount != 0 {
+		t.Fatalf("persisted no-fit result/cards=%d/%d, want 1/0", parentCount, cardCount)
+	}
+
+	// A cached provider snapshot remains usable during an outage and is marked stale.
+	h.discovery = newDiscoveryState()
+	h.discovery.client = feed.Client()
+	h.discovery.feedURL = feed.URL
+	feedState = "cached"
+	now = now.Add(time.Second)
+	cached := sendTonightRequest(h, tokens[956], `{"request_id":"`+uuid.NewString()+`"}`)
+	var cachedResult tonightResponse
+	if cached.Code != http.StatusOK || json.Unmarshal(cached.Body.Bytes(), &cachedResult) != nil || cachedResult.Status != "ready" || cachedResult.Stale {
+		t.Fatalf("initial cache snapshot = %d %s", cached.Code, cached.Body.String())
+	}
+	feedState = "unavailable"
+	now = now.Add(discoveryFreshFor + time.Second)
+	stale := sendTonightRequest(h, tokens[956], `{"request_id":"`+uuid.NewString()+`"}`)
+	var staleResult tonightResponse
+	if stale.Code != http.StatusOK || json.Unmarshal(stale.Body.Bytes(), &staleResult) != nil || !staleResult.Stale || len(staleResult.Items) != 1 || staleResult.Items[0].ID != "956" {
+		t.Fatalf("stale cache fallback = %d %s", stale.Code, stale.Body.String())
+	}
+}
+
 func TestTonightGroupPromptReplaysWithoutPersistingPromptOrWritingTaste(t *testing.T) {
 	if testing.Short() || testingDatabaseURL() == "" {
 		t.Skip("set MILO_TEST_DATABASE_URL to a disposable PostgreSQL cluster")
@@ -108,6 +194,10 @@ func TestTonightGroupPromptReplaysWithoutPersistingPromptOrWritingTaste(t *testi
 	}
 	if strings.Contains(storedControls, "group_prompt") || strings.Contains(storedResponse, "group_prompt") {
 		t.Fatalf("raw group prompt was stored outside the request fingerprint: controls=%s response=%s", storedControls, storedResponse)
+	}
+	var savedControls tonightControls
+	if err := json.Unmarshal([]byte(storedControls), &savedControls); err != nil || !savedControls.Together || savedControls.ViewerCount == nil || *savedControls.ViewerCount != 2 {
+		t.Fatalf("stored group session provenance = %#v, err=%v", savedControls, err)
 	}
 	replay := sendTonightRequest(h, tokens[955], body)
 	if replay.Code != http.StatusOK || replay.Body.String() != first.Body.String() || feedCalls.Load() != 1 {
