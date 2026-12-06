@@ -197,7 +197,6 @@ class _CommandEntryState extends ConsumerState<_CommandEntry> {
   Future<void> _finishVoice() async {
     final capture = _capture;
     if (capture == null || _transcription != null || !_activeRoute) return;
-    final promptAtStart = _prompt;
     final cancel = CancelToken();
     _recordingLimit?.cancel();
     setState(() {
@@ -221,7 +220,7 @@ class _CommandEntryState extends ConsumerState<_CommandEntry> {
         _transcription = null;
         _heard = text;
       });
-      _processText(text, voiced: true, voicePrompt: promptAtStart);
+      _processText(text, voiced: true);
     } on Exception catch (error) {
       if (!_activeRoute || _transcription != cancel) return;
       _interruptVoice(switch (error) {
@@ -252,7 +251,7 @@ class _CommandEntryState extends ConsumerState<_CommandEntry> {
           'Mark watched: ${displayed.series.title}',
           ?displayed.episode.title,
           episodeCoordinateLabel(displayed.episode.target),
-          'Press to talk and say yes, or select Confirm watched.',
+          'Select Confirm watched to approve this action.',
         ].join('. '),
       );
     } on Exception {
@@ -341,14 +340,14 @@ class _CommandEntryState extends ConsumerState<_CommandEntry> {
     _processText(text);
   }
 
-  void _processText(
-    String text, {
-    bool voiced = false,
-    CommandPrompt? voicePrompt,
-  }) {
+  void _processText(String text, {bool voiced = false}) {
     if (RegExp(r'^yes[.!?]*$', caseSensitive: false).hasMatch(text)) {
       final prompt = _prompt;
-      if (prompt == null || (voiced && prompt != voicePrompt)) {
+      if (voiced) {
+        // Route recognized speech normally, but retain the prompt and require
+        // the explicit control to authorize a watched operation.
+        unawaited(_resolve(text, voiced: true, preservePrompt: true));
+      } else if (prompt == null) {
         setState(() => _message = 'There is no episode to confirm.');
       } else {
         unawaited(_confirm(prompt));
@@ -362,12 +361,14 @@ class _CommandEntryState extends ConsumerState<_CommandEntry> {
     String text, {
     NextUpTarget? selection,
     bool voiced = false,
+    bool preservePrompt = false,
   }) async {
     if (_resolving || !_activeRoute) return;
     final contextEpisode = _currentEpisode(watch: false);
-    _cancelPrompt();
+    final pendingPrompt = _prompt;
+    if (!preservePrompt) _cancelPrompt();
     setState(() {
-      _clearInteraction();
+      if (!preservePrompt) _clearInteraction();
       _resolving = true;
     });
     CommandResolution result;
@@ -389,6 +390,15 @@ class _CommandEntryState extends ConsumerState<_CommandEntry> {
       return;
     }
     if (!mounted || !_activeRoute) return;
+    if (preservePrompt) {
+      setState(() {
+        _resolving = false;
+        _message = pendingPrompt == null
+            ? 'There is no episode to confirm.'
+            : 'Select Confirm watched to approve this action.';
+      });
+      return;
+    }
     if (result.state == CommandState.nextUp) {
       if (voiced) {
         ScaffoldMessenger.of(context)

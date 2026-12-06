@@ -840,6 +840,7 @@ void main() {
         speechDisabled: true,
         actions: true,
         conversationOnly: true,
+        fixtureStats: fixtureStats,
         reopen: () => openAccount(memberId, memberStorage),
         beforeFirstChatTurn: () => markNextConversationMissingImpression = true,
         legacyConversationImpressionWasRemoved: () =>
@@ -990,7 +991,7 @@ void main() {
     expect(await syncRequests(memberId), memberSync);
     if (voiceJourney) {
       final playback =
-          'speak:Mark watched: $memberTitle. $animeEpisode. Episode 403 (absolute numbering). Press to talk and say yes, or select Confirm watched.';
+          'speak:Mark watched: $memberTitle. $animeEpisode. Episode 403 (absolute numbering). Select Confirm watched to approve this action.';
       expect(voice.calls.where((call) => call.startsWith('speak:')), [
         playback,
       ]);
@@ -1002,6 +1003,10 @@ void main() {
       await _tap(tester, 'Press to talk');
       await _tap(tester, 'Stop recording');
       await _visible(tester, 'Heard: yes');
+      expect(find.text('Confirm watched'), findsOneWidget);
+      expect((await fixtureStats(memberId))['history'], isEmpty);
+      await _tap(tester, 'Confirm watched');
+      await _visible(tester, 'Update sent');
       expect(voice.calls.sublist(voice.calls.indexOf(playback) + 1).take(3), [
         'stopSpeaking',
         'start',
@@ -1278,6 +1283,7 @@ void main() {
         modelDisabled: modelDisabled,
         speechDisabled: speechDisabled,
         actions: conversationActions,
+        fixtureStats: fixtureStats,
         reopen: () => openAccount(memberId, memberStorage),
         beforeFirstChatTurn: () => markNextConversationMissingImpression = true,
         legacyConversationImpressionWasRemoved: () =>
@@ -1837,6 +1843,7 @@ Future<void> _verifyConversation(
   required bool modelDisabled,
   required bool speechDisabled,
   required bool actions,
+  required Future<Map<String, Object?>> Function(String) fixtureStats,
   bool conversationOnly = false,
   required Future<void> Function() reopen,
   required VoidCallback beforeFirstChatTurn,
@@ -1978,21 +1985,18 @@ Future<void> _verifyConversation(
       await _tap(tester, 'Press to talk');
       await _tap(tester, 'Stop recording');
       await _visible(tester, spoken);
+      await _visible(
+        tester,
+        'Transcript added to the message. Review it before sending.',
+      );
+      expect(tester.widget<TextField>(composer).controller!.text, spoken);
+      expect(voice.calls, isNot(contains('speak:$secondReply')));
+      await tapTooltip('Send message');
+      await _visible(tester, secondReply);
       await _waitUntil(
         tester,
         () => voice.calls.contains('speak:$secondReply'),
       );
-      expect(
-        voice.calls,
-        containsAllInOrder([
-          'stopSpeaking',
-          'start',
-          'finish',
-          'speak:$secondReply',
-        ]),
-      );
-      await _tap(tester, 'Stop playback');
-      expect(voice.calls.last, 'stopSpeaking');
     }
   }
   final latestReply = _replyInConversationTurn(spoken, secondReply);
@@ -2265,7 +2269,7 @@ Future<void> _verifyConversation(
       startsWith('speak:Mark episode watched. $_actionSeries. TV show'),
     );
     expect(spokenProposal, contains('$_actionEpisode. Season 2, Episode 4.'));
-    expect(spokenProposal, contains('say yes in a new recording'));
+    expect(spokenProposal, contains('tap Confirm'));
     await _captureAction(tester, '31-conversation-episode-proposal');
     if (_visuals) {
       tester.platformDispatcher.textScaleFactorTestValue = 1.55;
@@ -2282,12 +2286,22 @@ Future<void> _verifyConversation(
       () => Future<void>.delayed(const Duration(milliseconds: 2200)),
     );
     await tapTooltip('Voice input');
+    final beforeVoiceTranscript = await fixtureStats('654321');
     await _tap(tester, 'Press to talk');
     await _tap(tester, 'Stop recording');
     expect(
       voice.calls.sublist(voice.calls.indexOf(spokenProposal) + 1),
       containsAllInOrder(['stopSpeaking', 'start', 'finish']),
     );
+    await _visible(
+      tester,
+      'Transcript added to the message. Review it before sending.',
+    );
+    expect(tester.widget<TextField>(composer).controller!.text, 'yes');
+    expect(find.text('Confirm'), findsOneWidget);
+    expect(await fixtureStats('654321'), beforeVoiceTranscript);
+    await _tap(tester, 'Confirm');
+    await _visible(tester, 'Update sent');
     await _visible(tester, 'Verify on SIMKL');
     await _captureAction(tester, '32-conversation-episode-unverified');
     await _tap(tester, 'Verify on SIMKL');

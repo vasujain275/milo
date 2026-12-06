@@ -49,8 +49,6 @@ class _ConversationThreadScreenState
   late final AppLifecycleListener _lifecycle;
   CancelToken? _request;
   CancelToken? _actionRequest;
-  ConversationProposal? _armed;
-  String? _recordingProposal;
   String? _actionInFlight;
   final _proposals = <String, ConversationProposal>{};
   final _proposalChecks = <String>{};
@@ -64,6 +62,7 @@ class _ConversationThreadScreenState
   String? _playing;
   String? _notice;
   bool _voiceOpen = false;
+  bool _voiceDraft = false;
   bool _wasVoiced = false;
   bool _foreground = true;
   bool _canceling = false;
@@ -279,8 +278,6 @@ class _ConversationThreadScreenState
       onResume: () => _foreground = true,
       onInactive: () {
         _foreground = false;
-        if (_armed != null) setState(() => _armed = null);
-        _recordingProposal = null;
         _stopPlayback();
       },
     );
@@ -396,8 +393,6 @@ class _ConversationThreadScreenState
             )
           : null,
     );
-    _armed = null;
-    _recordingProposal = null;
     _stopPlayback();
     FocusScope.of(context).unfocus();
     setState(() {
@@ -406,6 +401,7 @@ class _ConversationThreadScreenState
       _lastResult = null;
       _notice = null;
       _voiceOpen = false;
+      _voiceDraft = false;
       _discussionTitle.clear();
       _discussionYear.clear();
       _discussionSeason.clear();
@@ -415,7 +411,7 @@ class _ConversationThreadScreenState
       _nextPickGenre = null;
       _nextPickMediaType = null;
       _nextPickUseTaste = false;
-      if (!voiced) _input.clear();
+      _input.clear();
     });
     unawaited(_send(draft));
     _scrollToLatest();
@@ -534,28 +530,15 @@ class _ConversationThreadScreenState
       return;
     }
     _stopPlayback();
-    setState(() {
-      _armed = null;
-      _playing = proposal.id;
-    });
+    setState(() => _playing = proposal.id);
     try {
-      final speech = await ref.read(speechProvider(widget.session).future);
-      if (!_active || !_foreground || _playing != proposal.id) return;
-      final spokenConfirmation = speech != SpeechProvider.disabled;
       await _voice
-          .readAction(
-            proposalReadback(proposal, spokenConfirmation: spokenConfirmation),
-          )
+          .readAction(proposalReadback(proposal, spokenConfirmation: false))
           .timeout(const Duration(seconds: 45));
       if (!_active || !_foreground || _playing != proposal.id) {
         return;
       }
-      setState(() {
-        _playing = null;
-        if (spokenConfirmation && _live(_proposals[proposal.id] ?? proposal)) {
-          _armed = proposal;
-        }
-      });
+      setState(() => _playing = null);
     } on Exception {
       if (mounted && _playing == proposal.id) {
         _stopPlayback();
@@ -568,19 +551,17 @@ class _ConversationThreadScreenState
   }
 
   void _voiceTranscript(String text) {
-    final proposal = _armed;
-    final recording = _recordingProposal;
-    _recordingProposal = null;
-    if (proposal != null &&
-        recording == proposal.id &&
-        _active &&
-        _foreground &&
-        _live(_proposals[proposal.id] ?? proposal) &&
-        RegExp(r'^yes[.!?]?$', caseSensitive: false).hasMatch(text.trim())) {
-      _performAction(proposal, ProposalRequest.confirm);
-      return;
-    }
-    _submit(text, voiced: true);
+    if (!_active || !_foreground) return;
+    _stopPlayback();
+    setState(() {
+      _input.value = TextEditingValue(
+        text: text,
+        selection: TextSelection.collapsed(offset: text.length),
+      );
+      _voiceDraft = true;
+      _voiceOpen = false;
+      _notice = 'Transcript added to the message. Review it before sending.';
+    });
   }
 
   Future<void> _performAction(
@@ -595,8 +576,6 @@ class _ConversationThreadScreenState
     final token = CancelToken();
     _stopPlayback();
     setState(() {
-      _armed = null;
-      _recordingProposal = null;
       _voiceOpen = false;
       _actionRequest = token;
       _actionInFlight = proposal.id;
@@ -659,11 +638,7 @@ class _ConversationThreadScreenState
     if (dates.isEmpty) return;
     _proposalClock = Timer(dates.first.difference(now), () {
       if (!mounted) return;
-      setState(() {
-        if (_armed case final proposal? when !_live(proposal)) {
-          _armed = null;
-        }
-      });
+      setState(() {});
     });
   }
 
@@ -680,7 +655,6 @@ class _ConversationThreadScreenState
         'Could not confirm the action status. Check before trying again.',
       (_, 'pending', _) when !live =>
         'Confirmation expired. Ask for a new proposal to make this change.',
-      (_, 'pending', _) when _armed?.id == proposal.id => 'Ready for spoken confirmation. Say yes in a new recording, or tap Confirm.',
       (_, 'pending', _) => 'Review this change before confirming.',
       (_, 'canceled', _) => 'Action canceled.',
       (_, 'expired', _) =>
@@ -724,10 +698,7 @@ class _ConversationThreadScreenState
               onPressed: !enabled
                   ? null
                   : _playing == proposal.id
-                  ? () {
-                      _armed = null;
-                      _stopPlayback();
-                    }
+                  ? _stopPlayback
                   : () => _readAction(proposal),
               icon: Icon(
                 _playing == proposal.id ? Icons.stop : Icons.volume_up_outlined,
@@ -768,7 +739,6 @@ class _ConversationThreadScreenState
   }
 
   Future<void> _options() async {
-    _armed = null;
     _stopPlayback();
     await showDialog<void>(
       context: context,
@@ -1180,10 +1150,7 @@ class _ConversationThreadScreenState
                   child: ConversationVoice(
                     session: widget.session,
                     enabled: interacting,
-                    onRecording: () {
-                      _recordingProposal = _armed?.id;
-                      _stopPlayback();
-                    },
+                    onRecording: _stopPlayback,
                     onTranscript: _voiceTranscript,
                   ),
                 ),
@@ -1210,7 +1177,6 @@ class _ConversationThreadScreenState
                                 _stopPlayback();
                                 FocusScope.of(context).unfocus();
                                 setState(() {
-                                  if (_voiceOpen) _armed = null;
                                   _voiceOpen = !_voiceOpen;
                                 });
                               },
@@ -1218,6 +1184,7 @@ class _ConversationThreadScreenState
                     Expanded(
                       child: TextField(
                         controller: _input,
+                        onChanged: (_) => _voiceDraft = false,
                         decoration: const InputDecoration(
                           hintText: 'Message Milo',
                           isDense: true,
@@ -1231,7 +1198,9 @@ class _ConversationThreadScreenState
                         maxLines: 2,
                         enabled: interacting && !_voiceOpen,
                         textInputAction: TextInputAction.send,
-                        onSubmitted: interacting ? _submit : null,
+                        onSubmitted: interacting
+                            ? (value) => _submit(value, voiced: _voiceDraft)
+                            : null,
                       ),
                     ),
                     IconButton(
@@ -1243,7 +1212,7 @@ class _ConversationThreadScreenState
                       ),
                       onPressed: !interacting || _voiceOpen
                           ? null
-                          : () => _submit(_input.text),
+                          : () => _submit(_input.text, voiced: _voiceDraft),
                     ),
                   ],
                 ),
@@ -1403,10 +1372,7 @@ class _ConversationThreadScreenState
                   ? null
                   : _playing == result.id
                   ? _stopPlayback
-                  : () {
-                      _armed = null;
-                      _play(result);
-                    },
+                  : () => _play(result),
               icon: Icon(
                 _playing == result.id ? Icons.stop : Icons.volume_up_outlined,
               ),
@@ -1466,7 +1432,6 @@ class _ConversationThreadScreenState
                               reason: entry.reason,
                               conversationPreview: true,
                               onOpen: () {
-                                _armed = null;
                                 _stopPlayback();
                               },
                             ),

@@ -469,6 +469,9 @@ func conversationRoute(req conversationTurnRequest, allowActionFallback bool) in
 	if strings.TrimSpace(req.TitleQuery) != "" || req.TitleType != "" {
 		return instructionRoute{Intent: instructionOrdinaryConversation, RequiresModel: true}
 	}
+	if question := conversationClarification(req); question != "" {
+		return instructionRoute{Intent: instructionClarify}
+	}
 	if isConversationCancel(req.Text) {
 		return instructionRoute{Intent: instructionCancel, RequiresModel: true}
 	}
@@ -511,6 +514,8 @@ func (h *Handler) runConversation(ctx context.Context, userID int64, accessToken
 			status = http.StatusOK
 		case instructionDiscussion:
 			response, status, code = h.runDiscussion(ctx, accessToken, req, library)
+		case instructionClarify:
+			response, status = completedDiscussion(conversationClarification(req)), http.StatusOK
 		default:
 			response, status, code = h.runConversationLegacy(ctx, userID, accessToken, req, library, signals, taste, feedback, tasteEnabled, libraryFresh, allowActionFallback)
 		}

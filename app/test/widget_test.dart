@@ -419,8 +419,19 @@ void main() {
       await tap(find.byTooltip('Voice input'));
       await tap(find.text('Press to talk'));
       await tap(find.text('Stop recording'));
+      expect(writes, isEmpty);
+      expect(find.text('Confirm'), findsOneWidget);
+      final conversationComposer = find.byWidgetPredicate(
+        (widget) =>
+            widget is TextField &&
+            widget.decoration?.hintText == 'Message Milo',
+      );
+      expect(
+        tester.widget<TextField>(conversationComposer).controller!.text,
+        'yes',
+      );
+      await tap(find.text('Confirm'));
       expect(writes, ['confirm']);
-      expect(find.text('Confirm'), findsNothing);
       await tap(find.text('Check action'));
       expect(writes, ['confirm']);
       await tap(find.text('Verify on SIMKL'));
@@ -431,11 +442,29 @@ void main() {
       await tester.enterText(find.byType(TextField), 'yes');
       await tap(find.byTooltip('Send message'));
       expect(ordinary.single['text'], 'yes');
+      voice.calls.clear();
+      await tap(find.byTooltip('Voice input'));
+      await tap(find.text('Press to talk'));
+      await tap(find.text('Stop recording'));
+      expect(ordinary.map((turn) => turn['text']), ['yes']);
+      expect(writes, ['confirm', 'verify']);
+      expect(
+        tester.widget<TextField>(conversationComposer).controller!.text,
+        'yes',
+      );
+      await tap(find.byTooltip('Send message'));
+      expect(ordinary.map((turn) => turn['text']), ['yes', 'yes']);
+      expect(find.text('That was a chat message.'), findsWidgets);
+      expect(voice.calls, contains('speak:That was a chat message.'));
+      voice.calls.clear();
       await tap(find.byTooltip('Voice input'));
       await tap(find.text('Press to talk'));
       await tap(find.text('Stop recording'));
       expect(ordinary.map((turn) => turn['text']), ['yes', 'yes']);
-      expect(writes, ['confirm', 'verify']);
+      await tester.enterText(conversationComposer, 'edited transcript');
+      await tap(find.byTooltip('Send message'));
+      expect(ordinary.last['text'], 'edited transcript');
+      expect(voice.calls, isNot(contains('speak:That was a chat message.')));
       expect(tester.takeException(), isNull);
     },
   );
@@ -2405,6 +2434,8 @@ void main() {
           (429, {'error': 'speech_rate_limited'}),
           (200, {'text': 99}),
           (200, {'text': 'yes'}),
+          (200, {'text': ''}),
+          (200, {'text': 'background noise'}),
           (200, {'text': 'Mark this episode watched'}),
           (429, {'error': 'speech_rate_limited'}),
           (200, {'text': 'yes'}),
@@ -2425,24 +2456,28 @@ void main() {
               _nextUpData(episode: _nextUpEpisode('Season finale')),
             ),
             ('POST', '/api/v1/commands/transcribe') => replies.removeAt(0),
-            ('POST', '/api/v1/commands/resolve') => (
-              200,
-              {
-                'state': 'confirm',
-                'target': {
-                  'type': 'show',
-                  'id': '91',
-                  'title': 'Fixture Show',
-                  'numbering': 'season',
-                  'season': 2,
-                  'number': 4,
+            ('POST', '/api/v1/commands/resolve') => switch ((request.data
+                as Map<String, Object?>)['text']) {
+              '' || 'background noise' => (200, {'state': 'unsupported'}),
+              _ => (
+                200,
+                {
+                  'state': 'confirm',
+                  'target': {
+                    'type': 'show',
+                    'id': '91',
+                    'title': 'Fixture Show',
+                    'numbering': 'season',
+                    'season': 2,
+                    'number': 4,
+                  },
+                  'confirmation_id': 'voice-prompt',
+                  'expires_at': DateTime.now()
+                      .add(const Duration(minutes: 2))
+                      .toIso8601String(),
                 },
-                'confirmation_id': 'voice-prompt',
-                'expires_at': DateTime.now()
-                    .add(const Duration(minutes: 2))
-                    .toIso8601String(),
-              },
-            ),
+              ),
+            },
             ('POST', '/api/v1/commands/confirm') => (
               200,
               _watchOutcome('accepted', canVerify: true),
@@ -2547,10 +2582,52 @@ void main() {
         );
         await record();
         expect(find.text('There is no episode to confirm.'), findsOneWidget);
-        expect(calls('resolve'), isEmpty);
+        expect(calls('resolve').single.data, {
+          'text': 'yes',
+          'context': {
+            'type': 'show',
+            'id': '91',
+            'numbering': 'season',
+            'season': 2,
+            'number': 4,
+          },
+          'scope': {'type': 'show', 'id': '91'},
+        });
+        expect(calls('confirm'), isEmpty);
+        await record();
+        expect(
+          find.text(
+            'Could not transcribe the recording. Try again or type a command.',
+          ),
+          findsOneWidget,
+        );
+        expect(calls('confirm'), isEmpty);
+        await record();
+        expect(calls('resolve').last.data, {
+          'text': 'background noise',
+          'context': {
+            'type': 'show',
+            'id': '91',
+            'numbering': 'season',
+            'season': 2,
+            'number': 4,
+          },
+          'scope': {'type': 'show', 'id': '91'},
+        });
         expect(calls('confirm'), isEmpty);
         await record();
         expect(find.text('Confirm watched'), findsOneWidget);
+        expect(calls('resolve').last.data, {
+          'text': 'Mark this episode watched',
+          'context': {
+            'type': 'show',
+            'id': '91',
+            'numbering': 'season',
+            'season': 2,
+            'number': 4,
+          },
+          'scope': {'type': 'show', 'id': '91'},
+        });
         final spoken = voice.calls.last;
         expect(spoken, startsWith('speak:Mark watched:'));
         expect(spoken, contains('Season finale. Season 2, Episode 4.'));
@@ -2560,6 +2637,21 @@ void main() {
           find.text('Voice transcription is busy. Try again shortly.'),
           findsOneWidget,
         );
+        await record();
+        expect(find.text('Heard: yes'), findsOneWidget);
+        expect(find.text('Confirm watched'), findsOneWidget);
+        expect(calls('resolve').last.data, {
+          'text': 'yes',
+          'context': {
+            'type': 'show',
+            'id': '91',
+            'numbering': 'season',
+            'season': 2,
+            'number': 4,
+          },
+          'scope': {'type': 'show', 'id': '91'},
+        });
+        expect(calls('confirm'), isEmpty);
         final confirmation = find.widgetWithText(
           FilledButton,
           'Confirm watched',
@@ -2567,18 +2659,12 @@ void main() {
         expect(tester.widget<FilledButton>(confirmation).onPressed, isNotNull);
         expect(find.text('Season 2, Episode 4'), findsOneWidget);
         expect(calls('confirm'), isEmpty);
-        await record();
-        expect(voice.calls.sublist(voice.calls.indexOf(spoken) + 1).take(3), [
-          'stopSpeaking',
-          'start',
-          'finish',
-        ]);
+        await tap('Confirm watched');
         expect(calls('confirm').single.data, {
           'confirmation_id': 'voice-prompt',
         });
         expect(calls('transcribe').last.contentType, 'audio/wav');
         expect(calls('transcribe').last.data, validAudio);
-        expect(find.text('Heard: yes'), findsOneWidget);
         expect(find.text('Update sent'), findsOneWidget);
       },
     );
