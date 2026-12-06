@@ -44,6 +44,7 @@ void main() {
                         .add(const Duration(minutes: 2))
                         .toIso8601String(),
                   }),
+                  nextPickState: null,
                   cards: const [],
                 ),
               ),

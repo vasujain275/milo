@@ -1,8 +1,8 @@
 # Milo — Chat Experience
 
 **Version:** 1.0  
-**Status:** Historical pre-SIMKL design
-**Last Updated:** April 2026
+**Status:** Historical pre-SIMKL design with current implementation notes below
+**Last Updated:** December 2026
 
 This is a historical design document; current saved-thread preference writes require confirmation when Taste memory is enabled. See the [conversation API](../api/docs/conversation.md) and [taste-preferences API](../api/docs/taste_preferences.md).
 
@@ -14,12 +14,12 @@ This document defines the target chat experience.
 
 It focuses on the real product behavior: one primary thread, grounded recommendations, short rationale, explicit write confirmations where needed, and streamed responses.
 
-Current repo reality:
+Current SIMKL-pivot implementation:
 
-- app chat uses a custom Milo chat shell (no `flutter_chat_ui` / `flutter_chat_types`)
-- backend chat routes are live for messages, runs, stop, and confirm/cancel actions
-- SSE is run-aware and typed (`run.status`, `message.delta`, `message.completed`, `run.error`)
-- persistence includes primary-thread messages plus durable pending confirm actions
+- Conversation uses authenticated, owner-scoped saved-thread routes; request/reply history and completed cards can be resumed or deleted by their owner.
+- The optional “Find one thing to watch” control asks for a model-free, one-card result. Its genre, media type, and saved-taste choices apply to that message only.
+- Exact title discussion and the fixed first-person, plot-free reaction are documented in the [conversation API reference](../api/docs/conversation.md).
+- This page retains older pre-pivot UX direction as history; the linked API reference describes the active request and persistence contract.
 
 Related docs:
 
@@ -68,6 +68,10 @@ Chat should not pretend to be a general autonomous workspace.
 For current conversation API behavior, assistant reply copy is fixed by the server. The model can choose only from eligible supplied title or action keys; the server supplies card details, reasons, and confirmation copy. Invalid model output returns a fixed general reply with no cards or action offer. Typed title discussions use a separate fixed response based on resolved title and available viewing evidence. A `spoilers_allowed` choice applies only to that title discussion turn; it does not authorize general model-generated plot text. No plot-text source is currently approved.
 
 In an exactly resolved typed title discussion, a narrow first-person reaction such as “I liked this episode” gets a short, fixed, plot-free reflection and at most one question. It stays local to the title and does not create a Taste Memory preference. The Conversation options let the user target the next message to a movie, show, or anime with an optional exact title and release year; shows can include season/episode coordinates, while anime uses an absolute episode number. A year or episode coordinate requires a title. Spoiler permission is off by default, available only with a title, applies to the next message, and resets after sending or editing the discussion target. Earlier-message sharing and SIMKL-library sharing remain separate choices. A supported general taste statement can create a proposal only when Taste Memory is enabled; it becomes durable only after the user confirms it. Confirmed explicit statements use `user_explicit`, corrections use `user_correction`, and inferred statements use `confirmed_inference`. The existing proposal card shows the proposed change (including Before/After for corrections) and offers save or dismiss actions. Retrying a saved turn resends its original draft and turn ID.
+
+For a next pick, the options panel offers an optional genre and media type plus a separate “Use saved taste” switch. The choice is sent only with the requested message, independently of earlier-message and SIMKL-library sharing. A pick requires library sharing and a fresh account library snapshot. The API can use the directly requested genre only when current feed genre facts verify it; saved likes and avoids are considered only after explicit per-turn opt-in and active Taste Memory consent. Eligible explicit/corrected hard avoids and a saved “not for me” response suppress matching titles. The endpoint does not call the model or generate a plot synopsis. It returns one resolved card with a fixed match reason, or no card with a fixed `no_fit`/`uncertain` state when evidence or candidates are insufficient. The result offers “Refine filters” and “Browse Tonight options.” Retry of a saved thread turn resends its immutable original request and turn ID. See [conversation API details](../api/docs/conversation.md) and [shared ranking rules](../api/docs/recommendations.md).
+
+Verification status: the API route tests use synthetic local catalog/library fixtures and a disposable PostgreSQL database; they do not verify live SIMKL/provider behavior. The app flow has local synthetic Android emulator fixture coverage; it is not evidence from a physical device or a released Android candidate. Emulator screenshot review for this plan slice is still pending.
 
 When local/catalog/provider tools are insufficient, the runtime should use `web_search` (Tavily-backed) for current, external, or uncertain facts before finalizing answers.
 

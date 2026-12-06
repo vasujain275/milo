@@ -1531,6 +1531,211 @@ Future<void> _verifyDiscussionContext(WidgetTester tester) async {
   }
 }
 
+Future<void> _verifyNextPick(
+  WidgetTester tester, {
+  required List<Map<String, Object?>> feedbackRequests,
+  required List<Map<String, Object?>> feedbackResponses,
+}) async {
+  Finder optionSwitch(String label) =>
+      find.widgetWithText(SwitchListTile, label);
+
+  Finder dropdown(String label) => find.byWidgetPredicate(
+    (widget) =>
+        widget is DropdownButtonFormField<String> &&
+        widget.decoration.labelText == label,
+  );
+
+  Future<void> choose(String label, String option) async {
+    final control = dropdown(label);
+    await tester.ensureVisible(control);
+    await tester.pumpAndSettle();
+    expect(control.hitTestable(), findsOneWidget);
+    await tester.tap(control);
+    await tester.pumpAndSettle();
+    final menuItem = find.text(option).last;
+    await tester.ensureVisible(menuItem);
+    await tester.tap(menuItem);
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> setFilters({required String genre}) async {
+    final options = find.byTooltip('Conversation options');
+    if (options.evaluate().isNotEmpty) {
+      await _tapFinder(tester, options);
+    } else {
+      final refine = find.text('Refine filters').last;
+      expect(refine, findsOneWidget);
+      await _tapFinder(tester, refine);
+    }
+    await _visible(tester, 'Find one thing to watch');
+    final library = optionSwitch('Use my SIMKL library');
+    await tester.ensureVisible(library);
+    if (!tester.widget<SwitchListTile>(library).value) {
+      await tester.tap(library);
+      await tester.pumpAndSettle();
+    }
+    final nextPick = optionSwitch('Find one thing to watch');
+    await tester.ensureVisible(nextPick);
+    if (!tester.widget<SwitchListTile>(nextPick).value) {
+      await tester.tap(nextPick);
+      await tester.pumpAndSettle();
+    }
+    await choose('Genre (optional)', genre);
+    await choose('Media type (optional)', 'Movie');
+    await _tap(tester, 'Done');
+  }
+
+  Finder composer = find.byWidgetPredicate(
+    (widget) =>
+        widget is TextField && widget.decoration?.hintText == 'Message Milo',
+  );
+  Future<void> send(String text, String expectedReply) async {
+    await tester.enterText(composer, text);
+    await _tapFinder(tester, find.byTooltip('Send message'));
+    await _visible(tester, expectedReply);
+  }
+
+  await setFilters(genre: 'Mystery');
+  await send(
+    'Pick one Mystery movie for me.',
+    'Here’s one option to consider.',
+  );
+  await _visible(tester, 'Matches the Mystery genre you asked for.');
+  final pickTitle = find.text('Fixture Catalog Collision');
+  expect(pickTitle, findsOneWidget);
+  expect(
+    find.ancestor(of: pickTitle, matching: find.byType(DiscoveryCard)),
+    findsOneWidget,
+  );
+  await _capture(tester, '29-next-pick-one-card');
+  await _tapFinder(tester, find.byTooltip('Conversation options'));
+  final nextPickSwitch = optionSwitch('Find one thing to watch');
+  expect(tester.widget<SwitchListTile>(nextPickSwitch).value, isFalse);
+  expect(dropdown('Genre (optional)'), findsNothing);
+  await _tap(tester, 'Done');
+  if (_visuals && Platform.isAndroid) {
+    await _captureAtLogicalViewport(
+      tester,
+      const Size(320, 640),
+      '29a-next-pick-one-card-narrow',
+    );
+    await _captureAtLogicalViewport(
+      tester,
+      const Size(800, 850),
+      '29b-next-pick-one-card-wide',
+    );
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    try {
+      // Re-layout the existing conversation before asking the list to scroll:
+      // large text changes the height of every earlier turn as well.
+      await tester.pumpAndSettle();
+      final result = find.text('Matches the Mystery genre you asked for.');
+      await Scrollable.ensureVisible(
+        tester.element(result),
+        alignment: 0.5,
+        duration: Duration.zero,
+      );
+      await tester.pumpAndSettle();
+      final resultRect = tester.getRect(result);
+      final viewport =
+          Offset.zero &
+          (tester.view.physicalSize / tester.view.devicePixelRatio);
+      expect(viewport.contains(resultRect.center), isTrue);
+      await _capture(tester, '29c1-next-pick-large-text-reason');
+      final notForMe = find.byKey(const ValueKey('feedback-not-for-me')).last;
+      await tester.ensureVisible(notForMe);
+      await tester.pumpAndSettle();
+      expect(notForMe.hitTestable(), findsOneWidget);
+      await _capture(tester, '29c2-next-pick-large-text-feedback');
+    } finally {
+      tester.platformDispatcher.clearTextScaleFactorTestValue();
+      await tester.pumpAndSettle();
+    }
+  }
+
+  final pickControl = find.byKey(const ValueKey('feedback-not-for-me')).last;
+  await tester.ensureVisible(pickControl);
+  await tester.pumpAndSettle();
+  expect(pickControl.hitTestable(), findsOneWidget);
+  final requestStart = feedbackRequests.length;
+  final responseStart = feedbackResponses.length;
+  await tester.tap(pickControl);
+  await _visible(tester, 'Optional reason');
+  await _tap(tester, 'Not my genre');
+  await _tap(tester, 'Send feedback');
+  await _waitUntil(tester, () => feedbackRequests.length == requestStart + 1);
+  await _waitUntil(tester, () => feedbackResponses.length == responseStart + 1);
+  await _visible(tester, 'Feedback saved.');
+  await _capture(tester, '29d-next-pick-not-for-me-saved');
+
+  await setFilters(genre: 'Comedy');
+  await send(
+    'Pick one Comedy movie for me.',
+    'I couldn’t find a match in the available titles. Would you like to try another genre or media type?',
+  );
+  final noFitRefine = find.text('Refine filters').last;
+  await tester.ensureVisible(noFitRefine);
+  await tester.pumpAndSettle();
+  expect(noFitRefine.hitTestable(), findsOneWidget);
+  await _capture(tester, '29e-next-pick-no-fit');
+  if (_visuals && Platform.isAndroid) {
+    await _captureAtLogicalViewport(
+      tester,
+      const Size(320, 640),
+      '29f-next-pick-no-fit-narrow',
+    );
+    await _captureAtLogicalViewport(
+      tester,
+      const Size(800, 850),
+      '29g-next-pick-no-fit-wide',
+    );
+  }
+
+  await setFilters(genre: 'Any genre');
+  await send(
+    'What next?',
+    'Tell me a genre or media type, or turn on Taste Memory if you want me to use saved preferences.',
+  );
+  final uncertainTonight = find.text('Browse Tonight options').last;
+  await tester.ensureVisible(uncertainTonight);
+  await tester.pumpAndSettle();
+  expect(uncertainTonight.hitTestable(), findsOneWidget);
+  await _capture(tester, '29h-next-pick-uncertain');
+  if (_visuals && Platform.isAndroid) {
+    await _captureAtLogicalViewport(
+      tester,
+      const Size(320, 640),
+      '29i-next-pick-uncertain-narrow',
+    );
+    await _captureAtLogicalViewport(
+      tester,
+      const Size(800, 850),
+      '29j-next-pick-uncertain-wide',
+    );
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    try {
+      await tester.pumpAndSettle();
+      final refine = find.text('Refine filters').last;
+      await tester.ensureVisible(refine);
+      await tester.pumpAndSettle();
+      expect(refine.hitTestable(), findsOneWidget);
+      final tonight = find.text('Browse Tonight options').last;
+      await tester.ensureVisible(tonight);
+      await tester.pumpAndSettle();
+      expect(tonight.hitTestable(), findsOneWidget);
+      await _capture(tester, '29k-next-pick-uncertain-large-text-actions');
+    } finally {
+      tester.platformDispatcher.clearTextScaleFactorTestValue();
+      await tester.pumpAndSettle();
+    }
+  }
+  final browseTonight = find.text('Browse Tonight options').last;
+  await tester.ensureVisible(browseTonight);
+  await tester.tap(browseTonight);
+  await tester.pumpAndSettle();
+  await _visible(tester, "Tonight's pick");
+}
+
 Future<void> _verifyTasteStatements(WidgetTester tester) async {
   Future<void> capturePendingProposal(String name) async {
     final heading = find.text('Save this preference?');
@@ -1960,6 +2165,13 @@ Future<void> _verifyConversation(
   if (conversationOnly) {
     if (actions) await _verifyTasteStatements(tester);
     await _verifyDiscussionContext(tester);
+    if (actions) {
+      await _verifyNextPick(
+        tester,
+        feedbackRequests: feedbackRequests,
+        feedbackResponses: feedbackResponses,
+      );
+    }
     return;
   }
   await _tapFinder(tester, card);

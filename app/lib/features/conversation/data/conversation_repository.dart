@@ -16,6 +16,7 @@ typedef ConversationResult = ({
   String reply,
   ConversationProposal? proposal,
   TasteProposal? tasteProposal,
+  String? nextPickState,
   List<({DiscoveryItem item, String reason, String? candidateImpressionId})>
   cards,
 });
@@ -60,6 +61,7 @@ class ConversationDraft {
     required this.libraryConsent,
     required this.spoilers,
     this.discussion,
+    this.nextPick,
   });
 
   final String id;
@@ -68,6 +70,7 @@ class ConversationDraft {
   final bool libraryConsent;
   final bool spoilers;
   final ConversationDiscussion? discussion;
+  final ConversationNextPick? nextPick;
 
   Map<String, Object?> toJson() => {
     'turn_id': id,
@@ -76,6 +79,25 @@ class ConversationDraft {
     'library_consent': libraryConsent,
     'spoilers_allowed': spoilers,
     'discussion': ?discussion?.toJson(),
+    'next_pick': ?nextPick?.toJson(),
+  };
+}
+
+class ConversationNextPick {
+  const ConversationNextPick({
+    this.genre,
+    this.mediaType,
+    this.useTasteProfile = false,
+  });
+
+  final String? genre;
+  final String? mediaType;
+  final bool useTasteProfile;
+
+  Map<String, Object?> toJson() => {
+    'genre': ?genre,
+    'media_type': ?mediaType,
+    'use_taste_profile': useTasteProfile,
   };
 }
 
@@ -366,12 +388,18 @@ ConversationResult _parseResult(Object? value) {
       when isConversationId(id)) {
     final reply = value['reply'];
     final rawCards = value['recommendations'];
+    final nextPickState = switch (value['next_pick_state']) {
+      'pick' => 'pick',
+      'no_fit' => 'no_fit',
+      'uncertain' => 'uncertain',
+      _ => null,
+    };
     final cards =
         <
           ({DiscoveryItem item, String reason, String? candidateImpressionId})
         >[];
     if (rawCards is List) {
-      for (final card in rawCards.take(3)) {
+      for (final card in rawCards.take(nextPickState == null ? 3 : 1)) {
         if (card case {'reason': final String reason}) {
           try {
             cards.add((
@@ -408,6 +436,7 @@ ConversationResult _parseResult(Object? value) {
       state: state,
       proposal: proposal,
       tasteProposal: tasteProposal,
+      nextPickState: nextPickState,
       reply: reply is String ? reply : '',
       cards: cards,
     );

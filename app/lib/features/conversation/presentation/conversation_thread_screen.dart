@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../catalog/data/watchlist_operations.dart';
@@ -71,6 +72,24 @@ class _ConversationThreadScreenState
   bool _libraryConsent = false;
   bool _spoilers = false;
   String _discussionType = 'movie';
+  bool _nextPickEnabled = false;
+  String? _nextPickGenre;
+  String? _nextPickMediaType;
+  bool _nextPickUseTaste = false;
+
+  static const _nextPickGenres = [
+    'Action',
+    'Adventure',
+    'Animation',
+    'Comedy',
+    'Documentary',
+    'Drama',
+    'Fantasy',
+    'Mystery',
+    'Romance',
+    'Science Fiction',
+    'Thriller',
+  ];
 
   ({Object session, String thread}) get _key =>
       (session: widget.session, thread: widget.thread);
@@ -321,9 +340,7 @@ class _ConversationThreadScreenState
     }
     if (title.isNotEmpty &&
         (utf8.encode(title).length < 2 || utf8.encode(title).length > 120)) {
-      setState(
-        () => _notice = 'Use an exact title between 2 and 120 bytes.',
-      );
+      setState(() => _notice = 'Use an exact title between 2 and 120 bytes.');
       return;
     }
     ConversationDiscussion? discussion;
@@ -371,6 +388,13 @@ class _ConversationThreadScreenState
       libraryConsent: _libraryConsent,
       spoilers: _spoilers,
       discussion: discussion,
+      nextPick: _nextPickEnabled
+          ? ConversationNextPick(
+              genre: _nextPickGenre,
+              mediaType: _nextPickMediaType,
+              useTasteProfile: _nextPickUseTaste,
+            )
+          : null,
     );
     _armed = null;
     _recordingProposal = null;
@@ -387,6 +411,10 @@ class _ConversationThreadScreenState
       _discussionSeason.clear();
       _discussionEpisode.clear();
       _spoilers = false;
+      _nextPickEnabled = false;
+      _nextPickGenre = null;
+      _nextPickMediaType = null;
+      _nextPickUseTaste = false;
       if (!voiced) _input.clear();
     });
     unawaited(_send(draft));
@@ -777,6 +805,74 @@ class _ConversationThreadScreenState
                 },
               ),
               const Divider(),
+              SwitchListTile.adaptive(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Find one thing to watch'),
+                subtitle: const Text(
+                  'Ask for one verified pick. Optional filters apply to this message only.',
+                ),
+                value: _nextPickEnabled,
+                onChanged: (value) {
+                  setState(() => _nextPickEnabled = value);
+                  change(() {});
+                },
+              ),
+              if (_nextPickEnabled) ...[
+                DropdownButtonFormField<String>(
+                  initialValue: _nextPickGenre,
+                  decoration: const InputDecoration(
+                    labelText: 'Genre (optional)',
+                  ),
+                  items: [
+                    const DropdownMenuItem<String>(
+                      value: null,
+                      child: Text('Any genre'),
+                    ),
+                    for (final genre in _nextPickGenres)
+                      DropdownMenuItem(
+                        value: genre,
+                        child: Text(_genreLabel(genre)),
+                      ),
+                  ],
+                  onChanged: (value) {
+                    setState(() => _nextPickGenre = value);
+                    change(() {});
+                  },
+                ),
+                const SizedBox(height: 8),
+                DropdownButtonFormField<String>(
+                  initialValue: _nextPickMediaType,
+                  decoration: const InputDecoration(
+                    labelText: 'Media type (optional)',
+                  ),
+                  items: const [
+                    DropdownMenuItem(value: null, child: Text('Any type')),
+                    DropdownMenuItem(value: 'movie', child: Text('Movie')),
+                    DropdownMenuItem(value: 'show', child: Text('Show')),
+                    DropdownMenuItem(value: 'anime', child: Text('Anime')),
+                  ],
+                  onChanged: (value) {
+                    setState(() => _nextPickMediaType = value);
+                    change(() {});
+                  },
+                ),
+                SwitchListTile.adaptive(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Use saved taste'),
+                  subtitle: const Text(
+                    'Use saved preferences as an additional filter.',
+                  ),
+                  value: _nextPickUseTaste,
+                  onChanged: (value) {
+                    setState(() => _nextPickUseTaste = value);
+                    change(() {});
+                  },
+                ),
+                const Text(
+                  'You can also describe what you want in your message. These filters are separate from conversation history and SIMKL library sharing.',
+                ),
+              ],
+              const Divider(),
               Align(
                 alignment: Alignment.centerLeft,
                 child: Text(
@@ -893,6 +989,12 @@ class _ConversationThreadScreenState
         ),
       ),
     );
+  }
+
+  Future<void> _refineNextPick() async {
+    if (!mounted || _busy) return;
+    setState(() => _nextPickEnabled = true);
+    await _options();
   }
 
   @override
@@ -1321,6 +1423,8 @@ class _ConversationThreadScreenState
               onPressed: () => ref.invalidate(savedConversationProvider(_key)),
               child: const Text('Refresh conversation'),
             ),
+          if (result.nextPickState case final nextPickState?)
+            _nextPickOutcome(nextPickState, hasCard: result.cards.isNotEmpty),
           if (result.state != 'completed' &&
               result.state != 'pending' &&
               !_busy &&
@@ -1366,6 +1470,15 @@ class _ConversationThreadScreenState
                                 _stopPlayback();
                               },
                             ),
+                            if (result.nextPickState == 'pick' &&
+                                entry.reason.trim().isNotEmpty)
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(4, 8, 4, 4),
+                                child: Text(
+                                  entry.reason,
+                                  style: Theme.of(context).textTheme.bodyMedium,
+                                ),
+                              ),
                             RecommendationFeedbackControls(
                               key: ValueKey((
                                 'feedback',
@@ -1393,4 +1506,45 @@ class _ConversationThreadScreenState
       ),
     );
   }
+
+  Widget _nextPickOutcome(String state, {required bool hasCard}) {
+    final message = switch (state) {
+      'pick' when hasCard => null,
+      'pick' => 'Milo couldn’t show a verified pick for this turn.',
+      'no_fit' => 'I couldn’t find a verified fit for those filters.',
+      'uncertain' => 'I couldn’t verify enough to make a safe pick.',
+      _ => 'Pick status unavailable.',
+    };
+    return Card(
+      margin: const EdgeInsets.symmetric(vertical: 8),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (message != null)
+              Text(message, style: Theme.of(context).textTheme.bodyMedium),
+            Wrap(
+              spacing: 8,
+              children: [
+                TextButton(
+                  onPressed: _busy ? null : _refineNextPick,
+                  child: const Text('Refine filters'),
+                ),
+                TextButton(
+                  onPressed: () => context.go('/discover/tonight'),
+                  child: const Text('Browse Tonight options'),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  static String _genreLabel(String genre) => genre
+      .split(' ')
+      .map((word) => '${word[0].toUpperCase()}${word.substring(1)}')
+      .join(' ');
 }

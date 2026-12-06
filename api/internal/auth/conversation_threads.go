@@ -46,6 +46,7 @@ type savedConversationTurn struct {
 	CompletedAt     *time.Time                    `json:"completed_at,omitempty"`
 	Proposal        *conversationProposalDTO      `json:"proposal,omitempty"`
 	TasteProposal   *tasteProposalDTO             `json:"taste_proposal,omitempty"`
+	NextPickState   string                        `json:"next_pick_state,omitempty"`
 }
 
 type conversationThreadDetail struct {
@@ -229,7 +230,7 @@ func (h *Handler) GetConversationThread(w http.ResponseWriter, r *http.Request) 
 		writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
 		return
 	}
-	rows, err := tx.QueryContext(r.Context(), `SELECT turn_id,request_json->>'text',state,COALESCE(reply,''),COALESCE(recommendations,'[]'::jsonb),created_at,completed_at FROM public.simkl_conversation_turns WHERE simkl_user_id=$1 AND thread_id=$2 ORDER BY created_at,turn_id`, userID, id)
+	rows, err := tx.QueryContext(r.Context(), `SELECT turn_id,request_json,request_json->>'text',state,COALESCE(reply,''),COALESCE(recommendations,'[]'::jsonb),created_at,completed_at FROM public.simkl_conversation_turns WHERE simkl_user_id=$1 AND thread_id=$2 ORDER BY created_at,turn_id`, userID, id)
 	if err != nil {
 		writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
 		return
@@ -237,8 +238,8 @@ func (h *Handler) GetConversationThread(w http.ResponseWriter, r *http.Request) 
 	detail.Turns = make([]savedConversationTurn, 0)
 	for rows.Next() {
 		var item savedConversationTurn
-		var recommendations []byte
-		if err := rows.Scan(&item.TurnID, &item.Text, &item.State, &item.Reply, &recommendations, &item.CreatedAt, &item.CompletedAt); err != nil {
+		var requestJSON, recommendations []byte
+		if err := rows.Scan(&item.TurnID, &requestJSON, &item.Text, &item.State, &item.Reply, &recommendations, &item.CreatedAt, &item.CompletedAt); err != nil {
 			rows.Close()
 			writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
 			return
@@ -250,6 +251,12 @@ func (h *Handler) GetConversationThread(w http.ResponseWriter, r *http.Request) 
 		}
 		if item.Recommendations == nil {
 			item.Recommendations = []conversation.Recommendation{}
+		}
+		var request conversationTurnRequest
+		if json.Unmarshal(requestJSON, &request) == nil {
+			if _, isNextPick := request.nextPickIntent(); isNextPick && item.State == "completed" {
+				item.NextPickState = nextPickState(item.Reply, item.Recommendations)
+			}
 		}
 		detail.Turns = append(detail.Turns, item)
 	}
@@ -369,6 +376,10 @@ func (h *Handler) ConversationThreadTurn(w http.ResponseWriter, r *http.Request)
 		writeError(w, http.StatusBadRequest, "invalid_conversation_request")
 		return
 	}
+	if err := validateNextPick(req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_conversation_request")
+		return
+	}
 	if h.conversation == nil || !h.conversationEnabled {
 		writeConversationState(w, http.StatusServiceUnavailable, conversation.Response{State: "disabled", Recommendations: []conversation.Recommendation{}})
 		return
@@ -413,13 +424,18 @@ func (h *Handler) ConversationThreadTurn(w http.ResponseWriter, r *http.Request)
 			}
 		}
 	}
-	if h.config.RecommendationRankerEnabled && req.Discussion == nil {
-		taste, tasteEnabled, err = loadTasteSignals(r, tx, userID, role)
-		if err != nil {
-			writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
-			return
+	_, isNextPick := req.nextPickIntent()
+	if req.Discussion == nil {
+		if shouldLoadConversationTaste(req) && (h.config.RecommendationRankerEnabled || isNextPick) {
+			taste, tasteEnabled, err = loadTasteSignals(r, tx, userID, role)
+			if err != nil {
+				writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
+				return
+			}
 		}
-		feedback, err = loadDirectFeedbackSignals(r.Context(), tx, userID, h.now())
+		if h.config.RecommendationRankerEnabled || isNextPick {
+			feedback, err = loadDirectFeedbackSignals(r.Context(), tx, userID, h.now())
+		}
 		if err != nil {
 			writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
 			return
@@ -496,6 +512,9 @@ func (h *Handler) ConversationThreadTurn(w http.ResponseWriter, r *http.Request)
 			if stored.Recommendations == nil {
 				stored.Recommendations = []conversation.Recommendation{}
 			}
+			if _, isNextPick := req.nextPickIntent(); isNextPick && stored.State == "completed" {
+				stored.NextPickState = nextPickState(stored.Reply, stored.Recommendations)
+			}
 			stored.Proposal, err = h.conversationProposalForTurn(r, tx, userID, threadID, turnID)
 			if err != nil {
 				writeError(w, 503, "conversation_unavailable")
@@ -551,7 +570,7 @@ func (h *Handler) ConversationThreadTurn(w http.ResponseWriter, r *http.Request)
 		writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
 		return
 	}
-	if taste, ok := parseTasteStatement(req.Text); ok && !(req.Discussion != nil && discussionReaction(req.Text) != "") {
+	if taste, ok := parseTasteStatement(req.Text); ok && req.NextPick == nil && !(req.Discussion != nil && discussionReaction(req.Text) != "") {
 		h.completeTasteStatement(w, r, userID, role, threadID, turnID, generation, runToken, taste)
 		return
 	}
@@ -576,11 +595,6 @@ func (h *Handler) ConversationThreadTurn(w http.ResponseWriter, r *http.Request)
 	if state != "completed" && state != "canceled" {
 		state = "failed"
 	}
-	recommendations, _ := json.Marshal(response.Recommendations)
-	var reply any
-	if state == "completed" {
-		reply = response.Reply
-	}
 	var persistedProposal *conversationProposalDTO
 	if state == "completed" && response.Proposal != nil {
 		candidate, proposalErr := proposalFromAction(response.Proposal)
@@ -596,6 +610,19 @@ func (h *Handler) ConversationThreadTurn(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	defer func() { _ = finalTx.Rollback() }()
+	if err := recheckNextPickTaste(r.WithContext(finalCtx), finalTx, userID, role, req, &response); err != nil {
+		writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
+		return
+	}
+	state = response.State
+	if state != "completed" && state != "canceled" {
+		state = "failed"
+	}
+	var reply any
+	if state == "completed" {
+		reply = response.Reply
+	}
+	recommendations, _ := json.Marshal(response.Recommendations)
 	finalize, err := finalTx.ExecContext(finalCtx, `UPDATE public.simkl_conversation_turns SET state=$1,reply=$2,recommendations=$3,lease_until=NULL,run_token=NULL,updated_at=now(),completed_at=now() WHERE simkl_user_id=$4 AND thread_id=$5 AND turn_id=$6 AND run_token=$7 AND state='pending' AND EXISTS(SELECT 1 FROM public.simkl_conversation_threads t WHERE t.simkl_user_id=$4 AND t.id=$5 AND t.generation=$8) AND EXISTS(SELECT 1 FROM public.milo_sessions s WHERE s.simkl_user_id=$4 AND s.revoked_at IS NULL AND s.expires_at>now() AND s.token_hash=$9) AND (EXISTS(SELECT 1 FROM public.simkl_admin a WHERE a.simkl_user_id=$4) OR EXISTS(SELECT 1 FROM public.simkl_members m WHERE m.simkl_user_id=$4 AND m.status='active'))`, state, reply, recommendations, userID, threadID, turnID, runToken, generation, sessionHashForRequest(r))
 	if err != nil {
 		writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
@@ -668,6 +695,9 @@ func (h *Handler) ConversationThreadTurn(w http.ResponseWriter, r *http.Request)
 			writeJSON(w, http.StatusAccepted, map[string]any{"turn_id": turnID.String(), "state": "pending"})
 			return
 		}
+		if _, isNextPick := req.nextPickIntent(); isNextPick && stored.State == "completed" {
+			stored.NextPickState = nextPickState(stored.Reply, stored.Recommendations)
+		}
 		writeJSON(w, http.StatusOK, stored)
 		return
 	}
@@ -685,7 +715,11 @@ func (h *Handler) ConversationThreadTurn(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	response.State = state
-	writeJSON(w, status, map[string]any{"turn_id": turnID.String(), "state": response.State, "reply": response.Reply, "recommendations": response.Recommendations, "proposal": persistedProposal})
+	result := map[string]any{"turn_id": turnID.String(), "state": response.State, "reply": response.Reply, "recommendations": response.Recommendations, "proposal": persistedProposal}
+	if _, isNextPick := req.nextPickIntent(); isNextPick && response.State == "completed" {
+		result["next_pick_state"] = nextPickState(response.Reply, response.Recommendations)
+	}
+	writeJSON(w, status, result)
 }
 
 func (h *Handler) CancelConversationThreadTurn(w http.ResponseWriter, r *http.Request) {

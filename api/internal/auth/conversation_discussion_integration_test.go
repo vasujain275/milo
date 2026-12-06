@@ -123,6 +123,43 @@ func TestConversationDiscussionTargetIsTypedScopedAndReplayablePostgres(t *testi
 	}
 }
 
+func TestConversationDiscussionMovieProgressPostgres(t *testing.T) {
+	if testing.Short() || testingDatabaseURL() == "" {
+		t.Skip("set MILO_TEST_DATABASE_URL to a disposable PostgreSQL cluster")
+	}
+	db := flowDatabase(t)
+	fixture := newLibraryFixture(t)
+	h, tokens := libraryTestHandler(t, db, fixture, 1251)
+	modelClient := &conversationCaptureModel{}
+	h.conversation = conversation.New(modelClient)
+	h.conversationEnabled = true
+	now := time.Now().UTC()
+	h.now = func() time.Time { return now }
+	h.catalogCachePut("discussion:movie:fixture discussion movie", []catalogTitle{{ID: "125101", Type: "movie", Title: "Fixture Discussion Movie"}}, false, time.Hour)
+	if _, err := db.Exec(`INSERT INTO public.simkl_library_items(simkl_user_id,media_type,simkl_item_id,title,status) VALUES(1251,'movie',125101,'Fixture Discussion Movie','completed')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO public.simkl_library_sync(simkl_user_id,last_success_at) VALUES(1251,$1)`, now); err != nil {
+		t.Fatal(err)
+	}
+	body := `{"text":"Talk about this movie","library_consent":true,"discussion":{"type":"movie","title":"Fixture Discussion Movie"}}`
+	var result conversation.Response
+	complete := conversationRequest(h, tokens[1251], body)
+	if complete.Code != http.StatusOK || json.Unmarshal(complete.Body.Bytes(), &result) != nil || !strings.Contains(result.Reply, "Your library shows the title as complete") || len(result.Recommendations) != 0 {
+		t.Fatalf("fresh owner movie completion was not used: %d %s", complete.Code, complete.Body.String())
+	}
+	if _, err := db.Exec(`DELETE FROM public.simkl_library_items WHERE simkl_user_id=1251 AND media_type='movie' AND simkl_item_id=125101`); err != nil {
+		t.Fatal(err)
+	}
+	unknown := conversationRequest(h, tokens[1251], body)
+	if unknown.Code != http.StatusOK || json.Unmarshal(unknown.Body.Bytes(), &result) != nil || !strings.Contains(result.Reply, "What have you reached so far?") || len(result.Recommendations) != 0 {
+		t.Fatalf("movie progress without an owner library row was not kept unknown: %d %s", unknown.Code, unknown.Body.String())
+	}
+	if len(modelClient.calls) != 0 {
+		t.Fatalf("typed movie discussion called model %d times", len(modelClient.calls))
+	}
+}
+
 func TestTypedDiscussionReactionDoesNotWriteTastePostgres(t *testing.T) {
 	if testing.Short() || testingDatabaseURL() == "" {
 		t.Skip("set MILO_TEST_DATABASE_URL to a disposable PostgreSQL cluster")

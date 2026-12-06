@@ -44,8 +44,101 @@ type conversationTurnRequest struct {
 	TitleType              string             `json:"title_type,omitempty"`
 	TurnID                 string             `json:"turn_id,omitempty"`
 	Discussion             *discussionRequest `json:"discussion,omitempty"`
+	NextPick               *nextPickRequest   `json:"next_pick,omitempty"`
 	discussionLibraryFresh bool
 }
+
+type nextPickRequest struct {
+	Genre           string `json:"genre,omitempty"`
+	MediaType       string `json:"media_type,omitempty"`
+	UseTasteProfile bool   `json:"use_taste_profile,omitempty"`
+}
+
+func (req conversationTurnRequest) nextPickIntent() (*nextPickRequest, bool) {
+	if req.NextPick != nil {
+		return req.NextPick, true
+	}
+	text := strings.ToLower(strings.TrimSpace(req.Text))
+	text = strings.TrimRight(text, ".!? ")
+	switch text {
+	case "what next", "what should i watch next", "what should i watch", "what do you recommend next", "recommend something to watch next":
+		return &nextPickRequest{}, true
+	default:
+		return nil, false
+	}
+}
+
+func shouldLoadConversationTaste(req conversationTurnRequest) bool {
+	if pick, isNextPick := req.nextPickIntent(); isNextPick {
+		return pick.UseTasteProfile
+	}
+	return true
+}
+
+func validateNextPick(req conversationTurnRequest) error {
+	if req.NextPick == nil {
+		return nil
+	}
+	if strings.TrimSpace(req.TitleQuery) != "" || req.TitleType != "" {
+		return conversation.ErrInvalidInput
+	}
+	if req.NextPick.Genre != "" {
+		genre, ok := tonightGroupGenre(req.NextPick.Genre)
+		if !ok {
+			return conversation.ErrInvalidInput
+		}
+		req.NextPick.Genre = genre
+	}
+	if req.NextPick.MediaType != "" && !containsTonightString(tonightMediaTypes, req.NextPick.MediaType) {
+		return conversation.ErrInvalidInput
+	}
+	return nil
+}
+
+func nextPickState(reply string, recommendations []conversation.Recommendation) string {
+	if len(recommendations) == 1 {
+		return "pick"
+	}
+	if reply == nextPickNoFitReply {
+		return "no_fit"
+	}
+	return "uncertain"
+}
+
+func recheckNextPickTaste(r *http.Request, tx *sql.Tx, userID int64, role string, req conversationTurnRequest, response *conversation.Response) error {
+	pick, isNextPick := req.nextPickIntent()
+	if !isNextPick || !pick.UseTasteProfile || len(response.Recommendations) == 0 {
+		return nil
+	}
+	current, enabled, err := loadTasteSignals(r, tx, userID, role)
+	if err != nil {
+		return err
+	}
+	if !enabled {
+		response.Reply = nextPickUncertainReply
+		response.Recommendations = []conversation.Recommendation{}
+		return nil
+	}
+	reason := response.Recommendations[0].Reason
+	const savedPrefix = "Matches a saved "
+	if !strings.HasPrefix(reason, savedPrefix) || !strings.HasSuffix(reason, " preference.") {
+		return nil
+	}
+	wanted := canonicalGenre(strings.TrimSuffix(strings.TrimPrefix(reason, savedPrefix), " preference."))
+	for _, signal := range current {
+		if signal.Kind == "genre" && signal.Polarity == "like" && canonicalGenre(signal.Value) == wanted && (signal.Source == "user_explicit" || signal.Source == "user_correction" || signal.Source == "confirmed_inference") {
+			return nil
+		}
+	}
+	response.Reply = nextPickUncertainReply
+	response.Recommendations = []conversation.Recommendation{}
+	return nil
+}
+
+const (
+	nextPickNoFitReply     = "I couldn’t find a match in the available titles. Would you like to try another genre or media type?"
+	nextPickUncertainReply = "Tell me a genre or media type, or turn on Taste Memory if you want me to use saved preferences."
+)
 
 type discussionRequest struct {
 	Type    string             `json:"type"`
@@ -93,6 +186,10 @@ func (h *Handler) ConversationTurn(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_conversation_request")
 		return
 	}
+	if validateNextPick(req) != nil {
+		writeError(w, http.StatusBadRequest, "invalid_conversation_request")
+		return
+	}
 	if err := conversation.ValidateRequest(req.Request); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_conversation_request")
 		return
@@ -125,13 +222,18 @@ func (h *Handler) ConversationTurn(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	if h.config.RecommendationRankerEnabled && req.Discussion == nil {
-		taste, tasteEnabled, err = loadTasteSignals(r, tx, userID, role)
-		if err != nil {
-			writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
-			return
+	_, isNextPick := req.nextPickIntent()
+	if req.Discussion == nil {
+		if shouldLoadConversationTaste(req) && (h.config.RecommendationRankerEnabled || isNextPick) {
+			taste, tasteEnabled, err = loadTasteSignals(r, tx, userID, role)
+			if err != nil {
+				writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
+				return
+			}
 		}
-		feedback, err = loadDirectFeedbackSignals(r.Context(), tx, userID, h.now())
+		if h.config.RecommendationRankerEnabled || isNextPick {
+			feedback, err = loadDirectFeedbackSignals(r.Context(), tx, userID, h.now())
+		}
 		if err != nil {
 			writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
 			return
@@ -160,6 +262,10 @@ func (h *Handler) ConversationTurn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer func() { _ = impressionTx.Rollback() }()
+	if err := recheckNextPickTaste(r, impressionTx, userID, role, req, &response); err != nil {
+		writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
+		return
+	}
 	if response.State == "completed" && len(response.Recommendations) > 0 {
 		fingerprint := sha256.Sum256([]byte(uuid.NewString()))
 		if err := persistConversationImpression(r.Context(), impressionTx, userID, role, fingerprint[:], response.Recommendations); err != nil {
@@ -169,6 +275,13 @@ func (h *Handler) ConversationTurn(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := impressionTx.Commit(); err != nil {
 		writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
+		return
+	}
+	if _, isNextPick := req.nextPickIntent(); isNextPick {
+		writeJSON(w, status, struct {
+			conversation.Response
+			NextPickState string `json:"next_pick_state"`
+		}{Response: response, NextPickState: nextPickState(response.Reply, response.Recommendations)})
 		return
 	}
 	writeConversationState(w, status, response)
@@ -209,26 +322,14 @@ func validateDiscussionRequest(req conversationTurnRequest) error {
 
 func (h *Handler) runDiscussion(ctx context.Context, accessToken string, req conversationTurnRequest, library []libraryItem) (conversation.Response, int, string) {
 	discussion := req.Discussion
-	cacheKey := "discussion:" + discussion.Type + ":" + strings.ToLower(strings.TrimSpace(discussion.Title))
-	results, hasMore, cached := h.catalogCacheGet(cacheKey)
-	if !cached {
-		var err error
-		results, hasMore, err = h.provider.searchTitles(ctx, accessToken, discussion.Type, strings.TrimSpace(discussion.Title), 1, 5)
-		if err != nil {
-			status := http.StatusServiceUnavailable
-			var providerErr providerHTTPError
-			if errors.As(err, &providerErr) && providerErr.status == http.StatusTooManyRequests {
-				status = http.StatusTooManyRequests
-			}
-			return conversation.Response{State: "unavailable", Recommendations: []conversation.Recommendation{}}, status, ""
+	matches, hasMore, err := h.exactDiscussionMatches(ctx, accessToken, discussion)
+	if err != nil {
+		status := http.StatusServiceUnavailable
+		var providerErr providerHTTPError
+		if errors.As(err, &providerErr) && providerErr.status == http.StatusTooManyRequests {
+			status = http.StatusTooManyRequests
 		}
-		h.catalogCachePut(cacheKey, results, hasMore, 5*time.Minute)
-	}
-	var matches []catalogTitle
-	for _, result := range results {
-		if result.Type == discussion.Type && normalizeActionTitle(result.Title) == normalizeActionTitle(discussion.Title) && (discussion.Year == nil || (result.Year != nil && *result.Year == *discussion.Year)) {
-			matches = append(matches, result)
-		}
+		return conversation.Response{State: "unavailable", Recommendations: []conversation.Recommendation{}}, status, ""
 	}
 	if len(matches) != 1 || hasMore {
 		reply := "I couldn’t identify one exact title. Add its release year or clarify which version you mean."
@@ -266,6 +367,26 @@ func (h *Handler) runDiscussion(ctx context.Context, accessToken string, req con
 		reply = "I found a matching title. What would you like to discuss?"
 	}
 	return completedDiscussion(reply), http.StatusOK, ""
+}
+
+func (h *Handler) exactDiscussionMatches(ctx context.Context, accessToken string, discussion *discussionRequest) ([]catalogTitle, bool, error) {
+	cacheKey := "discussion:" + discussion.Type + ":" + strings.ToLower(strings.TrimSpace(discussion.Title))
+	results, hasMore, cached := h.catalogCacheGet(cacheKey)
+	if !cached {
+		var err error
+		results, hasMore, err = h.provider.searchTitles(ctx, accessToken, discussion.Type, strings.TrimSpace(discussion.Title), 1, 5)
+		if err != nil {
+			return nil, false, err
+		}
+		h.catalogCachePut(cacheKey, results, hasMore, 5*time.Minute)
+	}
+	matches := make([]catalogTitle, 0, len(results))
+	for _, result := range results {
+		if result.Type == discussion.Type && normalizeActionTitle(result.Title) == normalizeActionTitle(discussion.Title) && (discussion.Year == nil || (result.Year != nil && *result.Year == *discussion.Year)) {
+			matches = append(matches, result)
+		}
+	}
+	return matches, hasMore, nil
 }
 
 func completedDiscussion(reply string) conversation.Response {
@@ -342,6 +463,10 @@ func (h *Handler) runConversation(ctx context.Context, userID int64, accessToken
 		if runErr != nil {
 			return conversation.Response{}, http.StatusBadRequest, "invalid_conversation_request"
 		}
+		return response, http.StatusOK, ""
+	}
+	if pick, ok := req.nextPickIntent(); ok {
+		response := h.runNextPick(ctx, accessToken, req, library, taste, feedback, tasteEnabled, libraryFresh, pick)
 		return response, http.StatusOK, ""
 	}
 	if req.Discussion != nil {
@@ -538,6 +663,99 @@ func (h *Handler) runConversation(ctx context.Context, userID int64, accessToken
 	default:
 		return response, http.StatusInternalServerError, ""
 	}
+}
+
+func (h *Handler) runNextPick(ctx context.Context, accessToken string, req conversationTurnRequest, library []libraryItem, taste []tasteSignal, feedback []directFeedbackSignal, tasteEnabled, libraryFresh bool, pick *nextPickRequest) conversation.Response {
+	uncertain := func() conversation.Response {
+		return conversation.Response{State: "completed", Reply: nextPickUncertainReply, Recommendations: []conversation.Recommendation{}}
+	}
+	if !req.LibraryConsent || !libraryFresh {
+		return uncertain()
+	}
+	discovery, err := h.discoverySnapshot(ctx)
+	if err != nil {
+		return uncertain()
+	}
+	var target *discoveryItem
+	if req.Discussion != nil {
+		matches, hasMore, err := h.exactDiscussionMatches(ctx, accessToken, req.Discussion)
+		if err != nil {
+			return uncertain()
+		}
+		if len(matches) != 1 || hasMore {
+			return conversation.Response{State: "completed", Reply: "I couldn’t identify one exact title. Add its release year or clarify which version you mean.", Recommendations: []conversation.Recommendation{}}
+		}
+		result := matches[0]
+		candidate := discoveryItem{ID: result.ID, Type: result.Type, Title: result.Title, Year: result.Year, Poster: result.Poster}
+		if result.URL != nil {
+			candidate.URL = *result.URL
+		}
+		target = &candidate
+	}
+	candidates := make([]discoveryItem, 0)
+	for _, section := range discovery.Sections {
+		for _, item := range section.Items {
+			if pick.MediaType != "" && item.Type != pick.MediaType {
+				continue
+			}
+			candidates = append(candidates, item)
+		}
+	}
+	excluded, _ := recommendationLibrarySignals(library)
+	if target != nil {
+		excluded[target.Type+":"+target.ID] = struct{}{}
+	}
+	var tasteSignals []tasteSignal
+	if pick.UseTasteProfile && tasteEnabled && libraryFresh {
+		for _, signal := range taste {
+			if signal.Kind == "genre" && (signal.Polarity == "like" || signal.Polarity == "avoid") && (signal.Source == "user_explicit" || signal.Source == "user_correction" || signal.Source == "confirmed_inference") {
+				tasteSignals = append(tasteSignals, signal)
+			}
+		}
+	}
+	if pick.Genre == "" && len(tasteSignals) == 0 {
+		return uncertain()
+	}
+	constraints := rankingConstraints{MediaType: pick.MediaType, RequiredGenre: pick.Genre}
+	filteredFeedback := make([]directFeedbackSignal, 0, len(feedback))
+	for _, signal := range feedback {
+		if signal.Action == "not_for_me" {
+			filteredFeedback = append(filteredFeedback, signal)
+		}
+	}
+	facts := discoveryFacts(candidates)
+	ranked := rankCandidates(rankingRequest{Candidates: candidates, Excluded: excluded, Constraints: constraints, Facts: facts, Taste: tasteSignals, Feedback: filteredFeedback})
+	if len(ranked) == 0 {
+		return conversation.Response{State: "completed", Reply: nextPickNoFitReply, Recommendations: []conversation.Recommendation{}}
+	}
+	for _, candidate := range ranked {
+		genres := facts[candidate.Item.Type+":"+candidate.Item.ID].Genres
+		groundedGenre := pick.Genre != "" && tonightHasCanonicalGenre(&genres, canonicalGenre(pick.Genre))
+		groundedTaste := false
+		tasteGenre := ""
+		for _, evidence := range candidate.Evidence {
+			if evidence.Kind != "taste_preference" || evidence.Value != 1 {
+				continue
+			}
+			for _, signal := range tasteSignals {
+				if signal.EvidenceID == evidence.ID && signal.Polarity == "like" {
+					if genre, ok := tonightGroupGenre(signal.Value); ok {
+						groundedTaste = true
+						tasteGenre = genre
+					}
+				}
+			}
+		}
+		if !groundedGenre && !groundedTaste {
+			continue
+		}
+		reason := "Matches a saved " + tasteGenre + " preference."
+		if groundedGenre {
+			reason = "Matches the " + pick.Genre + " genre you asked for."
+		}
+		return conversation.Response{State: "completed", Reply: "Here’s one option to consider.", Recommendations: []conversation.Recommendation{{ID: candidate.Item.ID, Type: candidate.Item.Type, Title: candidate.Item.Title, Year: candidate.Item.Year, Poster: safeConversationPoster(candidate.Item.Poster), URL: safeConversationURL(&candidate.Item.URL), Reason: reason}}}
+	}
+	return uncertain()
 }
 
 func rankConversationCandidates(candidates []conversation.Candidate, signals map[string]int, taste []tasteSignal, facts map[string]verifiedCandidateFacts, feedback ...[]directFeedbackSignal) []conversation.Candidate {

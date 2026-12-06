@@ -31,6 +31,11 @@ void main() {
             number: 4,
           ),
         ),
+        nextPick: ConversationNextPick(
+          genre: 'Comedy',
+          mediaType: 'movie',
+          useTasteProfile: true,
+        ),
       );
 
       expect(draft.toJson(), {
@@ -39,6 +44,11 @@ void main() {
         'context_consent': false,
         'library_consent': false,
         'spoilers_allowed': false,
+        'next_pick': {
+          'genre': 'Comedy',
+          'media_type': 'movie',
+          'use_taste_profile': true,
+        },
         'discussion': {
           'type': 'anime',
           'title': 'Signal from Europa',
@@ -91,6 +101,34 @@ void main() {
     await tester.tap(find.text('Show').last);
     await tester.pumpAndSettle();
 
+    final nextPickToggle = find.widgetWithText(
+      SwitchListTile,
+      'Find one thing to watch',
+    );
+    await tester.ensureVisible(nextPickToggle);
+    await tester.pumpAndSettle();
+    await tester.tap(nextPickToggle);
+    await tester.pumpAndSettle();
+    final genreField = find.byWidgetPredicate(
+      (widget) =>
+          widget is DropdownButtonFormField<String> &&
+          widget.decoration.labelText == 'Genre (optional)',
+    );
+    await tester.ensureVisible(genreField);
+    await tester.pumpAndSettle();
+    await tester.tap(genreField);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Comedy').last);
+    await tester.pumpAndSettle();
+    final useSavedTaste = find.widgetWithText(
+      SwitchListTile,
+      'Use saved taste',
+    );
+    await tester.ensureVisible(useSavedTaste);
+    await tester.pumpAndSettle();
+    await tester.tap(useSavedTaste);
+    await tester.pumpAndSettle();
+
     await tester.enterText(_field('Exact title'), 'Europa Signal');
     await tester.enterText(_field('Release year (optional)'), '2024');
     await tester.enterText(_field('Season (optional)'), '2');
@@ -139,6 +177,10 @@ void main() {
       'episode': {'numbering': 'season', 'season': 2, 'number': 4},
     });
     expect(first.spoilers, isTrue);
+    expect(first.nextPick!.toJson(), {
+      'genre': 'Comedy',
+      'use_taste_profile': true,
+    });
 
     await tester.tap(find.text('Retry message'));
     await tester.pumpAndSettle();
@@ -166,6 +208,7 @@ class _RetryRepository extends ConversationRepository {
       reply: drafts.length == 1 ? '' : 'Done.',
       proposal: null,
       tasteProposal: null,
+      nextPickState: null,
       cards:
           <
             ({DiscoveryItem item, String reason, String? candidateImpressionId})

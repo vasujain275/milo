@@ -74,6 +74,7 @@ void main() {
                           })
                         : null,
                     tasteProposal: null,
+                    nextPickState: null,
                     reply: exact
                         ? 'Review this episode before you confirm.'
                         : 'Start with Signal from Europa for a focused mystery. '
