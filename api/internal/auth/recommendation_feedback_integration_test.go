@@ -6,11 +6,13 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 )
 
@@ -149,10 +151,269 @@ VALUES(953,$1,$2,'show',80,'loved','solo',now()-interval '1 second')`, staleRequ
 	}
 }
 
+func TestRecommendationFeedbackPostgresReadReviseDeleteAndExactRetries(t *testing.T) {
+	if testing.Short() || testingDatabaseURL() == "" {
+		t.Skip("set MILO_TEST_DATABASE_URL to a disposable PostgreSQL cluster")
+	}
+	db := flowDatabase(t)
+	fixture := newLibraryFixture(t)
+	h, tokens := libraryTestHandler(t, db, fixture, 954, 955)
+	providerCounts := fixture.counts(954)
+	now := time.Now().UTC().Truncate(time.Second)
+	h.now = func() time.Time { return now }
+	parentID, candidateID := uuid.New(), uuid.New()
+	if _, err := db.Exec(`INSERT INTO public.simkl_tonight_impressions
+(id,simkl_user_id,member_user_id,request_id,request_fingerprint,controls,response,taste_profile_used,source,expires_at)
+VALUES($1,954,954,$2,decode(repeat('cd',32),'hex'),'{}','{}',false,'discover',$3)`, parentID, uuid.New(), now.Add(30*24*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO public.simkl_tonight_impression_cards
+(id,simkl_user_id,impression_id,media_type,simkl_item_id,position,card) VALUES($1,954,$2,'movie',84,0,'{}')`, candidateID, parentID); err != nil {
+		t.Fatal(err)
+	}
+	postID := uuid.New()
+	postBody := `{"request_id":"` + postID.String() + `","candidate_impression_id":"` + candidateID.String() + `","media_type":"movie","simkl_item_id":"84","action":"not_tonight"}`
+	created := sendRecommendationFeedback(h, tokens[954], postBody)
+	if created.Code != http.StatusOK {
+		t.Fatalf("initial feedback = %d %s", created.Code, created.Body.String())
+	}
+	var initial recommendationFeedbackResponse
+	if err := json.Unmarshal(created.Body.Bytes(), &initial); err != nil {
+		t.Fatal(err)
+	}
+	if initial.ExpiresAt.Before(now.Add(24*time.Hour).Add(-time.Second)) || initial.ExpiresAt.After(now.Add(24*time.Hour).Add(time.Second)) {
+		t.Fatalf("initial not-tonight expiry = %s, want 24 hours", initial.ExpiresAt)
+	}
+
+	readPath := "/api/v1/recommendations/feedback/" + candidateID.String() + "?media_type=movie&simkl_item_id=84"
+	read := sendRecommendationFeedbackRead(h, tokens[954], readPath)
+	var current feedbackReadResponse
+	if read.Code != http.StatusOK || json.Unmarshal(read.Body.Bytes(), &current) != nil || current.Action != "not_tonight" || current.UpdatedAt.IsZero() || current.CandidateImpressionID != candidateID.String() || current.SimklItemID != "84" {
+		t.Fatalf("read feedback = %d %s parsed=%#v", read.Code, read.Body.String(), current)
+	}
+	if got := sendRecommendationFeedbackRead(h, tokens[955], readPath); got.Code != http.StatusNotFound {
+		t.Fatalf("foreign read = %d %s, want 404", got.Code, got.Body.String())
+	}
+	foreignPut := sendRecommendationFeedbackMutation(h, tokens[955], http.MethodPut, candidateID, `{"request_id":"`+uuid.NewString()+`","media_type":"movie","simkl_item_id":"84","action":"loved"}`)
+	if foreignPut.Code != http.StatusNotFound {
+		t.Fatalf("foreign revision = %d %s, want 404", foreignPut.Code, foreignPut.Body.String())
+	}
+	foreignDelete := sendRecommendationFeedbackMutation(h, tokens[955], http.MethodDelete, candidateID, `{"request_id":"`+uuid.NewString()+`","media_type":"movie","simkl_item_id":"84"}`)
+	if foreignDelete.Code != http.StatusNotFound {
+		t.Fatalf("foreign delete = %d %s, want 404", foreignDelete.Code, foreignDelete.Body.String())
+	}
+	if got := sendRecommendationFeedbackRead(h, tokens[954], "/api/v1/recommendations/feedback/"+candidateID.String()+"?media_type=show&simkl_item_id=84"); got.Code != http.StatusNotFound {
+		t.Fatalf("typed read mismatch = %d %s, want 404", got.Code, got.Body.String())
+	}
+
+	reviseID := uuid.New()
+	revisionTime := now.Add(123456789 * time.Nanosecond)
+	h.now = func() time.Time { return revisionTime }
+	reviseBody := `{"request_id":"` + reviseID.String() + `","media_type":"movie","simkl_item_id":"84","action":"loved"}`
+	revised := sendRecommendationFeedbackMutation(h, tokens[954], http.MethodPut, candidateID, reviseBody)
+	if revised.Code != http.StatusOK {
+		t.Fatalf("revise feedback = %d %s", revised.Code, revised.Body.String())
+	}
+	var revision feedbackRevisionResponse
+	if err := json.Unmarshal(revised.Body.Bytes(), &revision); err != nil {
+		t.Fatal(err)
+	}
+	if revision.Action != "loved" || revision.Scope != "solo" || revision.ExpiresAt.Before(now.Add(29*24*time.Hour)) {
+		t.Fatalf("revision = %#v; expected parent expiry reset", revision)
+	}
+	if revisionTime.Nanosecond()%1000 == 0 {
+		t.Fatal("test clock must have sub-microsecond precision to exercise PostgreSQL timestamp normalization")
+	}
+	if replay := sendRecommendationFeedbackMutation(h, tokens[954], http.MethodPut, candidateID, reviseBody); replay.Code != revised.Code || replay.Body.String() != revised.Body.String() {
+		t.Fatalf("revision replay differs: first=%s replay=%s", revised.Body.String(), replay.Body.String())
+	}
+	conflictingRevision := sendRecommendationFeedbackMutation(h, tokens[954], http.MethodPut, candidateID, strings.Replace(reviseBody, `"loved"`, `"not_for_me"`, 1))
+	if conflictingRevision.Code != http.StatusConflict {
+		t.Fatalf("changed revision replay = %d %s, want 409", conflictingRevision.Code, conflictingRevision.Body.String())
+	}
+	if got := sendRecommendationFeedback(h, tokens[954], postBody); got.Code != created.Code || got.Body.String() != created.Body.String() {
+		t.Fatalf("original POST retry after revision differs: first=%s replay=%s", created.Body.String(), got.Body.String())
+	}
+	read = sendRecommendationFeedbackRead(h, tokens[954], readPath)
+	if read.Code != http.StatusOK || json.Unmarshal(read.Body.Bytes(), &current) != nil || current.Action != "loved" || !revision.UpdatedAt.Equal(current.UpdatedAt) || !revision.ExpiresAt.Equal(current.ExpiresAt) {
+		t.Fatalf("read after revision = %d %s", read.Code, read.Body.String())
+	}
+
+	deleteID := uuid.New()
+	deleteBody := `{"request_id":"` + deleteID.String() + `","media_type":"movie","simkl_item_id":"84"}`
+	deleted := sendRecommendationFeedbackMutation(h, tokens[954], http.MethodDelete, candidateID, deleteBody)
+	if deleted.Code != http.StatusNoContent || deleted.Body.Len() != 0 {
+		t.Fatalf("delete feedback = %d body=%q, want empty 204", deleted.Code, deleted.Body.String())
+	}
+	if replay := sendRecommendationFeedbackMutation(h, tokens[954], http.MethodDelete, candidateID, deleteBody); replay.Code != http.StatusNoContent || replay.Body.Len() != 0 {
+		t.Fatalf("delete retry = %d body=%q, want empty 204", replay.Code, replay.Body.String())
+	}
+	if got := sendRecommendationFeedbackRead(h, tokens[954], readPath); got.Code != http.StatusNotFound {
+		t.Fatalf("read after delete = %d %s, want 404", got.Code, got.Body.String())
+	}
+	if got := sendRecommendationFeedback(h, tokens[954], postBody); got.Code != created.Code || got.Body.String() != created.Body.String() {
+		t.Fatalf("original POST retry after delete differs: first=%s replay=%s", created.Body.String(), got.Body.String())
+	}
+	var active, receipts int
+	if err := db.QueryRow(`SELECT count(*) FROM public.simkl_recommendation_feedback WHERE simkl_user_id=954 AND candidate_impression_id=$1`, candidateID).Scan(&active); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRow(`SELECT count(*) FROM public.simkl_recommendation_feedback_requests WHERE simkl_user_id=954 AND candidate_impression_id=$1`, candidateID).Scan(&receipts); err != nil {
+		t.Fatal(err)
+	}
+	if active != 0 || receipts != 3 {
+		t.Fatalf("after delete active=%d receipts=%d, want 0 active and POST/revise/delete receipts", active, receipts)
+	}
+	if !reflect.DeepEqual(fixture.counts(954), providerCounts) {
+		t.Fatalf("feedback routes called SIMKL fixture: before=%v after=%v", providerCounts, fixture.counts(954))
+	}
+
+	// A pre-migration active row has no POST receipt; first revision must snapshot
+	// its original response so the old request cannot resurrect it.
+	legacyParent, legacyCard, legacyPostID := uuid.New(), uuid.New(), uuid.New()
+	if _, err := db.Exec(`INSERT INTO public.simkl_tonight_impressions
+(id,simkl_user_id,member_user_id,request_id,request_fingerprint,controls,response,taste_profile_used,source,expires_at)
+VALUES($1,954,$2,$3,decode(repeat('ef',32),'hex'),'{}','{}',false,'discover',$4)`, legacyParent, 954, uuid.New(), now.Add(30*24*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO public.simkl_tonight_impression_cards
+(id,simkl_user_id,impression_id,media_type,simkl_item_id,position,card) VALUES($1,954,$2,'show',85,0,'{}')`, legacyCard, legacyParent); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO public.simkl_recommendation_feedback
+(simkl_user_id,request_id,candidate_impression_id,media_type,simkl_item_id,action,scope,created_at,updated_at,expires_at)
+VALUES(954,$1,$2,'show',85,'loved','solo',$3,$3,$4)`, legacyPostID, legacyCard, now.Add(-time.Hour), now.Add(29*24*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	legacyPost := `{"request_id":"` + legacyPostID.String() + `","candidate_impression_id":"` + legacyCard.String() + `","media_type":"show","simkl_item_id":"85","action":"loved"}`
+	legacyOriginal := recommendationFeedbackResponse{RequestID: legacyPostID.String(), CandidateImpressionID: legacyCard.String(), Action: "loved", Scope: "solo", ExpiresAt: now.Add(29 * 24 * time.Hour)}
+	legacyOriginalBody, _ := json.Marshal(legacyOriginal)
+	legacyReviseID := uuid.New()
+	legacyRevised := sendRecommendationFeedbackMutation(h, tokens[954], http.MethodPut, legacyCard, `{"request_id":"`+legacyReviseID.String()+`","media_type":"show","simkl_item_id":"85","action":"not_for_me","reason":"too_slow"}`)
+	if legacyRevised.Code != http.StatusOK {
+		t.Fatalf("revision of pre-migration row = %d %s", legacyRevised.Code, legacyRevised.Body.String())
+	}
+	if replay := sendRecommendationFeedback(h, tokens[954], legacyPost); replay.Code != http.StatusOK || replay.Body.String() != string(append(legacyOriginalBody, '\n')) {
+		t.Fatalf("legacy POST replay = %d %s; want original response %s", replay.Code, replay.Body.String(), legacyOriginalBody)
+	}
+	legacyDelete := sendRecommendationFeedbackMutation(h, tokens[954], http.MethodDelete, legacyCard, `{"request_id":"`+uuid.NewString()+`","media_type":"show","simkl_item_id":"85"}`)
+	if legacyDelete.Code != http.StatusNoContent || legacyDelete.Body.Len() != 0 {
+		t.Fatalf("delete legacy feedback = %d %q, want empty 204", legacyDelete.Code, legacyDelete.Body.String())
+	}
+	if replay := sendRecommendationFeedback(h, tokens[954], legacyPost); replay.Code != http.StatusOK || replay.Body.String() != string(append(legacyOriginalBody, '\n')) {
+		t.Fatalf("legacy POST retry after delete = %d %s; want original response %s", replay.Code, replay.Body.String(), legacyOriginalBody)
+	}
+	if _, err := db.Exec(`DELETE FROM public.simkl_tonight_impressions WHERE id=$1`, legacyParent); err != nil {
+		t.Fatal(err)
+	}
+	if replay := sendRecommendationFeedback(h, tokens[954], legacyPost); replay.Code != http.StatusNotFound {
+		t.Fatalf("legacy POST replay after parent deletion = %d %s, want 404", replay.Code, replay.Body.String())
+	}
+	if err := db.QueryRow(`SELECT count(*) FROM public.simkl_recommendation_feedback_requests WHERE simkl_user_id=954 AND candidate_impression_id=$1`, legacyCard).Scan(&receipts); err != nil || receipts != 0 {
+		t.Fatalf("parent deletion retained %d request receipts (err=%v)", receipts, err)
+	}
+
+	groupParent, groupCard := uuid.New(), uuid.New()
+	if _, err := db.Exec(`INSERT INTO public.simkl_tonight_impressions
+(id,simkl_user_id,member_user_id,request_id,request_fingerprint,controls,response,taste_profile_used,source,expires_at)
+VALUES($1,954,$2,$3,decode(repeat('12',32),'hex'),'{"together":true}','{}',false,'tonight',$4)`, groupParent, 954, uuid.New(), now.Add(30*24*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO public.simkl_tonight_impression_cards
+(id,simkl_user_id,impression_id,media_type,simkl_item_id,position,card) VALUES($1,954,$2,'anime',86,0,'{}')`, groupCard, groupParent); err != nil {
+		t.Fatal(err)
+	}
+	groupPostID := uuid.New()
+	groupPostBody := `{"request_id":"` + groupPostID.String() + `","candidate_impression_id":"` + groupCard.String() + `","media_type":"anime","simkl_item_id":"86","action":"loved"}`
+	if got := sendRecommendationFeedback(h, tokens[954], groupPostBody); got.Code != http.StatusOK {
+		t.Fatalf("group feedback = %d %s", got.Code, got.Body.String())
+	}
+	groupRevisionID := uuid.New()
+	groupRevisionBody := `{"request_id":"` + groupRevisionID.String() + `","media_type":"anime","simkl_item_id":"86","action":"loved"}`
+	groupRevisionResults := sendConcurrentFeedbackMutations(h, tokens[954], http.MethodPut, groupCard, groupRevisionBody)
+	groupRevision := groupRevisionResults[0]
+	var groupResponse feedbackRevisionResponse
+	if groupRevision.Code != http.StatusOK || json.Unmarshal(groupRevision.Body.Bytes(), &groupResponse) != nil || groupResponse.Scope != "group_session" || groupResponse.ExpiresAt.Before(now.Add(24*time.Hour).Add(-time.Second)) || groupResponse.ExpiresAt.After(now.Add(24*time.Hour).Add(time.Second)) {
+		t.Fatalf("group revision = %d %s parsed=%#v, want group_session and 24-hour cap", groupRevision.Code, groupRevision.Body.String(), groupResponse)
+	}
+	if groupRevisionResults[1].Code != groupRevision.Code || groupRevisionResults[1].Body.String() != groupRevision.Body.String() {
+		t.Fatalf("concurrent same-request PUT differed: first=%d %s second=%d %s", groupRevision.Code, groupRevision.Body.String(), groupRevisionResults[1].Code, groupRevisionResults[1].Body.String())
+	}
+	groupDeleteID := uuid.New()
+	groupDeleteBody := `{"request_id":"` + groupDeleteID.String() + `","media_type":"anime","simkl_item_id":"86"}`
+	groupDeleteResults := sendConcurrentFeedbackMutations(h, tokens[954], http.MethodDelete, groupCard, groupDeleteBody)
+	for i, result := range groupDeleteResults {
+		if result.Code != http.StatusNoContent || result.Body.Len() != 0 {
+			t.Fatalf("concurrent same-request DELETE[%d] = %d %q, want empty 204", i, result.Code, result.Body.String())
+		}
+	}
+
+	// Physical removal of a member account cascades its impressions, active
+	// feedback, and request receipts.
+	accountParent, accountCard := uuid.New(), uuid.New()
+	if _, err := db.Exec(`INSERT INTO public.simkl_tonight_impressions
+(id,simkl_user_id,member_user_id,request_id,request_fingerprint,controls,response,taste_profile_used,source,expires_at)
+VALUES($1,955,955,$2,decode(repeat('34',32),'hex'),'{}','{}',false,'discover',$3)`, accountParent, uuid.New(), now.Add(30*24*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO public.simkl_tonight_impression_cards
+(id,simkl_user_id,impression_id,media_type,simkl_item_id,position,card) VALUES($1,955,$2,'movie',87,0,'{}')`, accountCard, accountParent); err != nil {
+		t.Fatal(err)
+	}
+	accountPostBody := `{"request_id":"` + uuid.NewString() + `","candidate_impression_id":"` + accountCard.String() + `","media_type":"movie","simkl_item_id":"87","action":"not_for_me","reason":"too_dark"}`
+	if response := sendRecommendationFeedback(h, tokens[955], accountPostBody); response.Code != http.StatusOK {
+		t.Fatalf("member feedback before account deletion = %d %s", response.Code, response.Body.String())
+	}
+	if _, err := db.Exec(`DELETE FROM public.simkl_members WHERE simkl_user_id=955`); err != nil {
+		t.Fatal(err)
+	}
+	for table := range map[string]struct{}{"simkl_tonight_impressions": {}, "simkl_recommendation_feedback": {}, "simkl_recommendation_feedback_requests": {}} {
+		var count int
+		if err := db.QueryRow(`SELECT count(*) FROM public.` + table + ` WHERE simkl_user_id=955`).Scan(&count); err != nil || count != 0 {
+			t.Fatalf("physical account deletion left %d rows in %s (err=%v)", count, table, err)
+		}
+	}
+}
+
 func sendRecommendationFeedback(h *Handler, token, body string) *httptest.ResponseRecorder {
 	r := httptest.NewRequest(http.MethodPost, "/api/v1/recommendations/feedback", strings.NewReader(body))
 	r.Header.Set("Authorization", "Bearer "+token)
 	w := httptest.NewRecorder()
 	h.SubmitRecommendationFeedback(w, r)
 	return w
+}
+
+func sendRecommendationFeedbackRead(h *Handler, token, path string) *httptest.ResponseRecorder {
+	r := httptest.NewRequest(http.MethodGet, path, nil)
+	r.Header.Set("Authorization", "Bearer "+token)
+	w := httptest.NewRecorder()
+	router := chi.NewRouter()
+	router.Get("/api/v1/recommendations/feedback/{candidate_impression_id}", h.GetRecommendationFeedback)
+	router.ServeHTTP(w, r)
+	return w
+}
+
+func sendRecommendationFeedbackMutation(h *Handler, token, method string, candidateID uuid.UUID, body string) *httptest.ResponseRecorder {
+	r := httptest.NewRequest(method, "/api/v1/recommendations/feedback/"+candidateID.String(), strings.NewReader(body))
+	r.Header.Set("Authorization", "Bearer "+token)
+	w := httptest.NewRecorder()
+	router := chi.NewRouter()
+	router.Put("/api/v1/recommendations/feedback/{candidate_impression_id}", h.ReviseRecommendationFeedback)
+	router.Delete("/api/v1/recommendations/feedback/{candidate_impression_id}", h.DeleteRecommendationFeedback)
+	router.ServeHTTP(w, r)
+	return w
+}
+
+func sendConcurrentFeedbackMutations(h *Handler, token, method string, candidateID uuid.UUID, body string) [2]*httptest.ResponseRecorder {
+	var wg sync.WaitGroup
+	results := [2]*httptest.ResponseRecorder{}
+	for i := range results {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			results[i] = sendRecommendationFeedbackMutation(h, token, method, candidateID, body)
+		}(i)
+	}
+	wg.Wait()
+	return results
 }

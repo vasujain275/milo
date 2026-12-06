@@ -186,6 +186,17 @@ type SimklRecommendationFeedback struct {
 	Scope                 string             `json:"scope"`
 	CreatedAt             pgtype.Timestamptz `json:"created_at"`
 	ExpiresAt             pgtype.Timestamptz `json:"expires_at"`
+	UpdatedAt             pgtype.Timestamptz `json:"updated_at"`
+}
+
+type SimklRecommendationFeedbackRequest struct {
+	SimklUserID           int64              `json:"simkl_user_id"`
+	RequestID             pgtype.UUID        `json:"request_id"`
+	CandidateImpressionID pgtype.UUID        `json:"candidate_impression_id"`
+	Operation             string             `json:"operation"`
+	RequestFingerprint    []byte             `json:"request_fingerprint"`
+	Response              []byte             `json:"response"`
+	ExpiresAt             pgtype.Timestamptz `json:"expires_at"`
 }
 
 type SimklTastePreference struct {

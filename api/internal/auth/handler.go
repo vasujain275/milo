@@ -641,6 +641,10 @@ func (h *Handler) commitIdentity(ctx context.Context, id uuid.UUID, mode string,
 		if _, err := tx.ExecContext(ctx, `DELETE FROM public.milo_sessions`); err != nil {
 			return err
 		}
+		// Impression rows are identity-owned and must be removed before replacing the admin key.
+		if _, err := tx.ExecContext(ctx, `DELETE FROM public.simkl_tonight_impressions WHERE simkl_user_id=$1`, currentID); err != nil {
+			return err
+		}
 		if _, err := tx.ExecContext(ctx, `UPDATE public.simkl_admin SET simkl_user_id=$1,access_token_ciphertext=$2,refresh_token_ciphertext=$3,access_expires_at=$4,taste_memory_enabled=FALSE,updated_at=now() WHERE singleton`, userID, accessCipher, refreshCipher, accessExpiry); err != nil {
 			return err
 		}

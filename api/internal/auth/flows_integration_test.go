@@ -179,6 +179,17 @@ func testRecoveryRetryAndSessionInvalidation(t *testing.T) {
 	if _, err := db.Exec(`UPDATE public.simkl_admin SET taste_memory_enabled=TRUE WHERE singleton`); err != nil {
 		t.Fatal(err)
 	}
+	oldAdminImpression := uuid.New()
+	oldAdminCandidate := uuid.New()
+	if _, err := db.Exec(`INSERT INTO public.simkl_tonight_impressions
+(id,simkl_user_id,admin_user_id,request_id,request_fingerprint,controls,response,taste_profile_used,expires_at)
+VALUES($1,300,300,$2,decode(repeat('ab',32),'hex'),'{}','{}',false,now()+interval '30 days')`, oldAdminImpression, uuid.New()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO public.simkl_tonight_impression_cards
+(id,simkl_user_id,impression_id,media_type,simkl_item_id,position,card) VALUES($1,300,$2,'movie',900,0,'{}')`, oldAdminCandidate, oldAdminImpression); err != nil {
+		t.Fatal(err)
+	}
 	incomingInvite := uuid.New()
 	if _, err := db.Exec(`INSERT INTO public.simkl_invites(id,code_hash,status,expires_at) VALUES($1,$2,'used',now()+interval '1 day')`, incomingInvite, []byte("recovery-member")); err != nil {
 		t.Fatal(err)
@@ -209,6 +220,10 @@ func testRecoveryRetryAndSessionInvalidation(t *testing.T) {
 	}
 	if got := flowAdminID(t, db); got != 300 {
 		t.Fatalf("failed recovery changed admin identity to %d", got)
+	}
+	var impressionCount int
+	if err := db.QueryRow(`SELECT count(*) FROM public.simkl_tonight_impressions WHERE simkl_user_id=300`).Scan(&impressionCount); err != nil || impressionCount != 1 {
+		t.Fatalf("failed recovery changed old admin impressions: count=%d err=%v", impressionCount, err)
 	}
 	if got := flowSession(h, initialSession.SessionToken).Code; got != http.StatusOK {
 		t.Fatalf("old session stopped working after failed recovery: %d", got)
@@ -285,6 +300,9 @@ func testRecoveryRetryAndSessionInvalidation(t *testing.T) {
 	}
 	if got := flowAdminID(t, db); got != 400 {
 		t.Fatalf("recovery admin identity = %d, want 400", got)
+	}
+	if err := db.QueryRow(`SELECT count(*) FROM public.simkl_tonight_impressions WHERE id=$1`, oldAdminImpression).Scan(&impressionCount); err != nil || impressionCount != 0 {
+		t.Fatalf("successful recovery retained old admin impression: count=%d err=%v", impressionCount, err)
 	}
 	var sessions int
 	if err := db.QueryRow(`SELECT count(*) FROM public.milo_sessions`).Scan(&sessions); err != nil || sessions != 0 {
