@@ -9,6 +9,9 @@ INFRA_ONLY=0
 CHAT_ONLY="$(printenv MILO_ACCEPTANCE_CHAT_ONLY || true)"
 [[ -n "$CHAT_ONLY" ]] || CHAT_ONLY=0
 [[ "$CHAT_ONLY" == 0 || "$CHAT_ONLY" == 1 ]] || { echo "MILO_ACCEPTANCE_CHAT_ONLY must be 0 or 1" >&2; exit 2; }
+TONIGHT="$(printenv MILO_ACCEPTANCE_TONIGHT || true)"
+[[ -n "$TONIGHT" ]] || TONIGHT=0
+[[ "$TONIGHT" == 0 || "$TONIGHT" == 1 ]] || { echo "MILO_ACCEPTANCE_TONIGHT must be 0 or 1" >&2; exit 2; }
 CHAT_ONLY_BOOL=false
 if ((CHAT_ONLY == 1)); then CHAT_ONLY_BOOL=true; fi
 IME_SETTING_CHANGED=0
@@ -23,7 +26,7 @@ while (($#)); do
     --android-serial) SERIAL="${2:?missing serial}"; shift 2 ;;
     --artifact-dir) ARTIFACTS="${2:?missing path}"; shift 2 ;;
     --infra-only) INFRA_ONLY=1; shift ;;
-    -h|--help) echo "Usage: infra/acceptance.sh [--android-serial SERIAL] [--artifact-dir PATH] [--infra-only]"; exit 0 ;;
+    -h|--help) echo "Usage: infra/acceptance.sh [--android-serial SERIAL] [--artifact-dir PATH] [--infra-only]"; echo "Set MILO_ACCEPTANCE_TONIGHT=1 to include Tonight journey evidence in the compatible profile."; exit 0 ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
 done
@@ -292,19 +295,23 @@ if ((INFRA_ONLY == 0)); then
   adb -s "$SERIAL" reverse "tcp:$SIMPORT" "tcp:$SIMPORT" >/dev/null
   CA64="$(base64 -w0 "$WORK/ca.pem")"
   write_defines() {
-    local path="$1" conversation="$2" disabled="$3" speech_disabled="$4" actions="$5" catalog="$6" discovery="$7" recommendations="$8"
+    local path="$1" conversation="$2" disabled="$3" speech_disabled="$4" actions="$5" catalog="$6" discovery="$7" recommendations="$8" tonight="${9:-false}"
     cat > "$path" <<EOF
-{"MILO_TEST_INSTANCE_URL":"https://10.0.2.2:$APIPORT","MILO_TEST_OAUTH_ORIGIN":"https://10.0.2.2:$SIMPORT","MILO_TEST_CA_BASE64":"$CA64","MILO_TEST_SETUP_CREDENTIAL":"$SETUP","MILO_TEST_VOICE":"true","MILO_TEST_CONVERSATION":"$conversation","MILO_TEST_CONVERSATION_DISABLED":"$disabled","MILO_TEST_CONVERSATION_SPEECH_DISABLED":"$speech_disabled","MILO_TEST_CONVERSATION_ACTIONS":"$actions","MILO_TEST_CHAT_ONLY":"$CHAT_ONLY_BOOL","MILO_TEST_CATALOG":"$catalog","MILO_TEST_DISCOVERY":"$discovery","MILO_TEST_RECOMMENDATIONS":"$recommendations","MILO_TEST_VISUALS":"true"}
+{"MILO_TEST_INSTANCE_URL":"https://10.0.2.2:$APIPORT","MILO_TEST_OAUTH_ORIGIN":"https://10.0.2.2:$SIMPORT","MILO_TEST_CA_BASE64":"$CA64","MILO_TEST_SETUP_CREDENTIAL":"$SETUP","MILO_TEST_VOICE":"true","MILO_TEST_CONVERSATION":"$conversation","MILO_TEST_CONVERSATION_DISABLED":"$disabled","MILO_TEST_CONVERSATION_SPEECH_DISABLED":"$speech_disabled","MILO_TEST_CONVERSATION_ACTIONS":"$actions","MILO_TEST_CHAT_ONLY":"$CHAT_ONLY_BOOL","MILO_TEST_CATALOG":"$catalog","MILO_TEST_DISCOVERY":"$discovery","MILO_TEST_RECOMMENDATIONS":"$recommendations","MILO_TEST_TONIGHT":"$tonight","MILO_TEST_VISUALS":"true"}
 EOF
     chmod 600 "$path"
   }
   capture_visuals() {
     local profile="$1" defines="$2"
     local log_path="$ARTIFACTS/flutter-$profile.log"
-    local target line path label viewport
+    local target line path label viewport evidence
     target="$ARTIFACTS/visuals/$profile"
     local -a pipeline_status=()
     mkdir -p "$target"; chmod 700 "$ARTIFACTS/visuals" "$target"
+    evidence="$target/tonight-evidence.tsv"
+    if [[ "$profile" == compatible && "$TONIGHT" == 1 ]]; then
+      : >"$evidence"; chmod 600 "$evidence"
+    fi
     adb -s "$SERIAL" uninstall me.vasujain.milo >/dev/null 2>&1 || true
     set +e
     shopt -s lastpipe
@@ -330,6 +337,13 @@ EOF
           echo "failed to retain device screenshot: $label" >&2
           exit 1
         fi
+      elif [[ "$line" == *MILO_TONIGHT_EVIDENCE\ * ]]; then
+        label="${line#*MILO_TONIGHT_EVIDENCE }"
+        if [[ ! "$label" =~ ^[[:alnum:]_.|:-]+$ ]]; then
+          echo "invalid Tonight evidence marker" >&2
+          exit 1
+        fi
+        printf '%s\n' "$label" >>"$evidence"
       fi
     done
     pipeline_status=("${PIPESTATUS[@]}")
@@ -339,6 +353,33 @@ EOF
       tail -100 "$log_path"; fail "Android $profile journey or screenshot capture failed"
     fi
     compgen -G "$target/*.png" >/dev/null || fail "no $profile screenshots were captured"
+    if [[ "$profile" == compatible && "$TONIGHT" == 1 ]]; then
+      python3 - "$evidence" "$target" "$SERIAL" <<'PY'
+import json, pathlib, sys
+evidence, target, serial = map(pathlib.Path, sys.argv[1:])
+rows = []
+for line in evidence.read_text().splitlines():
+    label, state, brightness, app_theme, viewport, scale, fixture = line.split("|")
+    rows.append({
+        "path": f"milo-visual-device-{label}.png",
+        "device": f"Android emulator {serial}",
+        "viewport": viewport,
+        "theme": app_theme,
+        "app_theme": app_theme,
+        "platform_brightness": brightness,
+        "text_scale": float(scale),
+        "state": state,
+        "synthetic_fixture": fixture,
+    })
+manifest = {
+    "surface": "Tonight recommendation flow",
+    "profile": "local compatible-model fixture run",
+    "evidence": rows,
+}
+(target / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
+(target / "manifest.json").chmod(0o600)
+PY
+    fi
   }
   write_defines "$WORK/defines-disabled.json" true true true false false false false
   KEYSTORE="$WORK/test-key.jks"
@@ -383,14 +424,35 @@ PY
     start_api "$COMPATURL" "$ARTIFACTS/compatible-api.log"
   ready "$ARTIFACTS/compatible-api.log" || fail "compatible-model API startup/readiness failed"
   if ((CHAT_ONLY == 1)); then
-    write_defines "$WORK/defines-compatible.json" true false true true false false false
+    if [[ "$TONIGHT" == 1 ]]; then
+      write_defines "$WORK/defines-compatible.json" true false true true false false false true
+    else
+      write_defines "$WORK/defines-compatible.json" true false true true false false false
+    fi
   else
-    write_defines "$WORK/defines-compatible.json" true false false true true true true
+    if [[ "$TONIGHT" == 1 ]]; then
+      write_defines "$WORK/defines-compatible.json" true false false true true true true true
+    else
+      write_defines "$WORK/defines-compatible.json" true false false true true true true
+    fi
   fi
   log "running compatible-model conversation proposal and confirmed-write Android profile"
   capture_visuals compatible "$WORK/defines-compatible.json"
   for account in 123456 654321; do curl -ksf "https://127.0.0.1:$SIMPORT/__control/stats?account_id=$account" >"$ARTIFACTS/compatible-stats-$account.json"; done
   if ((CHAT_ONLY == 1)); then
+  if [[ "$TONIGHT" == 1 ]]; then
+  python3 - "$ARTIFACTS/compatible-stats-123456.json" "$ARTIFACTS/compatible-stats-654321.json" <<'PY'
+import json, sys
+stats = [json.load(open(p)) for p in sys.argv[1:]]
+admin, member = (x[0] if isinstance(x, list) else x for x in stats)
+assert admin.get("history", []) == [], admin
+assert admin.get("status_writes", []) == [], admin
+assert member.get("history", []) == [], member
+assert member.get("status_writes", []) == [], member
+assert member.get("model_requests") == 0, member
+print("Tonight-only profile: no model calls or library writes")
+PY
+  else
   python3 - "$ARTIFACTS/compatible-stats-123456.json" "$ARTIFACTS/compatible-stats-654321.json" <<'PY'
 import json, sys
 stats = [json.load(open(p)) for p in sys.argv[1:]]
@@ -402,6 +464,7 @@ assert member.get("status_writes", []) == [], member
 assert member.get("model_requests") == 2, member
 print("chat-only profile: two baseline model calls; Taste Memory statements bypass provider and create no library writes")
 PY
+  fi
   else
   python3 - "$ARTIFACTS/compatible-stats-123456.json" "$ARTIFACTS/compatible-stats-654321.json" <<'PY'
 import json, sys

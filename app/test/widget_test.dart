@@ -517,31 +517,27 @@ void main() {
       // `_open` starts a different `/discover` home-feed request; retrying
       // here is the first counted `/api/v1/discovery` request.
       expect(reads, 1);
+      expect(find.text('Pick something for tonight'), findsOneWidget);
       final heading = find.text('SIMKL Trending');
-      final featured = find.byType(DiscoveryCard).first;
-      expect(
-        tester.getTopLeft(heading).dy,
-        lessThan(tester.getTopLeft(featured).dy),
-      );
       final feed = find
           .descendant(
             of: find.byKey(const ValueKey('trending-feed')),
             matching: find.byType(Scrollable),
           )
           .first;
+      // The prominent Tonight CTA uses some of the short viewport. Scroll the
+      // feed to its first section before inspecting its lazily built card.
+      await tester.scrollUntilVisible(heading, 120, scrollable: feed);
+      await Scrollable.ensureVisible(tester.element(heading), alignment: 0.2);
+      await tester.pumpAndSettle();
+      final featured = find.byType(DiscoveryCard).first;
+      expect(
+        tester.getTopLeft(heading).dy,
+        lessThan(tester.getTopLeft(featured).dy),
+      );
       final updated = find.textContaining(
         'Source updated Monday, January 5, 2026',
       );
-      await tester.scrollUntilVisible(
-        find.text('SIMKL Trending'),
-        120,
-        scrollable: feed,
-      );
-      await Scrollable.ensureVisible(
-        tester.element(heading),
-        alignment: 0.2,
-      );
-      await tester.pumpAndSettle();
       await tester.tap(find.text('SIMKL Trending'));
       await tester.pumpAndSettle();
       expect(updated, findsOneWidget);

@@ -95,3 +95,7 @@ Discover confirmations may happen inline in Discover for some actions, or hand o
 ## 8. UX Linkage
 
 For the screen treatment, see `UX_SURFACES.md` and `screens/SCREENS.md`.
+
+## 9. Active SIMKL implementation
+
+The signed-in Discover screen currently offers Trending, Recommendations, and a **Pick something for tonight** entry to `/discover/tonight`. Tonight’s Pick collects a media preset and optional time or episode count, with a separate request-level switch for consented Taste Memory. It returns one featured title and up to two alternatives with server-authored reasons. **Pick again** submits a new request, **Try again** retries the current request, and **Try another** selects a returned alternative. Users can also open typed title details. Movie runtime is verified. Episode runtime and content-limit facts are unavailable, so the corresponding hard controls can result in no fit. Mood ranking, refinements, and group controls remain staged. See [Tonight’s Pick contract](TONIGHTS_PICK_CONTRACT.md) and the current [Discover screen](../app/lib/features/discovery/presentation/discovery_screen.dart) and [Tonight screen](../app/lib/features/discovery/presentation/tonight_screen.dart).

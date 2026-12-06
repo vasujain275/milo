@@ -344,6 +344,19 @@ class InstanceApi {
     CancelToken cancel,
   ) => _catalogRequest('GET', '/api/v1/recommendations', token, cancel: cancel);
 
+  Future<Response<dynamic>> requestTonight(
+    String token,
+    Map<String, Object?> data,
+    CancelToken cancel,
+  ) => _catalogRequest(
+    'POST',
+    '/api/v1/recommendations/tonight',
+    token,
+    data: data,
+    cancel: cancel,
+    allowServerErrorResponses: true,
+  );
+
   Future<Response<dynamic>> requestWatchlistOperation(
     String token,
     Map<String, Object?> data,
@@ -361,6 +374,7 @@ class InstanceApi {
     Map<String, String>? query,
     Map<String, Object?>? data,
     CancelToken? cancel,
+    bool allowServerErrorResponses = false,
   }) async {
     final response = await _request(
       method,
@@ -370,6 +384,7 @@ class InstanceApi {
       data: data,
       cancel: cancel,
       allowUnavailable: true,
+      allowServerErrorResponses: allowServerErrorResponses,
     );
     if (response.statusCode == 401) throw InstanceFailure.reauthenticate;
     return response;
@@ -578,6 +593,7 @@ class InstanceApi {
     String? contentType,
     CancelToken? cancel,
     bool allowUnavailable = false,
+    bool allowServerErrorResponses = false,
   }) async {
     try {
       final response = await _dio.request<dynamic>(
@@ -594,7 +610,9 @@ class InstanceApi {
         ),
       );
       if (response.statusCode case final int status
-          when status >= 500 && !(allowUnavailable && status == 503)) {
+          when status >= 500 &&
+              !allowServerErrorResponses &&
+              !(allowUnavailable && status == 503)) {
         throw InstanceFailure.unavailable;
       }
       return response;

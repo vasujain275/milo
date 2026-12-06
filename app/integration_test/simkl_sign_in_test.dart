@@ -46,6 +46,7 @@ void main() {
     const recommendationsJourney = bool.fromEnvironment(
       'MILO_TEST_RECOMMENDATIONS',
     );
+    const tonightJourney = bool.fromEnvironment('MILO_TEST_TONIGHT');
     const conversationOnly = bool.fromEnvironment('MILO_TEST_CHAT_ONLY');
     const conversationJourney = bool.fromEnvironment('MILO_TEST_CONVERSATION');
     const conversationActions = bool.fromEnvironment(
@@ -75,6 +76,8 @@ void main() {
     const adminId = '123456';
     const memberId = '654321';
     Completer<void>? heldTasteMemoryRead;
+    var failNextTonightRequest = false;
+    var markNextTonightResponseStale = false;
     const adminTitle = 'Admin fixture movie';
     const memberTitle = 'Member fixture anime';
     TokenStorage fixtureStorage(String prefix) => TokenStorage(
@@ -245,84 +248,123 @@ void main() {
     }
 
     var completedCallbacks = 0;
-    Future<void> openAccount(String accountId, TokenStorage storage) =>
-        tester.pumpWidget(
-          ProviderScope(
-            key: ValueKey(accountId),
-            overrides: [
-              if (voiceJourney || conversationJourney)
-                voiceInputProvider.overrideWithValue(voice),
-              tokenStorageProvider.overrideWithValue(storage),
-              instanceApiProvider.overrideWithValue((selected) {
-                expectSync(selected, instance);
-                final dio = ApiClient(baseUrl: selected.origin).dio;
-                dio.httpClientAdapter = IOHttpClientAdapter(
-                  createHttpClient: () => http,
-                );
-                dio.interceptors.add(
-                  InterceptorsWrapper(
-                    onRequest: (options, handler) async {
-                      final gate = heldTasteMemoryRead;
-                      if (gate != null &&
-                          options.method == 'GET' &&
-                          options.uri.path.endsWith('/api/v1/taste-memory')) {
-                        heldTasteMemoryRead = null;
-                        await gate.future;
-                        handler.resolve(
-                          Response<dynamic>(
-                            requestOptions: options,
-                            statusCode: 503,
-                            data: {'error': 'fixture_unavailable'},
-                          ),
-                        );
-                        return;
-                      }
-                      handler.next(options);
-                    },
-                  ),
-                );
-                return InstanceApi(dio);
-              }),
-              signInBrowserProvider.overrideWithValue((uri) async {
-                expectSync(
-                  uri.origin == oauth.origin,
-                  isTrue,
-                  reason: 'Unexpected fixture authorization origin.',
-                );
-                final authorization = await browser.getUri<String>(
-                  uri.replace(
-                    queryParameters: {
-                      ...uri.queryParameters,
-                      'fixture_account_id': accountId,
-                    },
-                  ),
-                  options: Options(
-                    responseType: ResponseType.plain,
-                    validateStatus: (status) => status == 302 || status == 303,
-                  ),
-                );
-                final redirect = Uri.parse(
-                  authorization.headers.value('location')!,
-                );
-                expectSync(
-                  redirect.origin == expectedCallback.origin &&
-                      redirect.path == expectedCallback.path &&
-                      !redirect.authority.contains('@') &&
-                      !redirect.hasFragment,
-                  isTrue,
-                  reason: 'Unexpected HTTPS instance callback.',
-                );
-                await browser.getUri<String>(
-                  redirect,
-                  options: Options(responseType: ResponseType.plain),
-                );
-                completedCallbacks++;
-                return true;
-              }),
-            ],
-            child: const MiloApp(),
-          ),
-        );
+    Future<void> openAccount(
+      String accountId,
+      TokenStorage storage,
+    ) => tester.pumpWidget(
+      ProviderScope(
+        key: ValueKey(accountId),
+        overrides: [
+          if (voiceJourney || conversationJourney)
+            voiceInputProvider.overrideWithValue(voice),
+          tokenStorageProvider.overrideWithValue(storage),
+          instanceApiProvider.overrideWithValue((selected) {
+            expectSync(selected, instance);
+            final dio = ApiClient(baseUrl: selected.origin).dio;
+            dio.httpClientAdapter = IOHttpClientAdapter(
+              createHttpClient: () => http,
+            );
+            dio.interceptors.add(
+              InterceptorsWrapper(
+                onRequest: (options, handler) async {
+                  if (options.uri.path.endsWith(
+                        '/api/v1/recommendations/tonight',
+                      ) &&
+                      failNextTonightRequest) {
+                    failNextTonightRequest = false;
+                    handler.resolve(
+                      Response<dynamic>(
+                        requestOptions: options,
+                        statusCode: 503,
+                        data: {'error': 'recommendations_unavailable'},
+                      ),
+                    );
+                    return;
+                  }
+                  final gate = heldTasteMemoryRead;
+                  if (gate != null &&
+                      options.method == 'GET' &&
+                      options.uri.path.endsWith('/api/v1/taste-memory')) {
+                    heldTasteMemoryRead = null;
+                    await gate.future;
+                    handler.resolve(
+                      Response<dynamic>(
+                        requestOptions: options,
+                        statusCode: 503,
+                        data: {'error': 'fixture_unavailable'},
+                      ),
+                    );
+                    return;
+                  }
+                  handler.next(options);
+                },
+                onResponse: (response, handler) {
+                  if (response.requestOptions.uri.path.endsWith(
+                    '/api/v1/recommendations/tonight',
+                  )) {
+                    final payload = response.data;
+                    final safeStatus = payload is Map
+                        ? payload['status']
+                        : null;
+                    final safeError = payload is Map ? payload['error'] : null;
+                    debugPrintSynchronously(
+                      'MILO_TONIGHT_HTTP ${response.statusCode}|${safeStatus is String ? safeStatus : '-'}|${safeError is String ? safeError : '-'}',
+                    );
+                    if (markNextTonightResponseStale) {
+                      markNextTonightResponseStale = false;
+                      final data =
+                          Map<String, Object?>.from(response.data as Map)
+                            ..['stale'] = true
+                            ..['library_stale'] = true;
+                      response.data = data;
+                    }
+                  }
+                  handler.next(response);
+                },
+              ),
+            );
+            return InstanceApi(dio);
+          }),
+          signInBrowserProvider.overrideWithValue((uri) async {
+            expectSync(
+              uri.origin == oauth.origin,
+              isTrue,
+              reason: 'Unexpected fixture authorization origin.',
+            );
+            final authorization = await browser.getUri<String>(
+              uri.replace(
+                queryParameters: {
+                  ...uri.queryParameters,
+                  'fixture_account_id': accountId,
+                },
+              ),
+              options: Options(
+                responseType: ResponseType.plain,
+                validateStatus: (status) => status == 302 || status == 303,
+              ),
+            );
+            final redirect = Uri.parse(
+              authorization.headers.value('location')!,
+            );
+            expectSync(
+              redirect.origin == expectedCallback.origin &&
+                  redirect.path == expectedCallback.path &&
+                  !redirect.authority.contains('@') &&
+                  !redirect.hasFragment,
+              isTrue,
+              reason: 'Unexpected HTTPS instance callback.',
+            );
+            await browser.getUri<String>(
+              redirect,
+              options: Options(responseType: ResponseType.plain),
+            );
+            completedCallbacks++;
+            return true;
+          }),
+        ],
+        child: const MiloApp(),
+      ),
+    );
 
     await openAccount(adminId, adminStorage);
     if (_visuals && Platform.isAndroid) {
@@ -554,6 +596,16 @@ void main() {
       isTrue,
     );
     if (conversationOnly) {
+      if (tonightJourney) {
+        await _tap(tester, 'Library');
+        await _visibleLibrary(tester);
+        await _verifyTonightJourney(
+          tester,
+          failNextRequest: () => failNextTonightRequest = true,
+          markNextResponseStale: () => markNextTonightResponseStale = true,
+        );
+        return;
+      }
       await _verifyConversation(
         tester,
         voice,
@@ -862,6 +914,13 @@ void main() {
       await _visible(tester, 'SIMKL Trending');
       await _tapFinder(tester, find.byTooltip('Library'));
       await _visibleLibrary(tester);
+    }
+    if (tonightJourney) {
+      await _verifyTonightJourney(
+        tester,
+        failNextRequest: () => failNextTonightRequest = true,
+        markNextResponseStale: () => markNextTonightResponseStale = true,
+      );
     }
     if (catalogJourney || discoveryJourney || recommendationsJourney) {
       await _verifyCatalogJourney(
@@ -1414,10 +1473,7 @@ Future<void> _verifyConversation(
   await _tap(tester, turnCount);
   await _visible(tester, typed);
   final reopenedTimeline = find
-      .descendant(
-        of: find.byType(ListView),
-        matching: find.byType(Scrollable),
-      )
+      .descendant(of: find.byType(ListView), matching: find.byType(Scrollable))
       .first;
   final savedReply = find.text(secondReply);
   await tester.scrollUntilVisible(
@@ -1453,6 +1509,316 @@ Future<void> _verifyConversation(
   await _visible(tester, 'No saved conversations yet.');
   await _tapFinder(tester, find.byTooltip('Library'));
   await _visibleLibrary(tester);
+}
+
+Future<void> _verifyTonightJourney(
+  WidgetTester tester, {
+  required VoidCallback failNextRequest,
+  required VoidCallback markNextResponseStale,
+}) async {
+  tester.platformDispatcher.platformBrightnessTestValue = Brightness.light;
+  await tester.pumpAndSettle();
+  await tester.tap(find.byTooltip('Discovery'));
+  await _visible(tester, 'SIMKL Trending');
+  await _captureTonightEvidence(
+    tester,
+    'tonight-00-baseline-discover',
+    state: 'baseline-discover',
+  );
+  await tester.tap(find.byKey(const ValueKey('tonight-open')));
+  await _visible(tester, "Tonight's pick");
+  await _captureTonightEvidence(
+    tester,
+    'tonight-01-controls',
+    state: 'controls',
+  );
+
+  await tester.tap(find.widgetWithText(ChoiceChip, 'Movie'));
+  await tester.tap(find.widgetWithText(ChoiceChip, '60 min'));
+  await tester.tap(find.byKey(const ValueKey('tonight-submit')));
+  await _visible(tester, 'No verified titles fit those limits.');
+  await _captureTonightEvidence(tester, 'tonight-02-no-fit', state: 'no-fit');
+  await _tap(tester, 'Remove time limit');
+
+  await tester.tap(find.byKey(const ValueKey('tonight-submit')));
+  await _visible(tester, 'Your pick');
+  final originalIdentity = _tonightSelectedIdentity(tester);
+  expect(
+    find.byKey(const ValueKey('tonight-show-alternatives')),
+    findsOneWidget,
+  );
+  expect(find.byKey(const ValueKey('tonight-try-another')), findsOneWidget);
+  await _captureTonightEvidence(
+    tester,
+    'tonight-03-ready',
+    state: 'ready-collapsed-alternatives',
+  );
+
+  tester.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
+  try {
+    await tester.pumpAndSettle();
+    await _captureTonightEvidence(
+      tester,
+      'tonight-04-ready-dark',
+      state: 'ready-collapsed-alternatives',
+    );
+  } finally {
+    tester.platformDispatcher.platformBrightnessTestValue = Brightness.light;
+    await tester.pumpAndSettle();
+  }
+
+  await _captureAtLogicalViewport(
+    tester,
+    const Size(320, 640),
+    'tonight-05-ready-narrow',
+    beforeCapture: () => _captureTonightEvidence(
+      tester,
+      'tonight-05-ready-narrow',
+      state: 'ready-collapsed-alternatives',
+      viewport: '320x640-logical',
+    ),
+  );
+  await _captureAtLogicalViewport(
+    tester,
+    const Size(320, 640),
+    'tonight-05b-ready-narrow-large-text-controls',
+    beforeCapture: () async {
+      tester.platformDispatcher.textScaleFactorTestValue = 2.0;
+      try {
+        await tester.pumpAndSettle();
+        await _scrollTonightToTop(tester);
+        await _captureTonightEvidence(
+          tester,
+          'tonight-05b-ready-narrow-large-text-controls-top',
+          state: 'ready-controls-top',
+          viewport: '320x640-logical',
+          textScale: 2.0,
+        );
+        final submit = find.byKey(const ValueKey('tonight-submit'));
+        await _ensureTonightVisible(tester, submit);
+        final submitRect = tester.getRect(submit);
+        final height =
+            tester.view.physicalSize.height / tester.view.devicePixelRatio;
+        expect(submitRect.bottom, lessThanOrEqualTo(height));
+        await _captureTonightEvidence(
+          tester,
+          'tonight-05c-ready-narrow-large-text-controls-action',
+          state: 'ready-controls-action-visible',
+          viewport: '320x640-logical',
+          textScale: 2.0,
+        );
+        final titleCard = find.byKey(const ValueKey('tonight-title-card'));
+        await _ensureTonightVisible(tester, titleCard);
+        await _captureTonightEvidence(
+          tester,
+          'tonight-05d-ready-narrow-large-text-result',
+          state: 'ready-result-visible',
+          viewport: '320x640-logical',
+          textScale: 2.0,
+        );
+      } finally {
+        tester.platformDispatcher.clearTextScaleFactorTestValue();
+        await tester.pumpAndSettle();
+      }
+    },
+  );
+  await _captureAtLogicalViewport(
+    tester,
+    const Size(320, 640),
+    'tonight-05a-ready-narrow-result',
+    beforeCapture: () async {
+      final titleCard = find.byKey(const ValueKey('tonight-title-card'));
+      await _ensureTonightVisible(tester, titleCard);
+      await _captureTonightEvidence(
+        tester,
+        'tonight-05a-ready-narrow-result',
+        state: 'ready-result-visible',
+        viewport: '320x640-logical',
+      );
+    },
+  );
+  await _captureAtLogicalViewport(
+    tester,
+    const Size(800, 850),
+    'tonight-06-ready-wide',
+    beforeCapture: () => _captureTonightEvidence(
+      tester,
+      'tonight-06-ready-wide',
+      state: 'ready-collapsed-alternatives',
+      viewport: '800x850-logical',
+    ),
+  );
+  tester.platformDispatcher.textScaleFactorTestValue = 2.0;
+  try {
+    await tester.pumpAndSettle();
+    await _scrollTonightToTop(tester);
+    await _captureTonightEvidence(
+      tester,
+      'tonight-07-ready-large-text-controls',
+      state: 'ready-controls-visible',
+      textScale: 2.0,
+    );
+    final submit = find.byKey(const ValueKey('tonight-submit'));
+    await _ensureTonightVisible(tester, submit);
+    final submitRect = tester.getRect(submit);
+    final viewportHeight =
+        tester.view.physicalSize.height / tester.view.devicePixelRatio;
+    expect(submitRect.bottom, lessThanOrEqualTo(viewportHeight));
+    await _captureTonightEvidence(
+      tester,
+      'tonight-07a-ready-large-text-controls',
+      state: 'ready-controls-visible',
+      textScale: 2.0,
+    );
+    final titleCard = find.byKey(const ValueKey('tonight-title-card'));
+    await _ensureTonightVisible(tester, titleCard);
+    await _captureTonightEvidence(
+      tester,
+      'tonight-07b-ready-large-text-result',
+      state: 'ready-result-visible',
+      textScale: 2.0,
+    );
+  } finally {
+    tester.platformDispatcher.clearTextScaleFactorTestValue();
+    await tester.pumpAndSettle();
+  }
+
+  await tester.tap(find.byKey(const ValueKey('tonight-show-alternatives')));
+  await _visible(tester, 'Hide alternatives');
+  await _captureTonightEvidence(
+    tester,
+    'tonight-08-alternatives-expanded',
+    state: 'alternatives-expanded',
+  );
+
+  await tester.tap(find.byKey(const ValueKey('tonight-title-details')));
+  await _visible(tester, 'Title details');
+  await _captureTonightEvidence(
+    tester,
+    'tonight-09-title-details',
+    state: 'typed-title-details',
+  );
+  await tester.pageBack();
+  await _visible(tester, 'Your pick');
+  final tryAnother = find.byKey(const ValueKey('tonight-try-another'));
+  await tester.ensureVisible(tryAnother);
+  await tester.tap(tryAnother);
+  await tester.pumpAndSettle();
+  final alternateIdentity = _tonightSelectedIdentity(tester);
+  expect(alternateIdentity, isNot(equals(originalIdentity)));
+  await _captureTonightEvidence(
+    tester,
+    'tonight-10-try-another',
+    state: 'alternative-promoted',
+  );
+
+  markNextResponseStale();
+  final submit = find.byKey(const ValueKey('tonight-submit'));
+  await tester.ensureVisible(submit);
+  await tester.tap(submit);
+  await _visible(tester, 'Showing the last available recommendation data.');
+  await _visible(tester, 'Your library snapshot may be out of date.');
+  await _captureTonightEvidence(
+    tester,
+    'tonight-11-stale',
+    state: 'ready-with-both-stale-labels-test-overlay',
+    fixture: 'simkl-local-response-with-recommendation-and-library-stale-flags-injected',
+  );
+
+  failNextRequest();
+  await tester.ensureVisible(submit);
+  await tester.tap(submit);
+  await _visible(
+    tester,
+    'Could not get a pick right now. Check your connection and try again.',
+  );
+  await _captureTonightEvidence(
+    tester,
+    'tonight-12-error',
+    state: 'service-unavailable-test-overlay',
+    fixture: 'simkl-local-service-unavailable-response-injected',
+  );
+  final retry = find.byKey(const ValueKey('tonight-retry'));
+  await tester.ensureVisible(retry);
+  await tester.tap(retry);
+  await tester.pumpAndSettle();
+  await _visible(tester, 'Your pick');
+  await _captureTonightEvidence(
+    tester,
+    'tonight-13-retry-ready',
+    state: 'retry-after-test-overlay',
+    fixture: 'simkl-local-retry-uses-real-api',
+  );
+
+  tester.platformDispatcher.clearPlatformBrightnessTestValue();
+  await tester.tap(find.byTooltip('Back to Discover'));
+  await _visible(tester, 'SIMKL Trending');
+  await tester.tap(find.byTooltip('Library'));
+  await _visibleLibrary(tester);
+}
+
+String _tonightSelectedIdentity(WidgetTester tester) {
+  final card = find.byKey(const ValueKey('tonight-title-card'));
+  final listTile = find.descendant(of: card, matching: find.byType(ListTile));
+  final selected = tester.widget<ListTile>(listTile.first);
+  final title = selected.title! as Text;
+  final subtitle = selected.subtitle! as Text;
+  return '${title.data}|${subtitle.data}';
+}
+
+Future<void> _ensureTonightVisible(WidgetTester tester, Finder finder) async {
+  if (finder.evaluate().isEmpty) {
+    final scrollable = find
+        .descendant(
+          of: find.byType(ListView),
+          matching: find.byType(Scrollable),
+        )
+        .first;
+    await tester.scrollUntilVisible(finder, 240, scrollable: scrollable);
+  } else {
+    await tester.ensureVisible(finder);
+  }
+  await tester.pumpAndSettle();
+  expect(finder, findsOneWidget);
+  final rect = tester.getRect(finder);
+  final height = tester.view.physicalSize.height / tester.view.devicePixelRatio;
+  expect(rect.top, greaterThanOrEqualTo(0));
+  expect(rect.top, lessThan(height));
+  expect(rect.bottom, greaterThan(0));
+}
+
+Future<void> _scrollTonightToTop(WidgetTester tester) async {
+  final list = find.byType(ListView).first;
+  await tester.drag(list, const Offset(0, 1600));
+  await tester.pumpAndSettle();
+  final intro = find.text('A few choices, then one grounded pick.');
+  expect(intro, findsOneWidget);
+  final rect = tester.getRect(intro);
+  expect(rect.top, greaterThanOrEqualTo(0));
+  expect(
+    rect.top,
+    lessThan(tester.view.physicalSize.height / tester.view.devicePixelRatio),
+  );
+}
+
+Future<void> _captureTonightEvidence(
+  WidgetTester tester,
+  String name, {
+  required String state,
+  String? viewport,
+  double? textScale,
+  String fixture = 'simkl-local-member-654321-title-9111',
+}) async {
+  if (!_visuals || !Platform.isAndroid) return;
+  final logicalSize = tester.view.physicalSize / tester.view.devicePixelRatio;
+  final recordedViewport =
+      viewport ??
+      '${logicalSize.width.round()}x${logicalSize.height.round()}-logical';
+  final recordedScale = textScale ?? tester.platformDispatcher.textScaleFactor;
+  debugPrintSynchronously(
+    'MILO_TONIGHT_EVIDENCE $name|$state|${tester.platformDispatcher.platformBrightness.name}|dark|$recordedViewport|$recordedScale|$fixture',
+  );
+  await _capture(tester, name);
 }
 
 Future<void> _openRecommendations(WidgetTester tester) async {

@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../app/shell/milo_bottom_nav.dart';
@@ -76,6 +77,19 @@ class _DiscoveryScreenState extends ConsumerState<DiscoveryScreen> {
                     ),
                   ),
                 ),
+                if (session != null)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: FilledButton.tonalIcon(
+                        key: const ValueKey('tonight-open'),
+                        onPressed: () => context.push('/discover/tonight'),
+                        icon: const Icon(Icons.auto_awesome_rounded),
+                        label: const Text('Pick something for tonight'),
+                      ),
+                    ),
+                  ),
                 if (session != null)
                   Expanded(
                     child: recommendationRequest != null

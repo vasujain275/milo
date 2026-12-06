@@ -11,6 +11,7 @@ import '../features/conversation/data/conversation_repository.dart';
 import '../features/conversation/presentation/conversation_history_screen.dart';
 import '../features/conversation/presentation/conversation_thread_screen.dart';
 import '../features/discovery/presentation/discovery_screen.dart';
+import '../features/discovery/presentation/tonight_screen.dart';
 import '../features/instance/controller/instance_controller.dart';
 import '../features/instance/presentation/instance_entry_screen.dart';
 import '../features/library/presentation/library_screen.dart';
@@ -37,6 +38,14 @@ final routerProvider = Provider<GoRouter>((ref) {
             : null,
         pageBuilder: (context, state) =>
             miloPage(context, state, const DiscoveryScreen()),
+        routes: [
+          GoRoute(
+            path: 'tonight',
+            name: 'tonight-pick',
+            pageBuilder: (context, state) =>
+                miloPage(context, state, const TonightScreen()),
+          ),
+        ],
       ),
       GoRoute(
         path: '/profile',
