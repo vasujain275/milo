@@ -20,6 +20,7 @@ type libraryItem struct {
 	Status             string     `json:"status"`
 	Poster             *string    `json:"poster"`
 	LastWatchedAt      *time.Time `json:"-"`
+	UserRatedAt        *time.Time `json:"-"`
 	NextWatchMarker    *string    `json:"-"`
 	NextWatchState     string     `json:"-"`
 	NextWatchTitle     *string    `json:"-"`
@@ -201,6 +202,14 @@ func (h *Handler) RefreshLibrary(w http.ResponseWriter, r *http.Request) {
 					fetchErr = applyLibraryDelta(ctx, tx, userID, updates, removals)
 					if fetchErr == nil {
 						fetchErr = applyLibraryRatings(ctx, tx, userID, ratingUpdates)
+					}
+					if fetchErr == nil {
+						if !fullSnapshot && cursor.Valid && newCursor != nil {
+							// Cursor fences prevent an old event repeated by a later delta
+							// from being attributed after its original card expires.
+							ratingOutcomes := append(append([]libraryItem(nil), ratingUpdates...), updates...)
+							fetchErr = applyRecommendationOutcomes(ctx, tx, userID, updates, ratingOutcomes, ratingUpdates, cursor.Time, *newCursor)
+						}
 					}
 					if fetchErr == nil {
 						_, fetchErr = tx.ExecContext(ctx, `UPDATE public.simkl_library_sync SET activity_cursor=$2,ratings_projected_at=COALESCE(ratings_projected_at,CASE WHEN $4::boolean THEN $3::timestamptz ELSE NULL::timestamptz END),last_success_at=$3,last_attempt_at=$3,retry_at=NULL,projection_dirty=false,updated_at=$3 WHERE simkl_user_id=$1`, userID, cursorValue, now, fullSnapshot)
@@ -673,6 +682,9 @@ func applyLibraryDelta(ctx context.Context, tx *sql.Tx, userID int64, updates []
 		}
 	}
 	for media, ids := range removals {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM public.simkl_recommendation_outcomes WHERE simkl_user_id=$1 AND media_type=$2 AND outcome_kind='rating' AND NOT(simkl_item_id=ANY($3::bigint[]))`, userID, media, ids); err != nil {
+			return err
+		}
 		if _, err := tx.ExecContext(ctx, `DELETE FROM public.simkl_library_items WHERE simkl_user_id=$1 AND media_type=$2 AND NOT(simkl_item_id=ANY($3::bigint[]))`, userID, media, ids); err != nil {
 			return err
 		}
@@ -963,6 +975,13 @@ func decodeLibraryItem(raw json.RawMessage, media string) (libraryItem, error) {
 		if parsed, err := time.Parse(time.RFC3339Nano, lastWatched); err == nil {
 			parsed = parsed.UTC()
 			item.LastWatchedAt = &parsed
+		}
+	}
+	var userRatedAt string
+	if json.Unmarshal(row["user_rated_at"], &userRatedAt) == nil && userRatedAt != "" {
+		if parsed, err := time.Parse(time.RFC3339Nano, userRatedAt); err == nil {
+			parsed = parsed.UTC()
+			item.UserRatedAt = &parsed
 		}
 	}
 	if media == "shows" || media == "anime" {

@@ -46,6 +46,22 @@ func TestDecodeLibraryUserRatingNullableAndPrivate(t *testing.T) {
 	}
 }
 
+func TestDecodeLibraryRatingTimestampIsPrivateAndOptional(t *testing.T) {
+	row := []byte(`{"show":{"title":"Fixture","ids":{"simkl":1}},"status":"completed","user_rating":8,"user_rated_at":"2026-06-01T12:30:00.123Z","last_watched_at":"2026-06-01T12:00:00Z"}`)
+	item, err := decodeLibraryItem(row, "shows")
+	if err != nil || item.UserRatedAt == nil || !item.UserRatedAt.Equal(time.Date(2026, 6, 1, 12, 30, 0, 123000000, time.UTC)) || item.LastWatchedAt == nil {
+		t.Fatalf("decode event timestamps = %#v, %v", item, err)
+	}
+	encoded, err := json.Marshal(item)
+	if err != nil || containsJSONKey(encoded, "user_rated_at") || containsJSONKey(encoded, "last_watched_at") {
+		t.Fatalf("private provider event timestamp leaked: %s (%v)", encoded, err)
+	}
+	legacy, err := decodeLibraryItem([]byte(`{"show":{"title":"Fixture","ids":{"simkl":2}},"status":"completed","user_rating":8}`), "shows")
+	if err != nil || legacy.UserRatedAt != nil {
+		t.Fatalf("legacy rating row with missing user_rated_at = %#v, %v", legacy, err)
+	}
+}
+
 func TestRatingActivityChangedUsesGlobalCursorWindow(t *testing.T) {
 	old := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	current := old.Add(2 * time.Hour)

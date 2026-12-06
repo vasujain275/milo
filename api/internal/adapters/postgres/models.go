@@ -199,6 +199,17 @@ type SimklRecommendationFeedbackRequest struct {
 	ExpiresAt             pgtype.Timestamptz `json:"expires_at"`
 }
 
+type SimklRecommendationOutcome struct {
+	SimklUserID           int64              `json:"simkl_user_id"`
+	CandidateImpressionID pgtype.UUID        `json:"candidate_impression_id"`
+	MediaType             string             `json:"media_type"`
+	SimklItemID           int64              `json:"simkl_item_id"`
+	OutcomeKind           string             `json:"outcome_kind"`
+	RatingBand            pgtype.Text        `json:"rating_band"`
+	ObservedAt            pgtype.Timestamptz `json:"observed_at"`
+	ExpiresAt             pgtype.Timestamptz `json:"expires_at"`
+}
+
 type SimklTastePreference struct {
 	ID            pgtype.UUID        `json:"id"`
 	SimklUserID   int64              `json:"simkl_user_id"`

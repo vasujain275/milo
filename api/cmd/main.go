@@ -154,6 +154,24 @@ const recommendationTelemetryInterval = 5 * time.Minute
 
 func logRecommendationTelemetry(logger *logging.Logger, handler *auth.Handler, window time.Duration) {
 	windowSeconds := recommendationTelemetryWindowSeconds(window)
+	aggregateCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	outcomes, err := handler.RecommendationOutcomeMetrics(aggregateCtx)
+	cancel()
+	if err == nil {
+		logger.Info("recommendation outcome aggregates",
+			"surface", "AllRecommendationSurfaces",
+			"active_cards", outcomes.ActiveCards,
+			"loved", outcomes.Loved,
+			"not_for_me", outcomes.NotForMe,
+			"not_tonight", outcomes.NotTonight,
+			"watched", outcomes.Watched,
+			"rating_positive", outcomes.RatingPositive,
+			"rating_neutral", outcomes.RatingNeutral,
+			"rating_negative", outcomes.RatingNegative,
+		)
+	} else {
+		logger.Warn("recommendation outcome aggregates unavailable")
+	}
 	for _, row := range handler.DrainRecommendationTelemetry() {
 		logger.Info("recommendation telemetry interval",
 			"window_seconds", windowSeconds,

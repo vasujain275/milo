@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/google/uuid"
 )
 
 func TestLibraryRatingsDeltaIsScopedAndAtomicPostgres(t *testing.T) {
@@ -16,8 +18,10 @@ func TestLibraryRatingsDeltaIsScopedAndAtomicPostgres(t *testing.T) {
 	}
 	db := flowDatabase(t)
 	activity := "2026-01-01T00:00:00Z"
+	expectedDateFrom := activity
 	ratedAt := ""
-	rating := any(8)
+	rating := any(nil)
+	userRatedAt := ""
 	failRatings := false
 	initialPulled := false
 	fixture := newBoundaryLibraryFixture(t, func(w http.ResponseWriter, r *http.Request) {
@@ -32,19 +36,19 @@ func TestLibraryRatingsDeltaIsScopedAndAtomicPostgres(t *testing.T) {
 				return
 			}
 			initialPulled = true
-			writeFlowJSON(w, http.StatusOK, map[string]any{"shows": []any{map[string]any{"show": map[string]any{"title": "Original title", "ids": map[string]int64{"simkl": 84101}}, "status": "watching", "user_rating": rating}}})
+			writeFlowJSON(w, http.StatusOK, map[string]any{"shows": []any{map[string]any{"show": map[string]any{"title": "Original title", "ids": map[string]int64{"simkl": 84101}}, "status": "watching", "user_rating": 8}}})
 		case "/sync/all-items/movies", "/sync/all-items/anime":
 			writeFlowJSON(w, http.StatusOK, map[string]any{strings.TrimPrefix(r.URL.Path, "/sync/all-items/"): []any{}})
 		case "/sync/ratings":
-			if r.URL.Query().Get("date_from") != "2026-01-01T00:00:00Z" {
-				t.Errorf("ratings date_from = %q; want saved all cursor", r.URL.Query().Get("date_from"))
+			if r.URL.Query().Get("date_from") != expectedDateFrom {
+				t.Errorf("ratings date_from = %q; want saved cursor %q", r.URL.Query().Get("date_from"), expectedDateFrom)
 			}
 			if failRatings {
 				failRatings = false
 				writeFlowJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "fixture_failure"})
 				return
 			}
-			writeFlowJSON(w, http.StatusOK, map[string]any{"shows": []any{map[string]any{"show": map[string]any{"title": "Should not replace title", "ids": map[string]int64{"simkl": 84101}}, "status": "completed", "user_rating": nil}}, "movies": []any{}, "anime": []any{}})
+			writeFlowJSON(w, http.StatusOK, map[string]any{"shows": []any{map[string]any{"show": map[string]any{"title": "Should not replace title", "ids": map[string]int64{"simkl": 84101}}, "status": "completed", "user_rating": rating, "user_rated_at": userRatedAt}}, "movies": []any{}, "anime": []any{}})
 		default:
 			http.NotFound(w, r)
 		}
@@ -95,5 +99,32 @@ func TestLibraryRatingsDeltaIsScopedAndAtomicPostgres(t *testing.T) {
 	var afterSuccess sql.NullTime
 	if err := db.QueryRow(`SELECT activity_cursor FROM public.simkl_library_sync WHERE simkl_user_id=841`).Scan(&afterSuccess); err != nil || !afterSuccess.Valid || !afterSuccess.Time.After(cursor.Time) {
 		t.Fatalf("successful ratings sync did not advance cursor: %#v err=%v", afterSuccess, err)
+	}
+	expectedDateFrom = afterSuccess.Time.UTC().Format(time.RFC3339Nano)
+
+	// A subsequent real ratings delta carries a per-title event timestamp.
+	// Link it only to the exact typed card shown before that event.
+	parentID, cardID := uuid.New(), uuid.New()
+	eventNow := time.Now().UTC()
+	shownAt, expiry := eventNow.Add(-10*time.Minute), eventNow.Add(31*24*time.Hour)
+	if _, err := db.Exec(`INSERT INTO public.simkl_tonight_impressions(id,simkl_user_id,member_user_id,request_id,request_fingerprint,controls,response,taste_profile_used,source,created_at,expires_at) VALUES($1,841,841,$2,decode(repeat('ab',32),'hex'),'{}','{}',false,'discover',$3,$4)`, parentID, uuid.New(), shownAt, expiry); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO public.simkl_tonight_impression_cards(id,simkl_user_id,impression_id,media_type,simkl_item_id,position,card) VALUES($1,841,$2,'show',84101,0,'{}')`, cardID, parentID); err != nil {
+		t.Fatal(err)
+	}
+	clock = clock.Add(time.Hour)
+	h.now = func() time.Time { return clock }
+	activity = eventNow.Add(time.Minute).Format(time.RFC3339Nano)
+	ratedAt = activity
+	rating = 9
+	userRatedAt = eventNow.Add(-5 * time.Minute).Format(time.RFC3339Nano)
+	positive := libraryRequest(h, http.MethodPost, "/api/v1/library/refresh", tokens[841])
+	if positive.Code != http.StatusOK {
+		t.Fatalf("timestamped ratings delta = %d %s", positive.Code, positive.Body.String())
+	}
+	var band string
+	if err := db.QueryRow(`SELECT rating_band FROM public.simkl_recommendation_outcomes WHERE simkl_user_id=841 AND candidate_impression_id=$1 AND outcome_kind='rating'`, cardID).Scan(&band); err != nil || band != "positive" {
+		t.Fatalf("linked timestamped rating band=%q err=%v", band, err)
 	}
 }
