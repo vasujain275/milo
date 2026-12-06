@@ -112,7 +112,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text("Tonight's pick"), findsOneWidget);
       expect(find.text('Use my saved taste preferences'), findsOneWidget);
-      await tester.tap(find.byKey(const ValueKey('tonight-submit')));
+      await _tapTonightSubmit(tester);
       await tester.pumpAndSettle();
       expect(find.text('The Long Way Home'), findsOneWidget);
       expect(
@@ -130,7 +130,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.ensureVisible(find.byKey(const ValueKey('tonight-submit')));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('tonight-submit')));
+      await _tapTonightSubmit(tester);
       await tester.pumpAndSettle();
       expect(requests, hasLength(2));
       expect(requests.last.useTasteProfile, isTrue);
@@ -211,7 +211,7 @@ void main() {
       120,
       scrollable: screenScroll,
     );
-    await tester.tap(find.byKey(const ValueKey('tonight-submit')));
+    await _tapTonightSubmit(tester);
     await tester.pumpAndSettle();
     expect(find.text('No verified titles fit those limits.'), findsOneWidget);
     expect(find.textContaining('episode_count'), findsOneWidget);
@@ -223,7 +223,7 @@ void main() {
       -120,
       scrollable: screenScroll,
     );
-    await tester.tap(find.byKey(const ValueKey('tonight-submit')));
+    await _tapTonightSubmit(tester);
     await tester.pumpAndSettle();
     expect(find.text('Small Town Signals'), findsOneWidget);
     expect(requests.map((request) => request.episodeCount), [1, null]);
@@ -343,7 +343,7 @@ void main() {
     ).read(routerProvider);
     router.go('/discover/tonight');
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('tonight-submit')));
+    await _tapTonightSubmit(tester);
     await tester.pumpAndSettle();
     expect(
       find.textContaining('Could not get a pick right now'),
@@ -382,7 +382,7 @@ void main() {
     ).read(routerProvider);
     router.go('/discover/tonight');
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('tonight-submit')));
+    await _tapTonightSubmit(tester);
     await tester.pumpAndSettle();
 
     expect(
@@ -416,12 +416,12 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('tonight-use-taste')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('tonight-submit')));
+    await _tapTonightSubmit(tester);
     await tester.pumpAndSettle();
     expect(find.textContaining('Taste memory was turned off'), findsOneWidget);
     await tester.tap(find.text('Use choices only'));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('tonight-submit')));
+    await _tapTonightSubmit(tester);
     await tester.pumpAndSettle();
     expect(requests.map((request) => request.useTasteProfile), [true, false]);
     expect(find.text('The Long Way Home'), findsOneWidget);
@@ -467,7 +467,7 @@ void main() {
     ).read(routerProvider);
     router.go('/discover/tonight');
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('tonight-submit')));
+    await _tapTonightSubmit(tester);
     await tester.pumpAndSettle();
     await tester.ensureVisible(
       find.byKey(const ValueKey('tonight-refine-open')),
@@ -481,7 +481,8 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('tonight-refinement-shorter')));
     await tester.pumpAndSettle();
-    await tester.ensureVisible(
+    await _scrollTonightTo(
+      tester,
       find.byKey(const ValueKey('tonight-refine-submit')),
     );
     await tester.pumpAndSettle();
@@ -534,32 +535,29 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('60 min'));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('tonight-submit')));
+    await _tapTonightSubmit(tester);
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('tonight-adjust-choices')));
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('Series'));
-    await tester.pumpAndSettle();
+    await _scrollTonightTo(tester, find.text('Series'), delta: -100);
     await tester.tap(find.text('Series'));
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('No limit').first);
-    await tester.pumpAndSettle();
+    await _scrollTonightTo(tester, find.text('No limit').first);
     await tester.tap(find.text('No limit').first);
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('One episode'));
-    await tester.pumpAndSettle();
+    await _scrollTonightTo(tester, find.text('One episode'));
     await tester.tap(find.text('One episode'));
     await tester.pumpAndSettle();
-    await tester.ensureVisible(
+    await _scrollTonightTo(
+      tester,
       find.byKey(const ValueKey('tonight-refine-open')),
     );
-    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('tonight-refine-open')));
     await tester.pumpAndSettle();
-    await tester.ensureVisible(
+    await _scrollTonightTo(
+      tester,
       find.byKey(const ValueKey('tonight-refine-submit')),
     );
-    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('tonight-refine-submit')));
     await tester.pumpAndSettle();
 
@@ -571,6 +569,147 @@ void main() {
       'impression_id': '10000000-0000-4000-8000-000000000001',
       'candidate_impression_id': _movie.candidateImpressionId,
     });
+  });
+
+  testWidgets('together constraints stay session-only and clear for solo', (
+    tester,
+  ) async {
+    final requests = <TonightRequest>[];
+    await _pump(tester, [
+      tonightProvider.overrideWith((ref, key) async {
+        requests.add(key.request);
+        if (key.request.contentLimits.isNotEmpty) {
+          return _response(
+            status: TonightStatus.noFit,
+            items: const [],
+            noFitAxes: const ['content_limits'],
+          );
+        }
+        return _response(items: const [_movie]);
+      }),
+    ], taste: _taste(enabled: true));
+    final router = ProviderScope.containerOf(
+      tester.element(find.byType(_TestApp)),
+    ).read(routerProvider);
+    router.go('/discover/tonight');
+    await tester.pumpAndSettle();
+    expect(find.text('Use my saved taste preferences'), findsOneWidget);
+
+    await _scrollTonightTo(
+      tester,
+      find.byKey(const ValueKey('tonight-together-toggle')),
+      delta: -100,
+    );
+    await tester.tap(find.byKey(const ValueKey('tonight-together-toggle')));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Group constraints apply to this pick only.'),
+      findsOneWidget,
+    );
+    expect(find.byKey(const ValueKey('tonight-viewer-count')), findsOneWidget);
+    expect(find.text('A genre everyone might enjoy'), findsOneWidget);
+
+    await tester.enterText(
+      find.byKey(const ValueKey('tonight-group-prompt')),
+      'Mystery and comedy',
+    );
+    await _tapTonightSubmit(tester);
+    expect(requests, isEmpty);
+    await _scrollTonightTo(
+      tester,
+      find.byKey(const ValueKey('tonight-group-prompt')),
+      delta: -100,
+    );
+    expect(
+      find.text('Enter one supported genre, such as Mystery or Comedy.'),
+      findsOneWidget,
+    );
+    expect(
+      tester
+          .widget<TextField>(find.byKey(const ValueKey('tonight-group-prompt')))
+          .controller
+          ?.text,
+      'Mystery and comedy',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey('tonight-group-prompt')),
+      'Mystery',
+    );
+    await tester.tap(
+      find.byKey(const ValueKey('tonight-content-limit-frightening')),
+    );
+    await _scrollTonightTo(
+      tester,
+      find.byKey(const ValueKey('tonight-submit')),
+    );
+    await tester.pumpAndSettle();
+    await _tapTonightSubmit(tester);
+    await tester.pumpAndSettle();
+
+    expect(requests.last.together, isTrue);
+    expect(requests.last.viewerCount, 2);
+    expect(requests.last.contentLimits, {'frightening'});
+    expect(requests.last.groupPrompt, 'Mystery');
+    expect(requests.last.useTasteProfile, isFalse);
+    expect(
+      find.byKey(const ValueKey('tonight-clear-content-limits')),
+      findsOneWidget,
+    );
+    await tester.tap(
+      find.byKey(const ValueKey('tonight-clear-content-limits')),
+    );
+    await _scrollTonightTo(
+      tester,
+      find.byKey(const ValueKey('tonight-submit')),
+    );
+    await _tapTonightSubmit(tester);
+    await tester.pumpAndSettle();
+    expect(requests.last.contentLimits, isEmpty);
+
+    await _scrollTonightTo(
+      tester,
+      find.byKey(const ValueKey('tonight-refine-open')),
+    );
+    await tester.tap(find.byKey(const ValueKey('tonight-refine-open')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey('tonight-refinement-text')),
+      'Scarier',
+    );
+
+    await _scrollTonightTo(
+      tester,
+      find.byKey(const ValueKey('tonight-together-toggle')),
+      delta: -100,
+    );
+    await tester.tap(find.byKey(const ValueKey('tonight-together-toggle')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('tonight-group-prompt')), findsNothing);
+    await _scrollTonightTo(
+      tester,
+      find.byKey(const ValueKey('tonight-submit')),
+    );
+    await _tapTonightSubmit(tester);
+    await tester.pumpAndSettle();
+    expect(requests.last.together, isFalse);
+    expect(requests.last.viewerCount, isNull);
+    expect(requests.last.contentLimits, isEmpty);
+    expect(requests.last.groupPrompt, isNull);
+    await _scrollTonightTo(
+      tester,
+      find.byKey(const ValueKey('tonight-refine-open')),
+    );
+    await tester.tap(find.byKey(const ValueKey('tonight-refine-open')));
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<TextField>(
+            find.byKey(const ValueKey('tonight-refinement-text')),
+          )
+          .controller
+          ?.text,
+      isEmpty,
+    );
   });
 }
 
@@ -614,4 +753,33 @@ Future<void> _pump(
       child: const _TestApp(),
     ),
   );
+}
+
+Future<void> _tapTonightSubmit(WidgetTester tester) async {
+  final submit = find.byKey(const ValueKey('tonight-submit'));
+  final scrollable = find
+      .descendant(
+        of: find.byKey(const ValueKey('tonight-screen')),
+        matching: find.byType(Scrollable),
+      )
+      .first;
+  await tester.scrollUntilVisible(submit, 100, scrollable: scrollable);
+  await tester.pumpAndSettle();
+  await tester.tap(submit);
+  await tester.pumpAndSettle();
+}
+
+Future<void> _scrollTonightTo(
+  WidgetTester tester,
+  Finder target, {
+  double delta = 100,
+}) async {
+  final scrollable = find
+      .descendant(
+        of: find.byKey(const ValueKey('tonight-screen')),
+        matching: find.byType(Scrollable),
+      )
+      .first;
+  await tester.scrollUntilVisible(target, delta, scrollable: scrollable);
+  await tester.pumpAndSettle();
 }

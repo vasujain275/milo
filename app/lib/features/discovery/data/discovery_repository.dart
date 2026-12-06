@@ -55,6 +55,24 @@ class TonightRefineFrom {
 }
 
 class TonightRequest {
+  static const _groupGenres = {
+    'action',
+    'adventure',
+    'animation',
+    'comedy',
+    'documentary',
+    'drama',
+    'fantasy',
+    'mystery',
+    'romance',
+    'science fiction',
+    'thriller',
+  };
+
+  static bool isAllowedGroupGenre(String value) => _groupGenres.contains(
+    value.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' '),
+  );
+
   factory TonightRequest.create({
     String? requestId,
     Set<CatalogMedia>? mediaTypes,
@@ -64,6 +82,7 @@ class TonightRequest {
     bool together = false,
     int? viewerCount,
     Set<String> contentLimits = const {},
+    String? groupPrompt,
     String? mood,
     TonightRefinementKind? refinementKind,
     TonightRefineFrom? refineFrom,
@@ -94,6 +113,13 @@ class TonightRequest {
     }
     if (contentLimits.any((value) => !_tonightContentLimits.contains(value))) {
       throw ArgumentError.value(contentLimits, 'contentLimits');
+    }
+    if (groupPrompt != null &&
+        (!together ||
+            groupPrompt.trim().isEmpty ||
+            groupPrompt.runes.length > 120 ||
+            !isAllowedGroupGenre(groupPrompt))) {
+      throw ArgumentError.value(groupPrompt, 'groupPrompt');
     }
     if (mood != null && (mood.trim().isEmpty || mood.runes.length > 120)) {
       throw ArgumentError.value(mood, 'mood');
@@ -131,6 +157,7 @@ class TonightRequest {
       together: together,
       viewerCount: viewerCount,
       contentLimits: Set.unmodifiable(contentLimits),
+      groupPrompt: groupPrompt?.trim(),
       mood: mood,
       refinementKind: refinementKind,
       refineFrom: refineFrom,
@@ -147,6 +174,7 @@ class TonightRequest {
     required this.together,
     required this.viewerCount,
     required this.contentLimits,
+    required this.groupPrompt,
     required this.mood,
     required this.refinementKind,
     required this.refineFrom,
@@ -161,6 +189,7 @@ class TonightRequest {
   final bool together;
   final int? viewerCount;
   final Set<String> contentLimits;
+  final String? groupPrompt;
   final String? mood;
   final TonightRefinementKind? refinementKind;
   final TonightRefineFrom? refineFrom;
@@ -174,6 +203,7 @@ class TonightRequest {
       if (viewerCount != null) 'viewer_count': viewerCount,
       if (contentLimits.isNotEmpty)
         'content_limits': contentLimits.toList()..sort(),
+      if (groupPrompt != null) 'group_prompt': groupPrompt,
       if (mood != null) 'mood': mood,
     };
     return {

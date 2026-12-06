@@ -159,8 +159,10 @@ without CDN requests. The movie rows carry verified fixture facts for local
 Tonight tests: ID `9111` has a verified 112-minute runtime and `Mystery`/`Drama`
 genres, while the second movie, `Fixture Quick Mystery` (ID `9113`), has an
 82-minute runtime and the same genres. The trending feed encodes these
-durations as strings (`112m` and `82m`). The catalog title-detail fixture keeps
-runtime as an integer number of minutes. Its deterministic `Last-Modified` is
+durations as strings (`112m` and `82m`). Both rows therefore provide a verified
+`Mystery` match for the group-genre prompt. The fixture has no verified
+content-limit facts, so those hard filters can still produce no fit. The
+catalog title-detail fixture keeps runtime as an integer number of minutes. Its deterministic `Last-Modified` is
 `Mon, 30 Nov 2026 00:00:00 GMT`; a matching `If-Modified-Since` returns an
 empty `304`. Loopback controls accept `trending_unavailable_next` (one-shot
 503), `trending_malformed_next`, and `trending_oversize_next` for bounded

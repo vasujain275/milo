@@ -39,6 +39,7 @@ type tonightConstraints struct {
 	Together         *bool    `json:"together"`
 	ViewerCount      *int     `json:"viewer_count"`
 	ContentLimits    []string `json:"content_limits"`
+	GroupPrompt      *string  `json:"group_prompt"`
 }
 
 type tonightRefinement struct {
@@ -50,6 +51,12 @@ var tonightMediaTypes = []string{"movie", "show", "anime"}
 
 var tonightContentLimits = map[string]struct{}{
 	"violence": {}, "sexual_content": {}, "nudity": {}, "language": {}, "substance_use": {}, "frightening": {},
+}
+
+var tonightGroupGenres = map[string]string{
+	"action": "Action", "adventure": "Adventure", "animation": "Animation", "comedy": "Comedy",
+	"documentary": "Documentary", "drama": "Drama", "fantasy": "Fantasy", "mystery": "Mystery",
+	"romance": "Romance", "science fiction": "Science Fiction", "thriller": "Thriller",
 }
 
 var tonightClearable = map[string]struct{}{
@@ -89,6 +96,10 @@ func decodeTonightRequest(w http.ResponseWriter, r *http.Request) (tonightReques
 	}
 	if err := validateTonightRequest(req); err != nil {
 		return req, err
+	}
+	if req.Constraints.GroupPrompt != nil {
+		genre, _ := tonightGroupGenre(*req.Constraints.GroupPrompt)
+		req.Constraints.GroupPrompt = &genre
 	}
 	return req, nil
 }
@@ -139,7 +150,17 @@ func validateTonightRequest(req tonightRequest) error {
 			return errors.New("invalid mood")
 		}
 	}
+	if req.Constraints.GroupPrompt != nil {
+		genre, ok := tonightGroupGenre(*req.Constraints.GroupPrompt)
+		if !ok {
+			return errors.New("invalid group prompt")
+		}
+		req.Constraints.GroupPrompt = &genre
+	}
 	together := req.Constraints.Together != nil && *req.Constraints.Together
+	if req.Constraints.GroupPrompt != nil && !together && req.RefineFrom == nil {
+		return errors.New("group prompt requires together mode")
+	}
 	if req.RefineFrom == nil && req.Constraints.ViewerCount != nil && (!together || *req.Constraints.ViewerCount < 2 || *req.Constraints.ViewerCount > 12) {
 		return errors.New("invalid viewer count")
 	}
@@ -184,6 +205,23 @@ func validateTonightRequest(req tonightRequest) error {
 		}
 	}
 	return nil
+}
+
+func tonightGroupGenre(value string) (string, bool) {
+	canonical, ok := tonightGroupGenres[strings.ToLower(strings.Join(strings.Fields(value), " "))]
+	return canonical, ok
+}
+
+func tonightHasCanonicalGenre(genres *[]string, want string) bool {
+	if genres == nil {
+		return false
+	}
+	for _, genre := range *genres {
+		if canonicalGenre(genre) == want {
+			return true
+		}
+	}
+	return false
 }
 
 func validateUniqueAllowed(values []string, allowed map[string]struct{}) error {
@@ -311,6 +349,12 @@ func rankTonightRefined(discovery discoveryResponse, library []libraryItem, libr
 			return len(sharedTonightGenres(ranked[i].Item.genres, *target.genres)) > len(sharedTonightGenres(ranked[j].Item.genres, *target.genres))
 		})
 	}
+	if req.Constraints.GroupPrompt != nil {
+		want := canonicalGenre(*req.Constraints.GroupPrompt)
+		sort.SliceStable(ranked, func(i, j int) bool {
+			return tonightHasCanonicalGenre(ranked[i].Item.genres, want) && !tonightHasCanonicalGenre(ranked[j].Item.genres, want)
+		})
+	}
 	noFitAxes := make([]string, 0, 3)
 	if len(ranked) == 0 {
 		if matchingCandidates == 0 {
@@ -348,6 +392,8 @@ func rankTonightRefined(discovery discoveryResponse, library []libraryItem, libr
 			} else {
 				reason = "No verified genre overlap is available; this pick follows your constraints."
 			}
+		} else if req.Constraints.GroupPrompt != nil && tonightHasCanonicalGenre(candidate.Item.genres, canonicalGenre(*req.Constraints.GroupPrompt)) {
+			reason = "Matches the verified " + *req.Constraints.GroupPrompt + " genre requested for this group."
 		} else if reason == "" && req.Constraints.AvailableMinutes != nil {
 			reason = fmt.Sprintf("Fits your %d-minute time limit.", *req.Constraints.AvailableMinutes)
 		}
@@ -363,10 +409,15 @@ func rankTonightRefined(discovery discoveryResponse, library []libraryItem, libr
 				tasteUsed = true
 			}
 		}
+		reasonKey := candidate.ReasonKey
+		if kind == "" && req.Constraints.GroupPrompt != nil && tonightHasCanonicalGenre(candidate.Item.genres, canonicalGenre(*req.Constraints.GroupPrompt)) {
+			reasonKey = "group_genre_fit"
+			evidenceIDs = append(evidenceIDs, "simkl:"+candidate.Item.Type+":"+candidate.Item.ID+":genre:"+canonicalGenre(*req.Constraints.GroupPrompt))
+		}
 		items = append(items, tonightItem{
 			ID: candidate.Item.ID, Type: candidate.Item.Type, Title: candidate.Item.Title,
 			Year: candidate.Item.Year, Poster: candidate.Item.Poster, URL: candidate.Item.URL,
-			Reason: reason, ReasonKey: candidate.ReasonKey, EvidenceIDs: evidenceIDs, ConstraintMatch: match,
+			Reason: reason, ReasonKey: reasonKey, EvidenceIDs: evidenceIDs, ConstraintMatch: match,
 		})
 	}
 	response := tonightResponse{
@@ -495,6 +546,11 @@ func validateEffectiveTonightControls(req tonightRequest) error {
 		return errors.New("episode count requires episodic media type")
 	}
 	together := req.Constraints.Together != nil && *req.Constraints.Together
+	if req.Constraints.GroupPrompt != nil {
+		if _, ok := tonightGroupGenre(*req.Constraints.GroupPrompt); !ok || !together {
+			return errors.New("group prompt requires together mode")
+		}
+	}
 	if req.Constraints.ViewerCount != nil && (!together || *req.Constraints.ViewerCount < 2 || *req.Constraints.ViewerCount > 12) {
 		return errors.New("invalid viewer count")
 	}

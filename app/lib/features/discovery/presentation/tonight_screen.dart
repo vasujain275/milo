@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter/foundation.dart' show setEquals;
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -19,9 +20,14 @@ class _TonightScreenState extends ConsumerState<TonightScreen> {
   final _resultAnchor = GlobalKey();
   final _controlsAnchor = GlobalKey();
   final _refinementText = TextEditingController();
+  final _groupPrompt = TextEditingController();
+  String? _groupPromptError;
   CatalogMedia? _media;
   int? _minutes;
   int? _episodes;
+  bool _together = false;
+  int _viewerCount = 2;
+  final Set<String> _contentLimits = {};
   bool _useTaste = false;
   bool _showAlternatives = false;
   int _selectedItem = 0;
@@ -29,7 +35,15 @@ class _TonightScreenState extends ConsumerState<TonightScreen> {
   TonightResponse? _lastResponse;
   TonightResponse? _retainedResponse;
   int _retainedItem = 0;
-  ({CatalogMedia? media, int? minutes, int? episodes})? _appliedControls;
+  ({
+    CatalogMedia? media,
+    int? minutes,
+    int? episodes,
+    bool together,
+    int viewerCount,
+    Set<String> contentLimits,
+  })?
+  _appliedControls;
   TonightRefinementKind? _refinementKind;
   bool _refinementExpanded = false;
 
@@ -39,7 +53,27 @@ class _TonightScreenState extends ConsumerState<TonightScreen> {
     });
   }
 
+  void _setTogether(bool value) {
+    setState(() {
+      _together = value;
+      if (!value) {
+        _viewerCount = 2;
+        _contentLimits.clear();
+        _groupPrompt.clear();
+        _groupPromptError = null;
+      }
+      _request = null;
+      _lastResponse = null;
+      _retainedResponse = null;
+      _appliedControls = null;
+      _refinementText.clear();
+      _refinementKind = null;
+      _refinementExpanded = false;
+    });
+  }
+
   void _submit() {
+    if (!_validateGroupPrompt()) return;
     final media = _media;
     setState(() {
       _request = TonightRequest.create(
@@ -47,6 +81,12 @@ class _TonightScreenState extends ConsumerState<TonightScreen> {
         availableMinutes: _minutes,
         episodeCount: media == CatalogMedia.movie ? null : _episodes,
         useTasteProfile: _useTaste,
+        together: _together,
+        viewerCount: _together ? _viewerCount : null,
+        contentLimits: _together ? _contentLimits : const {},
+        groupPrompt: _together && _groupPrompt.text.trim().isNotEmpty
+            ? _groupPrompt.text
+            : null,
       );
       _selectedItem = 0;
       _showAlternatives = false;
@@ -56,6 +96,9 @@ class _TonightScreenState extends ConsumerState<TonightScreen> {
         media: _media,
         minutes: _minutes,
         episodes: _episodes,
+        together: _together,
+        viewerCount: _viewerCount,
+        contentLimits: Set.unmodifiable(_contentLimits),
       );
     });
   }
@@ -63,10 +106,12 @@ class _TonightScreenState extends ConsumerState<TonightScreen> {
   @override
   void dispose() {
     _refinementText.dispose();
+    _groupPrompt.dispose();
     super.dispose();
   }
 
   void _submitRefinement() {
+    if (!_validateGroupPrompt()) return;
     final response = _lastResponse ?? _retainedResponse;
     if (response == null || response.items.isEmpty) return;
     final sourceIndex = _lastResponse == null ? _retainedItem : _selectedItem;
@@ -77,6 +122,8 @@ class _TonightScreenState extends ConsumerState<TonightScreen> {
     CatalogMedia? media;
     int? minutes;
     int? episodes;
+    int? viewerCount;
+    Set<String> contentLimits = const {};
     if (baseline != null && _media != baseline.media) {
       if (_media == null) {
         clear.add('media_types');
@@ -99,6 +146,15 @@ class _TonightScreenState extends ConsumerState<TonightScreen> {
         episodes = effectiveEpisodes;
       }
     }
+    if (baseline != null && baseline.together && _together) {
+      if (_viewerCount != baseline.viewerCount) viewerCount = _viewerCount;
+      if (_contentLimits.isNotEmpty &&
+          !setEquals(_contentLimits, baseline.contentLimits)) {
+        contentLimits = Set.of(_contentLimits);
+      } else if (_contentLimits.isEmpty && baseline.contentLimits.isNotEmpty) {
+        clear.add('content_limits');
+      }
+    }
     final mood = _refinementText.text.trim();
     setState(() {
       _retainedResponse = response;
@@ -108,6 +164,14 @@ class _TonightScreenState extends ConsumerState<TonightScreen> {
         availableMinutes: minutes,
         episodeCount: episodes,
         useTasteProfile: _useTaste,
+        together: baseline?.together == true && _together,
+        viewerCount: baseline?.together == true && _together
+            ? viewerCount ?? baseline!.viewerCount
+            : null,
+        contentLimits: contentLimits,
+        groupPrompt: baseline?.together == true && _together
+            ? (_groupPrompt.text.trim().isEmpty ? null : _groupPrompt.text)
+            : null,
         mood: mood.isEmpty ? null : mood,
         refinementKind: _refinementKind,
         refineFrom: TonightRefineFrom(
@@ -120,6 +184,23 @@ class _TonightScreenState extends ConsumerState<TonightScreen> {
       _selectedItem = 0;
       _showAlternatives = false;
     });
+  }
+
+  bool _validateGroupPrompt() {
+    final prompt = _groupPrompt.text.trim();
+    if (!_together || prompt.isEmpty) {
+      if (_groupPromptError != null) {
+        setState(() => _groupPromptError = null);
+      }
+      return true;
+    }
+    final error = prompt.runes.length > 120
+        ? 'Keep the genre prompt to 120 characters or fewer.'
+        : TonightRequest.isAllowedGroupGenre(prompt)
+        ? null
+        : 'Enter one supported genre, such as Mystery or Comedy.';
+    setState(() => _groupPromptError = error);
+    return error == null;
   }
 
   void _selectRefinement(TonightRefinementKind kind, String phrase) {
@@ -158,6 +239,7 @@ class _TonightScreenState extends ConsumerState<TonightScreen> {
         if (!next.hasValue && !next.hasError) return;
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (next.hasValue && mounted) {
+            if (_request?.requestId != request?.requestId) return;
             setState(() {
               _lastResponse = next.value;
               if (request?.refineFrom != null) {
@@ -166,6 +248,9 @@ class _TonightScreenState extends ConsumerState<TonightScreen> {
                   media: _media,
                   minutes: _minutes,
                   episodes: _media == CatalogMedia.movie ? null : _episodes,
+                  together: _together,
+                  viewerCount: _viewerCount,
+                  contentLimits: Set.unmodifiable(_contentLimits),
                 );
               }
             });
@@ -238,6 +323,60 @@ class _TonightScreenState extends ConsumerState<TonightScreen> {
                   selected: _minutes,
                   onSelected: (value) => _adjust(() => _minutes = value),
                 ),
+                SwitchListTile.adaptive(
+                  key: const ValueKey('tonight-together-toggle'),
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Watching together'),
+                  subtitle: const Text(
+                    'Group constraints apply to this pick only.',
+                  ),
+                  value: _together,
+                  onChanged: _setTogether,
+                ),
+                if (_together) ...[
+                  const SizedBox(height: 8),
+                  DropdownButtonFormField<int>(
+                    key: const ValueKey('tonight-viewer-count'),
+                    initialValue: _viewerCount,
+                    decoration: const InputDecoration(
+                      labelText: 'Number of viewers',
+                    ),
+                    items: [
+                      for (var count = 2; count <= 12; count++)
+                        DropdownMenuItem(value: count, child: Text('$count')),
+                    ],
+                    onChanged: (value) {
+                      if (value != null) _adjust(() => _viewerCount = value);
+                    },
+                  ),
+                  const SizedBox(height: 16),
+                  _ContentLimitChoices(
+                    selected: _contentLimits,
+                    onToggle: (value) => _adjust(() {
+                      if (!_contentLimits.add(value)) {
+                        _contentLimits.remove(value);
+                      }
+                    }),
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    key: const ValueKey('tonight-group-prompt'),
+                    controller: _groupPrompt,
+                    maxLength: 120,
+                    textCapitalization: TextCapitalization.sentences,
+                    onChanged: (_) {
+                      if (_groupPromptError != null) {
+                        setState(() => _groupPromptError = null);
+                      }
+                    },
+                    decoration: const InputDecoration(
+                      labelText: 'A genre everyone might enjoy',
+                      hintText: 'For example, Mystery',
+                      helperText:
+                          'Use one genre such as Comedy, Drama, or Mystery.',
+                    ).copyWith(errorText: _groupPromptError),
+                  ),
+                ],
                 if (_media != CatalogMedia.movie) ...[
                   const SizedBox(height: 16),
                   _ChoiceSection<int?>(
@@ -318,6 +457,9 @@ class _TonightScreenState extends ConsumerState<TonightScreen> {
                         onRemoveEpisodeLimit: _episodes == null
                             ? null
                             : () => _adjust(() => _episodes = null),
+                        onRemoveContentLimits: _contentLimits.isEmpty
+                            ? null
+                            : () => _adjust(_contentLimits.clear),
                         refinementExpanded: _refinementExpanded,
                         refinementText: _refinementText,
                         onOpenRefinement: () => setState(
@@ -389,6 +531,49 @@ class _ChoiceSection<T> extends StatelessWidget {
               onSelected: (_) => onSelected(entry.key),
             ),
         ],
+      ),
+    ],
+  );
+}
+
+class _ContentLimitChoices extends StatelessWidget {
+  const _ContentLimitChoices({required this.selected, required this.onToggle});
+
+  final Set<String> selected;
+  final ValueChanged<String> onToggle;
+
+  static const _labels = {
+    'violence': 'Violence',
+    'sexual_content': 'Sexual content',
+    'nudity': 'Nudity',
+    'language': 'Language',
+    'substance_use': 'Substance use',
+    'frightening': 'Frightening',
+  };
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Semantics(header: true, child: Text('Content to avoid (optional)')),
+      const SizedBox(height: 6),
+      Wrap(
+        spacing: 8,
+        runSpacing: 2,
+        children: [
+          for (final entry in _labels.entries)
+            ChoiceChip(
+              key: ValueKey('tonight-content-limit-${entry.key}'),
+              label: Text(entry.value),
+              selected: selected.contains(entry.key),
+              onSelected: (_) => onToggle(entry.key),
+            ),
+        ],
+      ),
+      const SizedBox(height: 4),
+      Text(
+        'Content details are not verified yet. Choosing a limit may return no fit.',
+        style: Theme.of(context).textTheme.bodySmall,
       ),
     ],
   );
@@ -531,6 +716,8 @@ class _RequestError extends StatelessWidget {
         'I can’t verify a shorter runtime for this title.',
       TonightFailure.refinementSourceUnavailable =>
         'I can’t verify this title’s genres right now.',
+      TonightFailure.invalidRequest =>
+        'Check the genre and content limits above, then try again.',
       TonightFailure.refinementConstraintsInvalid =>
         'Those limits conflict. Adjust or remove a limit and try again.',
       TonightFailure.refinementNotFound => 'This pick can’t be refined now. Start a fresh pick with your current limits.',
@@ -585,6 +772,7 @@ class _PickResult extends StatelessWidget {
     required this.onAdjust,
     required this.onRemoveTimeLimit,
     required this.onRemoveEpisodeLimit,
+    required this.onRemoveContentLimits,
     required this.refinementExpanded,
     required this.refinementText,
     required this.onOpenRefinement,
@@ -602,6 +790,7 @@ class _PickResult extends StatelessWidget {
   final VoidCallback onAdjust;
   final VoidCallback? onRemoveTimeLimit;
   final VoidCallback? onRemoveEpisodeLimit;
+  final VoidCallback? onRemoveContentLimits;
   final bool refinementExpanded;
   final TextEditingController refinementText;
   final VoidCallback onOpenRefinement;
@@ -634,6 +823,7 @@ class _PickResult extends StatelessWidget {
             axes: response.noFitAxes,
             onRemoveTimeLimit: onRemoveTimeLimit,
             onRemoveEpisodeLimit: onRemoveEpisodeLimit,
+            onRemoveContentLimits: onRemoveContentLimits,
           ),
         ],
       );
@@ -935,11 +1125,13 @@ class _NoFit extends StatelessWidget {
     required this.axes,
     this.onRemoveTimeLimit,
     this.onRemoveEpisodeLimit,
+    this.onRemoveContentLimits,
   });
 
   final List<String> axes;
   final VoidCallback? onRemoveTimeLimit;
   final VoidCallback? onRemoveEpisodeLimit;
+  final VoidCallback? onRemoveContentLimits;
 
   @override
   Widget build(BuildContext context) => Card(
@@ -970,6 +1162,12 @@ class _NoFit extends StatelessWidget {
             TextButton(
               onPressed: onRemoveEpisodeLimit,
               child: const Text('Remove episode limit'),
+            ),
+          if (onRemoveContentLimits != null)
+            TextButton(
+              key: const ValueKey('tonight-clear-content-limits'),
+              onPressed: onRemoveContentLimits,
+              child: const Text('Clear content limits'),
             ),
         ],
       ),

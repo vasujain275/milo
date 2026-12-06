@@ -283,6 +283,15 @@ void main() {
                       'media_types': body['media_types'],
                       'available_minutes': constraints['available_minutes'],
                       'episode_count': constraints['episode_count'],
+                      'together': constraints['together'],
+                      'viewer_count': constraints['viewer_count'],
+                      'content_limits': constraints['content_limits'],
+                      // Never retain a group prompt in fixture evidence.
+                      'has_group_prompt':
+                          constraints['group_prompt'] is String &&
+                          (constraints['group_prompt'] as String)
+                              .trim()
+                              .isNotEmpty,
                       'refinement_kind': body['refinement_kind'],
                       'refine_from': body['refine_from'],
                     });
@@ -352,6 +361,7 @@ void main() {
                                     'type': card['type'],
                                     'reason': card['reason'],
                                     'reason_key': card['reason_key'],
+                                    'evidence_ids': card['evidence_ids'],
                                     'candidate_impression_id':
                                         card['candidate_impression_id'],
                                     'constraint_match':
@@ -364,6 +374,7 @@ void main() {
                         tonightResponses.add({
                           'status': payload['status'],
                           'impression_id': payload['impression_id'],
+                          'no_fit_axes': payload['no_fit_axes'],
                           'items': items,
                         });
                       }
@@ -2021,6 +2032,199 @@ Future<void> _verifyTonightJourney(
     state: 'runtime-unknown-refinement-error',
   );
 
+  // Together mode is a per-request control. Keep the prompt itself out of the
+  // fixture request ledger; the ledger records only its presence.
+  await _scrollTonightToTop(tester);
+  final togetherToggle = find.byKey(const ValueKey('tonight-together-toggle'));
+  await _tapTonight(tester, togetherToggle);
+  await _tapTonight(tester, find.widgetWithText(ChoiceChip, 'Movie'));
+  await _tapTonight(tester, find.widgetWithText(ChoiceChip, '2 hours'));
+
+  final viewerDropdown = find.byKey(const ValueKey('tonight-viewer-count'));
+  await _tapTonight(tester, viewerDropdown);
+  await tester.pumpAndSettle();
+  await _tap(tester, '4');
+  final groupPrompt = find.byKey(const ValueKey('tonight-group-prompt'));
+  await _ensureTonightVisible(tester, groupPrompt);
+  await tester.enterText(groupPrompt, 'Mystery');
+  FocusManager.instance.primaryFocus?.unfocus();
+  await SystemChannels.textInput.invokeMethod<void>('TextInput.hide');
+  await tester.pumpAndSettle();
+  await _captureTonightEvidence(
+    tester,
+    'tonight-15-together-controls',
+    state: 'group-controls-configured',
+  );
+  Future<void> captureTogetherControls(
+    Size viewport,
+    String name,
+    double textScale,
+  ) => _captureAtLogicalViewport(
+    tester,
+    viewport,
+    name,
+    beforeCapture: () async {
+      if (textScale != 1.0) {
+        tester.platformDispatcher.textScaleFactorTestValue = textScale;
+      }
+      try {
+        await tester.pumpAndSettle();
+        await _ensureTonightVisible(tester, viewerDropdown);
+        await _captureTonightEvidence(
+          tester,
+          name,
+          state: 'group-viewer-control-visible',
+          viewport:
+              '${viewport.width.round()}x${viewport.height.round()}-logical',
+          textScale: textScale,
+        );
+      } finally {
+        if (textScale != 1.0) {
+          tester.platformDispatcher.clearTextScaleFactorTestValue();
+          await tester.pumpAndSettle();
+        }
+      }
+    },
+  );
+  await captureTogetherControls(
+    const Size(320, 640),
+    'tonight-15a-together-controls-narrow',
+    1.0,
+  );
+  await captureTogetherControls(
+    const Size(320, 640),
+    'tonight-15b-together-controls-narrow-large-text',
+    2.0,
+  );
+  await captureTogetherControls(
+    const Size(800, 850),
+    'tonight-15c-together-controls-wide',
+    1.0,
+  );
+  await captureTogetherControls(
+    const Size(800, 850),
+    'tonight-15d-together-controls-wide-large-text',
+    2.0,
+  );
+
+  final togetherRequestCount = requests.length;
+  final togetherResponseCount = responses.length;
+  await _tapTonight(tester, find.byKey(const ValueKey('tonight-submit')));
+  await _waitUntil(tester, () => requests.length == togetherRequestCount + 1);
+  await _waitUntil(tester, () => responses.length == togetherResponseCount + 1);
+  await _visible(tester, 'Your pick');
+  final togetherRequest = requests[togetherRequestCount];
+  expect(togetherRequest['together'], isTrue);
+  expect(togetherRequest['viewer_count'], 4);
+  expect(togetherRequest['available_minutes'], 120);
+  expect(togetherRequest['content_limits'], isNull);
+  expect(togetherRequest['has_group_prompt'], isTrue);
+  final togetherResponse = responses[togetherResponseCount];
+  expect(togetherResponse['status'], 'ready');
+  final togetherItems = togetherResponse['items'] as List;
+  expect(togetherItems, isNotEmpty);
+  final togetherCard = togetherItems.first as Map;
+  expect(togetherCard['reason_key'], 'group_genre_fit');
+  expect(togetherCard['reason'], contains('Mystery'));
+  expect(
+    togetherCard['evidence_ids'],
+    contains(
+      'simkl:${togetherCard['type']}:${togetherCard['id']}:genre:mystery',
+    ),
+  );
+  await _captureTonightEvidence(
+    tester,
+    'tonight-16-together-ready',
+    state: 'group-ready-with-verified-genre-fit',
+  );
+
+  await _scrollTonightToTop(tester);
+  await _tapTonight(
+    tester,
+    find.byKey(const ValueKey('tonight-content-limit-frightening')),
+  );
+  final groupNoFitRequestCount = requests.length;
+  final groupNoFitResponseCount = responses.length;
+  await _tapTonight(tester, find.byKey(const ValueKey('tonight-submit')));
+  await _waitUntil(tester, () => requests.length == groupNoFitRequestCount + 1);
+  await _waitUntil(
+    tester,
+    () => responses.length == groupNoFitResponseCount + 1,
+  );
+  await _visible(tester, 'No verified titles fit those limits.');
+  final groupNoFitRequest = requests[groupNoFitRequestCount];
+  expect(groupNoFitRequest['together'], isTrue);
+  expect(groupNoFitRequest['viewer_count'], 4);
+  expect(groupNoFitRequest['available_minutes'], 120);
+  expect(groupNoFitRequest['content_limits'], ['frightening']);
+  expect(groupNoFitRequest['has_group_prompt'], isTrue);
+  expect(responses[groupNoFitResponseCount]['status'], 'no_fit');
+  expect(
+    (responses[groupNoFitResponseCount]['no_fit_axes'] as List),
+    contains('content_limits'),
+  );
+  await _captureTonightEvidence(
+    tester,
+    'tonight-17-together-content-limit-no-fit',
+    state: 'group-no-fit-content-limits-unverified',
+  );
+
+  await _tapTonight(
+    tester,
+    find.byKey(const ValueKey('tonight-clear-content-limits')),
+  );
+  final relaxedRequestCount = requests.length;
+  final relaxedResponseCount = responses.length;
+  await _scrollTonightToTop(tester);
+  await _tapTonight(tester, find.byKey(const ValueKey('tonight-submit')));
+  await _waitUntil(tester, () => requests.length == relaxedRequestCount + 1);
+  await _waitUntil(tester, () => responses.length == relaxedResponseCount + 1);
+  await _visible(tester, 'Your pick');
+  expect(requests[relaxedRequestCount]['together'], isTrue);
+  expect(requests[relaxedRequestCount]['viewer_count'], 4);
+  expect(requests[relaxedRequestCount]['content_limits'], isNull);
+  expect(requests[relaxedRequestCount]['has_group_prompt'], isTrue);
+  expect(responses[relaxedResponseCount]['status'], 'ready');
+  await _captureTonightEvidence(
+    tester,
+    'tonight-18-together-relaxed-ready',
+    state: 'group-ready-after-clearing-content-limits',
+  );
+
+  await _scrollTonightToTop(tester);
+  await _tapTonight(tester, togetherToggle);
+  expect(find.byKey(const ValueKey('tonight-title-card')), findsNothing);
+  expect(find.byKey(const ValueKey('tonight-viewer-count')), findsNothing);
+  expect(find.byKey(const ValueKey('tonight-group-prompt')), findsNothing);
+  await _captureTonightEvidence(
+    tester,
+    'tonight-19-group-controls-cleared',
+    state: 'solo-controls-cleared-group-result-reset',
+  );
+  final soloRequestCount = requests.length;
+  final soloResponseCount = responses.length;
+  await _tapTonight(tester, find.byKey(const ValueKey('tonight-submit')));
+  await _waitUntil(tester, () => requests.length == soloRequestCount + 1);
+  await _waitUntil(tester, () => responses.length == soloResponseCount + 1);
+  await _visible(tester, 'Your pick');
+  final soloRequest = requests[soloRequestCount];
+  expect(soloRequest['together'], isNull);
+  expect(soloRequest['viewer_count'], isNull);
+  expect(soloRequest['content_limits'], isNull);
+  expect(soloRequest['has_group_prompt'], isFalse);
+  expect(soloRequest['media_types'], ['movie']);
+  expect(soloRequest['available_minutes'], 120);
+  expect(responses[soloResponseCount]['status'], 'ready');
+  expect(
+    responses[soloResponseCount]['impression_id'],
+    isNot(togetherResponse['impression_id']),
+  );
+  await _captureTonightEvidence(
+    tester,
+    'tonight-20-fresh-solo-ready',
+    state: 'fresh-solo-request-without-group-fields',
+  );
+
   tester.platformDispatcher.clearPlatformBrightnessTestValue();
   await tester.tap(find.byTooltip('Back to Discover'));
   await _visible(tester, 'SIMKL Trending');
@@ -2064,8 +2268,6 @@ Future<void> _scrollTonightToTop(WidgetTester tester) async {
   );
   scrollable.position.jumpTo(scrollable.position.minScrollExtent);
   await tester.pumpAndSettle();
-  final intro = find.text('A few choices, then one grounded pick.');
-  expect(intro, findsOneWidget);
 }
 
 Finder _tonightVerticalScrollable(WidgetTester tester) {

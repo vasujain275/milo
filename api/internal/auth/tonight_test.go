@@ -189,6 +189,65 @@ func TestTonightRejectsUnsupportedRefinementTextWithStableCode(t *testing.T) {
 	}
 }
 
+func TestTonightGroupPromptRequiresTogetherAndOneSupportedGenre(t *testing.T) {
+	base := `{"request_id":"2d0a673e-e0bc-4a98-9b1e-1742346f16fd","constraints":{"together":true,"viewer_count":2,"group_prompt":"  sCiEnCe   FiCtIoN "}}`
+	req, err := decodeTonightRequest(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/", strings.NewReader(base)))
+	if err != nil || req.Constraints.GroupPrompt == nil || *req.Constraints.GroupPrompt != "Science Fiction" {
+		t.Fatalf("supported group genre normalization = %#v, %v", req, err)
+	}
+	for _, test := range []struct{ body, privateText string }{
+		{`{"request_id":"2d0a673e-e0bc-4a98-9b1e-1742346f16fd","constraints":{"group_prompt":"mystery"}}`, "mystery"},
+		{`{"request_id":"2d0a673e-e0bc-4a98-9b1e-1742346f16fd","constraints":{"together":true,"viewer_count":2,"group_prompt":"something everyone might enjoy"}}`, "something everyone might enjoy"},
+		{`{"request_id":"2d0a673e-e0bc-4a98-9b1e-1742346f16fd","constraints":{"together":true,"viewer_count":2,"group_prompt":"mystery and comedy"}}`, "mystery and comedy"},
+	} {
+		if _, err := decodeTonightRequest(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/", strings.NewReader(test.body))); err == nil {
+			t.Fatalf("invalid group prompt was accepted: %s", test.body)
+		}
+		w := httptest.NewRecorder()
+		(&Handler{}).Tonight(w, httptest.NewRequest(http.MethodPost, "/", strings.NewReader(test.body)))
+		if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), `"error":"invalid_request"`) || strings.Contains(w.Body.String(), test.privateText) {
+			t.Fatalf("invalid group prompt response = %d %s", w.Code, w.Body.String())
+		}
+	}
+	refined := tonightRequest{RefineFrom: &tonightRefinement{}, Constraints: tonightConstraints{GroupPrompt: tonightStringPointer("Mystery")}}
+	if err := validateEffectiveTonightControls(refined); err == nil {
+		t.Fatal("group prompt was accepted after effective refinement controls left together mode")
+	}
+}
+
+func TestRankTonightUsesVerifiedGroupGenreAsSoftPreference(t *testing.T) {
+	now := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
+	comedy, mystery := []string{"Comedy"}, []string{"Mystery"}
+	discovery := discoveryResponse{Source: "SIMKL", UpdatedAt: now, Sections: []discoverySection{{Type: "movie", Items: []discoveryItem{
+		{ID: "810", Type: "movie", Title: "Comedy pick", URL: "https://simkl.com/movies/810/comedy", genres: &comedy},
+		{ID: "811", Type: "movie", Title: "Mystery pick", URL: "https://simkl.com/movies/811/mystery", genres: &mystery},
+		{ID: "812", Type: "movie", Title: "Unknown genres", URL: "https://simkl.com/movies/812/unknown"},
+	}}}}
+	prompt := "Mystery"
+	req := tonightRequest{Constraints: tonightConstraints{Together: tonightBoolPointer(true), GroupPrompt: &prompt}}
+	got, ranked := rankTonight(discovery, nil, nil, true, req, nil)
+	if got.Status != "ready" || len(ranked) != 3 || ranked[0].Item.ID != "811" {
+		t.Fatalf("genre match did not rank first while retaining other candidates: %#v / %#v", got, ranked)
+	}
+	if got.Items[0].ReasonKey != "group_genre_fit" || !strings.Contains(got.Items[0].Reason, "verified Mystery genre") || !equalTonightStrings(got.Items[0].EvidenceIDs, []string{"simkl:movie:811:genre:mystery"}) {
+		t.Fatalf("group fit did not return verified reason and evidence: %#v", got.Items[0])
+	}
+	prompt = "Action"
+	req.Constraints.GroupPrompt = &prompt
+	got, ranked = rankTonight(discovery, nil, nil, true, req, nil)
+	if got.Status != "ready" || len(ranked) != 3 || got.Items[0].ReasonKey == "group_genre_fit" || strings.Contains(got.Items[0].Reason, "Action") {
+		t.Fatalf("unmatched soft preference fabricated a genre match or fit: %#v / %#v", got, ranked)
+	}
+	limits := []string{"violence"}
+	req.Constraints.ContentLimits = limits
+	got, ranked = rankTonight(discovery, nil, nil, true, req, nil)
+	if got.Status != "no_fit" || len(ranked) != 0 || !containsString(got.NoFitAxes, "content_limits") {
+		t.Fatalf("unknown content facts should still fail closed: %#v / %#v", got, ranked)
+	}
+}
+
+func tonightStringPointer(value string) *string { return &value }
+
 func TestTonightFingerprintIsStableAndDomainSeparated(t *testing.T) {
 	value := tonightRequest{RequestID: "2d0a673e-e0bc-4a98-9b1e-1742346f16fd"}
 	first, err := tonightFingerprint(strings.Repeat("k", 32), "request", value)
@@ -205,5 +264,13 @@ func TestTonightFingerprintIsStableAndDomainSeparated(t *testing.T) {
 	}
 	if !hmac.Equal(first, second) || hmac.Equal(first, taste) || len(first) != 32 {
 		t.Fatalf("fingerprints not stable/domain-separated: first=%x second=%x taste=%x", first, second, taste)
+	}
+	withPrompt := tonightRequest{RequestID: "2d0a673e-e0bc-4a98-9b1e-1742346f16fd", Constraints: tonightConstraints{GroupPrompt: tonightStringPointer("Mystery")}}
+	group, err := tonightFingerprint(strings.Repeat("k", 32), "request", withPrompt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hmac.Equal(first, group) {
+		t.Fatal("request fingerprint did not cover group prompt")
 	}
 }

@@ -73,6 +73,51 @@ func TestTonightPostgresPersistsAndReplaysWithoutDiscovery(t *testing.T) {
 	}
 }
 
+func TestTonightGroupPromptReplaysWithoutPersistingPromptOrWritingTaste(t *testing.T) {
+	if testing.Short() || testingDatabaseURL() == "" {
+		t.Skip("set MILO_TEST_DATABASE_URL to a disposable PostgreSQL cluster")
+	}
+	db := flowDatabase(t)
+	fixture := newLibraryFixture(t)
+	h, tokens := libraryTestHandler(t, db, fixture, 955)
+	now := time.Now().UTC().Truncate(time.Second)
+	var feedCalls atomic.Int32
+	feed := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		feedCalls.Add(1)
+		w.Header().Set("Last-Modified", now.Format(http.TimeFormat))
+		_, _ = w.Write([]byte(`{"movies":[{"title":"Comedy pick","year":2024,"url":"/movies/810/comedy","genres":["Comedy"],"ids":{"simkl_id":810}},{"title":"Mystery pick","year":2023,"url":"/movies/811/mystery","genres":["Mystery"],"ids":{"simkl_id":811}}],"tv":[],"anime":[]}`))
+	}))
+	defer feed.Close()
+	h.discovery = newDiscoveryState()
+	h.discovery.client = feed.Client()
+	h.discovery.feedURL = feed.URL
+	requestID := uuid.NewString()
+	body := `{"request_id":"` + requestID + `","constraints":{"together":true,"viewer_count":2,"group_prompt":"mystery"}}`
+	var tasteCount int
+	if err := db.QueryRow(`SELECT count(*) FROM public.simkl_taste_preferences WHERE simkl_user_id=955`).Scan(&tasteCount); err != nil {
+		t.Fatal(err)
+	}
+	first := sendTonightRequest(h, tokens[955], body)
+	var result tonightResponse
+	if first.Code != http.StatusOK || json.Unmarshal(first.Body.Bytes(), &result) != nil || len(result.Items) != 2 || result.Items[0].ID != "811" || result.Items[0].ReasonKey != "group_genre_fit" {
+		t.Fatalf("group genre pick = %d %s", first.Code, first.Body.String())
+	}
+	var storedControls, storedResponse string
+	if err := db.QueryRow(`SELECT controls::text,response::text FROM public.simkl_tonight_impressions WHERE simkl_user_id=955 AND request_id=$1`, requestID).Scan(&storedControls, &storedResponse); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(storedControls, "group_prompt") || strings.Contains(storedResponse, "group_prompt") {
+		t.Fatalf("raw group prompt was stored outside the request fingerprint: controls=%s response=%s", storedControls, storedResponse)
+	}
+	replay := sendTonightRequest(h, tokens[955], body)
+	if replay.Code != http.StatusOK || replay.Body.String() != first.Body.String() || feedCalls.Load() != 1 {
+		t.Fatalf("group prompt retry did not replay exactly: code=%d calls=%d body=%s", replay.Code, feedCalls.Load(), replay.Body.String())
+	}
+	if err := db.QueryRow(`SELECT count(*) FROM public.simkl_taste_preferences WHERE simkl_user_id=955`).Scan(&tasteCount); err != nil || tasteCount != 0 {
+		t.Fatalf("group prompt changed taste memory: count=%d err=%v", tasteCount, err)
+	}
+}
+
 func TestTonightTasteReplayStopsAfterConsentRevocation(t *testing.T) {
 	if testing.Short() || testingDatabaseURL() == "" {
 		t.Skip("set MILO_TEST_DATABASE_URL to a disposable PostgreSQL cluster")

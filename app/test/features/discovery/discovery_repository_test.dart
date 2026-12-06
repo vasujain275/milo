@@ -11,6 +11,7 @@ void main() {
       together: true,
       viewerCount: 3,
       contentLimits: {'violence', 'language'},
+      groupPrompt: '  mYsTeRy  ',
     );
 
     expect(
@@ -29,12 +30,22 @@ void main() {
         'together': true,
         'viewer_count': 3,
         'content_limits': ['language', 'violence'],
+        'group_prompt': 'mYsTeRy',
       },
       'use_taste_profile': false,
     });
   });
 
   test('request validates canonical IDs and bounded controls', () {
+    expect(TonightRequest.isAllowedGroupGenre('Science   Fiction'), isTrue);
+    expect(TonightRequest.isAllowedGroupGenre('mystery stories'), isFalse);
+    expect(
+      TonightRequest.create(
+        together: true,
+        viewerCount: 2,
+      ).toJson()['constraints'],
+      {'together': true, 'viewer_count': 2},
+    );
     expect(
       () => TonightRequest.create(requestId: 'not-a-uuid'),
       throwsArgumentError,
@@ -51,6 +62,28 @@ void main() {
       throwsArgumentError,
     );
     expect(() => TonightRequest.create(viewerCount: 2), throwsArgumentError);
+    expect(
+      () => TonightRequest.create(groupPrompt: 'Mystery'),
+      throwsArgumentError,
+    );
+    expect(
+      () => TonightRequest.create(together: true, groupPrompt: '  '),
+      throwsArgumentError,
+    );
+    expect(
+      () => TonightRequest.create(
+        together: true,
+        groupPrompt: 'Mystery and comedy',
+      ),
+      throwsArgumentError,
+    );
+    expect(
+      () => TonightRequest.create(
+        together: true,
+        groupPrompt: List.filled(121, 'm').join(),
+      ),
+      throwsArgumentError,
+    );
     expect(
       () => TonightRequest.create(contentLimits: {'unsupported'}),
       throwsArgumentError,
