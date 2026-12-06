@@ -1868,6 +1868,12 @@ Future<void> _verifyConversation(
     await tester.pump();
   }
 
+  Future<void> closeConversationOptions() async {
+    await _tap(tester, 'Done');
+    await tester.pumpAndSettle();
+    await _waitUntil(tester, () => find.byType(AlertDialog).evaluate().isEmpty);
+  }
+
   await tapTooltip('Conversations');
   await _visible(tester, 'No saved conversations yet.');
   await _capture(tester, '25-conversation-history');
@@ -1883,9 +1889,9 @@ Future<void> _verifyConversation(
   }
   await _tap(tester, 'New conversation');
   await _visible(tester, 'Conversation');
-  await _waitUntil(tester, () => find.byType(TextField).evaluate().isNotEmpty);
+  await _waitUntil(tester, () => composer.evaluate().isNotEmpty);
   if (actions) {
-    await tester.enterText(find.byType(TextField), 'I love slow mysteries');
+    await tester.enterText(composer, 'I love slow mysteries');
     await tapTooltip('Send message');
     await _visible(tester, 'I love slow mysteries');
     await _visible(
@@ -1952,7 +1958,7 @@ Future<void> _verifyConversation(
   await _visible(tester, 'Use earlier messages');
   await _capture(tester, '27-conversation-options');
   await _tap(tester, 'Use earlier messages');
-  await _tap(tester, 'Done');
+  await closeConversationOptions();
   if (conversationOnly) {
     await tester.enterText(composer, spoken);
     await tapTooltip('Send message');
@@ -2218,13 +2224,10 @@ Future<void> _verifyConversation(
   if (actions) {
     await tapTooltip('Conversation options');
     await _tap(tester, 'Use my SIMKL library');
-    await _tap(tester, 'Done');
-    await _waitUntil(
-      tester,
-      () => find.byType(TextField).evaluate().isNotEmpty,
-    );
+    await closeConversationOptions();
+    await _waitUntil(tester, () => composer.evaluate().isNotEmpty);
     await tester.enterText(
-      find.byType(TextField),
+      composer,
       'Add the show Fixture Catalog Collision to my Watchlist',
     );
     await tapTooltip('Send message');
