@@ -45,6 +45,7 @@ func main() {
 		SpeechEndpoint:       os.Getenv("SPEECH_ENDPOINT"),
 		SpeechModel:          os.Getenv("SPEECH_MODEL"),
 		ConversationProvider: os.Getenv("CONVERSATION_PROVIDER"),
+		AIWorkflowsEnabled:   os.Getenv("AI_WORKFLOWS_ENABLED") == "true",
 		ConversationAPIKey:   os.Getenv("CONVERSATION_API_KEY"),
 		ConversationEndpoint: os.Getenv("CONVERSATION_ENDPOINT"),
 		ConversationModel:    os.Getenv("CONVERSATION_MODEL"),

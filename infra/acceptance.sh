@@ -454,6 +454,7 @@ PY
   COMPATURL="postgres://milo:$DBPASS@127.0.0.1:$FRESHDB/milo_compatible?sslmode=disable"
   start_simulator || fail "SIMKL fixture failed to restart for compatible profile"
   MILO_TEST_SPEECH_TRANSCRIPTS='Mark this episode watched|yes|Something lighter|Mark the show Slice Sixteen Fixture Show S2E4 watched|yes' \
+    AI_WORKFLOWS_ENABLED=true \
     CONVERSATION_PROVIDER=compatible CONVERSATION_API_KEY=synthetic-acceptance-key \
     CONVERSATION_ENDPOINT="https://127.0.0.1:$SIMPORT/v1/chat/completions" CONVERSATION_MODEL=fixture-model \
     start_api "$COMPATURL" "$ARTIFACTS/compatible-api.log"

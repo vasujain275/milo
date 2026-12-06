@@ -75,6 +75,27 @@ func (h *Handler) ResolveCommand(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	intent, title, coordinate := parseCommand(req.Text)
+	routeIntent := instructionUnsupported
+	requiresModel := false
+	switch intent {
+	case commandCancel:
+		routeIntent = instructionCancel
+	case commandNextUp:
+		routeIntent = instructionCommandNextUp
+	case commandMark, commandContextualMark:
+		routeIntent = instructionCommandMarkWatched
+	}
+	_, err := runInstructionRoute(r.Context(), instructionRoute{Intent: routeIntent, RequiresModel: requiresModel}, h.AIWorkflowsAvailable(), func(ctx context.Context, branch instructionIntent) (instructionDispatchResult[struct{}], error) {
+		commandRequestContext := r.WithContext(ctx)
+		h.resolveCommandIntent(w, commandRequestContext, req, intent, title, coordinate)
+		return instructionDispatchResult[struct{}]{Intent: branch}, nil
+	})
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, "command_unavailable")
+	}
+}
+
+func (h *Handler) resolveCommandIntent(w http.ResponseWriter, r *http.Request, req commandRequest, intent commandIntent, title string, coordinate *commandCoordinate) {
 	if intent == commandCancel {
 		writeJSON(w, http.StatusOK, commandResponse{State: "canceled"})
 		return

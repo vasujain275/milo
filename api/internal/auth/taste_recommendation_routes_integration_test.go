@@ -97,6 +97,7 @@ func TestTasteMemoryRecommendationAndConversationRoutesPostgres(t *testing.T) {
 	modelClient := &conversationCaptureModel{content: `{"reply":"Here is one.","recommendations":[{"key":"c1","reason":"Model supplied private explanation."}]}`}
 	h.conversation = conversation.New(modelClient)
 	h.conversationEnabled = true
+	h.config.AIWorkflowsEnabled = true
 	turn := conversationRequest(h, tokens[941], `{"text":"Recommend something","library_consent":false}`)
 	var conversationResult conversation.Response
 	if turn.Code != http.StatusOK || json.Unmarshal(turn.Body.Bytes(), &conversationResult) != nil || len(conversationResult.Recommendations) != 1 {

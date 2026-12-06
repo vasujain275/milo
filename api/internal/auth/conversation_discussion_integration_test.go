@@ -25,6 +25,7 @@ func TestConversationDiscussionTargetIsTypedScopedAndReplayablePostgres(t *testi
 	modelClient := &conversationCaptureModel{}
 	h.conversation = conversation.New(modelClient)
 	h.conversationEnabled = true
+	h.config.AIWorkflowsEnabled = true
 	now := time.Now().UTC()
 	h.now = func() time.Time { return now }
 	h.catalogCachePut("discussion:show:fixture discussion show", []catalogTitle{{ID: "11021", Type: "show", Title: "Fixture Discussion Show"}}, false, time.Hour)
@@ -133,6 +134,7 @@ func TestConversationDiscussionMovieProgressPostgres(t *testing.T) {
 	modelClient := &conversationCaptureModel{}
 	h.conversation = conversation.New(modelClient)
 	h.conversationEnabled = true
+	h.config.AIWorkflowsEnabled = true
 	now := time.Now().UTC()
 	h.now = func() time.Time { return now }
 	h.catalogCachePut("discussion:movie:fixture discussion movie", []catalogTitle{{ID: "125101", Type: "movie", Title: "Fixture Discussion Movie"}}, false, time.Hour)
@@ -170,6 +172,7 @@ func TestTypedDiscussionReactionDoesNotWriteTastePostgres(t *testing.T) {
 	modelClient := &conversationCaptureModel{}
 	h.conversation = conversation.New(modelClient)
 	h.conversationEnabled = true
+	h.config.AIWorkflowsEnabled = true
 	if _, err := db.Exec(`UPDATE public.simkl_members SET taste_memory_enabled=true WHERE simkl_user_id=1231`); err != nil {
 		t.Fatal(err)
 	}
@@ -236,6 +239,7 @@ func TestConversationDiscussionVerifiesShowAndNativeAnimeEpisodesPostgres(t *tes
 	modelClient := &conversationCaptureModel{}
 	h.conversation = conversation.New(modelClient)
 	h.conversationEnabled = true
+	h.config.AIWorkflowsEnabled = true
 	now := time.Now().UTC()
 	h.now = func() time.Time { return now }
 

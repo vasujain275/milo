@@ -83,6 +83,7 @@ func main() {
 		ConversationAPIKey:          env.GetString("CONVERSATION_API_KEY", ""),
 		ConversationEndpoint:        env.GetString("CONVERSATION_ENDPOINT", ""),
 		ConversationModel:           env.GetString("CONVERSATION_MODEL", ""),
+		AIWorkflowsEnabled:          env.GetBool("AI_WORKFLOWS_ENABLED", false),
 		RecommendationRankerEnabled: env.GetBool("RECOMMENDATION_RANKER_ENABLED", false),
 	}
 	var adminExists bool

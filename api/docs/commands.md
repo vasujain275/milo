@@ -14,7 +14,7 @@ The resolver can return the first Next Up target, a bounded list of choices, a c
 
 ## Instruction contract status
 
-`instruction_contract.go` defines a package-private, version-1 intent vocabulary for a planned shared router. Source/shape values and typed route slots are deferred to Slice 0.2.2. No intent is connected to `/commands/resolve`; this handler continues to use `parseCommand` and its current deterministic response states. The declared model/read/token/deadline values are planning ceilings only, with no runtime enforcement in this file ([`instruction_contract.go:5-32`](../internal/auth/instruction_contract.go:5), [`commands.go:71-115`](../internal/auth/commands.go:71)).
+`/commands/resolve` parses with `parseCommand` first, then dispatches the resulting closed intent through PocketFlow. This graph wraps the existing deterministic resolver; it does not use a model to interpret commands, and the AI capability gate does not block supported deterministic commands. Confirmation and cancellation continue through the existing exact-target/session-bound lifecycle. Transcription still returns text only ([`commands.go:71-96`](../internal/auth/commands.go:71), [`commands.go:98-180`](../internal/auth/commands.go:98), [`instruction_router.go:31-87`](../internal/auth/instruction_router.go:31), [`speech.go:64-120`](../internal/auth/speech.go:64)).
 
 Voice remains transcription followed by user-reviewed command text. Transcription returns text and does not resolve or confirm an action. Only the existing authenticated confirm endpoint can claim the exact pending target ([`speech.go:64-105`](../internal/auth/speech.go:64), [`commands.go:188-309`](../internal/auth/commands.go:188)).
 
@@ -23,6 +23,8 @@ Voice remains transcription followed by user-reviewed command text. Transcriptio
 | File | Lines | Purpose |
 |---|---:|---|
 | `api/internal/auth/commands.go` | 511 | Parses commands, resolves current exact targets, prunes expired confirmations, and hands claimed confirmations to watched-episode processing. |
+| `api/internal/auth/instruction_router.go` | 135 | Runs the typed command intent through one named PocketFlow branch; it does not parse text or perform command writes. |
+| `api/internal/auth/instruction_router_test.go` | 75 | Covers closed intent dispatch, capability gating, cancellation, and invalid/mismatched dispatch results. |
 | `api/internal/auth/commands_test.go` | 57 | Covers supported and rejected parser inputs and coordinate-only target selection. |
 | `api/internal/auth/commands_integration_test.go` | 131 | Covers scoped Next Up and no-fallback behavior, expired-confirmation pruning, pending cancellation, session/account isolation, concurrent confirmation, and single provider submission. |
 | `api/internal/adapters/postgres/migrations/00007_command_confirmations.sql` | 37 | Adds the confirmation table and advances the schema marker from version 6 to 7. |
@@ -121,12 +123,19 @@ Matching ignores case, surrounding/repeated whitespace, and `?`, `!`, `.`, and n
 | `boundedCommandChoices` | `(items []commandTarget) []commandTarget` | Caps returned choices at five. | No error. | `ResolveCommand`. |
 | `targetIntID` | `(id string) int64` | Converts canonical projection IDs to database integers. | Parse error is ignored because IDs originate from validated projection rows. | Resolve and confirmation processing. |
 
+### `api/internal/auth/instruction_router.go`
+
+| Function | Signature | What it does | Errors / result | Called by |
+|---|---|---|---|---|
+| `runInstructionRoute` | `(ctx context.Context, route instructionRoute, capability bool, dispatch func(context.Context, instructionIntent) (instructionDispatchResult[T], error)) (T, error)` | Validates context and the closed intent, applies the model capability check only when the route requires it, then runs a request-scoped PocketFlow flow with one named branch per allowed intent. | Returns context, disabled-capability, missing-state, invalid-branch, or dispatch errors; each node is configured for one attempt. | `Handler.ResolveCommand`; `Handler.runConversation`. |
+| `newInstructionNode` | `(run func(*pocketflow.PfContext, *instructionRunState[T]) (string, error)) *pocketflow.Node` | Wraps one graph step with request-state lookup and context checks. | Returns node-state/action errors or the wrapped step error. | `runInstructionRoute`. |
+
 ## 6. Dependencies
 
 - Migration 00007 adds `simkl_command_confirmations`, with session-token hash, SIMKL account, exact episode coordinate, `pending`/`claimed`/`canceled` state, optional linked operation, expiry, and an expiry index ([`00007_command_confirmations.sql:6-30`](../internal/adapters/postgres/migrations/00007_command_confirmations.sql:6)).
 - Existing library session validation, ready projection, and `processEpisodeOperation` from [`episodes.md`](./episodes.md); provider I/O is owned by the durable operation flow.
 - Flutter command repository and screen; choice and contextual targets are sent as exact coordinates ([`command_repository.dart:25-35`](../../app/lib/features/commands/data/command_repository.dart:25), [`instance_api.dart:261-271`](../../app/lib/features/instance/data/instance_api.dart:261)).
-- There is no transcription, microphone API, LLM, or direct SIMKL write in this module.
+- This route uses PocketFlow for typed dispatch only. It has no LLM call; speech transcription remains a separate text-only route. Direct SIMKL writes still require the existing confirmation and durable operation flow.
 
 ## 7. Gotchas & design decisions
 

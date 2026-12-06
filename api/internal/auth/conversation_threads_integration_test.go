@@ -29,6 +29,7 @@ func TestConversationThreadsPostgresScopeReplayCancelAndDelete(t *testing.T) {
 	modelClient := &blockingConversationClient{started: make(chan struct{}, 1)}
 	h.conversation = conversation.New(modelClient)
 	h.conversationEnabled = true
+	h.config.AIWorkflowsEnabled = true
 	now := time.Now().UTC()
 	h.now = func() time.Time { return now }
 	h.discovery.hasSnapshot = true
@@ -117,6 +118,7 @@ func TestConversationRecommendationImpressionsReplayAndOutliveThreadPostgres(t *
 	h, tokens := libraryTestHandler(t, db, fixture, 1041)
 	h.conversation = conversation.New(&proposalConversationClient{content: `{"reply":"Try these.","recommendations":[{"key":"c1","reason":"A match."},{"key":"c2","reason":"Another match."},{"key":"c3","reason":"A third match."}]}`})
 	h.conversationEnabled = true
+	h.config.AIWorkflowsEnabled = true
 	now := time.Now().UTC()
 	h.now = func() time.Time { return now }
 	h.discovery.hasSnapshot = true
@@ -193,6 +195,7 @@ func TestConversationThreadStolenLeaseReturnsWinnerResultPostgres(t *testing.T) 
 	fixture := newLibraryFixture(t)
 	h, tokens := libraryTestHandler(t, db, fixture, 1043)
 	h.conversationEnabled = true
+	h.config.AIWorkflowsEnabled = true
 	h.catalogCachePut("conversation:show:fixture catalog collision", []catalogTitle{{ID: "9111", Type: "show", Title: "Fixture Catalog Collision"}}, false, time.Hour)
 	h.discovery.hasSnapshot = true
 	h.discovery.fetchedAt = time.Now().UTC()
@@ -261,6 +264,7 @@ func TestTasteConversationProposalPostgresConsentReplayAndProvenance(t *testing.
 	h, tokens := libraryTestHandler(t, db, fixture, 971, 972)
 	h.conversation = conversation.New(&blockingConversationClient{started: make(chan struct{}, 1)})
 	h.conversationEnabled = true
+	h.config.AIWorkflowsEnabled = true
 	if _, err := db.Exec(`UPDATE public.simkl_members SET taste_memory_enabled=true WHERE simkl_user_id=971`); err != nil {
 		t.Fatal(err)
 	}
@@ -318,6 +322,7 @@ func TestTasteCorrectionPostgresMergesDestinationAndRejectsStaleSource(t *testin
 	h, tokens := libraryTestHandler(t, db, fixture, 1011, 1012, 1013)
 	h.conversation = conversation.New(&blockingConversationClient{started: make(chan struct{}, 1)})
 	h.conversationEnabled = true
+	h.config.AIWorkflowsEnabled = true
 	for _, userID := range []int64{1011, 1012, 1013} {
 		if _, err := db.Exec(`UPDATE public.simkl_members SET taste_memory_enabled=true WHERE simkl_user_id=$1`, userID); err != nil {
 			t.Fatal(err)
@@ -394,6 +399,7 @@ func TestConversationProposalPostgresPersistScopeAndCancel(t *testing.T) {
 	h.catalogCachePut("conversation:show:fixture catalog collision", []catalogTitle{{ID: "9111", Type: "show", Title: "Fixture Catalog Collision"}}, false, time.Hour)
 	h.conversation = conversation.New(&proposalConversationClient{content: `{"reply":"I can add it.","recommendations":[]}`})
 	h.conversationEnabled = true
+	h.config.AIWorkflowsEnabled = true
 	threadID, turnID := uuid.NewString(), uuid.NewString()
 	if created := conversationThreadHTTP(h, http.MethodPost, "/api/v1/conversation/threads", tokens[961], `{"thread_id":"`+threadID+`"}`); created.Code != http.StatusCreated {
 		t.Fatalf("create thread = %d %s", created.Code, created.Body.String())
@@ -450,6 +456,7 @@ func TestConversationThreadEpisodeProposalLoadsPersistedNextUpPostgres(t *testin
 	h.catalogCachePut("conversation:show:slice sixteen fixture show", []catalogTitle{{ID: "9160", Type: "show", Title: "Slice Sixteen Fixture Show"}}, false, time.Hour)
 	h.conversation = conversation.New(&proposalConversationClient{content: `{"reply":"I can mark The Proposal Episode watched.","recommendations":[],"proposal":{"key":"c1"}}`})
 	h.conversationEnabled = true
+	h.config.AIWorkflowsEnabled = true
 	threadID, turnID := uuid.NewString(), uuid.NewString()
 	if created := conversationThreadHTTP(h, http.MethodPost, "/api/v1/conversation/threads", tokens[966], `{"thread_id":"`+threadID+`"}`); created.Code != http.StatusCreated {
 		t.Fatalf("create thread = %d %s", created.Code, created.Body.String())
@@ -491,6 +498,7 @@ func TestConversationContextEpisodeProposalRequiresUniqueConsentedReadyTargetPos
 	h.now = func() time.Time { return now }
 	h.conversation = conversation.New(&proposalConversationClient{content: `{"reply":"I can mark the next episode watched.","recommendations":[],"proposal":{"key":"c1"}}`})
 	h.conversationEnabled = true
+	h.config.AIWorkflowsEnabled = true
 
 	run := func(userID int64, consent bool, text string) *httptest.ResponseRecorder {
 		threadID, turnID := uuid.NewString(), uuid.NewString()
@@ -555,6 +563,7 @@ func TestConversationProposalClaimCrashGapRecoversOperationPostgres(t *testing.T
 	h.catalogCachePut("conversation:show:fixture catalog collision", []catalogTitle{{ID: "9111", Type: "show", Title: "Fixture Catalog Collision"}}, false, time.Hour)
 	h.conversation = conversation.New(&proposalConversationClient{content: `{"reply":"I can add it.","recommendations":[],"proposal":{"key":"c1"}}`})
 	h.conversationEnabled = true
+	h.config.AIWorkflowsEnabled = true
 	threadID, turnID := uuid.NewString(), uuid.NewString()
 	if created := conversationThreadHTTP(h, http.MethodPost, "/api/v1/conversation/threads", tokens[971], `{"thread_id":"`+threadID+`"}`); created.Code != http.StatusCreated {
 		t.Fatalf("create thread = %d %s", created.Code, created.Body.String())

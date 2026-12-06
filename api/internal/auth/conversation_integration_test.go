@@ -52,6 +52,7 @@ func TestConversationPostgresWatchedDiscussionAndNewTitleExclusion(t *testing.T)
 	modelClient := &conversationCaptureModel{}
 	h.conversation = conversation.New(modelClient)
 	h.conversationEnabled = true
+	h.config.AIWorkflowsEnabled = true
 
 	// A watched explicit-query candidate remains discussion context, but never resolves to a recommendation card.
 	h.discovery.hasSnapshot = false
@@ -149,6 +150,7 @@ func TestConversationPostgresRankerFlagOrderingAndLibraryConsent(t *testing.T) {
 	modelClient := &conversationCaptureModel{}
 	h.conversation = conversation.New(modelClient)
 	h.conversationEnabled = true
+	h.config.AIWorkflowsEnabled = true
 	rankedHandler.now = h.now
 	rankedHandler.discovery = newDiscoveryState()
 	rankedHandler.discovery.hasSnapshot, rankedHandler.discovery.updatedAt, rankedHandler.discovery.fetchedAt = true, now, now
@@ -156,6 +158,7 @@ func TestConversationPostgresRankerFlagOrderingAndLibraryConsent(t *testing.T) {
 	rankedModelClient := &conversationCaptureModel{}
 	rankedHandler.conversation = conversation.New(rankedModelClient)
 	rankedHandler.conversationEnabled = true
+	rankedHandler.config.AIWorkflowsEnabled = true
 	getTitles := func(consent bool, enabled bool) []string {
 		requestHandler, token := h, tokens[878]
 		if enabled {

@@ -53,6 +53,28 @@ func (h *Handler) DrainRecommendationTelemetry() []RecommendationTelemetrySnapsh
 	return h.recommendationTelemetry.Drain()
 }
 
+type AIWorkflowsCapability string
+
+const (
+	AIWorkflowsDisabled      AIWorkflowsCapability = "disabled"
+	AIWorkflowsMisconfigured AIWorkflowsCapability = "misconfigured"
+	AIWorkflowsAvailable     AIWorkflowsCapability = "available"
+)
+
+func (h *Handler) AIWorkflowsCapability() AIWorkflowsCapability {
+	if !h.config.AIWorkflowsEnabled {
+		return AIWorkflowsDisabled
+	}
+	if h.conversation == nil || !h.conversationEnabled {
+		return AIWorkflowsMisconfigured
+	}
+	return AIWorkflowsAvailable
+}
+
+func (h *Handler) AIWorkflowsAvailable() bool {
+	return h.AIWorkflowsCapability() == AIWorkflowsAvailable
+}
+
 func NewHandler(db *sql.DB, config Config) (*Handler, error) {
 	if db == nil {
 		return nil, errors.New("auth database is required")
@@ -103,7 +125,7 @@ func (h *Handler) Instance(w http.ResponseWriter, r *http.Request) {
 	if conversationMode == "" {
 		conversationMode = "disabled"
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"setup_required": !exists, "speech": h.speech.mode, "conversation": conversationMode})
+	writeJSON(w, http.StatusOK, map[string]any{"setup_required": !exists, "speech": h.speech.mode, "conversation": conversationMode, "ai_workflows": h.AIWorkflowsCapability()})
 }
 
 type createAttemptRequest struct {

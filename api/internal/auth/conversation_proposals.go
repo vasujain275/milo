@@ -133,6 +133,10 @@ func (h *Handler) GetConversationProposal(w http.ResponseWriter, r *http.Request
 		writeError(w, http.StatusNotFound, "conversation_proposal_not_found")
 		return
 	}
+	if !h.AIWorkflowsAvailable() {
+		h.writeConversationProposalCapabilityError(w)
+		return
+	}
 	if item.State == "pending" && !h.now().Before(item.ExpiresAt) {
 		if _, err = tx.ExecContext(r.Context(), `UPDATE public.simkl_conversation_proposals SET state='expired',updated_at=now() WHERE simkl_user_id=$1 AND thread_id=$2 AND id=$3 AND state='pending'`, userID, chi.URLParam(r, "threadID"), id); err != nil {
 			writeError(w, 503, "conversation_unavailable")
@@ -230,12 +234,25 @@ func (h *Handler) runConversationProposalAction(w http.ResponseWriter, r *http.R
 			writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
 			return
 		}
-		writeJSON(w, http.StatusOK, item)
+		writeJSON(w, http.StatusOK, conversationProposalReceipt(item))
 		return
 	}
 	newlyReserved := false
 	if action == "confirm" {
 		if item.State == "pending" {
+			if !h.AIWorkflowsAvailable() {
+				h.writeConversationProposalCapabilityError(w)
+				return
+			}
+			consented, consentErr := h.conversationProposalTurnHadLibraryConsent(r, tx, userID, id)
+			if consentErr != nil {
+				writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
+				return
+			}
+			if !consented {
+				writeError(w, http.StatusConflict, "conversation_proposal_consent_required")
+				return
+			}
 			if !h.now().Before(item.ExpiresAt) {
 				item.State = "expired"
 				_, _ = tx.ExecContext(r.Context(), `UPDATE public.simkl_conversation_proposals SET state='expired',updated_at=now() WHERE simkl_user_id=$1 AND id=$2 AND state='pending'`, userID, id)
@@ -269,7 +286,7 @@ func (h *Handler) runConversationProposalAction(w http.ResponseWriter, r *http.R
 				writeError(w, 503, "conversation_unavailable")
 				return
 			}
-			writeJSON(w, 200, item)
+			writeJSON(w, 200, h.conversationProposalResponseItem(item))
 			return
 		}
 	}
@@ -315,7 +332,37 @@ func (h *Handler) runConversationProposalAction(w http.ResponseWriter, r *http.R
 		writeError(w, 503, "conversation_unavailable")
 		return
 	}
-	writeJSON(w, status, map[string]any{"proposal": item, "outcome": json.RawMessage(body)})
+	responseItem := h.conversationProposalResponseItem(item)
+	writeJSON(w, status, map[string]any{"proposal": responseItem, "outcome": json.RawMessage(body)})
+}
+
+func (h *Handler) conversationProposalResponseItem(item conversationProposalDTO) any {
+	if h.AIWorkflowsAvailable() {
+		return item
+	}
+	return conversationProposalReceipt(item)
+}
+
+func (h *Handler) writeConversationProposalCapabilityError(w http.ResponseWriter) {
+	status := h.AIWorkflowsCapability()
+	writeError(w, http.StatusServiceUnavailable, "ai_workflows_"+string(status))
+}
+
+func (h *Handler) conversationProposalTurnHadLibraryConsent(r *http.Request, tx *sql.Tx, userID int64, proposalID uuid.UUID) (bool, error) {
+	var consent bool
+	err := tx.QueryRowContext(r.Context(), `SELECT COALESCE((t.request_json->>'library_consent')::boolean,FALSE)
+		FROM public.simkl_conversation_proposals p
+		JOIN public.simkl_conversation_turns t ON t.simkl_user_id=p.simkl_user_id AND t.thread_id=p.thread_id AND t.turn_id=p.turn_id
+		WHERE p.simkl_user_id=$1 AND p.thread_id=$2 AND p.id=$3`, userID, chi.URLParam(r, "threadID"), proposalID).Scan(&consent)
+	return consent, err
+}
+
+func conversationProposalReceipt(item conversationProposalDTO) map[string]any {
+	receipt := map[string]any{"id": item.ID, "state": item.State, "expires_at": item.ExpiresAt}
+	if item.OperationID != nil {
+		receipt["operation_id"] = *item.OperationID
+	}
+	return receipt
 }
 
 func reserveConversationProposalOperation(ctx context.Context, tx *sql.Tx, userID int64, p conversationProposalDTO, proposedID string) (uuid.UUID, bool, error) {

@@ -24,6 +24,7 @@ func TestConversationNextPickIsGroundedOwnerScopedAndReplayablePostgres(t *testi
 	modelClient := &conversationCaptureModel{}
 	h.conversation = conversation.New(modelClient)
 	h.conversationEnabled = true
+	h.config.AIWorkflowsEnabled = true
 	now := time.Now().UTC().Truncate(time.Second)
 	h.now = func() time.Time { return now }
 	h.discovery = newDiscoveryState()

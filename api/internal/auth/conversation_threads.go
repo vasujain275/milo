@@ -37,16 +37,17 @@ type conversationThreadSummary struct {
 }
 
 type savedConversationTurn struct {
-	TurnID          string                        `json:"turn_id"`
-	Text            string                        `json:"text"`
-	State           string                        `json:"state"`
-	Reply           string                        `json:"reply,omitempty"`
-	Recommendations []conversation.Recommendation `json:"recommendations"`
-	CreatedAt       time.Time                     `json:"created_at"`
-	CompletedAt     *time.Time                    `json:"completed_at,omitempty"`
-	Proposal        *conversationProposalDTO      `json:"proposal,omitempty"`
-	TasteProposal   *tasteProposalDTO             `json:"taste_proposal,omitempty"`
-	NextPickState   string                        `json:"next_pick_state,omitempty"`
+	TurnID              string                        `json:"turn_id"`
+	Text                string                        `json:"text"`
+	State               string                        `json:"state"`
+	Reply               string                        `json:"reply,omitempty"`
+	Recommendations     []conversation.Recommendation `json:"recommendations"`
+	CreatedAt           time.Time                     `json:"created_at"`
+	CompletedAt         *time.Time                    `json:"completed_at,omitempty"`
+	Proposal            *conversationProposalDTO      `json:"proposal,omitempty"`
+	TasteProposal       *tasteProposalDTO             `json:"taste_proposal,omitempty"`
+	NextPickState       string                        `json:"next_pick_state,omitempty"`
+	modelOutputRedacted bool
 }
 
 type conversationThreadDetail struct {
@@ -236,6 +237,7 @@ func (h *Handler) GetConversationThread(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	detail.Turns = make([]savedConversationTurn, 0)
+	savedRequests := make([]conversationTurnRequest, 0)
 	for rows.Next() {
 		var item savedConversationTurn
 		var requestJSON, recommendations []byte
@@ -257,8 +259,10 @@ func (h *Handler) GetConversationThread(w http.ResponseWriter, r *http.Request) 
 			if _, isNextPick := request.nextPickIntent(); isNextPick && item.State == "completed" {
 				item.NextPickState = nextPickState(item.Reply, item.Recommendations)
 			}
+			redactUnavailableModelTurn(&item, request, h.AIWorkflowsCapability())
 		}
 		detail.Turns = append(detail.Turns, item)
+		savedRequests = append(savedRequests, request)
 	}
 	if err := rows.Err(); err != nil {
 		rows.Close()
@@ -271,6 +275,13 @@ func (h *Handler) GetConversationThread(w http.ResponseWriter, r *http.Request) 
 		if parseErr != nil {
 			writeError(w, 503, "conversation_unavailable")
 			return
+		}
+		if err := h.redactRevokedTasteTurn(r, tx, userID, role, &detail.Turns[i], savedRequests[i]); err != nil {
+			writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
+			return
+		}
+		if detail.Turns[i].modelOutputRedacted {
+			continue
 		}
 		detail.Turns[i].Proposal, err = h.conversationProposalForTurn(r, tx, userID, id, turnID)
 		if err != nil {
@@ -288,6 +299,22 @@ func (h *Handler) GetConversationThread(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	writeJSON(w, http.StatusOK, detail)
+}
+
+// redactUnavailableModelTurn uses the immutable request stored with the turn
+// to identify model-derived output. Current consent flags must not change the
+// provenance classification of an existing idempotent result.
+func redactUnavailableModelTurn(item *savedConversationTurn, request conversationTurnRequest, capability AIWorkflowsCapability) {
+	if item == nil || item.State != "completed" || capability == AIWorkflowsAvailable || !conversationRoute(request, true).RequiresModel {
+		return
+	}
+	item.State = conversationStateForCapability(capability)
+	item.Reply = ""
+	item.Recommendations = []conversation.Recommendation{}
+	item.Proposal = nil
+	item.TasteProposal = nil
+	item.NextPickState = ""
+	item.modelOutputRedacted = true
 }
 
 func (h *Handler) DeleteConversationThread(w http.ResponseWriter, r *http.Request) {
@@ -380,18 +407,28 @@ func (h *Handler) ConversationThreadTurn(w http.ResponseWriter, r *http.Request)
 		writeError(w, http.StatusBadRequest, "invalid_conversation_request")
 		return
 	}
-	if h.conversation == nil || !h.conversationEnabled {
-		writeConversationState(w, http.StatusServiceUnavailable, conversation.Response{State: "disabled", Recommendations: []conversation.Recommendation{}})
+	route := conversationRoute(req, true)
+	if route.RequiresModel && (h.conversation == nil || !h.conversationEnabled || !h.AIWorkflowsAvailable()) {
+		writeConversationState(w, http.StatusServiceUnavailable, conversation.Response{State: conversationStateForCapability(h.AIWorkflowsCapability()), Recommendations: []conversation.Recommendation{}})
 		return
 	}
+	requestContext, cancelRequest := instructionRequestContext(r.Context(), route)
+	defer cancelRequest()
+	r = r.WithContext(requestContext)
 
 	tx, userID, role, accessToken, err := h.beginLibrarySession(r)
 	if err != nil {
+		if writeConversationCanceledIfDone(w, r) {
+			return
+		}
 		h.writeLibraryAuthError(w, err)
 		return
 	}
 	defer func() { _ = tx.Rollback() }()
 	if err := h.cleanupConversationThreads(r.Context(), tx, userID); err != nil {
+		if writeConversationCanceledIfDone(w, r) {
+			return
+		}
 		writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
 		return
 	}
@@ -401,6 +438,9 @@ func (h *Handler) ConversationThreadTurn(w http.ResponseWriter, r *http.Request)
 		writeError(w, http.StatusNotFound, "conversation_thread_not_found")
 		return
 	} else if err != nil {
+		if writeConversationCanceledIfDone(w, r) {
+			return
+		}
 		writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
 		return
 	}
@@ -412,6 +452,9 @@ func (h *Handler) ConversationThreadTurn(w http.ResponseWriter, r *http.Request)
 	if req.LibraryConsent {
 		snapshot, readErr := readLibrarySnapshot(r.Context(), tx, userID)
 		if readErr != nil {
+			if writeConversationCanceledIfDone(w, r) {
+				return
+			}
 			writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
 			return
 		}
@@ -429,6 +472,9 @@ func (h *Handler) ConversationThreadTurn(w http.ResponseWriter, r *http.Request)
 		if shouldLoadConversationTaste(req) && (h.config.RecommendationRankerEnabled || isNextPick) {
 			taste, tasteEnabled, err = loadTasteSignals(r, tx, userID, role)
 			if err != nil {
+				if writeConversationCanceledIfDone(w, r) {
+					return
+				}
 				writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
 				return
 			}
@@ -437,24 +483,43 @@ func (h *Handler) ConversationThreadTurn(w http.ResponseWriter, r *http.Request)
 			feedback, err = loadDirectFeedbackSignals(r.Context(), tx, userID, h.now())
 		}
 		if err != nil {
+			if writeConversationCanceledIfDone(w, r) {
+				return
+			}
 			writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
 			return
 		}
 	}
 	var priorContext []model.Message
 	if req.ContextConsent {
-		rows, err := tx.QueryContext(r.Context(), `SELECT request_json->>'text',reply FROM public.simkl_conversation_turns WHERE simkl_user_id=$1 AND thread_id=$2 AND state='completed' ORDER BY created_at DESC,turn_id DESC LIMIT 2`, userID, threadID)
+		tasteMemoryEnabled, tasteErr := requireTasteMemory(r, tx, userID, role)
+		if tasteErr != nil {
+			if writeConversationCanceledIfDone(w, r) {
+				return
+			}
+			writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
+			return
+		}
+		rows, err := tx.QueryContext(r.Context(), `SELECT request_json,request_json->>'text',reply FROM public.simkl_conversation_turns WHERE simkl_user_id=$1 AND thread_id=$2 AND state='completed' ORDER BY created_at DESC,turn_id DESC LIMIT 2`, userID, threadID)
 		if err != nil {
+			if writeConversationCanceledIfDone(w, r) {
+				return
+			}
 			writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
 			return
 		}
 		var reversed []model.Message
 		for rows.Next() {
 			var text, reply string
-			if err := rows.Scan(&text, &reply); err != nil {
+			var previousJSON []byte
+			if err := rows.Scan(&previousJSON, &text, &reply); err != nil {
 				rows.Close()
 				writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
 				return
+			}
+			var previous conversationTurnRequest
+			if json.Unmarshal(previousJSON, &previous) == nil && usesRevokedTasteMemory(previous, tasteMemoryEnabled) {
+				continue
 			}
 			reversed = append(reversed, model.Message{Role: "user", Content: text}, model.Message{Role: "assistant", Content: reply})
 		}
@@ -511,6 +576,10 @@ func (h *Handler) ConversationThreadTurn(w http.ResponseWriter, r *http.Request)
 			_ = json.Unmarshal(recommendationJSON, &stored.Recommendations)
 			if stored.Recommendations == nil {
 				stored.Recommendations = []conversation.Recommendation{}
+			}
+			if err := h.redactRevokedTasteTurn(r, tx, userID, role, &stored, req); err != nil {
+				writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
+				return
 			}
 			if _, isNextPick := req.nextPickIntent(); isNextPick && stored.State == "completed" {
 				stored.NextPickState = nextPickState(stored.Reply, stored.Recommendations)
@@ -575,7 +644,7 @@ func (h *Handler) ConversationThreadTurn(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	key := conversationRunKey{userID: userID, thread: threadID, turn: turnID}
-	ctx, cancel := context.WithTimeout(r.Context(), 25*time.Second)
+	ctx, cancel := context.WithCancel(r.Context())
 	h.registerConversationRun(key, cancel)
 	defer func() { cancel(); h.unregisterConversationRun(key) }()
 	response, status, code := h.runConversation(ctx, userID, accessToken, req, library, signals, taste, feedback, tasteEnabled, libraryFresh, true)
@@ -622,7 +691,10 @@ func (h *Handler) ConversationThreadTurn(w http.ResponseWriter, r *http.Request)
 	if state == "completed" {
 		reply = response.Reply
 	}
-	recommendations, _ := json.Marshal(response.Recommendations)
+	var recommendations []byte
+	if state == "completed" {
+		recommendations, _ = json.Marshal(response.Recommendations)
+	}
 	finalize, err := finalTx.ExecContext(finalCtx, `UPDATE public.simkl_conversation_turns SET state=$1,reply=$2,recommendations=$3,lease_until=NULL,run_token=NULL,updated_at=now(),completed_at=now() WHERE simkl_user_id=$4 AND thread_id=$5 AND turn_id=$6 AND run_token=$7 AND state='pending' AND EXISTS(SELECT 1 FROM public.simkl_conversation_threads t WHERE t.simkl_user_id=$4 AND t.id=$5 AND t.generation=$8) AND EXISTS(SELECT 1 FROM public.milo_sessions s WHERE s.simkl_user_id=$4 AND s.revoked_at IS NULL AND s.expires_at>now() AND s.token_hash=$9) AND (EXISTS(SELECT 1 FROM public.simkl_admin a WHERE a.simkl_user_id=$4) OR EXISTS(SELECT 1 FROM public.simkl_members m WHERE m.simkl_user_id=$4 AND m.status='active'))`, state, reply, recommendations, userID, threadID, turnID, runToken, generation, sessionHashForRequest(r))
 	if err != nil {
 		writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
@@ -720,6 +792,32 @@ func (h *Handler) ConversationThreadTurn(w http.ResponseWriter, r *http.Request)
 		result["next_pick_state"] = nextPickState(response.Reply, response.Recommendations)
 	}
 	writeJSON(w, status, result)
+}
+
+func (h *Handler) redactRevokedTasteTurn(r *http.Request, tx *sql.Tx, userID int64, role string, item *savedConversationTurn, request conversationTurnRequest) error {
+	if item == nil || item.State != "completed" {
+		return nil
+	}
+	pick, ok := request.nextPickIntent()
+	if !ok || !pick.UseTasteProfile {
+		return nil
+	}
+	enabled, err := requireTasteMemory(r, tx, userID, role)
+	if err != nil {
+		return err
+	}
+	if enabled {
+		return nil
+	}
+	item.Reply = nextPickUncertainReply
+	item.Recommendations = []conversation.Recommendation{}
+	item.NextPickState = "uncertain"
+	return nil
+}
+
+func usesRevokedTasteMemory(request conversationTurnRequest, enabled bool) bool {
+	pick, ok := request.nextPickIntent()
+	return !enabled && ok && pick.UseTasteProfile
 }
 
 func (h *Handler) CancelConversationThreadTurn(w http.ResponseWriter, r *http.Request) {

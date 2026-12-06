@@ -13,6 +13,8 @@ Admins issue 24-hour, one-use codes. The API returns a code only at creation and
 
 The provider endpoints and scope are constants for the official SIMKL service. The only endpoint override is an unexported test seam in Go tests; there is no production endpoint environment setting ([`provider.go:14-25`](../internal/auth/provider.go:14)).
 
+`GET /api/v1/instance` also reports `ai_workflows`: `disabled` when `AI_WORKFLOWS_ENABLED` is false, `misconfigured` when opted in without an enabled Conversation client, and `available` when both gates pass. This is a startup-derived capability signal, not a live provider health check. Malformed provider configuration still fails startup validation ([`handler.go:56-75`](../internal/auth/handler.go:56), [`handler.go:118-128`](../internal/auth/handler.go:118), [`config.go:48-59`](../internal/auth/config.go:48), [`main.go:82-87`](../cmd/main.go:82)).
+
 ## 2. Files
 
 | File | Purpose |
