@@ -47,6 +47,9 @@ type savedConversationTurn struct {
 	Proposal            *conversationProposalDTO      `json:"proposal,omitempty"`
 	TasteProposal       *tasteProposalDTO             `json:"taste_proposal,omitempty"`
 	NextPickState       string                        `json:"next_pick_state,omitempty"`
+	NextPickSource      string                        `json:"next_pick_source,omitempty"`
+	NextPickStatus      string                        `json:"next_pick_status,omitempty"`
+	NextPickRequestID   string                        `json:"next_pick_request_id,omitempty"`
 	modelOutputRedacted bool
 }
 
@@ -85,6 +88,41 @@ func (h *Handler) cancelConversationRun(key conversationRunKey) {
 	if cancel != nil {
 		cancel()
 	}
+}
+
+func persistCanceledConversationTurn(ctx context.Context, db *sql.DB, userID int64, threadID, turnID, generation uuid.UUID, requestJSON, requestHash []byte, runToken uuid.UUID, now time.Time) error {
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	result, err := tx.ExecContext(ctx, `UPDATE public.simkl_conversation_turns SET state='canceled',reply=NULL,recommendations=NULL,lease_until=NULL,completed_at=now(),updated_at=now(),run_token=$1 WHERE simkl_user_id=$2 AND thread_id=$3 AND turn_id=$4 AND state='pending'`, runToken, userID, threadID, turnID)
+	if err != nil {
+		return err
+	}
+	changed, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if changed == 0 {
+		inserted, insertErr := tx.ExecContext(ctx, `INSERT INTO public.simkl_conversation_turns(simkl_user_id,thread_id,turn_id,request_hash,request_json,state,run_token,completed_at) VALUES($1,$2,$3,$4,$5,'canceled',$6,now()) ON CONFLICT (simkl_user_id,thread_id,turn_id) DO NOTHING`, userID, threadID, turnID, requestHash, requestJSON, runToken)
+		if insertErr != nil {
+			return insertErr
+		}
+		insertedCount, countErr := inserted.RowsAffected()
+		if countErr != nil {
+			return countErr
+		}
+		if insertedCount == 1 {
+			if _, err := tx.ExecContext(ctx, `UPDATE public.simkl_conversation_threads SET turn_count=turn_count+1 WHERE simkl_user_id=$1 AND id=$2 AND generation=$3`, userID, threadID, generation); err != nil {
+				return err
+			}
+		}
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE public.simkl_conversation_threads SET updated_at=$1,expires_at=$2 WHERE simkl_user_id=$3 AND id=$4 AND generation=$5`, now, now.Add(conversationThreadLifetime), userID, threadID, generation); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func (h *Handler) cleanupConversationThreads(ctx context.Context, tx *sql.Tx, userID int64) error {
@@ -256,6 +294,7 @@ func (h *Handler) GetConversationThread(w http.ResponseWriter, r *http.Request) 
 		}
 		var request conversationTurnRequest
 		if json.Unmarshal(requestJSON, &request) == nil {
+			request.threadID = id
 			if _, isNextPick := request.nextPickIntent(); isNextPick && item.State == "completed" {
 				item.NextPickState = nextPickState(item.Reply, item.Recommendations)
 			}
@@ -270,33 +309,46 @@ func (h *Handler) GetConversationThread(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	rows.Close()
+	replayCtx, cancelReplay := context.WithTimeout(r.Context(), tonightAIRequestTimeout)
+	defer cancelReplay()
+	replayRequest := r.WithContext(replayCtx)
 	for i := range detail.Turns {
 		turnID, parseErr := uuid.Parse(detail.Turns[i].TurnID)
 		if parseErr != nil {
 			writeError(w, 503, "conversation_unavailable")
 			return
 		}
-		if err := h.redactRevokedTasteTurn(r, tx, userID, role, &detail.Turns[i], savedRequests[i]); err != nil {
+		if err := h.redactRevokedTasteTurn(replayRequest, tx, userID, role, &detail.Turns[i], savedRequests[i]); err != nil {
 			writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
 			return
 		}
-		if detail.Turns[i].modelOutputRedacted {
-			continue
-		}
-		detail.Turns[i].Proposal, err = h.conversationProposalForTurn(r, tx, userID, id, turnID)
-		if err != nil {
-			writeError(w, 503, "conversation_unavailable")
-			return
-		}
-		detail.Turns[i].TasteProposal, err = h.tasteProposalForTurn(r, tx, userID, id, turnID, role)
-		if err != nil {
-			writeError(w, 503, "conversation_unavailable")
-			return
+		if !detail.Turns[i].modelOutputRedacted {
+			detail.Turns[i].Proposal, err = h.conversationProposalForTurn(r, tx, userID, id, turnID)
+			if err != nil {
+				writeError(w, 503, "conversation_unavailable")
+				return
+			}
+			detail.Turns[i].TasteProposal, err = h.tasteProposalForTurn(r, tx, userID, id, turnID, role)
+			if err != nil {
+				writeError(w, 503, "conversation_unavailable")
+				return
+			}
 		}
 	}
 	if err := tx.Commit(); err != nil {
 		writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
 		return
+	}
+	for i := range detail.Turns {
+		if detail.Turns[i].modelOutputRedacted {
+			continue
+		}
+		if _, isNextPick := savedRequests[i].nextPickIntent(); isNextPick && savedRequests[i].NextPickMode == "ai" {
+			if err := h.applyConversationTonightReplay(replayRequest, userID, role, &detail.Turns[i], savedRequests[i]); err != nil {
+				writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
+				return
+			}
+		}
 	}
 	writeJSON(w, http.StatusOK, detail)
 }
@@ -375,6 +427,7 @@ func (h *Handler) DeleteConversationThread(w http.ResponseWriter, r *http.Reques
 }
 
 func (h *Handler) ConversationThreadTurn(w http.ResponseWriter, r *http.Request) {
+	parentContext := r.Context()
 	r.Body = http.MaxBytesReader(w, r.Body, conversationRequestLimit)
 	threadID, err := uuid.Parse(chi.URLParam(r, "threadID"))
 	if err != nil {
@@ -391,6 +444,7 @@ func (h *Handler) ConversationThreadTurn(w http.ResponseWriter, r *http.Request)
 		writeError(w, http.StatusBadRequest, "invalid_conversation_request")
 		return
 	}
+	req.threadID = threadID
 	if err := conversation.ValidateRequest(req.Request); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_conversation_request")
 		return
@@ -412,9 +466,15 @@ func (h *Handler) ConversationThreadTurn(w http.ResponseWriter, r *http.Request)
 		writeConversationState(w, http.StatusServiceUnavailable, conversation.Response{State: conversationStateForCapability(h.AIWorkflowsCapability()), Recommendations: []conversation.Recommendation{}})
 		return
 	}
+	_, isNextPick := req.nextPickIntent()
 	requestContext, cancelRequest := instructionRequestContext(r.Context(), route)
+	if req.NextPickMode == "ai" && isNextPick {
+		cancelRequest()
+		requestContext, cancelRequest = context.WithTimeout(r.Context(), tonightAIRequestTimeout)
+	}
 	defer cancelRequest()
 	r = r.WithContext(withInstructionReadBudget(requestContext))
+	req.httpRequest = r
 
 	tx, userID, role, accessToken, err := h.beginLibrarySession(r)
 	if err != nil {
@@ -444,6 +504,12 @@ func (h *Handler) ConversationThreadTurn(w http.ResponseWriter, r *http.Request)
 		writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
 		return
 	}
+	if req.NextPickMode == "ai" && isNextPick && h.TonightAICapability() != TonightAIAvailable {
+		capability := h.TonightAICapability()
+		failed := conversationResponseFromTonightAI(conversation.Response{State: "completed", Recommendations: []conversation.Recommendation{}}, tonightAIErrorResponse(string(capability)), uuid.Nil)
+		writeConversationState(w, http.StatusServiceUnavailable, failed)
+		return
+	}
 	requestJSON, err := json.Marshal(req)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_conversation_request")
@@ -467,6 +533,16 @@ func (h *Handler) ConversationThreadTurn(w http.ResponseWriter, r *http.Request)
 		}
 		created = true
 	} else if err != nil {
+		if errors.Is(r.Context().Err(), context.DeadlineExceeded) {
+			_ = tx.Rollback()
+			finalCtx, cancelFinal := context.WithTimeout(context.WithoutCancel(parentContext), 3*time.Second)
+			finalizeErr := persistCanceledConversationTurn(finalCtx, h.db, userID, threadID, turnID, generation, requestJSON, hash[:], runToken, h.now())
+			cancelFinal()
+			if finalizeErr == nil {
+				writeConversationState(w, http.StatusServiceUnavailable, conversation.Response{State: "canceled", Recommendations: []conversation.Recommendation{}})
+				return
+			}
+		}
 		writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
 		return
 	} else {
@@ -509,6 +585,17 @@ func (h *Handler) ConversationThreadTurn(w http.ResponseWriter, r *http.Request)
 				writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
 				return
 			}
+			// Revalidate the cached Tonight receipt after releasing the saved-turn
+			// transaction. The validator opens short read transactions of its own.
+			if req.NextPickMode == "ai" && isNextPick {
+				if err := h.applyConversationTonightReplay(r, userID, role, &stored, req); err != nil {
+					writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
+					return
+				}
+			}
+			if _, isNextPick := req.nextPickIntent(); isNextPick && stored.State == "completed" {
+				stored.NextPickState = nextPickState(stored.Reply, stored.Recommendations)
+			}
 			writeJSON(w, http.StatusOK, stored)
 			return
 		}
@@ -531,13 +618,28 @@ func (h *Handler) ConversationThreadTurn(w http.ResponseWriter, r *http.Request)
 			return
 		}
 	}
+	finishTimedOutTurn := func() bool {
+		if !errors.Is(r.Context().Err(), context.DeadlineExceeded) {
+			return false
+		}
+		_ = tx.Rollback()
+		finalCtx, cancelFinal := context.WithTimeout(context.WithoutCancel(parentContext), 3*time.Second)
+		finalizeErr := persistCanceledConversationTurn(finalCtx, h.db, userID, threadID, turnID, generation, requestJSON, hash[:], runToken, h.now())
+		cancelFinal()
+		if finalizeErr != nil {
+			writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
+		} else {
+			writeConversationState(w, http.StatusServiceUnavailable, conversation.Response{State: "canceled", Recommendations: []conversation.Recommendation{}})
+		}
+		return true
+	}
 	var library []libraryItem
 	var signals = make(map[string]int)
 	var taste []tasteSignal
 	var feedback []directFeedbackSignal
 	var tasteEnabled, libraryFresh bool
 	var priorContext []model.Message
-	_, isNextPick := req.nextPickIntent()
+	_, isNextPick = req.nextPickIntent()
 	needsAccountContext := (req.LibraryConsent || req.ContextConsent || (req.Discussion == nil && (h.config.RecommendationRankerEnabled || isNextPick))) && route.Intent != instructionClarify && route.Intent != instructionCancel && route.Intent != instructionUnsupported
 	if needsAccountContext {
 		err = runInstructionEvidence(r.Context(), func(ctx context.Context) error {
@@ -606,6 +708,13 @@ func (h *Handler) ConversationThreadTurn(w http.ResponseWriter, r *http.Request)
 			return nil
 		})
 		if err != nil {
+			if finishTimedOutTurn() {
+				return
+			}
+			if parentContext.Err() != nil {
+				writeConversationState(w, http.StatusServiceUnavailable, conversation.Response{State: "canceled", Recommendations: []conversation.Recommendation{}})
+				return
+			}
 			if writeConversationCanceledIfDone(w, r) {
 				return
 			}
@@ -616,19 +725,31 @@ func (h *Handler) ConversationThreadTurn(w http.ResponseWriter, r *http.Request)
 	req.Context = priorContext
 	if created {
 		if _, err := tx.ExecContext(r.Context(), `UPDATE public.simkl_conversation_threads SET turn_count=turn_count+1,updated_at=now(),expires_at=$1 WHERE simkl_user_id=$2 AND id=$3 AND generation=$4`, h.now().Add(conversationThreadLifetime), userID, threadID, generation); err != nil {
+			if finishTimedOutTurn() {
+				return
+			}
 			writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
 			return
 		}
 		if _, err := tx.ExecContext(r.Context(), `UPDATE public.simkl_conversation_turns SET run_token=$1 WHERE simkl_user_id=$2 AND thread_id=$3 AND turn_id=$4`, runToken, userID, threadID, turnID); err != nil {
+			if finishTimedOutTurn() {
+				return
+			}
 			writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
 			return
 		}
 	}
 	if _, err := tx.ExecContext(r.Context(), `UPDATE public.simkl_conversation_threads SET updated_at=now(),expires_at=$1 WHERE simkl_user_id=$2 AND id=$3 AND generation=$4`, h.now().Add(conversationThreadLifetime), userID, threadID, generation); err != nil {
+		if finishTimedOutTurn() {
+			return
+		}
 		writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
 		return
 	}
 	if err := tx.Commit(); err != nil {
+		if finishTimedOutTurn() {
+			return
+		}
 		writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
 		return
 	}
@@ -641,6 +762,10 @@ func (h *Handler) ConversationThreadTurn(w http.ResponseWriter, r *http.Request)
 	h.registerConversationRun(key, cancel)
 	defer func() { cancel(); h.unregisterConversationRun(key) }()
 	response, status, code := h.runConversation(ctx, userID, accessToken, req, library, signals, taste, feedback, tasteEnabled, libraryFresh, true)
+	if parentContext.Err() == nil && req.NextPickMode == "ai" && isNextPick && errors.Is(r.Context().Err(), context.DeadlineExceeded) {
+		response = conversationResponseFromTonightAI(conversation.Response{State: "completed", Recommendations: []conversation.Recommendation{}}, tonightAIErrorResponse("timeout"), uuid.Nil)
+		status, code = http.StatusOK, ""
+	}
 	if code != "" {
 		response = conversation.Response{State: "failed", Recommendations: []conversation.Recommendation{}}
 		status = http.StatusOK
@@ -648,10 +773,16 @@ func (h *Handler) ConversationThreadTurn(w http.ResponseWriter, r *http.Request)
 	if response.State == "unavailable" || response.State == "disabled" || response.State == "failed" {
 		response.State = "failed"
 	}
-	if r.Context().Err() != nil || response.State == "canceled" {
+	if parentContext.Err() != nil || (response.State == "canceled" && response.NextPickStatus != "timeout") {
 		response = conversation.Response{State: "canceled", Recommendations: []conversation.Recommendation{}}
 	}
-	finalCtx, finalCancel := context.WithTimeout(context.Background(), 3*time.Second)
+	finalParent := r.Context()
+	if errors.Is(parentContext.Err(), context.DeadlineExceeded) || (parentContext.Err() == nil && errors.Is(r.Context().Err(), context.DeadlineExceeded)) {
+		// The user is still connected, but the AI request budget elapsed. Finish
+		// the already-reserved turn with a short detached write context.
+		finalParent = context.WithoutCancel(parentContext)
+	}
+	finalCtx, finalCancel := context.WithTimeout(finalParent, 3*time.Second)
 	defer finalCancel()
 	state = response.State
 	if state != "completed" && state != "canceled" {
@@ -672,9 +803,11 @@ func (h *Handler) ConversationThreadTurn(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	defer func() { _ = finalTx.Rollback() }()
-	if err := recheckNextPickTaste(r.WithContext(finalCtx), finalTx, userID, role, req, &response); err != nil {
-		writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
-		return
+	if response.NextPickStatus != "timeout" && response.NextPickStatus != "canceled" {
+		if err := recheckNextPickTaste(r.WithContext(finalCtx), finalTx, userID, role, req, &response); err != nil {
+			writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
+			return
+		}
 	}
 	state = response.State
 	if state != "completed" && state != "canceled" {
@@ -698,7 +831,7 @@ func (h *Handler) ConversationThreadTurn(w http.ResponseWriter, r *http.Request)
 		writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
 		return
 	}
-	if finalized == 1 && state == "completed" && len(response.Recommendations) > 0 {
+	if finalized == 1 && state == "completed" && response.NextPickSource != "ai" && len(response.Recommendations) > 0 {
 		fingerprint := sha256.Sum256([]byte(uuid.NewString()))
 		if err := persistConversationImpression(finalCtx, finalTx, userID, role, fingerprint[:], response.Recommendations); err != nil {
 			writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
@@ -781,12 +914,20 @@ func (h *Handler) ConversationThreadTurn(w http.ResponseWriter, r *http.Request)
 	}
 	response.State = state
 	result := map[string]any{"turn_id": turnID.String(), "state": response.State, "reply": response.Reply, "recommendations": response.Recommendations, "proposal": persistedProposal}
+	if response.NextPickSource != "" {
+		result["next_pick_source"] = response.NextPickSource
+	}
+	if response.NextPickStatus != "" {
+		result["next_pick_status"] = response.NextPickStatus
+	}
+	if response.NextPickRequestID != "" {
+		result["next_pick_request_id"] = response.NextPickRequestID
+	}
 	if _, isNextPick := req.nextPickIntent(); isNextPick && response.State == "completed" {
 		result["next_pick_state"] = nextPickState(response.Reply, response.Recommendations)
 	}
 	writeJSON(w, status, result)
 }
-
 func (h *Handler) redactRevokedTasteTurn(r *http.Request, tx *sql.Tx, userID int64, role string, item *savedConversationTurn, request conversationTurnRequest) error {
 	if item == nil || item.State != "completed" {
 		return nil
@@ -805,6 +946,35 @@ func (h *Handler) redactRevokedTasteTurn(r *http.Request, tx *sql.Tx, userID int
 	item.Reply = nextPickUncertainReply
 	item.Recommendations = []conversation.Recommendation{}
 	item.NextPickState = "uncertain"
+	return nil
+}
+
+func (h *Handler) applyConversationTonightReplay(r *http.Request, userID int64, role string, item *savedConversationTurn, request conversationTurnRequest) error {
+	if item == nil || item.State != "completed" {
+		return nil
+	}
+	if _, ok := request.nextPickIntent(); !ok || request.NextPickMode != "ai" {
+		return nil
+	}
+	response, status := h.conversationTonightReplay(r.Context(), r, request, userID, role)
+	requestID, _ := conversationTonightRequestID(request, userID)
+	item.NextPickSource = ""
+	item.NextPickRequestID = requestID.String()
+	item.NextPickStatus = status
+	if status == "success" {
+		mapped := conversationResponseFromTonightAI(conversation.Response{State: "completed", Recommendations: []conversation.Recommendation{}}, response, requestID)
+		item.Reply = mapped.Reply
+		item.Recommendations = mapped.Recommendations
+		item.NextPickSource = mapped.NextPickSource
+		item.NextPickStatus = mapped.NextPickStatus
+		item.NextPickState = nextPickState(item.Reply, item.Recommendations)
+		return nil
+	}
+	item.Recommendations = []conversation.Recommendation{}
+	failed := conversationResponseFromTonightAI(conversation.Response{State: "completed", Recommendations: []conversation.Recommendation{}}, tonightAIErrorResponse(status), requestID)
+	item.Reply = failed.Reply
+	item.NextPickStatus = status
+	item.NextPickState = nextPickState(item.Reply, item.Recommendations)
 	return nil
 }
 

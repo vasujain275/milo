@@ -28,6 +28,17 @@ const (
 
 var discoveryPosterKey = regexp.MustCompile(`^[0-9]{2}/[A-Za-z0-9]{1,64}$`)
 
+type discoveryCacheOnlyKey struct{}
+
+func withDiscoveryCacheOnly(ctx context.Context) context.Context {
+	return context.WithValue(ctx, discoveryCacheOnlyKey{}, true)
+}
+
+func discoveryCacheOnly(ctx context.Context) bool {
+	cacheOnly, _ := ctx.Value(discoveryCacheOnlyKey{}).(bool)
+	return cacheOnly
+}
+
 type discoveryItem struct {
 	ID             string  `json:"id"`
 	Type           string  `json:"type"`
@@ -119,6 +130,12 @@ func (h *Handler) discoverySnapshot(ctx context.Context) (discoveryResponse, err
 	defer h.discoveryMu.Unlock()
 	state := &h.discovery
 	now := h.now().UTC()
+	if discoveryCacheOnly(ctx) {
+		if !state.hasSnapshot {
+			return discoveryResponse{}, errors.New("discovery cache is empty")
+		}
+		return state.response(now.Sub(state.fetchedAt) >= discoveryFreshFor), nil
+	}
 	if state.hasSnapshot && now.Sub(state.fetchedAt) < discoveryFreshFor {
 		return state.response(false), nil
 	}

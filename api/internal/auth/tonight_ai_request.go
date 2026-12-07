@@ -3,6 +3,7 @@ package auth
 import (
 	"context"
 	"crypto/hmac"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/vasujain275/milo/internal/conversation"
 	"github.com/vasujain275/milo/internal/conversation/model"
 )
 
@@ -21,6 +23,298 @@ var (
 	errTonightRuntimeUnknown    = errors.New("Tonight refinement runtime is unknown")
 	errTonightEvidenceChanged   = errors.New("Tonight evidence changed during retrieval")
 )
+
+func (h *Handler) runConversationTonightAI(ctx context.Context, chat conversationTurnRequest, pick *nextPickRequest) conversation.Response {
+	response := conversation.Response{State: "completed", Recommendations: []conversation.Recommendation{}}
+	fail := func(status string) conversation.Response {
+		return conversationResponseFromTonightAI(response, tonightAIErrorResponse(status), uuid.Nil)
+	}
+	if pick == nil {
+		return fail("provider_unavailable")
+	}
+	if capability := h.TonightAICapability(); capability != TonightAIAvailable {
+		return fail(string(capability))
+	}
+	if chat.UseLibraryEvidence && !chat.LibraryConsent {
+		return fail("consent_required")
+	}
+	if chat.httpRequest == nil {
+		return fail("provider_unavailable")
+	}
+	req := tonightRequest{Mode: "ai", MediaTypes: append([]string{}, tonightMediaTypes...), UseTasteProfile: pick.UseTasteProfile, UseLibraryEvidence: chat.UseLibraryEvidence}
+	if pick.MediaType != "" {
+		req.MediaTypes = []string{pick.MediaType}
+	}
+	if pick.Genre != "" {
+		genre := pick.Genre
+		req.Constraints.GroupPrompt = &genre
+	}
+	if err := validateTonightRequest(req); err != nil {
+		return fail("no_fit")
+	}
+	if err := chat.httpRequest.Context().Err(); err != nil {
+		if errors.Is(err, context.Canceled) {
+			return fail("canceled")
+		}
+		return fail("timeout")
+	}
+	requestCtx, cancel := context.WithTimeout(ctx, tonightAIRequestTimeout)
+	defer cancel()
+	r := chat.httpRequest.WithContext(requestCtx)
+	input, userID, role, err := h.loadTonightAIInput(r, req)
+	if err != nil {
+		return fail(h.tonightConversationFailureStatus(err, requestCtx))
+	}
+	requestID, err := conversationTonightRequestID(chat, userID)
+	if err != nil {
+		return fail("provider_unavailable")
+	}
+	req.RequestID = requestID.String()
+	requestFP, err := tonightFingerprint(h.config.TokenEncryptKey, "request", req)
+	if err != nil {
+		return fail("provider_unavailable")
+	}
+	evidenceFP, err := tonightFingerprint(h.config.TokenEncryptKey, "ai-evidence", tonightAIEvidence(input))
+	if err != nil {
+		return fail("provider_unavailable")
+	}
+	result, _, _ := h.executeTonightAIRequest(requestCtx, r, req, input, userID, role, requestID, requestFP, evidenceFP)
+	return conversationResponseFromTonightAI(response, result, requestID)
+}
+
+// executeTonightAIRequest is shared by the direct Tonight endpoint and saved or
+// stateless chat. It owns receipt reservation, the bounded graph call, and the
+// durable terminal result so both entry points have identical replay semantics.
+func (h *Handler) executeTonightAIRequest(ctx context.Context, r *http.Request, req tonightRequest, input tonightAIInput, userID int64, role string, requestID uuid.UUID, requestFP, evidenceFP []byte) (tonightResponse, int, bool) {
+	runToken := uuid.New()
+	terminal, response, status := h.reserveTonightAI(ctx, userID, requestID, requestFP, evidenceFP, runToken, input)
+	if status != 0 || terminal {
+		return response, status, terminal
+	}
+	var persistedTerminal *tonightResponse
+	response, err := runTonightAI(ctx, tonightAIHooks{
+		GateAndValidate: func(context.Context) (tonightResponse, bool, error) {
+			if capability := h.TonightAICapability(); capability != TonightAIAvailable {
+				return tonightAIErrorResponse(string(capability)), true, nil
+			}
+			return tonightResponse{}, false, nil
+		},
+		RetrieveAndFilter: func(retrieveCtx context.Context) (tonightAIInput, error) {
+			fresh, freshUserID, freshRole, retrieveErr := h.loadTonightAIInput(r.WithContext(retrieveCtx), req)
+			if retrieveErr != nil {
+				return tonightAIInput{}, retrieveErr
+			}
+			freshFP, fingerprintErr := tonightFingerprint(h.config.TokenEncryptKey, "ai-evidence", tonightAIEvidence(fresh))
+			if fingerprintErr != nil {
+				return tonightAIInput{}, fingerprintErr
+			}
+			if freshUserID != userID || freshRole != role || !hmac.Equal(freshFP, evidenceFP) {
+				stale := tonightAIErrorResponse("stale_evidence")
+				if finishErr := h.finishTonightAI(retrieveCtx, userID, requestID, runToken, "terminal", stale); finishErr != nil {
+					return tonightAIInput{}, finishErr
+				}
+				persistedTerminal = &stale
+				return tonightAIInput{}, errTonightEvidenceChanged
+			}
+			input = fresh
+			return fresh, nil
+		},
+		Select: func(callCtx context.Context, messages []model.Message) (string, error) {
+			return h.conversation.SelectTonight(callCtx, messages)
+		},
+		PersistImpression: func(callCtx context.Context, selected tonightResponse) (tonightResponse, error) {
+			persisted, persistErr := h.persistTonightAI(callCtx, r, req, input, userID, role, requestID, requestFP, evidenceFP, runToken, selected)
+			if persistErr != nil && (persisted.Status == "stale_evidence" || persisted.Status == "disabled" || persisted.Status == "misconfigured") {
+				persistedTerminal = &persisted
+			}
+			return persisted, persistErr
+		},
+	})
+	if err != nil {
+		if persistedTerminal != nil {
+			return *persistedTerminal, 0, true
+		}
+		if errors.Is(err, errTonightEvidenceChanged) {
+			return tonightAIErrorResponse("stale_evidence"), 0, true
+		}
+		if errors.Is(err, context.Canceled) {
+			// The selector may already have received this request, so leave the
+			// lease pending and let an identical retry observe it.
+			return tonightAIErrorResponse("in_progress"), http.StatusRequestTimeout, true
+		}
+		statusName := "provider_unavailable"
+		if errors.Is(err, context.DeadlineExceeded) {
+			statusName = "timeout"
+		}
+		response = tonightAIErrorResponse(statusName)
+		persistCtx := ctx
+		if statusName == "timeout" {
+			var persistCancel context.CancelFunc
+			persistCtx, persistCancel = context.WithTimeout(context.WithoutCancel(ctx), time.Second)
+			defer persistCancel()
+		}
+		if persistErr := h.finishTonightAI(persistCtx, userID, requestID, runToken, "terminal", response); persistErr != nil {
+			return tonightAIErrorResponse("in_progress"), http.StatusServiceUnavailable, true
+		}
+		return response, 0, true
+	}
+	if persistedTerminal != nil {
+		return *persistedTerminal, 0, true
+	}
+	if response.Status == "" || response.Status == "unavailable" {
+		response = tonightAIErrorResponse("provider_unavailable")
+	}
+	if response.Status != "success" {
+		if err := h.finishTonightAI(ctx, userID, requestID, runToken, "terminal", response); err != nil {
+			return tonightAIErrorResponse("in_progress"), http.StatusServiceUnavailable, true
+		}
+	}
+	return response, 0, false
+}
+
+func conversationTonightRequestID(chat conversationTurnRequest, userID int64) (uuid.UUID, error) {
+	if chat.threadID != uuid.Nil {
+		turnID, err := uuid.Parse(chat.TurnID)
+		if err != nil || turnID == uuid.Nil {
+			return uuid.Nil, errors.New("missing saved turn identity")
+		}
+		seed := []byte("milo-chat-tonight-v1:" + strconv.FormatInt(userID, 10) + ":" + chat.threadID.String() + ":" + turnID.String())
+		digest := sha256.Sum256(seed)
+		var id uuid.UUID
+		copy(id[:], digest[:16])
+		id[6] = (id[6] & 0x0f) | 0x50
+		id[8] = (id[8] & 0x3f) | 0x80
+		return id, nil
+	}
+	if chat.NextPickRequestID == "" {
+		return uuid.Nil, errors.New("stateless AI next-pick requires request id")
+	}
+	return uuid.Parse(chat.NextPickRequestID)
+}
+
+// conversationTonightReplay validates a saved chat card against the current
+// capability and evidence. It never calls the model; revoked or changed inputs
+// make the cached card unavailable instead of replaying stale personal output.
+func (h *Handler) conversationTonightReplay(ctx context.Context, r *http.Request, chat conversationTurnRequest, userID int64, role string) (tonightResponse, string) {
+	pick, ok := chat.nextPickIntent()
+	if !ok || chat.NextPickMode != "ai" || (chat.UseLibraryEvidence && !chat.LibraryConsent) {
+		return tonightResponse{}, "stale_evidence"
+	}
+	if capability := h.TonightAICapability(); capability != TonightAIAvailable {
+		return tonightResponse{}, string(capability)
+	}
+	requestID, err := conversationTonightRequestID(chat, userID)
+	if err != nil {
+		return tonightResponse{}, "stale_evidence"
+	}
+	req := tonightRequest{Mode: "ai", RequestID: requestID.String(), MediaTypes: append([]string{}, tonightMediaTypes...), UseTasteProfile: pick.UseTasteProfile, UseLibraryEvidence: chat.UseLibraryEvidence}
+	if pick.MediaType != "" {
+		req.MediaTypes = []string{pick.MediaType}
+	}
+	if pick.Genre != "" {
+		genre := pick.Genre
+		req.Constraints.GroupPrompt = &genre
+	}
+	cacheOnlyRequest := r.WithContext(withDiscoveryCacheOnly(ctx))
+	input, currentUserID, currentRole, err := h.loadTonightAIInput(cacheOnlyRequest, req)
+	if err != nil || currentUserID != userID || currentRole != role {
+		return tonightResponse{}, h.tonightConversationFailureStatus(err, ctx)
+	}
+	if input.Discovery.Stale {
+		return tonightResponse{}, "stale_evidence"
+	}
+	requestFP, err := tonightFingerprint(h.config.TokenEncryptKey, "request", req)
+	if err != nil {
+		return tonightResponse{}, "provider_unavailable"
+	}
+	evidenceFP, err := tonightFingerprint(h.config.TokenEncryptKey, "ai-evidence", tonightAIEvidence(input))
+	if err != nil {
+		return tonightResponse{}, "provider_unavailable"
+	}
+	tx, authUserID, authRole, _, err := h.beginCachedLibrarySession(r)
+	if err != nil {
+		return tonightResponse{}, h.tonightConversationFailureStatus(err, ctx)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if authUserID != userID || authRole != role {
+		return tonightResponse{}, "stale_evidence"
+	}
+	receipt, err := readTonightAIReceipt(ctx, tx, userID, requestID, false)
+	if err != nil {
+		return tonightResponse{}, "stale_evidence"
+	}
+	if !hmac.Equal(receipt.RequestFingerprint, requestFP) || !hmac.Equal(receipt.EvidenceFingerprint, evidenceFP) {
+		return tonightResponse{}, "stale_evidence"
+	}
+	if receipt.State != "terminal" && receipt.State != "completed" {
+		return tonightResponse{}, "in_progress"
+	}
+	var response tonightResponse
+	if err := json.Unmarshal(receipt.Response, &response); err != nil {
+		return tonightResponse{}, "stale_evidence"
+	}
+	return response, response.Status
+}
+
+func conversationResponseFromTonightAI(response conversation.Response, result tonightResponse, requestID uuid.UUID) conversation.Response {
+	response.NextPickStatus = result.Status
+	if requestID != uuid.Nil {
+		response.NextPickRequestID = requestID.String()
+	}
+	if result.Status != "success" {
+		response.NextPickSource = ""
+		response.Reply = "I couldn’t make an AI pick right now."
+		switch result.Status {
+		case "no_fit":
+			response.Reply = nextPickNoFitReply
+		case "disabled":
+			response.Reply = "AI Tonight is disabled for this instance."
+		case "misconfigured":
+			response.Reply = "AI Tonight is not configured correctly."
+		case "provider_unavailable", "timeout":
+			response.Reply = "AI Tonight is temporarily unavailable. Please try again."
+		case "consent_required":
+			response.Reply = "Turn on library access for this conversation so I can make a grounded pick."
+		case "taste_memory_disabled":
+			response.Reply = "Turn on Taste Memory or ask for a pick without saved preferences."
+		}
+		return response
+	}
+	response.NextPickSource = "ai"
+	if len(result.Items) != 1 {
+		response.NextPickSource = ""
+		response.NextPickStatus = "provider_unavailable"
+		response.Reply = "I couldn’t make an AI pick right now."
+		return response
+	}
+	item := result.Items[0]
+	response.Reply = "Here’s one option to consider."
+	response.Recommendations = []conversation.Recommendation{{ID: item.ID, Type: item.Type, Title: item.Title, Year: item.Year, Poster: item.Poster, URL: conversationURLPointer(item.URL), Reason: item.Reason, ReasonKey: item.ReasonKey, CandidateImpressionID: item.CandidateImpressionID, Uncertainty: item.Uncertainty}}
+	return response
+}
+
+func conversationURLPointer(value string) *string {
+	if value == "" {
+		return nil
+	}
+	return &value
+}
+
+func (h *Handler) tonightConversationFailureStatus(err error, ctx context.Context) string {
+	if errors.Is(err, errTasteMemoryDisabled) {
+		return "taste_memory_disabled"
+	}
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) || errors.Is(err, context.DeadlineExceeded) {
+		return "timeout"
+	}
+	if errors.Is(ctx.Err(), context.Canceled) || errors.Is(err, context.Canceled) {
+		return "canceled"
+	}
+	if capability := h.TonightAICapability(); capability != TonightAIAvailable {
+		return string(capability)
+	}
+	return "provider_unavailable"
+}
 
 type tonightAIReceipt struct {
 	RequestFingerprint  []byte
@@ -107,106 +401,10 @@ func (h *Handler) tonightAI(w http.ResponseWriter, r *http.Request, req tonightR
 		writeTonightAI(w, http.StatusServiceUnavailable, tonightAIErrorResponse("provider_unavailable"))
 		return
 	}
-	runToken := uuid.New()
-	terminal, response, status := h.reserveTonightAI(r.Context(), userID, requestID, fingerprint, evidenceFingerprint, runToken, input)
-	if status != 0 {
-		writeTonightAI(w, status, response)
+	response, runStatus, _ := h.executeTonightAIRequest(r.Context(), r, req, input, userID, role, requestID, fingerprint, evidenceFingerprint)
+	if runStatus != 0 {
+		writeTonightAI(w, runStatus, response)
 		return
-	}
-	if terminal {
-		writeTonightAI(w, tonightAIHTTPStatus(response.Status), response)
-		return
-	}
-
-	var persistedTerminal *tonightResponse
-	response, err = runTonightAI(r.Context(), tonightAIHooks{
-		GateAndValidate: func(context.Context) (tonightResponse, bool, error) {
-			if capability := h.TonightAICapability(); capability != TonightAIAvailable {
-				return tonightAIErrorResponse(string(capability)), true, nil
-			}
-			return tonightResponse{}, false, nil
-		},
-		RetrieveAndFilter: func(retrieveCtx context.Context) (tonightAIInput, error) {
-			fresh, freshUserID, freshRole, retrieveErr := h.loadTonightAIInput(r.WithContext(retrieveCtx), req)
-			if retrieveErr != nil {
-				return tonightAIInput{}, retrieveErr
-			}
-			freshFP, fingerprintErr := tonightFingerprint(h.config.TokenEncryptKey, "ai-evidence", tonightAIEvidence(fresh))
-			if fingerprintErr != nil {
-				return tonightAIInput{}, fingerprintErr
-			}
-			if freshUserID != userID || freshRole != role || !hmac.Equal(freshFP, evidenceFingerprint) {
-				stale := tonightAIErrorResponse("stale_evidence")
-				if finishErr := h.finishTonightAI(retrieveCtx, userID, requestID, runToken, "terminal", stale); finishErr != nil {
-					return tonightAIInput{}, finishErr
-				}
-				persistedTerminal = &stale
-				return tonightAIInput{}, errTonightEvidenceChanged
-			}
-			input = fresh
-			return fresh, nil
-		},
-		Select: func(callCtx context.Context, messages []model.Message) (string, error) {
-			return h.conversation.SelectTonight(callCtx, messages)
-		},
-		PersistImpression: func(callCtx context.Context, selected tonightResponse) (tonightResponse, error) {
-			persisted, persistErr := h.persistTonightAI(callCtx, r, req, input, userID, role, requestID, fingerprint, evidenceFingerprint, runToken, selected)
-			if persistErr != nil && (persisted.Status == "stale_evidence" || persisted.Status == "disabled" || persisted.Status == "misconfigured") {
-				persistedTerminal = &persisted
-			}
-			return persisted, persistErr
-		},
-	})
-	if err != nil {
-		if persistedTerminal != nil {
-			writeTonightAI(w, tonightAIHTTPStatus(persistedTerminal.Status), *persistedTerminal)
-			return
-		}
-		if errors.Is(err, errTonightEvidenceChanged) {
-			stale := tonightAIErrorResponse("stale_evidence")
-			writeTonightAI(w, tonightAIHTTPStatus(stale.Status), stale)
-			return
-		}
-		statusName := "provider_unavailable"
-		if errors.Is(err, context.DeadlineExceeded) {
-			statusName = "timeout"
-		}
-		if errors.Is(err, context.Canceled) {
-			// Keep a pending receipt until its lease expires. The selector may
-			// already have received the request, so this ID is never reclaimed.
-			writeTonightAI(w, http.StatusRequestTimeout, tonightAIErrorResponse("in_progress"))
-			return
-		}
-		response = tonightAIErrorResponse(statusName)
-		persistCtx := ctx
-		if statusName == "timeout" {
-			var persistCancel context.CancelFunc
-			persistCtx, persistCancel = context.WithTimeout(context.Background(), time.Second)
-			defer persistCancel()
-		}
-		if persistErr := h.finishTonightAI(persistCtx, userID, requestID, runToken, "terminal", response); persistErr != nil {
-			writeTonightAI(w, http.StatusServiceUnavailable, tonightAIErrorResponse("in_progress"))
-			return
-		}
-		writeTonightAI(w, tonightAIHTTPStatus(response.Status), response)
-		return
-	}
-	if persistedTerminal != nil {
-		writeTonightAI(w, tonightAIHTTPStatus(persistedTerminal.Status), *persistedTerminal)
-		return
-	}
-	if response.Status != "success" {
-		if response.Status == "" {
-			response = tonightAIErrorResponse("provider_unavailable")
-		} else if response.Status == "unavailable" {
-			// Older graph terminal responses are normalized before receipt writes;
-			// the durable schema and public contract use provider_unavailable.
-			response.Status = "provider_unavailable"
-		}
-		if err := h.finishTonightAI(r.Context(), userID, requestID, runToken, "terminal", response); err != nil {
-			writeTonightAI(w, http.StatusServiceUnavailable, tonightAIErrorResponse("in_progress"))
-			return
-		}
 	}
 	writeTonightAI(w, tonightAIHTTPStatus(response.Status), response)
 }
@@ -318,7 +516,12 @@ func tonightAIEvidence(input tonightAIInput) any {
 		Feedback       []directFeedbackSignal `json:"feedback,omitempty"`
 		Refinement     *refinementEvidence    `json:"refinement,omitempty"`
 	}
-	result := evidence{Request: input.Request, LibraryAt: input.LibraryUpdatedAt, LibraryStale: input.LibraryStale, DiscoveryAt: input.Discovery.UpdatedAt, DiscoveryStale: input.Discovery.Stale}
+	// RequestID scopes the durable receipt, but is not user evidence. Chat learns
+	// its owner-scoped ID after loading evidence, so exclude it from the evidence
+	// fingerprint used to compare the preflight and fresh retrieval snapshots.
+	evidenceRequest := input.Request
+	evidenceRequest.RequestID = ""
+	result := evidence{Request: evidenceRequest, LibraryAt: input.LibraryUpdatedAt, LibraryStale: input.LibraryStale, DiscoveryAt: input.Discovery.UpdatedAt, DiscoveryStale: input.Discovery.Stale}
 	result.Library = make([]libraryEvidence, 0, min(maxLibraryItemsPerRequest, len(input.Library)))
 	for i, item := range input.Library {
 		if i == maxLibraryItemsPerRequest {

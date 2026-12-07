@@ -6,6 +6,7 @@ import 'package:milo/features/catalog/data/catalog_repository.dart';
 import 'package:milo/features/catalog/data/watchlist_operations.dart';
 import 'package:milo/features/discovery/data/discovery_repository.dart';
 import 'package:milo/features/instance/controller/instance_controller.dart';
+import 'package:milo/features/instance/data/instance_api.dart';
 import 'package:milo/features/taste_memory/data/taste_memory_repository.dart';
 
 const _movie = TonightItem(
@@ -18,6 +19,7 @@ const _movie = TonightItem(
   url: 'https://simkl.com/movies/17',
   reason: 'A compact mystery with a hopeful ending.',
   reasonKey: 'genre_match',
+  sourceClass: 'rated_titles',
   evidenceIds: ['genre:drama'],
   constraintMatch: {'available_minutes': 'matched'},
 );
@@ -37,6 +39,8 @@ const _show = TonightItem(
 );
 
 TonightResponse _response({
+  TonightMode mode = TonightMode.deterministic,
+  String? source,
   String impressionId = '10000000-0000-4000-8000-000000000001',
   TonightStatus status = TonightStatus.ready,
   bool stale = false,
@@ -45,8 +49,9 @@ TonightResponse _response({
   List<String> noFitAxes = const [],
 }) => TonightResponse(
   status: status,
+  mode: mode,
   impressionId: impressionId,
-  source: 'SIMKL',
+  source: source ?? (mode == TonightMode.ai ? 'ai' : 'SIMKL'),
   updatedAt: DateTime.utc(2026, 12, 5),
   stale: stale,
   libraryUpdatedAt: DateTime.utc(2026, 12, 4),
@@ -77,6 +82,99 @@ class _TestApp extends ConsumerWidget {
 }
 
 void main() {
+  testWidgets('AI pick requires explicit opt-in and shows one grounded card', (
+    tester,
+  ) async {
+    final requests = <TonightRequest>[];
+    await _pump(tester, [
+      tonightProvider.overrideWith((ref, key) async {
+        requests.add(key.request);
+        return _response(
+          mode: TonightMode.ai,
+          source: 'ai',
+          status: TonightStatus.aiSuccess,
+          items: const [_movie],
+        );
+      }),
+    ], tonightAI: AIWorkflowCapability.available);
+    final router = ProviderScope.containerOf(
+      tester.element(find.byType(_TestApp)),
+    ).read(routerProvider);
+    router.go('/discover/tonight');
+    await tester.pumpAndSettle();
+    await _scrollTonightTo(
+      tester,
+      find.byKey(const ValueKey('tonight-mode-deterministic')),
+    );
+
+    expect(
+      tester
+          .widget<ChoiceChip>(
+            find.byKey(const ValueKey('tonight-mode-deterministic')),
+          )
+          .selected,
+      isTrue,
+    );
+    await tester.tap(find.byKey(const ValueKey('tonight-mode-ai')));
+    await tester.pumpAndSettle();
+    await _scrollTonightTo(
+      tester,
+      find.byKey(const ValueKey('tonight-use-library-evidence')),
+    );
+    await tester.tap(
+      find.byKey(const ValueKey('tonight-use-library-evidence')),
+    );
+    await tester.pumpAndSettle();
+    await _tapTonightSubmit(tester);
+
+    expect(requests, hasLength(1));
+    expect(requests.single.mode, TonightMode.ai);
+    expect(requests.single.useLibraryEvidence, isTrue);
+    expect(find.text('Tonight’s AI pick'), findsOneWidget);
+    expect(find.byKey(const ValueKey('tonight-ai-title-card')), findsOneWidget);
+    expect(find.text('The Long Way Home'), findsOneWidget);
+    expect(find.text('Evidence: Titles you rated'), findsOneWidget);
+    expect(find.text('Show alternatives'), findsNothing);
+    expect(
+      find.byKey(const ValueKey('tonight-ai-show-another')),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+    router.go('/discover');
+  });
+
+  testWidgets('AI is visibly unavailable while regular picks still work', (
+    tester,
+  ) async {
+    final requests = <TonightRequest>[];
+    await _pump(tester, [
+      tonightProvider.overrideWith((ref, key) async {
+        requests.add(key.request);
+        return _response(items: const [_movie]);
+      }),
+    ]);
+    final router = ProviderScope.containerOf(
+      tester.element(find.byType(_TestApp)),
+    ).read(routerProvider);
+    router.go('/discover/tonight');
+    await tester.pumpAndSettle();
+
+    await _scrollTonightTo(
+      tester,
+      find.byKey(const ValueKey('tonight-submit')),
+    );
+    expect(
+      find.text('AI picks are disabled on this instance.'),
+      findsOneWidget,
+    );
+    expect(find.byKey(const ValueKey('tonight-mode-ai')), findsNothing);
+    await _tapTonightSubmit(tester);
+    expect(requests.single.mode, TonightMode.deterministic);
+    expect(find.text('The Long Way Home'), findsOneWidget);
+    expect(find.text('Tonight’s AI pick'), findsNothing);
+    router.go('/discover');
+  });
+
   testWidgets(
     'signed-in route, consent, ready pick, alternatives and details',
     (tester) async {
@@ -112,6 +210,12 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text("Tonight's pick"), findsOneWidget);
       expect(find.text('Use my saved taste preferences'), findsOneWidget);
+      await _scrollTonightTo(
+        tester,
+        find.byKey(const ValueKey('tonight-use-taste')),
+      );
+      await tester.tap(find.byKey(const ValueKey('tonight-use-taste')));
+      await tester.pumpAndSettle();
       await _tapTonightSubmit(tester);
       await tester.pumpAndSettle();
       expect(find.text('The Long Way Home'), findsOneWidget);
@@ -120,21 +224,7 @@ void main() {
         findsOneWidget,
       );
       expect(find.text('Show alternatives'), findsOneWidget);
-      expect(requests.single.useTasteProfile, isFalse);
-
-      await tester.ensureVisible(
-        find.byKey(const ValueKey('tonight-use-taste')),
-      );
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('tonight-use-taste')));
-      await tester.pumpAndSettle();
-      await tester.ensureVisible(find.byKey(const ValueKey('tonight-submit')));
-      await tester.pumpAndSettle();
-      await _tapTonightSubmit(tester);
-      await tester.pumpAndSettle();
-      expect(requests, hasLength(2));
-      expect(requests.last.useTasteProfile, isTrue);
-      expect(requests.last.requestId, isNot(requests.first.requestId));
+      expect(requests.single.useTasteProfile, isTrue);
 
       await tester.tap(find.byKey(const ValueKey('tonight-show-alternatives')));
       await tester.pumpAndSettle();
@@ -289,9 +379,12 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
 
-    await _pump(tester, [
-      tonightProvider.overrideWith((ref, key) async => _response()),
-    ], taste: _taste(enabled: true));
+    await _pump(
+      tester,
+      [tonightProvider.overrideWith((ref, key) async => _response())],
+      taste: _taste(enabled: true),
+      tonightAI: AIWorkflowCapability.available,
+    );
     final router = ProviderScope.containerOf(
       tester.element(find.byType(_TestApp)),
     ).read(routerProvider);
@@ -318,6 +411,12 @@ void main() {
     } finally {
       semantics.dispose();
     }
+    final regular = find.byKey(const ValueKey('tonight-mode-deterministic'));
+    final ai = find.byKey(const ValueKey('tonight-mode-ai'));
+    await tester.scrollUntilVisible(ai, 120, scrollable: screenScroll);
+    await tester.pumpAndSettle();
+    expect(tester.getRect(regular).overlaps(tester.getRect(ai)), isFalse);
+    expect(tester.getRect(ai).top, greaterThan(tester.getRect(regular).bottom));
     expect(tester.takeException(), isNull);
   });
 
@@ -361,6 +460,40 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('The Long Way Home'), findsOneWidget);
+  });
+
+  testWidgets('typed provider failure starts a fresh pick request', (
+    tester,
+  ) async {
+    final requestIds = <String>[];
+    await _pump(tester, [
+      tonightProvider.overrideWith((ref, key) async {
+        requestIds.add(key.request.requestId);
+        throw TonightFailure.providerUnavailable;
+      }),
+    ], tonightAI: AIWorkflowCapability.available);
+    final router = ProviderScope.containerOf(
+      tester.element(find.byType(_TestApp)),
+    ).read(routerProvider);
+    router.go('/discover/tonight');
+    await tester.pumpAndSettle();
+    await _scrollTonightTo(
+      tester,
+      find.byKey(const ValueKey('tonight-mode-ai')),
+    );
+    await tester.tap(find.byKey(const ValueKey('tonight-mode-ai')));
+    await tester.pumpAndSettle();
+    await _tapTonightSubmit(tester);
+    expect(find.textContaining('temporarily unavailable'), findsOneWidget);
+    expect(find.text('Start a new pick'), findsOneWidget);
+    expect(find.text('Start a fresh pick'), findsNothing);
+    expect(find.byKey(const ValueKey('tonight-retry')), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('tonight-start-fresh')));
+    await tester.pumpAndSettle();
+    expect(requestIds, hasLength(2));
+    expect(requestIds.last, isNot(requestIds.first));
+    router.go('/discover');
   });
 
   testWidgets('no-fit state keeps both stale freshness notices visible', (
@@ -608,6 +741,13 @@ void main() {
     );
     expect(find.byKey(const ValueKey('tonight-viewer-count')), findsOneWidget);
     expect(find.text('A genre everyone might enjoy'), findsOneWidget);
+    await _scrollTonightTo(
+      tester,
+      find.byKey(const ValueKey('tonight-content-limit-frightening')),
+    );
+    await tester.tap(
+      find.byKey(const ValueKey('tonight-content-limit-frightening')),
+    );
 
     await tester.enterText(
       find.byKey(const ValueKey('tonight-group-prompt')),
@@ -635,9 +775,8 @@ void main() {
       find.byKey(const ValueKey('tonight-group-prompt')),
       'Mystery',
     );
-    await tester.tap(
-      find.byKey(const ValueKey('tonight-content-limit-frightening')),
-    );
+    tester.testTextInput.hide();
+    await tester.pumpAndSettle();
     await _scrollTonightTo(
       tester,
       find.byKey(const ValueKey('tonight-submit')),
@@ -723,6 +862,7 @@ Future<void> _pump(
   WidgetTester tester,
   List<Override> featureOverrides, {
   TasteMemory? taste,
+  AIWorkflowCapability tonightAI = AIWorkflowCapability.disabled,
 }) async {
   await tester.pumpWidget(
     ProviderScope(
@@ -747,6 +887,9 @@ Future<void> _pump(
         ),
         tasteMemoryProvider.overrideWith(
           (ref, session) async => taste ?? _taste(enabled: false),
+        ),
+        tonightAICapabilityProvider.overrideWith(
+          (ref, session) async => tonightAI,
         ),
         ...featureOverrides,
       ],

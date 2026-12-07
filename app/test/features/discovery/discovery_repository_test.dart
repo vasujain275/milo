@@ -64,6 +64,27 @@ void main() {
     });
   });
 
+  test('AI mode is explicit and legacy request fields stay unchanged', () {
+    final legacy = TonightRequest.create(requestId: _requestID).toJson();
+    expect(legacy, {'request_id': _requestID, 'use_taste_profile': false});
+    final ai = TonightRequest.create(
+      requestId: _requestID,
+      mode: TonightMode.ai,
+      useLibraryEvidence: true,
+    );
+    expect(ai.mode, TonightMode.ai);
+    expect(ai.toJson(), {
+      'request_id': _requestID,
+      'use_taste_profile': false,
+      'mode': 'ai',
+      'use_library_evidence': true,
+    });
+    expect(
+      () => TonightRequest.create(useLibraryEvidence: true),
+      throwsArgumentError,
+    );
+  });
+
   test('request validates canonical IDs and bounded controls', () {
     expect(TonightRequest.isAllowedGroupGenre('Science   Fiction'), isTrue);
     expect(TonightRequest.isAllowedGroupGenre('mystery stories'), isFalse);
@@ -189,6 +210,36 @@ void main() {
       'available_minutes': 'matched',
     });
   });
+
+  test(
+    'AI response exposes source and metadata and requires exactly one card',
+    () {
+      final request = TonightRequest.create(
+        requestId: _requestID,
+        mode: TonightMode.ai,
+      );
+      final item = _item()
+        ..['source_class'] = 'watchlist'
+        ..['uncertainty'] = 'low'
+        ..['constraint_match'] = <String, String>{};
+      final response = parseTonightResponse(
+        _envelope(status: 'success', source: 'ai', items: [item]),
+        request: request,
+      );
+      expect(response.mode, TonightMode.ai);
+      expect(response.status, TonightStatus.aiSuccess);
+      expect(response.source, 'ai');
+      expect(response.items.single.sourceClass, 'watchlist');
+      expect(response.items.single.uncertainty, 'low');
+      expect(
+        () => parseTonightResponse(
+          _envelope(status: 'success', source: 'ai', items: [item, item]),
+          request: request,
+        ),
+        throwsA(TonightFailure.unexpectedResponse),
+      );
+    },
+  );
 
   test('refinement accepts verified metadata for inherited constraints', () {
     final request = TonightRequest.create(
@@ -331,16 +382,47 @@ void main() {
       TonightFailure.unexpectedResponse,
     );
   });
+
+  test('maps AI statuses from typed bodies even for HTTP error responses', () {
+    const statuses = {
+      'no_fit': TonightFailure.noFit,
+      'insufficient_evidence': TonightFailure.insufficientEvidence,
+      'invalid_model_output': TonightFailure.invalidModelOutput,
+      'provider_unavailable': TonightFailure.providerUnavailable,
+      'timeout': TonightFailure.timeout,
+      'disabled': TonightFailure.disabled,
+      'misconfigured': TonightFailure.misconfigured,
+      'stale_evidence': TonightFailure.staleEvidence,
+      'indeterminate': TonightFailure.indeterminate,
+      'in_progress': TonightFailure.inProgress,
+      'conflict': TonightFailure.requestConflict,
+    };
+    for (final entry in statuses.entries) {
+      final response = Response<dynamic>(
+        requestOptions: RequestOptions(path: '/api/v1/recommendations/tonight'),
+        statusCode: entry.key == 'timeout' ? 504 : 503,
+        data: {'status': entry.key, 'source': 'ai', 'items': []},
+      );
+      expect(
+        tonightFailureForResponse(response),
+        entry.value,
+        reason: entry.key,
+      );
+    }
+  });
 }
+
+const _requestID = '00000000-0000-4000-8000-000000000003';
 
 Map<String, Object?> _envelope({
   String status = 'ready',
+  String source = 'SIMKL',
   List<String> axes = const [],
   List<Map<String, Object?>> items = const [],
 }) => {
   'status': status,
   'impression_id': '00000000-0000-4000-8000-000000000001',
-  'source': 'SIMKL',
+  'source': source,
   'updated_at': '2026-01-02T03:04:05Z',
   'stale': false,
   'library_updated_at': null,

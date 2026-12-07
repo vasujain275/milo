@@ -29,6 +29,8 @@ void main() {
               proposal: null,
               tasteProposal: null,
               nextPickState: states[index],
+              nextPickSource: null,
+              nextPickStatus: null,
               cards:
                   const <
                     ({

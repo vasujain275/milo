@@ -12,6 +12,9 @@ CHAT_ONLY="$(printenv MILO_ACCEPTANCE_CHAT_ONLY || true)"
 TONIGHT="$(printenv MILO_ACCEPTANCE_TONIGHT || true)"
 [[ -n "$TONIGHT" ]] || TONIGHT=0
 [[ "$TONIGHT" == 0 || "$TONIGHT" == 1 ]] || { echo "MILO_ACCEPTANCE_TONIGHT must be 0 or 1" >&2; exit 2; }
+CHAT_TONIGHT="$(printenv MILO_ACCEPTANCE_CHAT_TONIGHT || true)"
+[[ -n "$CHAT_TONIGHT" ]] || CHAT_TONIGHT=0
+[[ "$CHAT_TONIGHT" == 0 || "$CHAT_TONIGHT" == 1 ]] || { echo "MILO_ACCEPTANCE_CHAT_TONIGHT must be 0 or 1" >&2; exit 2; }
 CHAT_ONLY_BOOL=false
 if ((CHAT_ONLY == 1)); then CHAT_ONLY_BOOL=true; fi
 IME_SETTING_CHANGED=0
@@ -237,6 +240,7 @@ start_api() {
     SIMKL_SETUP_CREDENTIAL="$SETUP" SPEECH_PROVIDER=custom SPEECH_API_KEY=synthetic-acceptance-key \
     SPEECH_ENDPOINT=https://speech.invalid/v1/audio/transcriptions SPEECH_MODEL=whisper-large-v3-turbo \
     MILO_TEST_SPEECH_TRANSCRIPTS="${MILO_TEST_SPEECH_TRANSCRIPTS:-Mark this episode watched|yes}" \
+    AI_WORKFLOWS_ENABLED="${AI_WORKFLOWS_ENABLED:-false}" TONIGHT_AI_ENABLED="${TONIGHT_AI_ENABLED:-false}" \
     MILO_TEST_DISCOVERY_ORIGIN="https://127.0.0.1:$SIMPORT" \
     CONVERSATION_PROVIDER="${CONVERSATION_PROVIDER:-disabled}" \
     CONVERSATION_API_KEY="${CONVERSATION_API_KEY:-}" \
@@ -295,9 +299,9 @@ if ((INFRA_ONLY == 0)); then
   adb -s "$SERIAL" reverse "tcp:$SIMPORT" "tcp:$SIMPORT" >/dev/null
   CA64="$(base64 -w0 "$WORK/ca.pem")"
   write_defines() {
-    local path="$1" conversation="$2" disabled="$3" speech_disabled="$4" actions="$5" catalog="$6" discovery="$7" recommendations="$8" tonight="${9:-false}"
+    local path="$1" conversation="$2" disabled="$3" speech_disabled="$4" actions="$5" catalog="$6" discovery="$7" recommendations="$8" tonight="${9:-false}" chat_tonight="${10:-false}"
     cat > "$path" <<EOF
-{"MILO_TEST_INSTANCE_URL":"https://10.0.2.2:$APIPORT","MILO_TEST_OAUTH_ORIGIN":"https://10.0.2.2:$SIMPORT","MILO_TEST_CA_BASE64":"$CA64","MILO_TEST_SETUP_CREDENTIAL":"$SETUP","MILO_TEST_VOICE":"true","MILO_TEST_CONVERSATION":"$conversation","MILO_TEST_CONVERSATION_DISABLED":"$disabled","MILO_TEST_CONVERSATION_SPEECH_DISABLED":"$speech_disabled","MILO_TEST_CONVERSATION_ACTIONS":"$actions","MILO_TEST_CHAT_ONLY":"$CHAT_ONLY_BOOL","MILO_TEST_CATALOG":"$catalog","MILO_TEST_DISCOVERY":"$discovery","MILO_TEST_RECOMMENDATIONS":"$recommendations","MILO_TEST_TONIGHT":"$tonight","MILO_TEST_VISUALS":"true"}
+{"MILO_TEST_INSTANCE_URL":"https://10.0.2.2:$APIPORT","MILO_TEST_OAUTH_ORIGIN":"https://10.0.2.2:$SIMPORT","MILO_TEST_CA_BASE64":"$CA64","MILO_TEST_SETUP_CREDENTIAL":"$SETUP","MILO_TEST_VOICE":"true","MILO_TEST_CONVERSATION":"$conversation","MILO_TEST_CONVERSATION_DISABLED":"$disabled","MILO_TEST_CONVERSATION_SPEECH_DISABLED":"$speech_disabled","MILO_TEST_CONVERSATION_ACTIONS":"$actions","MILO_TEST_CHAT_ONLY":"$CHAT_ONLY_BOOL","MILO_TEST_CATALOG":"$catalog","MILO_TEST_DISCOVERY":"$discovery","MILO_TEST_RECOMMENDATIONS":"$recommendations","MILO_TEST_TONIGHT":"$tonight","MILO_TEST_CHAT_TONIGHT":"$chat_tonight","MILO_TEST_VISUALS":"true"}
 EOF
     chmod 600 "$path"
   }
@@ -453,15 +457,20 @@ PY
   docker exec "$FRESHCID" createdb -U milo milo_compatible
   COMPATURL="postgres://milo:$DBPASS@127.0.0.1:$FRESHDB/milo_compatible?sslmode=disable"
   start_simulator || fail "SIMKL fixture failed to restart for compatible profile"
+  TONIGHT_AI=false
+  if ((TONIGHT == 1 || CHAT_TONIGHT == 1)); then TONIGHT_AI=true; fi
   MILO_TEST_SPEECH_TRANSCRIPTS='Mark this episode watched|yes|Something lighter|Mark the show Slice Sixteen Fixture Show S2E4 watched|yes' \
     AI_WORKFLOWS_ENABLED=true \
+    TONIGHT_AI_ENABLED="$TONIGHT_AI" \
     CONVERSATION_PROVIDER=compatible CONVERSATION_API_KEY=synthetic-acceptance-key \
     CONVERSATION_ENDPOINT="https://127.0.0.1:$SIMPORT/v1/chat/completions" CONVERSATION_MODEL=fixture-model \
     start_api "$COMPATURL" "$ARTIFACTS/compatible-api.log"
   ready "$ARTIFACTS/compatible-api.log" || fail "compatible-model API startup/readiness failed"
   if ((CHAT_ONLY == 1)); then
     if [[ "$TONIGHT" == 1 ]]; then
-      write_defines "$WORK/defines-compatible.json" true false true true false false false true
+      write_defines "$WORK/defines-compatible.json" true false true true false false false true true
+    elif [[ "$CHAT_TONIGHT" == 1 ]]; then
+      write_defines "$WORK/defines-compatible.json" true false true true false false false false true
     else
       write_defines "$WORK/defines-compatible.json" true false true true false false false
     fi
@@ -489,16 +498,18 @@ assert member.get("model_requests") == 0, member
 print("Tonight-only profile: no model calls or library writes")
 PY
   else
-  python3 - "$ARTIFACTS/compatible-stats-123456.json" "$ARTIFACTS/compatible-stats-654321.json" <<'PY'
+  python3 - "$ARTIFACTS/compatible-stats-123456.json" "$ARTIFACTS/compatible-stats-654321.json" "$CHAT_TONIGHT" <<'PY'
 import json, sys
-stats = [json.load(open(p)) for p in sys.argv[1:]]
+stats = [json.load(open(p)) for p in sys.argv[1:3]]
+chat_tonight = sys.argv[3] == "1"
 admin, member = (x[0] if isinstance(x, list) else x for x in stats)
 assert admin.get("history", []) == [], admin
 assert admin.get("status_writes", []) == [], admin
 assert member.get("history", []) == [], member
 assert member.get("status_writes", []) == [], member
-assert member.get("model_requests") == 2, member
-print("chat-only profile: two baseline model calls; Taste Memory statements bypass provider and create no library writes")
+expected_calls = 3 if chat_tonight else 2
+assert member.get("model_requests") == expected_calls, member
+print(f"chat-only profile: {expected_calls} model calls; no library writes")
 PY
   fi
   else

@@ -10,6 +10,24 @@ import 'conversation_proposal.dart';
 import 'taste_proposal.dart';
 
 typedef ConversationThread = ({String id, DateTime updatedAt, int turns});
+
+enum ConversationNextPickSource { ai, deterministic }
+
+enum ConversationNextPickStatus {
+  success,
+  noFit,
+  disabled,
+  misconfigured,
+  providerUnavailable,
+  timeout,
+  staleEvidence,
+  conflict,
+  inProgress,
+  insufficientEvidence,
+  invalidModelOutput,
+  indeterminate,
+}
+
 typedef ConversationResult = ({
   String id,
   String state,
@@ -17,6 +35,8 @@ typedef ConversationResult = ({
   ConversationProposal? proposal,
   TasteProposal? tasteProposal,
   String? nextPickState,
+  ConversationNextPickSource? nextPickSource,
+  ConversationNextPickStatus? nextPickStatus,
   List<({DiscoveryItem item, String reason, String? candidateImpressionId})>
   cards,
 });
@@ -72,15 +92,24 @@ class ConversationDraft {
   final ConversationDiscussion? discussion;
   final ConversationNextPick? nextPick;
 
-  Map<String, Object?> toJson() => {
-    'turn_id': id,
-    'text': text,
-    'context_consent': contextConsent,
-    'library_consent': libraryConsent,
-    'spoilers_allowed': spoilers,
-    'discussion': ?discussion?.toJson(),
-    'next_pick': ?nextPick?.toJson(),
-  };
+  Map<String, Object?> toJson() {
+    final pick = nextPick;
+    final includeStructuredPick =
+        pick != null && (pick.mode != TonightMode.ai || pick.hasFilterControls);
+    return {
+      'turn_id': id,
+      'text': text,
+      'context_consent': contextConsent,
+      'library_consent': libraryConsent,
+      'spoilers_allowed': spoilers,
+      'discussion': ?discussion?.toJson(),
+      if (includeStructuredPick) 'next_pick': pick.toJson(),
+      if (pick?.mode == TonightMode.ai) ...{
+        'next_pick_mode': 'ai',
+        'use_library_evidence': pick!.useLibraryEvidence,
+      },
+    };
+  }
 }
 
 class ConversationNextPick {
@@ -88,11 +117,18 @@ class ConversationNextPick {
     this.genre,
     this.mediaType,
     this.useTasteProfile = false,
+    this.mode = TonightMode.deterministic,
+    this.useLibraryEvidence = false,
   });
 
   final String? genre;
   final String? mediaType;
   final bool useTasteProfile;
+  final TonightMode mode;
+  final bool useLibraryEvidence;
+
+  bool get hasFilterControls =>
+      genre != null || mediaType != null || useTasteProfile;
 
   Map<String, Object?> toJson() => {
     'genre': ?genre,
@@ -215,7 +251,7 @@ class ConversationRepository {
       return [
         for (final row in turns)
           if (row case {'text': final String text})
-            (text: text, result: _parseResult(row)),
+            (text: text, result: parseConversationResult(row)),
       ];
     }
     throw InstanceFailure.unexpectedResponse;
@@ -345,7 +381,7 @@ ConversationResult _turnResponse(
   String expectedId,
 ) {
   if (response.data case {'turn_id': final String id} when id == expectedId) {
-    return _parseResult(response.data);
+    return parseConversationResult(response.data);
   }
   if (response.data case {'error': final String code}) {
     throw switch (code) {
@@ -383,7 +419,7 @@ ConversationThread _parseThread(Object? value) {
   throw InstanceFailure.unexpectedResponse;
 }
 
-ConversationResult _parseResult(Object? value) {
+ConversationResult parseConversationResult(Object? value) {
   if (value case {'turn_id': final String id, 'state': final String state}
       when isConversationId(id)) {
     final reply = value['reply'];
@@ -437,6 +473,28 @@ ConversationResult _parseResult(Object? value) {
       proposal: proposal,
       tasteProposal: tasteProposal,
       nextPickState: nextPickState,
+      nextPickSource: switch (value['next_pick_source']) {
+        'ai' => ConversationNextPickSource.ai,
+        'deterministic' => ConversationNextPickSource.deterministic,
+        _ => null,
+      },
+      nextPickStatus: switch (value['next_pick_status']) {
+        'success' => ConversationNextPickStatus.success,
+        'no_fit' => ConversationNextPickStatus.noFit,
+        'disabled' => ConversationNextPickStatus.disabled,
+        'misconfigured' => ConversationNextPickStatus.misconfigured,
+        'provider_unavailable' =>
+          ConversationNextPickStatus.providerUnavailable,
+        'timeout' => ConversationNextPickStatus.timeout,
+        'stale_evidence' => ConversationNextPickStatus.staleEvidence,
+        'conflict' => ConversationNextPickStatus.conflict,
+        'in_progress' => ConversationNextPickStatus.inProgress,
+        'insufficient_evidence' =>
+          ConversationNextPickStatus.insufficientEvidence,
+        'invalid_model_output' => ConversationNextPickStatus.invalidModelOutput,
+        'indeterminate' => ConversationNextPickStatus.indeterminate,
+        _ => null,
+      },
       reply: reply is String ? reply : '',
       cards: cards,
     );

@@ -45,6 +45,8 @@ void main() {
                         .toIso8601String(),
                   }),
                   nextPickState: null,
+                  nextPickSource: null,
+                  nextPickStatus: null,
                   cards: const [],
                 ),
               ),

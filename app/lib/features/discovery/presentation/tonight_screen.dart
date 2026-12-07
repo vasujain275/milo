@@ -30,6 +30,8 @@ class _TonightScreenState extends ConsumerState<TonightScreen> {
   int _viewerCount = 2;
   final Set<String> _contentLimits = {};
   bool _useTaste = false;
+  bool _useLibraryEvidence = false;
+  TonightMode _mode = TonightMode.deterministic;
   bool _showAlternatives = false;
   int _selectedItem = 0;
   TonightRequest? _request;
@@ -78,10 +80,15 @@ class _TonightScreenState extends ConsumerState<TonightScreen> {
     final media = _media;
     setState(() {
       _request = TonightRequest.create(
+        mode: _mode,
         mediaTypes: media == null ? null : {media},
         availableMinutes: _minutes,
         episodeCount: media == CatalogMedia.movie ? null : _episodes,
-        useTasteProfile: _useTaste,
+        useTasteProfile: _mode == TonightMode.ai && _together
+            ? false
+            : _useTaste,
+        useLibraryEvidence:
+            _mode == TonightMode.ai && !_together && _useLibraryEvidence,
         together: _together,
         viewerCount: _together ? _viewerCount : null,
         contentLimits: _together ? _contentLimits : const {},
@@ -161,10 +168,15 @@ class _TonightScreenState extends ConsumerState<TonightScreen> {
       _retainedResponse = response;
       _retainedItem = sourceIndex;
       _request = TonightRequest.create(
+        mode: _mode,
         mediaTypes: media == null ? null : {media},
         availableMinutes: minutes,
         episodeCount: episodes,
-        useTasteProfile: _useTaste,
+        useTasteProfile: _mode == TonightMode.ai && _together
+            ? false
+            : _useTaste,
+        useLibraryEvidence:
+            _mode == TonightMode.ai && !_together && _useLibraryEvidence,
         together: baseline?.together == true && _together,
         viewerCount: baseline?.together == true && _together
             ? viewerCount ?? baseline!.viewerCount
@@ -270,6 +282,9 @@ class _TonightScreenState extends ConsumerState<TonightScreen> {
     final taste = session == null
         ? null
         : ref.watch(tasteMemoryProvider(session));
+    final aiCapability = session == null
+        ? null
+        : ref.watch(tonightAICapabilityProvider(session));
     final theme = Theme.of(context);
 
     return Scaffold(
@@ -403,11 +418,39 @@ class _TonightScreenState extends ConsumerState<TonightScreen> {
                     ),
                 ],
                 const SizedBox(height: 12),
-                _TasteChoice(
-                  memory: taste,
-                  useTaste: _useTaste,
-                  onChanged: (value) => _adjust(() => _useTaste = value),
+                if (!(_mode == TonightMode.ai && _together))
+                  _TasteChoice(
+                    memory: taste,
+                    useTaste: _useTaste,
+                    onChanged: (value) => _adjust(() => _useTaste = value),
+                  ),
+                const SizedBox(height: 12),
+                _TonightModeChoice(
+                  mode: _mode,
+                  capability: aiCapability,
+                  onChanged: (mode) => _adjust(() {
+                    _mode = mode;
+                    _request = null;
+                    _lastResponse = null;
+                    _retainedResponse = null;
+                  }),
                 ),
+                if (_mode == TonightMode.ai && !_together) ...[
+                  const SizedBox(height: 12),
+                  _LibraryEvidenceChoice(
+                    enabled: _useLibraryEvidence,
+                    onChanged: (value) =>
+                        _adjust(() => _useLibraryEvidence = value),
+                  ),
+                ],
+                if (_mode == TonightMode.ai && _together)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Text(
+                      'Together picks use only the group constraints for this request. Personal taste and library evidence stay private.',
+                      style: theme.textTheme.bodySmall,
+                    ),
+                  ),
                 const SizedBox(height: 12),
                 FilledButton.icon(
                   key: const ValueKey('tonight-submit'),
@@ -424,20 +467,26 @@ class _TonightScreenState extends ConsumerState<TonightScreen> {
                       loading: () => const _LoadingPick(),
                       error: (error, _) => _RequestError(
                         error: error,
+                        retryable:
+                            request?.mode != TonightMode.ai ||
+                            error == TonightFailure.transport ||
+                            error == TonightFailure.serviceUnavailable ||
+                            error == TonightFailure.inProgress,
                         onRetry: () => ref.invalidate(tonightProvider(key!)),
-                        onStartFresh: request?.refineFrom == null
-                            ? null
-                            : _submit,
+                        onStartFresh: _submit,
                         onUseWithoutTaste: _useTaste
                             ? () => _adjust(() => _useTaste = false)
                             : null,
                       ),
                       data: (response) => _PickResult(
                         response: response,
+                        together: _together,
                         session: session!,
                         selectedItem: _selectedItem,
                         showAlternatives: _showAlternatives,
-                        onTryAnother: response.items.length > 1
+                        onTryAnother: response.status == TonightStatus.aiSuccess
+                            ? _submit
+                            : response.items.length > 1
                             ? () => setState(() {
                                 _selectedItem =
                                     (_selectedItem + 1) % response.items.length;
@@ -535,6 +584,98 @@ class _ChoiceSection<T> extends StatelessWidget {
         ],
       ),
     ],
+  );
+}
+
+class _TonightModeChoice extends StatelessWidget {
+  const _TonightModeChoice({
+    required this.mode,
+    required this.capability,
+    required this.onChanged,
+  });
+
+  final TonightMode mode;
+  final AsyncValue<AIWorkflowCapability>? capability;
+  final ValueChanged<TonightMode> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final aiState = capability;
+    final aiEnabled = aiState?.valueOrNull == AIWorkflowCapability.available;
+    final value = aiState?.valueOrNull;
+    final message = aiState == null || aiState.hasError
+        ? 'Could not check AI pick availability. Regular picks remain available.'
+        : aiState.isLoading && value == null
+        ? 'Checking whether AI picks are available…'
+        : value == AIWorkflowCapability.disabled
+        ? 'AI picks are disabled on this instance.'
+        : value == AIWorkflowCapability.misconfigured
+        ? 'AI picks are not configured on this instance.'
+        : null;
+    return Card(
+      margin: EdgeInsets.zero,
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Pick style', style: Theme.of(context).textTheme.titleSmall),
+            const SizedBox(height: 8),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                ChoiceChip(
+                  key: const ValueKey('tonight-mode-deterministic'),
+                  label: const Text('Regular pick'),
+                  selected: mode == TonightMode.deterministic,
+                  onSelected: (_) => onChanged(TonightMode.deterministic),
+                ),
+                if (aiEnabled) ...[
+                  const SizedBox(height: 8),
+                  ChoiceChip(
+                    key: const ValueKey('tonight-mode-ai'),
+                    label: const Text('AI pick'),
+                    selected: mode == TonightMode.ai,
+                    onSelected: (_) => onChanged(TonightMode.ai),
+                  ),
+                ],
+              ],
+            ),
+            if (message != null)
+              Semantics(liveRegion: true, child: Text(message)),
+            if (mode == TonightMode.ai && aiEnabled)
+              const Text(
+                'Milo will choose one verified title. Personal signals are optional and stay separate from group constraints.',
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _LibraryEvidenceChoice extends StatelessWidget {
+  const _LibraryEvidenceChoice({
+    required this.enabled,
+    required this.onChanged,
+  });
+
+  final bool enabled;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) => Card(
+    margin: EdgeInsets.zero,
+    child: SwitchListTile.adaptive(
+      key: const ValueKey('tonight-use-library-evidence'),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16),
+      title: const Text('Use my SIMKL library evidence'),
+      subtitle: const Text(
+        'Optional for this pick. Your library is not used unless you turn this on.',
+      ),
+      value: enabled,
+      onChanged: onChanged,
+    ),
   );
 }
 
@@ -699,12 +840,14 @@ class _LoadingPick extends StatelessWidget {
 class _RequestError extends StatelessWidget {
   const _RequestError({
     required this.error,
+    required this.retryable,
     required this.onRetry,
     this.onStartFresh,
     this.onUseWithoutTaste,
   });
 
   final Object error;
+  final bool retryable;
   final VoidCallback onRetry;
   final VoidCallback? onStartFresh;
   final VoidCallback? onUseWithoutTaste;
@@ -712,6 +855,19 @@ class _RequestError extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final message = switch (error) {
+      TonightFailure.disabled => 'AI picks are disabled on this instance. Choose a regular pick or ask the instance administrator to enable AI picks.',
+      TonightFailure.misconfigured => 'AI picks are not configured on this instance. Choose a regular pick or try again later.',
+      TonightFailure.providerUnavailable => 'The AI provider is temporarily unavailable. Start a new pick to try again.',
+      TonightFailure.timeout =>
+        'The AI pick timed out. Start a new pick to try again.',
+      TonightFailure.noFit => 'No verified title matched those filters. Adjust your choices or try a new pick.',
+      TonightFailure.insufficientEvidence => 'There is not enough verified evidence for a grounded AI pick. Try a regular pick or broaden your choices.',
+      TonightFailure.invalidModelOutput => 'The AI response could not be verified as a title. Start a new pick or use a regular pick.',
+      TonightFailure.staleEvidence => 'The title evidence changed before the pick could be completed. Start a fresh pick.',
+      TonightFailure.indeterminate => 'The result could not be confirmed. Start a fresh pick before trying again.',
+      TonightFailure.inProgress =>
+        'This pick is still being processed. Retry to check the same request.',
+      TonightFailure.requestConflict => 'This pick request conflicts with an earlier attempt. Start a fresh pick.',
       TonightFailure.tasteMemoryDisabled ||
       InstanceFailure.tasteMemoryDisabled => 'Taste memory was turned off. Turn it off for this request and try again.',
       TonightFailure.refinementRuntimeUnknown =>
@@ -738,21 +894,22 @@ class _RequestError extends StatelessWidget {
             Wrap(
               spacing: 8,
               children: [
-                OutlinedButton(
-                  key: const ValueKey('tonight-retry'),
-                  onPressed: onRetry,
-                  child: const Text('Try again'),
-                ),
+                if (retryable)
+                  OutlinedButton(
+                    key: const ValueKey('tonight-retry'),
+                    onPressed: onRetry,
+                    child: const Text('Check this pick'),
+                  ),
+                if (!retryable)
+                  OutlinedButton(
+                    key: const ValueKey('tonight-start-fresh'),
+                    onPressed: onStartFresh,
+                    child: const Text('Start a new pick'),
+                  ),
                 if (onUseWithoutTaste != null)
                   TextButton(
                     onPressed: onUseWithoutTaste,
                     child: const Text('Use choices only'),
-                  ),
-                if (onStartFresh != null)
-                  TextButton(
-                    key: const ValueKey('tonight-refinement-fresh'),
-                    onPressed: onStartFresh,
-                    child: const Text('Start a fresh pick'),
                   ),
               ],
             ),
@@ -766,6 +923,7 @@ class _RequestError extends StatelessWidget {
 class _PickResult extends StatelessWidget {
   const _PickResult({
     required this.response,
+    required this.together,
     required this.session,
     required this.selectedItem,
     required this.showAlternatives,
@@ -785,6 +943,7 @@ class _PickResult extends StatelessWidget {
   });
 
   final TonightResponse response;
+  final bool together;
   final Object session;
   final int selectedItem;
   final bool showAlternatives;
@@ -818,17 +977,42 @@ class _PickResult extends StatelessWidget {
           label: 'Library snapshot',
         ),
     ];
-    if (response.status == TonightStatus.noFit || response.items.isEmpty) {
+    if (response.status == TonightStatus.aiSuccess &&
+        response.source == 'ai' &&
+        response.items.length == 1) {
+      return _AIPick(
+        response: response,
+        item: response.items.single,
+        together: together,
+        onShowAnother: onTryAnother,
+        refinementExpanded: refinementExpanded,
+        refinementText: refinementText,
+        onOpenRefinement: onOpenRefinement,
+        onRefinementTextChanged: onRefinementTextChanged,
+        onSubmitRefinement: onSubmitRefinement,
+        onAdjust: onAdjust,
+      );
+    }
+    if (response.status == TonightStatus.aiSuccess ||
+        response.status == TonightStatus.noFit ||
+        response.items.isEmpty) {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           ...freshness,
-          _NoFit(
-            axes: response.noFitAxes,
-            onRemoveTimeLimit: onRemoveTimeLimit,
-            onRemoveEpisodeLimit: onRemoveEpisodeLimit,
-            onRemoveContentLimits: onRemoveContentLimits,
-          ),
+          if (response.mode == TonightMode.ai)
+            _AIUnavailablePick(
+              noFit: response.status == TonightStatus.noFit,
+              onAdjust: onAdjust,
+              onShowAnother: onTryAnother,
+            )
+          else
+            _NoFit(
+              axes: response.noFitAxes,
+              onRemoveTimeLimit: onRemoveTimeLimit,
+              onRemoveEpisodeLimit: onRemoveEpisodeLimit,
+              onRemoveContentLimits: onRemoveContentLimits,
+            ),
         ],
       );
     }
@@ -987,6 +1171,202 @@ class _PickResult extends StatelessWidget {
               onSubmit: onSubmitRefinement,
             ),
         ],
+      ],
+    );
+  }
+}
+
+class _AIUnavailablePick extends StatelessWidget {
+  const _AIUnavailablePick({
+    required this.noFit,
+    required this.onAdjust,
+    required this.onShowAnother,
+  });
+
+  final bool noFit;
+  final VoidCallback onAdjust;
+  final VoidCallback? onShowAnother;
+
+  @override
+  Widget build(BuildContext context) => Card(
+    child: Padding(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Semantics(
+            liveRegion: true,
+            child: Text(
+              noFit
+                  ? 'No verified title matched these choices. This AI pick did not fall back to a regular pick.'
+                  : 'Milo could not verify one grounded AI pick. This was not replaced with a regular pick.',
+            ),
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            children: [
+              if (onShowAnother != null)
+                FilledButton.tonal(
+                  key: const ValueKey('tonight-ai-show-another'),
+                  onPressed: onShowAnother,
+                  child: const Text('Show another'),
+                ),
+              TextButton(
+                key: const ValueKey('tonight-ai-adjust'),
+                onPressed: onAdjust,
+                child: const Text('Adjust choices'),
+              ),
+            ],
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+class _AIPick extends StatelessWidget {
+  const _AIPick({
+    required this.response,
+    required this.item,
+    required this.together,
+    required this.onShowAnother,
+    required this.refinementExpanded,
+    required this.refinementText,
+    required this.onOpenRefinement,
+    required this.onRefinementTextChanged,
+    required this.onSubmitRefinement,
+    required this.onAdjust,
+  });
+
+  final TonightResponse response;
+  final TonightItem item;
+  final bool together;
+  final VoidCallback? onShowAnother;
+  final bool refinementExpanded;
+  final TextEditingController refinementText;
+  final VoidCallback onOpenRefinement;
+  final ValueChanged<String> onRefinementTextChanged;
+  final VoidCallback onSubmitRefinement;
+  final VoidCallback onAdjust;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final source = together
+        ? 'Verified catalog evidence'
+        : switch (item.sourceClass) {
+            'library' || 'saved_library' => 'Your saved library',
+            'rated_titles' => 'Titles you rated',
+            'loved_titles' => 'Titles you loved',
+            'trending' => 'Trending titles',
+            'discovery' => 'Verified discovery titles',
+            final value? => value,
+            null => 'Verified title evidence',
+          };
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Semantics(
+          header: true,
+          child: Text('Tonight’s AI pick', style: theme.textTheme.titleLarge),
+        ),
+        const SizedBox(height: 8),
+        Card(
+          key: const ValueKey('tonight-ai-title-card'),
+          clipBehavior: Clip.antiAlias,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              ListTile(
+                title: Text(item.title, style: theme.textTheme.titleLarge),
+                subtitle: Text(
+                  '${_mediaLabel(item.type)}${item.year == null ? '' : ' · ${item.year}'}',
+                ),
+                trailing: const Icon(Icons.arrow_outward_rounded),
+                onTap: () =>
+                    context.push('/library/title/${item.type.name}/${item.id}'),
+                key: const ValueKey('tonight-ai-title-details'),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Semantics(
+                      header: true,
+                      child: Text(
+                        'Why this?',
+                        style: theme.textTheme.titleSmall,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(item.reason),
+                    const SizedBox(height: 10),
+                    Text('Evidence: $source', style: theme.textTheme.bodySmall),
+                    if (!together && response.tasteProfileUsed)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: Text(
+                          'Your saved taste preferences were used for this pick.',
+                          style: theme.textTheme.bodySmall,
+                        ),
+                      ),
+                    if (item.uncertainty case final uncertainty?
+                        when uncertainty.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 6),
+                        child: Text(
+                          uncertainty,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ),
+                    if (!together && response.libraryUpdatedAt != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 6),
+                        child: Text(
+                          'Library snapshot updated ${_date(response.libraryUpdatedAt!)}.',
+                          style: theme.textTheme.bodySmall,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        Wrap(
+          spacing: 8,
+          runSpacing: 4,
+          children: [
+            if (onShowAnother != null)
+              FilledButton.tonal(
+                key: const ValueKey('tonight-ai-show-another'),
+                onPressed: onShowAnother,
+                child: const Text('Show another'),
+              ),
+            OutlinedButton.icon(
+              key: const ValueKey('tonight-ai-refine-open'),
+              onPressed: onOpenRefinement,
+              icon: const Icon(Icons.tune_rounded),
+              label: Text(refinementExpanded ? 'Close refinement' : 'Refine'),
+            ),
+            TextButton(
+              key: const ValueKey('tonight-ai-adjust'),
+              onPressed: onAdjust,
+              child: const Text('Adjust choices'),
+            ),
+          ],
+        ),
+        if (refinementExpanded)
+          _RefinementEditor(
+            textController: refinementText,
+            onSelect: (_, phrase) => onRefinementTextChanged(phrase),
+            onTextChanged: onRefinementTextChanged,
+            onSubmit: onSubmitRefinement,
+          ),
       ],
     );
   }

@@ -43,9 +43,14 @@ type conversationTurnRequest struct {
 	TitleQuery             string             `json:"title_query,omitempty"`
 	TitleType              string             `json:"title_type,omitempty"`
 	TurnID                 string             `json:"turn_id,omitempty"`
+	NextPickMode           string             `json:"next_pick_mode,omitempty"`
+	NextPickRequestID      string             `json:"next_pick_request_id,omitempty"`
+	UseLibraryEvidence     bool               `json:"use_library_evidence,omitempty"`
 	Discussion             *discussionRequest `json:"discussion,omitempty"`
 	NextPick               *nextPickRequest   `json:"next_pick,omitempty"`
 	discussionLibraryFresh bool
+	threadID               uuid.UUID
+	httpRequest            *http.Request
 }
 
 type nextPickRequest struct {
@@ -81,6 +86,14 @@ func shouldLoadConversationTaste(req conversationTurnRequest) bool {
 }
 
 func validateNextPick(req conversationTurnRequest) error {
+	if req.NextPickMode != "" && req.NextPickMode != "ai" {
+		return conversation.ErrInvalidInput
+	}
+	if _, isNextPick := req.nextPickIntent(); isNextPick && req.NextPickMode == "ai" && req.NextPickRequestID != "" {
+		if requestID, err := uuid.Parse(req.NextPickRequestID); err != nil || requestID == uuid.Nil {
+			return conversation.ErrInvalidInput
+		}
+	}
 	if req.NextPick == nil {
 		return nil
 	}
@@ -170,6 +183,7 @@ type discussionContext struct {
 }
 
 func (h *Handler) ConversationTurn(w http.ResponseWriter, r *http.Request) {
+	parentContext := r.Context()
 	r.Body = http.MaxBytesReader(w, r.Body, conversationRequestLimit)
 	var req conversationTurnRequest
 	if decodeBody(r, &req) != nil {
@@ -200,7 +214,16 @@ func (h *Handler) ConversationTurn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	route := conversationRoute(req, false)
+	_, isNextPick := req.nextPickIntent()
+	if req.NextPickMode == "ai" && isNextPick && req.NextPickRequestID == "" {
+		writeError(w, http.StatusBadRequest, "next_pick_request_id_required")
+		return
+	}
 	requestContext, cancelRequest := instructionRequestContext(r.Context(), route)
+	if req.NextPickMode == "ai" && isNextPick {
+		cancelRequest()
+		requestContext, cancelRequest = context.WithTimeout(r.Context(), tonightAIRequestTimeout)
+	}
 	defer cancelRequest()
 	r = r.WithContext(withInstructionReadBudget(requestContext))
 
@@ -217,12 +240,20 @@ func (h *Handler) ConversationTurn(w http.ResponseWriter, r *http.Request) {
 		writeConversationState(w, http.StatusServiceUnavailable, conversation.Response{State: conversationStateForCapability(h.AIWorkflowsCapability()), Recommendations: []conversation.Recommendation{}})
 		return
 	}
+	if req.NextPickMode == "ai" && isNextPick {
+		if capability := h.TonightAICapability(); capability != TonightAIAvailable {
+			failed := conversationResponseFromTonightAI(conversation.Response{State: "completed", Recommendations: []conversation.Recommendation{}}, tonightAIErrorResponse(string(capability)), uuid.Nil)
+			writeConversationState(w, http.StatusServiceUnavailable, failed)
+			return
+		}
+	}
+	req.httpRequest = r
 	var library []libraryItem
 	var signals = make(map[string]int)
 	var taste []tasteSignal
 	var feedback []directFeedbackSignal
 	var tasteEnabled, libraryFresh bool
-	_, isNextPick := req.nextPickIntent()
+	_, isNextPick = req.nextPickIntent()
 	needsAccountContext := (req.LibraryConsent || (req.Discussion == nil && (h.config.RecommendationRankerEnabled || isNextPick))) && route.Intent != instructionClarify && route.Intent != instructionCancel && route.Intent != instructionUnsupported
 	if needsAccountContext {
 		err = runInstructionEvidence(r.Context(), func(ctx context.Context) error {
@@ -275,8 +306,13 @@ func (h *Handler) ConversationTurn(w http.ResponseWriter, r *http.Request) {
 	}
 
 	response, status, code := h.runConversation(r.Context(), userID, accessToken, req, library, signals, taste, feedback, tasteEnabled, libraryFresh, false)
-	if r.Context().Err() != nil {
+	if parentContext.Err() != nil {
 		writeConversationState(w, http.StatusServiceUnavailable, conversation.Response{State: "canceled", Recommendations: []conversation.Recommendation{}})
+		return
+	}
+	if req.NextPickMode == "ai" && isNextPick && errors.Is(r.Context().Err(), context.DeadlineExceeded) {
+		timeout := conversationResponseFromTonightAI(conversation.Response{State: "completed", Recommendations: []conversation.Recommendation{}}, tonightAIErrorResponse("timeout"), uuid.Nil)
+		writeConversationState(w, http.StatusServiceUnavailable, timeout)
 		return
 	}
 	if code != "" {
@@ -300,7 +336,7 @@ func (h *Handler) ConversationTurn(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
 		return
 	}
-	if response.State == "completed" && len(response.Recommendations) > 0 {
+	if response.State == "completed" && response.NextPickSource != "ai" && len(response.Recommendations) > 0 {
 		fingerprint := sha256.Sum256([]byte(uuid.NewString()))
 		if err := persistConversationImpression(r.Context(), impressionTx, userID, role, fingerprint[:], response.Recommendations); err != nil {
 			writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
@@ -525,7 +561,13 @@ func (h *Handler) runConversation(ctx context.Context, userID int64, accessToken
 		switch intent {
 		case instructionRecommendation:
 			pick, _ := req.nextPickIntent()
-			response = h.runNextPick(ctx, accessToken, req, library, taste, feedback, tasteEnabled, libraryFresh, pick)
+			if req.NextPickMode == "ai" {
+				response = h.runConversationTonightAI(ctx, req, pick)
+			} else {
+				response = h.runNextPick(ctx, accessToken, req, library, taste, feedback, tasteEnabled, libraryFresh, pick)
+				response.NextPickSource = "deterministic"
+				response.NextPickStatus = nextPickState(response.Reply, response.Recommendations)
+			}
 			status = http.StatusOK
 		case instructionDiscussion:
 			response, status, code = h.runDiscussion(ctx, accessToken, req, library)

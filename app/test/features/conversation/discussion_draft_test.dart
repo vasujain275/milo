@@ -59,6 +59,72 @@ void main() {
     },
   );
 
+  test('AI next pick adds top-level mode and separate library consent', () {
+    const draft = ConversationDraft(
+      id: 'turn-ai',
+      text: 'What should I watch next?',
+      contextConsent: false,
+      libraryConsent: false,
+      spoilers: false,
+      nextPick: ConversationNextPick(
+        mode: TonightMode.ai,
+        useLibraryEvidence: true,
+        useTasteProfile: true,
+      ),
+    );
+    expect(draft.toJson(), {
+      'turn_id': 'turn-ai',
+      'text': 'What should I watch next?',
+      'context_consent': false,
+      'library_consent': false,
+      'spoilers_allowed': false,
+      'next_pick': {'use_taste_profile': true},
+      'next_pick_mode': 'ai',
+      'use_library_evidence': true,
+    });
+  });
+
+  test(
+    'AI mode without selected filters leaves the literal prompt unstructured',
+    () {
+      const draft = ConversationDraft(
+        id: 'turn-ai-literal',
+        text: 'What should I watch next?',
+        contextConsent: false,
+        libraryConsent: false,
+        spoilers: false,
+        nextPick: ConversationNextPick(mode: TonightMode.ai),
+      );
+      expect(draft.toJson(), {
+        'turn_id': 'turn-ai-literal',
+        'text': 'What should I watch next?',
+        'context_consent': false,
+        'library_consent': false,
+        'spoilers_allowed': false,
+        'next_pick_mode': 'ai',
+        'use_library_evidence': false,
+      });
+    },
+  );
+
+  test('conversation result maps typed AI source and failure status', () {
+    final result = parseConversationResult({
+      'turn_id': '452755e1-6335-482e-b078-ff300e7200dd',
+      'state': 'completed',
+      'reply': 'The model is unavailable.',
+      'next_pick_state': 'uncertain',
+      'next_pick_source': 'ai',
+      'next_pick_status': 'provider_unavailable',
+      'recommendations': [],
+    });
+    expect(result.nextPickSource, ConversationNextPickSource.ai);
+    expect(
+      result.nextPickStatus,
+      ConversationNextPickStatus.providerUnavailable,
+    );
+    expect(result.cards, isEmpty);
+  });
+
   testWidgets('typed target and spoiler permission survive retry unchanged', (
     tester,
   ) async {
@@ -209,6 +275,8 @@ class _RetryRepository extends ConversationRepository {
       proposal: null,
       tasteProposal: null,
       nextPickState: null,
+      nextPickSource: null,
+      nextPickStatus: null,
       cards:
           <
             ({DiscoveryItem item, String reason, String? candidateImpressionId})

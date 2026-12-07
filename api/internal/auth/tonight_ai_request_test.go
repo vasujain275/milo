@@ -4,7 +4,34 @@ import (
 	"encoding/json"
 	"testing"
 	"time"
+
+	"github.com/google/uuid"
+	"github.com/vasujain275/milo/internal/conversation"
 )
+
+func TestConversationTonightRequestIDIsStableAndOwnerScoped(t *testing.T) {
+	threadID, turnID := uuid.New(), uuid.New()
+	chat := conversationTurnRequest{threadID: threadID, TurnID: turnID.String()}
+	first, err := conversationTonightRequestID(chat, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	replay, err := conversationTonightRequestID(chat, 10)
+	if err != nil || first != replay {
+		t.Fatalf("saved retry ID changed: first=%s replay=%s err=%v", first, replay, err)
+	}
+	otherOwner, err := conversationTonightRequestID(chat, 11)
+	if err != nil || first == otherOwner {
+		t.Fatalf("saved receipt ID crossed owners: first=%s other=%s err=%v", first, otherOwner, err)
+	}
+}
+
+func TestConversationTonightFailureIsTypedAndNeverClaimsAIResult(t *testing.T) {
+	response := conversationResponseFromTonightAI(conversation.Response{State: "completed", Recommendations: []conversation.Recommendation{}}, tonightAIErrorResponse("provider_unavailable"), uuid.Nil)
+	if response.NextPickSource != "" || response.NextPickStatus != "provider_unavailable" || len(response.Recommendations) != 0 || response.Reply == "" {
+		t.Fatalf("provider failure response was not honest and typed: %#v", response)
+	}
+}
 
 func TestTonightRequestAbsentAIFieldsPreserveLegacyJSON(t *testing.T) {
 	req := tonightRequest{RequestID: "request-1"}

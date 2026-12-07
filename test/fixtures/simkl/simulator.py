@@ -396,6 +396,28 @@ def make_handler(state: FixtureState):
                         pass
                     break
             text = prompt.get("text", "")
+            tonight_candidates = prompt.get("candidates")
+            tonight_candidate = next((candidate for candidate in tonight_candidates or []
+                                      if isinstance(candidate, dict)
+                                      and isinstance(candidate.get("key"), str)
+                                      and isinstance(candidate.get("facts"), list)
+                                      and candidate["facts"]
+                                      and isinstance(candidate["facts"][0], dict)
+                                      and isinstance(candidate["facts"][0].get("id"), str)), None) \
+                if isinstance(tonight_candidates, list) else None
+            if tonight_candidate is not None:
+                # The fixture chooses only opaque IDs supplied by Go. It never
+                # receives or returns title text for this bounded selector.
+                content = json.dumps({
+                    "candidate_key": tonight_candidate["key"],
+                    "evidence_ids": [tonight_candidate["facts"][0]["id"]],
+                }, separators=(",", ":"))
+                self._json(200, {
+                    "id": "chatcmpl-fixture-tonight",
+                    "object": "chat.completion",
+                    "choices": [{"index": 0, "finish_reason": "stop", "message": {"role": "assistant", "content": content}}],
+                })
+                return
             if text == "Give me a short sci-fi show":
                 reply = "Start with the fixture sci-fi series."
                 reason = "A show from the current SIMKL fixture candidates."

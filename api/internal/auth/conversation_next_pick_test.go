@@ -20,6 +20,7 @@ func TestValidateNextPickCanonicalizesBoundedOptions(t *testing.T) {
 		{NextPick: &nextPickRequest{Genre: "horror"}},
 		{NextPick: &nextPickRequest{MediaType: "all"}},
 		{NextPick: &nextPickRequest{Genre: "Comedy"}, TitleQuery: "Some title"},
+		{NextPickMode: "surprise"},
 	} {
 		if err := validateNextPick(invalid); err == nil {
 			t.Fatalf("invalid next-pick request accepted: %#v", invalid)

@@ -29,7 +29,9 @@ typedef Recommendations = ({
   List<Recommendation> items,
 });
 
-enum TonightStatus { ready, noFit }
+enum TonightMode { deterministic, ai }
+
+enum TonightStatus { ready, noFit, aiSuccess }
 
 enum TonightFailure {
   transport,
@@ -43,6 +45,16 @@ enum TonightFailure {
   refinementRuntimeUnknown,
   refinementSourceUnavailable,
   refinementNotFound,
+  noFit,
+  insufficientEvidence,
+  invalidModelOutput,
+  providerUnavailable,
+  timeout,
+  disabled,
+  misconfigured,
+  staleEvidence,
+  indeterminate,
+  inProgress,
   unexpectedResponse,
 }
 
@@ -83,6 +95,8 @@ class TonightRequest {
     int? availableMinutes,
     int? episodeCount,
     bool useTasteProfile = false,
+    TonightMode mode = TonightMode.deterministic,
+    bool useLibraryEvidence = false,
     bool together = false,
     int? viewerCount,
     Set<String> contentLimits = const {},
@@ -93,6 +107,9 @@ class TonightRequest {
     Set<String> clearConstraints = const {},
   }) {
     final id = requestId ?? newTonightRequestId();
+    if (mode == TonightMode.deterministic && useLibraryEvidence) {
+      throw ArgumentError.value(useLibraryEvidence, 'useLibraryEvidence');
+    }
     if (!_isTonightUUID(id)) throw ArgumentError.value(requestId, 'requestId');
     if (mediaTypes != null &&
         (mediaTypes.isEmpty ||
@@ -158,6 +175,8 @@ class TonightRequest {
       availableMinutes: availableMinutes,
       episodeCount: episodeCount,
       useTasteProfile: useTasteProfile,
+      mode: mode,
+      useLibraryEvidence: useLibraryEvidence,
       together: together,
       viewerCount: viewerCount,
       contentLimits: Set.unmodifiable(contentLimits),
@@ -175,6 +194,8 @@ class TonightRequest {
     required this.availableMinutes,
     required this.episodeCount,
     required this.useTasteProfile,
+    required this.mode,
+    required this.useLibraryEvidence,
     required this.together,
     required this.viewerCount,
     required this.contentLimits,
@@ -190,6 +211,8 @@ class TonightRequest {
   final int? availableMinutes;
   final int? episodeCount;
   final bool useTasteProfile;
+  final TonightMode mode;
+  final bool useLibraryEvidence;
   final bool together;
   final int? viewerCount;
   final Set<String> contentLimits;
@@ -219,6 +242,10 @@ class TonightRequest {
             .toList(growable: false),
       if (constraints.isNotEmpty) 'constraints': constraints,
       'use_taste_profile': useTasteProfile,
+      if (mode == TonightMode.ai) ...{
+        'mode': 'ai',
+        'use_library_evidence': useLibraryEvidence,
+      },
       if (refineFrom case final source?)
         'refine_from': {
           'impression_id': source.impressionId,
@@ -245,6 +272,8 @@ class TonightItem {
     required this.url,
     required this.reason,
     required this.reasonKey,
+    this.sourceClass,
+    this.uncertainty,
     required this.evidenceIds,
     required this.constraintMatch,
   });
@@ -258,6 +287,8 @@ class TonightItem {
   final String url;
   final String reason;
   final String? reasonKey;
+  final String? sourceClass;
+  final String? uncertainty;
   final List<String> evidenceIds;
   final Map<String, String> constraintMatch;
 }
@@ -265,6 +296,7 @@ class TonightItem {
 class TonightResponse {
   const TonightResponse({
     required this.status,
+    required this.mode,
     required this.impressionId,
     required this.source,
     required this.updatedAt,
@@ -277,6 +309,7 @@ class TonightResponse {
   });
 
   final TonightStatus status;
+  final TonightMode mode;
   final String impressionId;
   final String source;
   final DateTime updatedAt;
@@ -360,6 +393,17 @@ final recommendationsProvider = FutureProvider.autoDispose
       });
     });
 
+final tonightAICapabilityProvider = FutureProvider.autoDispose
+    .family<AIWorkflowCapability, Object>((ref, session) async {
+      keepAliveWhileIdle(ref, const Duration(minutes: 10));
+      return ref
+          .read(instanceControllerProvider.notifier)
+          .withVerifiedSession(
+            session,
+            (api, _) async => (await api.aiCapabilities()).tonightAI,
+          );
+    });
+
 final tonightProvider = FutureProvider.autoDispose
     .family<TonightResponse, TonightRequestKey>((ref, key) async {
       final cancel = CancelToken();
@@ -392,6 +436,21 @@ TonightResponse parseTonightResponse(
   Object? data, {
   required TonightRequest request,
 }) {
+  if (data is Map && data['source'] == 'ai') {
+    final status = data['status'];
+    if (status != 'success') {
+      throw tonightFailureForResponse(
+        Response<dynamic>(
+          requestOptions: RequestOptions(path: ''),
+          statusCode: 200,
+          data: data,
+        ),
+      );
+    }
+    if (request.mode != TonightMode.ai) {
+      throw TonightFailure.unexpectedResponse;
+    }
+  }
   if (data is! Map ||
       !_hasOnlyKeys(data, {
         'status',
@@ -422,6 +481,7 @@ TonightResponse parseTonightResponse(
   final status = switch (data['status']) {
     'ready' => TonightStatus.ready,
     'no_fit' => TonightStatus.noFit,
+    'success' => TonightStatus.aiSuccess,
     _ => null,
   };
   final impressionId = data['impression_id'];
@@ -435,14 +495,14 @@ TonightResponse parseTonightResponse(
   if (status == null ||
       impressionId is! String ||
       !_isTonightUUID(impressionId) ||
-      source != 'SIMKL' ||
+      source != (request.mode == TonightMode.ai ? 'ai' : 'SIMKL') ||
       updated is! String ||
       stale is! bool ||
       libraryStale is! bool ||
       tasteProfileUsed is! bool ||
       rawAxes is! List ||
       rawItems is! List ||
-      rawItems.length > 3) {
+      rawItems.length > (request.mode == TonightMode.ai ? 1 : 3)) {
     throw TonightFailure.unexpectedResponse;
   }
   final updatedAt = _parseTonightTimestamp(updated);
@@ -475,7 +535,12 @@ TonightResponse parseTonightResponse(
     if (rawItem is! Map) throw TonightFailure.unexpectedResponse;
     items.add(_parseTonightItem(rawItem, request));
   }
-  if ((status == TonightStatus.ready &&
+  if ((status == TonightStatus.ready && request.mode == TonightMode.ai) ||
+      (status == TonightStatus.aiSuccess &&
+          (request.mode != TonightMode.ai ||
+              items.length != 1 ||
+              noFitAxes.isNotEmpty)) ||
+      (status == TonightStatus.ready &&
           (items.isEmpty || noFitAxes.isNotEmpty)) ||
       (status == TonightStatus.noFit &&
           (items.isNotEmpty || noFitAxes.isEmpty))) {
@@ -483,8 +548,9 @@ TonightResponse parseTonightResponse(
   }
   return TonightResponse(
     status: status,
+    mode: request.mode,
     impressionId: impressionId,
-    source: 'SIMKL',
+    source: source as String,
     updatedAt: updatedAt,
     stale: stale,
     libraryUpdatedAt: libraryUpdatedAt,
@@ -511,6 +577,8 @@ TonightItem _parseTonightItem(
         'reason_key',
         'evidence_ids',
         'constraint_match',
+        'source_class',
+        'uncertainty',
       }) ||
       !_hasRequiredKeys(data, {
         'candidate_impression_id',
@@ -558,6 +626,12 @@ TonightItem _parseTonightItem(
   final reasonKey = data['reason_key'];
   if (data.containsKey('reason_key') &&
       (reasonKey is! String || reasonKey.trim().isEmpty)) {
+    throw TonightFailure.unexpectedResponse;
+  }
+  final sourceClass = data['source_class'];
+  final uncertainty = data['uncertainty'];
+  if ((sourceClass != null && sourceClass is! String) ||
+      (uncertainty != null && uncertainty is! String)) {
     throw TonightFailure.unexpectedResponse;
   }
   final rawEvidence = data['evidence_ids'];
@@ -613,6 +687,8 @@ TonightItem _parseTonightItem(
     url: url,
     reason: reason,
     reasonKey: reasonKey is String ? reasonKey : null,
+    sourceClass: sourceClass as String?,
+    uncertainty: uncertainty as String?,
     evidenceIds: List.unmodifiable(evidenceIds),
     constraintMatch: Map.unmodifiable(constraintMatch),
   );
@@ -636,6 +712,25 @@ DateTime _parseTonightTimestamp(String value) {
 
 TonightFailure tonightFailureForResponse(Response<dynamic> response) {
   final error = response.data is Map ? response.data['error'] : null;
+  final aiStatus = response.data is Map ? response.data['status'] : null;
+  if (aiStatus is String) {
+    final failure = switch (aiStatus) {
+      'no_fit' => TonightFailure.noFit,
+      'insufficient_evidence' => TonightFailure.insufficientEvidence,
+      'invalid_model_output' => TonightFailure.invalidModelOutput,
+      'provider_unavailable' ||
+      'unavailable' => TonightFailure.providerUnavailable,
+      'timeout' => TonightFailure.timeout,
+      'disabled' => TonightFailure.disabled,
+      'misconfigured' => TonightFailure.misconfigured,
+      'stale_evidence' => TonightFailure.staleEvidence,
+      'indeterminate' => TonightFailure.indeterminate,
+      'in_progress' => TonightFailure.inProgress,
+      'conflict' => TonightFailure.requestConflict,
+      _ => null,
+    };
+    if (failure != null) return failure;
+  }
   return switch ((response.statusCode, error)) {
     (400, 'invalid_request') => TonightFailure.invalidRequest,
     (403, 'taste_memory_disabled') => TonightFailure.tasteMemoryDisabled,

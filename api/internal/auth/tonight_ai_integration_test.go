@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -277,6 +278,146 @@ func TestTonightAIHandlerPersonalizesReplaysAndKeepsOwnerAndTogetherEvidencePriv
 	}
 	if staleImpressions != 0 {
 		t.Fatalf("changed evidence persisted %d stale impression(s)", staleImpressions)
+	}
+}
+
+func TestSavedConversationNextPickUsesTonightReceiptAndRevalidatesReplayPostgres(t *testing.T) {
+	if testing.Short() || testingDatabaseURL() == "" {
+		t.Skip("set MILO_TEST_DATABASE_URL to a disposable PostgreSQL cluster")
+	}
+	db := flowDatabase(t)
+	db.SetMaxOpenConns(1)
+	fixture := newLibraryFixture(t)
+	config := Config{ClientID: flowClientID, ClientSecret: flowClientSecret, RedirectURL: flowRedirect, TokenEncryptKey: strings.Repeat("k", 32), TonightAIEnabled: true}
+	h, tokens := libraryTestHandlerWithConfig(t, db, fixture, config, 1291, 1292)
+	modelClient := &tonightAIIntegrationModel{}
+	h.conversation = conversation.New(modelClient)
+	h.conversationEnabled = true
+	now := time.Now().UTC().Truncate(time.Second)
+	h.now = func() time.Time { return now }
+	h.discovery = newDiscoveryState()
+	h.discovery.sections = []discoverySection{{Type: "movie", Items: []discoveryItem{{ID: "129110", Type: "movie", Title: "Trending option", genres: genrePointer("Comedy")}}}}
+	h.discovery.hasSnapshot, h.discovery.updatedAt, h.discovery.fetchedAt = true, now, now
+	for _, userID := range []int64{1291, 1292} {
+		if _, err := db.Exec(`INSERT INTO public.simkl_library_sync(simkl_user_id,last_success_at) VALUES($1,$2)`, userID, now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := db.Exec(`INSERT INTO public.simkl_library_items(simkl_user_id,media_type,simkl_item_id,title,status) VALUES(1291,'movie',129199,'Saved gem absent from trending','plantowatch')`); err != nil {
+		t.Fatal(err)
+	}
+	threadID, turnID := uuid.NewString(), uuid.NewString()
+	if created := conversationThreadHTTP(h, http.MethodPost, "/api/v1/conversation/threads", tokens[1291], `{"thread_id":"`+threadID+`"}`); created.Code != http.StatusCreated {
+		t.Fatalf("create saved thread = %d %s", created.Code, created.Body.String())
+	}
+	path := "/api/v1/conversation/threads/" + threadID + "/turns"
+	body := `{"turn_id":"` + turnID + `","text":"What should I watch next?","library_consent":true,"use_library_evidence":true,"next_pick_mode":"ai"}`
+	first := conversationThreadHTTP(h, http.MethodPost, path, tokens[1291], body)
+	var firstResponse struct {
+		State             string                        `json:"state"`
+		Reply             string                        `json:"reply"`
+		NextPickSource    string                        `json:"next_pick_source"`
+		NextPickStatus    string                        `json:"next_pick_status"`
+		NextPickRequestID string                        `json:"next_pick_request_id"`
+		Recommendations   []conversation.Recommendation `json:"recommendations"`
+	}
+	if first.Code != http.StatusOK || json.Unmarshal(first.Body.Bytes(), &firstResponse) != nil || firstResponse.NextPickSource != "ai" || firstResponse.NextPickStatus != "success" || len(firstResponse.Recommendations) != 1 || firstResponse.Recommendations[0].Title != "Saved gem absent from trending" || firstResponse.NextPickRequestID == "" {
+		calls, prompts := modelClient.snapshot()
+		t.Fatalf("saved AI pick = %d %s; model calls=%d prompts=%#v", first.Code, first.Body.String(), calls, prompts)
+	}
+	if calls, _ := modelClient.snapshot(); calls != 1 {
+		t.Fatalf("saved pick made %d model calls, want one", calls)
+	}
+	replay := conversationThreadHTTP(h, http.MethodPost, path, tokens[1291], body)
+	var replayResponse savedConversationTurn
+	if replay.Code != http.StatusOK || json.Unmarshal(replay.Body.Bytes(), &replayResponse) != nil || replayResponse.Reply != firstResponse.Reply || replayResponse.NextPickSource != firstResponse.NextPickSource || replayResponse.NextPickStatus != firstResponse.NextPickStatus || replayResponse.NextPickRequestID != firstResponse.NextPickRequestID || !reflect.DeepEqual(replayResponse.Recommendations, firstResponse.Recommendations) {
+		t.Fatalf("saved AI replay differs: first=%s replay=%d %s", first.Body.String(), replay.Code, replay.Body.String())
+	}
+	if calls, _ := modelClient.snapshot(); calls != 1 {
+		t.Fatalf("saved replay called model; calls=%d", calls)
+	}
+	changed := strings.Replace(body, "What should I watch next?", "What should I watch?", 1)
+	if conflict := conversationThreadHTTP(h, http.MethodPost, path, tokens[1291], changed); conflict.Code != http.StatusConflict || !strings.Contains(conflict.Body.String(), "conversation_turn_conflict") {
+		t.Fatalf("changed saved turn identity payload = %d %s", conflict.Code, conflict.Body.String())
+	}
+	var discoveryFetches int
+	discoveryServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		discoveryFetches++
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	defer discoveryServer.Close()
+	h.discoveryMu.Lock()
+	h.discovery.feedURL = discoveryServer.URL
+	h.discovery.client = discoveryServer.Client()
+	h.discovery.fetchedAt = now.Add(-discoveryFreshFor - time.Minute)
+	h.discoveryMu.Unlock()
+	var staleDetail struct {
+		Turns []savedConversationTurn `json:"turns"`
+	}
+	staleRead := conversationThreadHTTP(h, http.MethodGet, "/api/v1/conversation/threads/"+threadID, tokens[1291], "")
+	if staleRead.Code != http.StatusOK || json.Unmarshal(staleRead.Body.Bytes(), &staleDetail) != nil || len(staleDetail.Turns) != 1 || len(staleDetail.Turns[0].Recommendations) != 0 || staleDetail.Turns[0].NextPickStatus != "stale_evidence" || discoveryFetches != 0 {
+		t.Fatalf("stale saved history was not cache-only/redacted: %d %s provider_fetches=%d", staleRead.Code, staleRead.Body.String(), discoveryFetches)
+	}
+	h.config.TonightAIEnabled = false
+	var detail struct {
+		Turns []savedConversationTurn `json:"turns"`
+	}
+	read := conversationThreadHTTP(h, http.MethodGet, "/api/v1/conversation/threads/"+threadID, tokens[1291], "")
+	if read.Code != http.StatusOK || json.Unmarshal(read.Body.Bytes(), &detail) != nil || len(detail.Turns) != 1 || len(detail.Turns[0].Recommendations) != 0 || detail.Turns[0].NextPickStatus != "disabled" {
+		t.Fatalf("disabled saved history replay leaked AI card: %d %s", read.Code, read.Body.String())
+	}
+}
+
+func TestConversationTonightDeadlineRemainsTypedForStatelessAndSavedTurnsPostgres(t *testing.T) {
+	if testing.Short() || testingDatabaseURL() == "" {
+		t.Skip("set MILO_TEST_DATABASE_URL to a disposable PostgreSQL cluster")
+	}
+	db := flowDatabase(t)
+	fixture := newLibraryFixture(t)
+	config := Config{ClientID: flowClientID, ClientSecret: flowClientSecret, RedirectURL: flowRedirect, TokenEncryptKey: strings.Repeat("k", 32), TonightAIEnabled: true}
+	h, tokens := libraryTestHandlerWithConfig(t, db, fixture, config, 1293, 1294)
+	modelClient := &tonightAIIntegrationModel{}
+	modelClient.setDelay(tonightAIRequestTimeout + time.Second)
+	h.conversation = conversation.New(modelClient)
+	h.conversationEnabled = true
+	now := time.Now().UTC().Truncate(time.Second)
+	h.now = func() time.Time { return now }
+	h.discovery = newDiscoveryState()
+	h.discovery.sections = []discoverySection{{Type: "movie", Items: []discoveryItem{{ID: "129310", Type: "movie", Title: "Trending option", genres: genrePointer("Comedy")}}}}
+	h.discovery.hasSnapshot, h.discovery.updatedAt, h.discovery.fetchedAt = true, now, now
+	for _, userID := range []int64{1293, 1294} {
+		if _, err := db.Exec(`INSERT INTO public.simkl_library_sync(simkl_user_id,last_success_at) VALUES($1,$2)`, userID, now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := db.Exec(`INSERT INTO public.simkl_library_items(simkl_user_id,media_type,simkl_item_id,title,status) VALUES(1293,'movie',129399,'Saved gem','plantowatch')`); err != nil {
+		t.Fatal(err)
+	}
+	statelessID := uuid.NewString()
+	statelessBody := `{"text":"What should I watch next?","library_consent":true,"use_library_evidence":true,"next_pick_mode":"ai","next_pick_request_id":"` + statelessID + `"}`
+	started := time.Now()
+	statelessReq := httptest.NewRequest(http.MethodPost, "/api/v1/conversation/turn", strings.NewReader(statelessBody))
+	statelessReq.Header.Set("Authorization", "Bearer "+tokens[1293])
+	statelessReq.Header.Set("Content-Type", "application/json")
+	stateless := httptest.NewRecorder()
+	h.ConversationTurn(stateless, statelessReq)
+	var statelessResponse conversation.Response
+	if stateless.Code != http.StatusServiceUnavailable || json.Unmarshal(stateless.Body.Bytes(), &statelessResponse) != nil || statelessResponse.NextPickStatus != "timeout" || statelessResponse.State != "completed" || time.Since(started) > 10*time.Second {
+		t.Fatalf("stateless timeout = %d %s elapsed=%s", stateless.Code, stateless.Body.String(), time.Since(started))
+	}
+	threadID, turnID := uuid.NewString(), uuid.NewString()
+	if created := conversationThreadHTTP(h, http.MethodPost, "/api/v1/conversation/threads", tokens[1293], `{"thread_id":"`+threadID+`"}`); created.Code != http.StatusCreated {
+		t.Fatalf("create saved thread = %d %s", created.Code, created.Body.String())
+	}
+	savedBody := `{"turn_id":"` + turnID + `","text":"What should I watch next?","library_consent":true,"use_library_evidence":true,"next_pick_mode":"ai"}`
+	started = time.Now()
+	saved := conversationThreadHTTP(h, http.MethodPost, "/api/v1/conversation/threads/"+threadID+"/turns", tokens[1293], savedBody)
+	var savedResponse savedConversationTurn
+	if saved.Code != http.StatusOK || json.Unmarshal(saved.Body.Bytes(), &savedResponse) != nil || savedResponse.NextPickStatus != "timeout" || savedResponse.State != "completed" || time.Since(started) > 10*time.Second {
+		t.Fatalf("saved timeout = %d %s elapsed=%s", saved.Code, saved.Body.String(), time.Since(started))
+	}
+	if calls, _ := modelClient.snapshot(); calls != 2 {
+		t.Fatalf("timeout paths made %d model calls, want one per request", calls)
 	}
 }
 

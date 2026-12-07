@@ -75,6 +75,8 @@ class _ConversationThreadScreenState
   String? _nextPickGenre;
   String? _nextPickMediaType;
   bool _nextPickUseTaste = false;
+  TonightMode _nextPickMode = TonightMode.deterministic;
+  bool _nextPickUseLibraryEvidence = false;
 
   static const _nextPickGenres = [
     'Action',
@@ -387,6 +389,10 @@ class _ConversationThreadScreenState
       discussion: discussion,
       nextPick: _nextPickEnabled
           ? ConversationNextPick(
+              mode: _nextPickMode,
+              useLibraryEvidence:
+                  _nextPickMode == TonightMode.ai &&
+                  _nextPickUseLibraryEvidence,
               genre: _nextPickGenre,
               mediaType: _nextPickMediaType,
               useTasteProfile: _nextPickUseTaste,
@@ -411,6 +417,8 @@ class _ConversationThreadScreenState
       _nextPickGenre = null;
       _nextPickMediaType = null;
       _nextPickUseTaste = false;
+      _nextPickMode = TonightMode.deterministic;
+      _nextPickUseLibraryEvidence = false;
       _input.clear();
     });
     unawaited(_send(draft));
@@ -740,6 +748,11 @@ class _ConversationThreadScreenState
 
   Future<void> _options() async {
     _stopPlayback();
+    final tonightCapability = ref.read(
+      tonightAICapabilityProvider(widget.session),
+    );
+    final aiTonightAvailable =
+        tonightCapability.valueOrNull == AIWorkflowCapability.available;
     await showDialog<void>(
       context: context,
       builder: (context) => StatefulBuilder(
@@ -788,6 +801,59 @@ class _ConversationThreadScreenState
                 },
               ),
               if (_nextPickEnabled) ...[
+                if (aiTonightAvailable) ...[
+                  const Divider(),
+                  Semantics(
+                    header: true,
+                    child: Text(
+                      'Recommendation specialist',
+                      style: Theme.of(context).textTheme.titleSmall,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  SegmentedButton<TonightMode>(
+                    key: const ValueKey('conversation-next-pick-mode'),
+                    segments: const [
+                      ButtonSegment(
+                        value: TonightMode.deterministic,
+                        label: Text('Regular'),
+                      ),
+                      ButtonSegment(
+                        value: TonightMode.ai,
+                        label: Text('AI Tonight'),
+                      ),
+                    ],
+                    selected: {_nextPickMode},
+                    onSelectionChanged: (selection) {
+                      setState(() {
+                        _nextPickMode = selection.first;
+                        if (_nextPickMode != TonightMode.ai) {
+                          _nextPickUseLibraryEvidence = false;
+                        }
+                      });
+                      change(() {});
+                    },
+                  ),
+                ] else
+                  const Text(
+                    'AI Tonight is unavailable on this instance. Regular picks remain available.',
+                  ),
+                if (_nextPickMode == TonightMode.ai) ...[
+                  const SizedBox(height: 8),
+                  SwitchListTile.adaptive(
+                    key: const ValueKey('conversation-next-pick-library'),
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Use my SIMKL library evidence'),
+                    subtitle: const Text(
+                      'Optional for this pick. Separate from permission to share your library with conversation.',
+                    ),
+                    value: _nextPickUseLibraryEvidence,
+                    onChanged: (value) {
+                      setState(() => _nextPickUseLibraryEvidence = value);
+                      change(() {});
+                    },
+                  ),
+                ],
                 DropdownButtonFormField<String>(
                   initialValue: _nextPickGenre,
                   decoration: const InputDecoration(
@@ -973,6 +1039,7 @@ class _ConversationThreadScreenState
     final turns = ref.watch(saved);
     final model = conversationModelProvider(widget.session);
     final provider = ref.watch(model);
+    ref.watch(tonightAICapabilityProvider(widget.session));
     final available =
         provider.valueOrNull != null &&
         provider.valueOrNull != ConversationProvider.disabled;
@@ -1277,6 +1344,11 @@ class _ConversationThreadScreenState
 
   Widget _turn(SavedTurn turn) {
     final result = turn.result;
+    final aiPickSucceeded =
+        result.state == 'completed' &&
+        result.nextPickSource == ConversationNextPickSource.ai &&
+        result.nextPickStatus == ConversationNextPickStatus.success &&
+        result.cards.length == 1;
     final message = switch (result.state) {
       'completed' => result.reply,
       'pending' => 'This turn is still running.',
@@ -1351,6 +1423,16 @@ class _ConversationThreadScreenState
                                       color: Color(0xFF64C46E),
                                     ),
                                   ),
+                                  if (aiPickSucceeded) ...[
+                                    const SizedBox(width: 8),
+                                    const Chip(
+                                      key: ValueKey(
+                                        'conversation-ai-pick-badge',
+                                      ),
+                                      visualDensity: VisualDensity.compact,
+                                      label: Text('AI Tonight pick'),
+                                    ),
+                                  ],
                                 ],
                               ),
                               const SizedBox(height: 7),
@@ -1390,7 +1472,11 @@ class _ConversationThreadScreenState
               child: const Text('Refresh conversation'),
             ),
           if (result.nextPickState case final nextPickState?)
-            _nextPickOutcome(nextPickState, hasCard: result.cards.isNotEmpty),
+            _nextPickOutcome(
+              nextPickState,
+              hasCard: result.cards.isNotEmpty,
+              status: result.nextPickStatus,
+            ),
           if (result.state != 'completed' &&
               result.state != 'pending' &&
               !_busy &&
@@ -1472,13 +1558,34 @@ class _ConversationThreadScreenState
     );
   }
 
-  Widget _nextPickOutcome(String state, {required bool hasCard}) {
-    final message = switch (state) {
-      'pick' when hasCard => null,
-      'pick' => 'Milo couldn’t show a verified pick for this turn.',
-      'no_fit' => 'I couldn’t find a verified fit for those filters.',
-      'uncertain' => 'I couldn’t verify enough to make a safe pick.',
-      _ => 'Pick status unavailable.',
+  Widget _nextPickOutcome(
+    String state, {
+    required bool hasCard,
+    ConversationNextPickStatus? status,
+  }) {
+    final message = switch (status) {
+      ConversationNextPickStatus.disabled => 'AI Tonight is disabled on this instance. A regular pick was not substituted.',
+      ConversationNextPickStatus.misconfigured => 'AI Tonight is not configured on this instance. A regular pick was not substituted.',
+      ConversationNextPickStatus.providerUnavailable => 'AI Tonight is temporarily unavailable. Ask Milo to start a new AI Tonight pick.',
+      ConversationNextPickStatus.timeout =>
+        'AI Tonight timed out. Ask Milo to start a new AI Tonight pick.',
+      ConversationNextPickStatus.noFit => 'No verified title matched those filters. A regular pick was not substituted.',
+      ConversationNextPickStatus.staleEvidence => 'The title evidence changed before AI Tonight could finish. Ask for a fresh pick.',
+      ConversationNextPickStatus.conflict => 'This AI Tonight request conflicts with an earlier attempt. Ask for a fresh pick.',
+      ConversationNextPickStatus.inProgress => 'AI Tonight is still processing this request. Refresh the conversation to check it.',
+      ConversationNextPickStatus.insufficientEvidence => 'There is not enough verified evidence for an AI Tonight pick. A regular pick was not substituted.',
+      ConversationNextPickStatus.invalidModelOutput => 'AI Tonight could not verify its result as a title. A regular pick was not substituted.',
+      ConversationNextPickStatus.indeterminate => 'AI Tonight could not confirm the result. A regular pick was not substituted.',
+      ConversationNextPickStatus.success when hasCard => null,
+      ConversationNextPickStatus.success =>
+        'Milo could not show the verified AI Tonight pick for this turn.',
+      null => switch (state) {
+        'pick' when hasCard => null,
+        'pick' => 'Milo couldn’t show a verified pick for this turn.',
+        'no_fit' => 'I couldn’t find a verified fit for those filters.',
+        'uncertain' => 'I couldn’t verify enough to make a safe pick.',
+        _ => 'Pick status unavailable.',
+      },
     };
     return Card(
       margin: const EdgeInsets.symmetric(vertical: 8),

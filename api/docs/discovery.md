@@ -10,13 +10,17 @@ The upstream has `movies`, `tv`, and `anime` arrays. The process-local cache ret
 
 The cache is process-local and shared across authenticated accounts because this is the same public chart for everyone. It is fresh for one hour, revalidated with `If-Modified-Since` after that, and usable as stale fallback through 24 hours from its last successful fetch. Failed requests and rejected upstream responses suppress another fetch for 30 seconds by default or the positive integer `Retry-After` value, capped at five minutes. There is no persistent cache ([`discovery.go`](../internal/auth/discovery.go:20), [`discovery.go`](../internal/auth/discovery.go:137)). This endpoint returns global chart order and applies its 12-item presentation cap; the separate recommendations endpoint may rank from the larger cached pool when the opt-in ranker is enabled ([`discovery.go`](../internal/auth/discovery.go:225), [`recommendations.md`](./recommendations.md)).
 
+### Cache-only validation for saved AI Tonight cards
+
+Saved Chat GET and exact POST replay revalidate an AI Tonight receipt against current capability, account scope, consent, and eligible evidence after committing the saved-thread transaction. This path sets a private request-context cache-only flag before loading Discovery. It may use the current process snapshot, including a stale snapshot, but never fetches or revalidates the SIMKL feed. A stale snapshot or current request/evidence fingerprints that no longer match the receipt returns `stale_evidence` with no card; an absent cache returns the replay's provider-unavailable status, also without a provider read. A replay therefore cannot refresh provider data or expose a card grounded in evidence that is no longer currently available. This is an internal replay contract; the public Discovery route retains its normal fetch, conditional refresh, and stale-fallback behavior ([`discovery.go:31-40`](../internal/auth/discovery.go:31), [`discovery.go:128-137`](../internal/auth/discovery.go:128), [`tonight_ai_request.go:209-260`](../internal/auth/tonight_ai_request.go:209), [`conversation_threads.go:338-359`](../internal/auth/conversation_threads.go:338), [`conversation_threads.go:570-602`](../internal/auth/conversation_threads.go:570)).
+
 ## 2. Files
 
 | File | Relevant lines | Purpose |
 |---|---:|---|
 | `api/cmd/api.go` | 69-70 | Registers authenticated discovery and recommendations routes. |
 | `api/internal/auth/handler.go` | 36-40, 55-57 | Holds one synchronized process-local snapshot and initializes its state. |
-| `api/internal/auth/discovery.go` | See linked functions below | Authenticated handler, bounded HTTP client, conditional fetch/cache, private candidate metadata parsing, response projection, and validation. |
+| `api/internal/auth/discovery.go` | See linked functions below | Authenticated handler, bounded HTTP client, conditional fetch/cache, private candidate metadata parsing, response projection, cache-only saved-AI-replay snapshot access, and validation. |
 | `api/internal/auth/discovery_test.go` | 1-78 | Unit coverage for section normalization, bounds, malformed JSON, oversized bodies, and redirect rejection. |
 | `api/internal/auth/discovery_integration_test.go` | 1-122 | PostgreSQL-backed auth, cache, 304, stale fallback, cooldown, and credential-isolation checks against a local HTTPS feed. |
 | `api/test/instance/main.go` | 48-54, 114 | Integration-only discovery origin wiring and fixture route setup. |

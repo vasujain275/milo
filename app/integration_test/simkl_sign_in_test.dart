@@ -49,6 +49,7 @@ void main() {
     );
     const tonightJourney = bool.fromEnvironment('MILO_TEST_TONIGHT');
     const conversationOnly = bool.fromEnvironment('MILO_TEST_CHAT_ONLY');
+    const chatTonightAI = bool.fromEnvironment('MILO_TEST_CHAT_TONIGHT');
     const conversationJourney = bool.fromEnvironment('MILO_TEST_CONVERSATION');
     const conversationActions = bool.fromEnvironment(
       'MILO_TEST_CONVERSATION_ACTIONS',
@@ -840,6 +841,7 @@ void main() {
         speechDisabled: true,
         actions: true,
         conversationOnly: true,
+        chatTonightAI: chatTonightAI,
         fixtureStats: fixtureStats,
         reopen: () => openAccount(memberId, memberStorage),
         beforeFirstChatTurn: () => markNextConversationMissingImpression = true,
@@ -1311,8 +1313,8 @@ void main() {
         modelDisabled
             ? 0
             : conversationActions
-            ? 4
-            : 2,
+            ? 4 + (chatTonightAI ? 1 : 0)
+            : 2 + (chatTonightAI ? 1 : 0),
       );
       if (conversationActions) {
         expect(after['history'], [
@@ -1845,6 +1847,7 @@ Future<void> _verifyConversation(
   required bool actions,
   required Future<Map<String, Object?>> Function(String) fixtureStats,
   bool conversationOnly = false,
+  bool chatTonightAI = false,
   required Future<void> Function() reopen,
   required VoidCallback beforeFirstChatTurn,
   required bool Function() legacyConversationImpressionWasRemoved,
@@ -2179,6 +2182,63 @@ Future<void> _verifyConversation(
   if (conversationOnly) {
     if (actions) await _verifyTasteStatements(tester);
     await _verifyDiscussionContext(tester);
+    if (chatTonightAI) {
+      final composer = find.byWidgetPredicate(
+        (widget) =>
+            widget is TextField &&
+            widget.decoration?.hintText == 'Message Milo',
+      );
+      await tapTooltip('Conversation options');
+      await _visible(tester, 'Find one thing to watch');
+      final nextPick = find.widgetWithText(
+        SwitchListTile,
+        'Find one thing to watch',
+      );
+      if (!tester.widget<SwitchListTile>(nextPick).value) {
+        await tester.ensureVisible(nextPick);
+        await tester.tap(nextPick);
+        await tester.pumpAndSettle();
+      }
+      final mode = find.byKey(const ValueKey('conversation-next-pick-mode'));
+      await tester.ensureVisible(mode);
+      await tester.tap(find.text('AI Tonight'));
+      await tester.pumpAndSettle();
+      final libraryEvidence = find.byKey(
+        const ValueKey('conversation-next-pick-library'),
+      );
+      await tester.ensureVisible(libraryEvidence);
+      expect(tester.widget<SwitchListTile>(libraryEvidence).value, isFalse);
+      await _tap(tester, 'Done');
+      final beforeAISelection = await fixtureStats('654321');
+      final beforeModelRequests = beforeAISelection['model_requests'] as int;
+      await tester.enterText(composer, 'What should I watch next?');
+      await tapTooltip('Send message');
+      final badge = find.byKey(const ValueKey('conversation-ai-pick-badge'));
+      await _waitUntil(tester, () => badge.evaluate().isNotEmpty);
+      expect(badge, findsOneWidget);
+      final aiTurn = find
+          .ancestor(
+            of: badge,
+            matching: find.byWidgetPredicate(
+              (widget) => widget is Padding && widget.key is ValueKey<String>,
+            ),
+          )
+          .first;
+      final groundedCards = find.descendant(
+        of: aiTurn,
+        matching: find.byType(DiscoveryCard),
+      );
+      expect(groundedCards, findsOneWidget);
+      final groundedCard = tester.widget<DiscoveryCard>(groundedCards);
+      expect(groundedCard.item.title.title, contains('Fixture'));
+      expect(groundedCard.item.title.key.id, matches(RegExp(r'^[1-9]\d*$')));
+      expect(groundedCard.item.title.title, isNotEmpty);
+      expect(groundedCard.reason, isNotEmpty);
+      final afterAISelection = await fixtureStats('654321');
+      final afterModelRequests = afterAISelection['model_requests'] as int;
+      expect(afterModelRequests - beforeModelRequests, 1);
+      await _capture(tester, 'chat-tonight-ai-grounded-card');
+    }
     if (actions) {
       await _verifyNextPick(
         tester,

@@ -564,6 +564,40 @@ class SimulatorSelfCheck(unittest.TestCase):
         stats = json.loads(self.call("/__control/stats?account_id=123456")[2])
         self.assertEqual(stats["model_requests"], 6)
 
+    def test_tonight_selector_returns_only_supplied_candidate_and_evidence_ids(self):
+        prompt = {
+            "constraints": {"media_types": ["movie"]},
+            "candidates": [
+                {"key": "opaque-candidate-17", "facts": [
+                    {"id": "opaque-evidence-4", "kind": "genre", "value": "Mystery"},
+                    {"id": "opaque-evidence-5", "kind": "runtime", "value": "82 minutes"},
+                ]},
+                {"key": "opaque-candidate-18", "facts": [
+                    {"id": "opaque-evidence-6", "kind": "genre", "value": "Drama"},
+                ]},
+            ],
+        }
+        messages = [
+            {"role": "system", "content": "Return only verified opaque IDs."},
+            {"role": "user", "content": json.dumps(prompt)},
+        ]
+        status, _, body = self._model_call({
+            "model": "fixture", "messages": messages, "stream": False,
+        })
+        self.assertEqual(status, 200)
+        response = json.loads(body)
+        selection = json.loads(response["choices"][0]["message"]["content"])
+        self.assertEqual(selection, {
+            "candidate_key": "opaque-candidate-17",
+            "evidence_ids": ["opaque-evidence-4"],
+        })
+        stats = json.loads(self.call("/__control/stats?account_id=123456")[2])
+        self.assertEqual(stats["model_requests"], 1)
+        self.assertNotIn("prompts", stats)
+        self.assertNotIn("replies", stats)
+        self.assertNotIn("opaque-candidate-17", json.dumps(stats))
+        self.assertNotIn("opaque-evidence-4", json.dumps(stats))
+
     @classmethod
     def _model_call(cls, payload, token="fixture-model-key"):
         request = Request(cls.origin + "/v1/chat/completions", data=json.dumps(payload).encode(), headers={

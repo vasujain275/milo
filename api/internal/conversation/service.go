@@ -90,13 +90,17 @@ type Recommendation struct {
 	Reason                string  `json:"reason"`
 	ReasonKey             string  `json:"reason_key,omitempty"`
 	CandidateImpressionID string  `json:"candidate_impression_id,omitempty"`
+	Uncertainty           string  `json:"uncertainty,omitempty"`
 }
 
 type Response struct {
-	State           string           `json:"state"`
-	Reply           string           `json:"reply"`
-	Recommendations []Recommendation `json:"recommendations"`
-	Proposal        *ActionProposal  `json:"-"`
+	State             string           `json:"state"`
+	Reply             string           `json:"reply"`
+	Recommendations   []Recommendation `json:"recommendations"`
+	Proposal          *ActionProposal  `json:"-"`
+	NextPickSource    string           `json:"next_pick_source,omitempty"`
+	NextPickStatus    string           `json:"next_pick_status,omitempty"`
+	NextPickRequestID string           `json:"next_pick_request_id,omitempty"`
 }
 
 type Service struct {
