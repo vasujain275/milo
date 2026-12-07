@@ -171,17 +171,6 @@ type discussionEpisode struct {
 	Number    int    `json:"number"`
 }
 
-type discussionContext struct {
-	Key          string
-	Title        string
-	Year         *int
-	Progress     string
-	Episode      *discussionEpisode
-	Evidence     string
-	SpoilerScope string
-	SpoilersOK   bool
-}
-
 func (h *Handler) ConversationTurn(w http.ResponseWriter, r *http.Request) {
 	parentContext := r.Context()
 	r.Body = http.MaxBytesReader(w, r.Body, conversationRequestLimit)
@@ -404,10 +393,58 @@ func validateDiscussionRequest(req conversationTurnRequest) error {
 func (h *Handler) runDiscussion(ctx context.Context, accessToken string, req conversationTurnRequest, library []libraryItem) (conversation.Response, int, string) {
 	ctx = withInstructionReadBudget(ctx)
 	discussion := req.Discussion
-	if err := takeInstructionRead(ctx, instructionReadTitleSearch); err != nil {
-		return conversation.Response{State: "unavailable", Recommendations: []conversation.Recommendation{}}, http.StatusServiceUnavailable, ""
-	}
-	matches, hasMore, err := h.exactDiscussionMatches(ctx, accessToken, discussion)
+	response, err := runDiscussionFlow(ctx, discussionFlowHooks{
+		resolveDiscussionContext: func(ctx context.Context) (discussionResolution, error) {
+			if err := takeInstructionRead(ctx, instructionReadTitleSearch); err != nil {
+				return discussionResolution{}, err
+			}
+			matches, hasMore, err := h.exactDiscussionMatches(ctx, accessToken, discussion)
+			if err != nil {
+				return discussionResolution{}, err
+			}
+			if len(matches) != 1 {
+				return discussionResolution{HasMore: hasMore, Ambiguous: len(matches) > 1}, nil
+			}
+			return discussionResolution{Title: matches[0], Found: !hasMore, HasMore: hasMore}, nil
+		},
+		retrieveAllowedFacts: func(ctx context.Context, resolved discussionResolution) (discussionAllowedEvidence, error) {
+			item, owned := libraryItemByID(library, resolved.Title.Type, resolved.Title.ID)
+			if !req.LibraryConsent || !owned || !req.discussionLibraryFresh {
+				return discussionAllowedEvidence{Progress: "unknown"}, nil
+			}
+			if item.Status == "completed" {
+				return discussionAllowedEvidence{Progress: "complete", Source: "account_library_completed"}, nil
+			}
+			episode := discussion.Episode
+			if item.Status != "watching" || episode == nil {
+				return discussionAllowedEvidence{Progress: "unknown"}, nil
+			}
+			if err := takeInstructionRead(ctx, instructionReadEpisodeVerification); err != nil {
+				return discussionAllowedEvidence{}, err
+			}
+			watch := watchedEpisodeRequest{Type: resolved.Title.Type, ID: resolved.Title.ID, Numbering: episode.Numbering, Season: episode.Season, Number: episode.Number}
+			watched, _, err := h.provider.verifyWatchedEpisode(ctx, accessToken, watch)
+			if err != nil {
+				if ctx.Err() != nil {
+					return discussionAllowedEvidence{}, ctx.Err()
+				}
+				return discussionAllowedEvidence{Progress: "unknown"}, nil
+			}
+			if !watched {
+				return discussionAllowedEvidence{Progress: "unknown"}, nil
+			}
+			return discussionAllowedEvidence{Progress: "partial", Episode: episode, Source: "account_provider_episode_watch"}, nil
+		},
+		buildSpoilerBoundEvidence: func(resolved discussionResolution, allowed discussionAllowedEvidence) discussionBoundEvidence {
+			return discussionBoundEvidence{
+				TitleType: resolved.Title.Type, TitleID: resolved.Title.ID,
+				Progress: allowed.Progress, Episode: allowed.Episode, EvidenceSource: allowed.Source,
+				SpoilerScope: "title_turn", SpoilersOK: req.SpoilersAllowed, Reaction: discussionReaction(req.Text),
+			}
+		},
+		generateNonFactualConversation: generateDiscussionReplyKind,
+		validateAndRenderSafeReply:     renderSafeDiscussionReply,
+	})
 	if err != nil {
 		if ctx.Err() != nil {
 			return canceledConversationResponse()
@@ -419,45 +456,7 @@ func (h *Handler) runDiscussion(ctx context.Context, accessToken string, req con
 		}
 		return conversation.Response{State: "unavailable", Recommendations: []conversation.Recommendation{}}, status, ""
 	}
-	if len(matches) != 1 || hasMore {
-		reply := "I couldn’t identify one exact title. Add its release year or clarify which version you mean."
-		if len(matches) > 1 {
-			reply = "I found more than one matching version. Add its release year or clarify which version you mean."
-		}
-		return completedDiscussion(reply), http.StatusOK, ""
-	}
-	title := matches[0]
-	discussionContext := &discussionContext{Key: title.Type + ":" + title.ID, Title: title.Title, Year: title.Year, Progress: "unknown", SpoilerScope: "title_turn", SpoilersOK: req.SpoilersAllowed}
-	item, owned := libraryItemByID(library, title.Type, title.ID)
-	if req.LibraryConsent && owned && req.discussionLibraryFresh && item.Status == "completed" {
-		discussionContext.Progress, discussionContext.Evidence = "complete", "account_library_completed"
-	} else if req.LibraryConsent && owned && item.Status == "watching" && discussion.Episode != nil && req.discussionLibraryFresh {
-		episode := discussion.Episode
-		watch := watchedEpisodeRequest{Type: title.Type, ID: title.ID, Numbering: episode.Numbering, Season: episode.Season, Number: episode.Number}
-		if err := takeInstructionRead(ctx, instructionReadEpisodeVerification); err != nil {
-			return conversation.Response{State: "unavailable", Recommendations: []conversation.Recommendation{}}, http.StatusServiceUnavailable, ""
-		}
-		watched, _, err := h.provider.verifyWatchedEpisode(ctx, accessToken, watch)
-		if err == nil && watched {
-			discussionContext.Progress, discussionContext.Episode, discussionContext.Evidence = "partial", episode, "account_provider_episode_watch"
-		}
-	}
-	if req.SpoilersAllowed {
-		discussionContext.Progress = "user_authorized_spoilers"
-	}
-	reply := "I found a matching title. What have you reached so far? I’ll keep the conversation within that point."
-	if reaction := discussionReaction(req.Text); reaction == "like" {
-		reply = "Glad you enjoyed it. What stood out to you?"
-	} else if reaction == "dislike" {
-		reply = "Sorry it didn’t land for you. What didn’t work for you?"
-	} else if discussionContext.Progress == "complete" {
-		reply = "Your library shows the title as complete. What stood out to you?"
-	} else if discussionContext.Progress == "partial" {
-		reply = "I verified that episode as watched. What did you think of it?"
-	} else if req.SpoilersAllowed {
-		reply = "I found a matching title. What would you like to discuss?"
-	}
-	return completedDiscussion(reply), http.StatusOK, ""
+	return response, http.StatusOK, ""
 }
 
 func (h *Handler) exactDiscussionMatches(ctx context.Context, accessToken string, discussion *discussionRequest) ([]catalogTitle, bool, error) {
