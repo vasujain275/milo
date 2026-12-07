@@ -23,9 +23,21 @@ type boundedFakeClient struct {
 	maxTokens int
 }
 
+type usageFakeClient struct {
+	fakeClient
+	maxTokens int
+	usage     *model.TokenUsage
+}
+
 func (f *boundedFakeClient) CompleteWithMaxTokens(ctx context.Context, messages []model.Message, maxTokens int) (string, error) {
 	f.maxTokens = maxTokens
 	return f.Complete(ctx, messages)
+}
+
+func (f *usageFakeClient) CompleteWithUsage(ctx context.Context, messages []model.Message, maxTokens int) (string, *model.TokenUsage, error) {
+	f.maxTokens = maxTokens
+	content, err := f.Complete(ctx, messages)
+	return content, f.usage, err
 }
 
 func (f *fakeClient) Complete(_ context.Context, messages []model.Message) (string, error) {
@@ -53,6 +65,27 @@ func TestSelectTonightUsesBoundedConfiguredClient(t *testing.T) {
 	}
 	if client.calls != 1 {
 		t.Fatalf("invalid requests reached model %d times", client.calls)
+	}
+}
+
+func TestSelectTonightWithUsageUsesOptionalClientAndKeepsLegacyFakesCompatible(t *testing.T) {
+	messages := []model.Message{{Role: "system", Content: "Select one."}, {Role: "user", Content: `{"candidates":[{"key":"c1"}]}`}}
+	usageClient := &usageFakeClient{
+		fakeClient: fakeClient{content: `{"candidate_key":"c1"}`},
+		usage:      &model.TokenUsage{InputTokens: 17, OutputTokens: 5},
+	}
+	content, usage, err := New(usageClient).SelectTonightWithUsage(context.Background(), messages)
+	if err != nil || content != `{"candidate_key":"c1"}` || usage == nil || *usage != (model.TokenUsage{InputTokens: 17, OutputTokens: 5}) {
+		t.Fatalf("SelectTonightWithUsage() = %q, %#v, %v", content, usage, err)
+	}
+	if usageClient.maxTokens != 200 || usageClient.calls != 1 {
+		t.Fatalf("maxTokens=%d calls=%d", usageClient.maxTokens, usageClient.calls)
+	}
+
+	legacy := &boundedFakeClient{fakeClient: fakeClient{content: "legacy"}}
+	content, usage, err = New(legacy).SelectTonightWithUsage(context.Background(), messages)
+	if err != nil || content != "legacy" || usage != nil || legacy.maxTokens != 200 || legacy.calls != 1 {
+		t.Fatalf("legacy fallback = %q, %#v, %v, maxTokens=%d calls=%d", content, usage, err, legacy.maxTokens, legacy.calls)
 	}
 }
 

@@ -152,6 +152,73 @@ func TestCompleteWithMaxTokensUsesRequestedLimit(t *testing.T) {
 	}
 }
 
+func TestCompleteWithUsageReadsOptionalProviderCounts(t *testing.T) {
+	tests := []struct {
+		name  string
+		usage string
+		want  *TokenUsage
+	}{
+		{"reported", `"usage":{"prompt_tokens":12,"completion_tokens":3}`, &TokenUsage{InputTokens: 12, OutputTokens: 3}},
+		{"zero", `"usage":{"prompt_tokens":0,"completion_tokens":0}`, &TokenUsage{}},
+		{"absent", "", nil},
+		{"partial", `"usage":{"prompt_tokens":12}`, nil},
+		{"negative", `"usage":{"prompt_tokens":-1,"completion_tokens":3}`, nil},
+		{"malformed", `"usage":{"prompt_tokens":"12","completion_tokens":3}`, nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			body := `{"choices":[{"finish_reason":"stop","message":{"content":"ok"}}]}`
+			if tt.usage != "" {
+				body = strings.TrimSuffix(body, "}") + "," + tt.usage + "}"
+			}
+			server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = fmt.Fprint(w, body)
+			}))
+			defer server.Close()
+			content, usage, err := fixtureClient(server).CompleteWithUsage(context.Background(), []Message{{Role: "user", Content: "Select one."}}, 200)
+			if err != nil || content != "ok" {
+				t.Fatalf("CompleteWithUsage() = %q, %v", content, err)
+			}
+			if fmt.Sprint(usage) != fmt.Sprint(tt.want) {
+				t.Fatalf("usage = %#v, want %#v", usage, tt.want)
+			}
+		})
+	}
+}
+
+func TestCompleteWithUsagePreservesCountsOnInvalidContentAndCancellation(t *testing.T) {
+	invalid := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = fmt.Fprint(w, `{"usage":{"prompt_tokens":4,"completion_tokens":2},"choices":[{"finish_reason":"length","message":{"content":"partial"}}]}`)
+	}))
+	defer invalid.Close()
+	content, usage, err := fixtureClient(invalid).CompleteWithUsage(context.Background(), []Message{{Role: "user", Content: "Select one."}}, 200)
+	if !errors.Is(err, ErrInvalidResponse) || content != "" || usage == nil || *usage != (TokenUsage{InputTokens: 4, OutputTokens: 2}) {
+		t.Fatalf("invalid output result = %q, %#v, %v", content, usage, err)
+	}
+
+	started := make(chan struct{})
+	release := make(chan struct{})
+	server := httptest.NewTLSServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		close(started)
+		<-release
+	}))
+	defer server.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	result := make(chan error, 1)
+	go func() {
+		_, _, requestErr := fixtureClient(server).CompleteWithUsage(ctx, []Message{{Role: "user", Content: "Select one."}}, 200)
+		result <- requestErr
+	}()
+	<-started
+	cancel()
+	if err := <-result; !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled usage request error = %v", err)
+	}
+	close(release)
+}
+
 func TestCompleteFailuresAndBounds(t *testing.T) {
 	tests := []struct {
 		name        string

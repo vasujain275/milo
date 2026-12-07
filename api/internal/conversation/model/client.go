@@ -78,6 +78,13 @@ type Client interface {
 	Complete(context.Context, []Message) (string, error)
 }
 
+// TokenUsage is provider-reported usage when the response includes valid counts.
+// A nil usage value means the provider did not supply usable counts.
+type TokenUsage struct {
+	InputTokens  int
+	OutputTokens int
+}
+
 type client struct {
 	endpoint string
 	apiKey   string
@@ -117,24 +124,32 @@ func providerHTTPClient(base *http.Client) *http.Client {
 }
 
 func (c client) Complete(ctx context.Context, messages []Message) (string, error) {
-	return c.complete(ctx, messages, maxCompletionTokens)
+	content, _, err := c.complete(ctx, messages, maxCompletionTokens)
+	return content, err
 }
 
 // CompleteWithMaxTokens keeps feature-specific completion budgets on the
 // configured client without changing the Client interface used by fixtures.
 func (c client) CompleteWithMaxTokens(ctx context.Context, messages []Message, maxTokens int) (string, error) {
+	content, _, err := c.CompleteWithUsage(ctx, messages, maxTokens)
+	return content, err
+}
+
+// CompleteWithUsage reports optional token counts without changing Client,
+// which remains implemented by deterministic and third-party test clients.
+func (c client) CompleteWithUsage(ctx context.Context, messages []Message, maxTokens int) (string, *TokenUsage, error) {
 	if maxTokens < 1 || maxTokens > maxCompletionTokens {
-		return "", errors.New("conversation model token limit is invalid")
+		return "", nil, errors.New("conversation model token limit is invalid")
 	}
 	return c.complete(ctx, messages, maxTokens)
 }
 
-func (c client) complete(ctx context.Context, messages []Message, maxTokens int) (string, error) {
+func (c client) complete(ctx context.Context, messages []Message, maxTokens int) (string, *TokenUsage, error) {
 	if c.disabled {
-		return "", ErrDisabled
+		return "", nil, ErrDisabled
 	}
 	if err := validateMessages(messages); err != nil {
-		return "", err
+		return "", nil, err
 	}
 	payload, err := json.Marshal(struct {
 		Model     string    `json:"model"`
@@ -143,11 +158,11 @@ func (c client) complete(ctx context.Context, messages []Message, maxTokens int)
 		Stream    bool      `json:"stream"`
 	}{Model: c.model, Messages: messages, MaxTokens: maxTokens, Stream: false})
 	if err != nil || len(payload) > maxRequestBytes {
-		return "", errors.New("conversation model request exceeds limits")
+		return "", nil, errors.New("conversation model request exceeds limits")
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.endpoint, bytes.NewReader(payload))
 	if err != nil {
-		return "", errors.New("conversation model request is invalid")
+		return "", nil, errors.New("conversation model request is invalid")
 	}
 	req.Header.Set("Authorization", "Bearer "+c.apiKey)
 	req.Header.Set("Content-Type", "application/json")
@@ -155,25 +170,26 @@ func (c client) complete(ctx context.Context, messages []Message, maxTokens int)
 	resp, err := c.http.Do(req)
 	if err != nil {
 		if ctx.Err() != nil {
-			return "", ctx.Err()
+			return "", nil, ctx.Err()
 		}
 		if errors.Is(err, context.DeadlineExceeded) {
-			return "", ErrTimeout
+			return "", nil, ErrTimeout
 		}
-		return "", ErrUnavailable
+		return "", nil, ErrUnavailable
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return "", ErrUnavailable
+		return "", nil, ErrUnavailable
 	}
 	if mediaType, _, err := mime.ParseMediaType(resp.Header.Get("Content-Type")); err != nil || mediaType != "application/json" {
-		return "", ErrInvalidResponse
+		return "", nil, ErrInvalidResponse
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes+1))
 	if err != nil || len(data) > maxResponseBytes {
-		return "", ErrInvalidResponse
+		return "", nil, ErrInvalidResponse
 	}
 	var decoded struct {
+		Usage   json.RawMessage `json:"usage"`
 		Choices []struct {
 			FinishReason string `json:"finish_reason"`
 			Message      struct {
@@ -182,15 +198,37 @@ func (c client) complete(ctx context.Context, messages []Message, maxTokens int)
 			} `json:"message"`
 		} `json:"choices"`
 	}
-	if err := json.Unmarshal(data, &decoded); err != nil || len(decoded.Choices) != 1 {
-		return "", ErrInvalidResponse
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		return "", nil, ErrInvalidResponse
+	}
+	usage := parseTokenUsage(decoded.Usage)
+	if len(decoded.Choices) != 1 {
+		return "", usage, ErrInvalidResponse
 	}
 	choice := decoded.Choices[0]
 	text := strings.TrimSpace(choice.Message.Content)
 	if choice.FinishReason != "stop" || len(choice.Message.ToolCalls) != 0 || text == "" || len(text) > maxResponseTextBytes {
-		return "", ErrInvalidResponse
+		return "", usage, ErrInvalidResponse
 	}
-	return text, nil
+	return text, usage, nil
+}
+
+func parseTokenUsage(raw json.RawMessage) *TokenUsage {
+	if len(raw) == 0 || string(raw) == "null" {
+		return nil
+	}
+	var counts struct {
+		PromptTokens     *int64 `json:"prompt_tokens"`
+		CompletionTokens *int64 `json:"completion_tokens"`
+	}
+	if err := json.Unmarshal(raw, &counts); err != nil || counts.PromptTokens == nil || counts.CompletionTokens == nil || *counts.PromptTokens < 0 || *counts.CompletionTokens < 0 {
+		return nil
+	}
+	maxInt := int64(^uint(0) >> 1)
+	if *counts.PromptTokens > maxInt || *counts.CompletionTokens > maxInt {
+		return nil
+	}
+	return &TokenUsage{InputTokens: int(*counts.PromptTokens), OutputTokens: int(*counts.CompletionTokens)}
 }
 
 func validateMessages(messages []Message) error {

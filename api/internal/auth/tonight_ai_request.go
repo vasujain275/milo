@@ -25,8 +25,23 @@ var (
 )
 
 func (h *Handler) runConversationTonightAI(ctx context.Context, chat conversationTurnRequest, pick *nextPickRequest) conversation.Response {
+	started := time.Now()
+	telemetryStatus := "provider_unavailable"
+	enteredExecute := false
+	defer func() {
+		if enteredExecute {
+			return
+		}
+		if errors.Is(ctx.Err(), context.Canceled) {
+			telemetryStatus = "canceled"
+		} else if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			telemetryStatus = "timeout"
+		}
+		h.recommendationTelemetry.recordTonightAIRequest(telemetryStatus, time.Since(started), 0, false, 0, 0, false, false)
+	}()
 	response := conversation.Response{State: "completed", Recommendations: []conversation.Recommendation{}}
 	fail := func(status string) conversation.Response {
+		telemetryStatus = status
 		return conversationResponseFromTonightAI(response, tonightAIErrorResponse(status), uuid.Nil)
 	}
 	if pick == nil {
@@ -78,17 +93,35 @@ func (h *Handler) runConversationTonightAI(ctx context.Context, chat conversatio
 	if err != nil {
 		return fail("provider_unavailable")
 	}
-	result, _, _ := h.executeTonightAIRequest(requestCtx, r, req, input, userID, role, requestID, requestFP, evidenceFP)
+	enteredExecute = true
+	result, _, _ := h.executeTonightAIRequest(requestCtx, r, req, input, userID, role, requestID, requestFP, evidenceFP, started)
 	return conversationResponseFromTonightAI(response, result, requestID)
 }
 
 // executeTonightAIRequest is shared by the direct Tonight endpoint and saved or
 // stateless chat. It owns receipt reservation, the bounded graph call, and the
 // durable terminal result so both entry points have identical replay semantics.
-func (h *Handler) executeTonightAIRequest(ctx context.Context, r *http.Request, req tonightRequest, input tonightAIInput, userID int64, role string, requestID uuid.UUID, requestFP, evidenceFP []byte) (tonightResponse, int, bool) {
+func (h *Handler) executeTonightAIRequest(ctx context.Context, r *http.Request, req tonightRequest, input tonightAIInput, userID int64, role string, requestID uuid.UUID, requestFP, evidenceFP []byte, started time.Time) (response tonightResponse, httpStatus int, terminal bool) {
+	selectorCalls := 0
+	usageKnown := false
+	inputTokens, outputTokens := 0, 0
+	impressionCommitted, replay := false, false
+	defer func() {
+		status := response.Status
+		if errors.Is(ctx.Err(), context.Canceled) {
+			status = "canceled"
+		} else if errors.Is(ctx.Err(), context.DeadlineExceeded) && (status == "" || status == "provider_unavailable" || status == "in_progress") {
+			status = "timeout"
+		}
+		if status == "" {
+			status = "provider_unavailable"
+		}
+		h.recommendationTelemetry.recordTonightAIRequest(status, time.Since(started), selectorCalls, usageKnown, inputTokens, outputTokens, impressionCommitted, replay)
+	}()
 	runToken := uuid.New()
 	terminal, response, status := h.reserveTonightAI(ctx, userID, requestID, requestFP, evidenceFP, runToken, input)
 	if status != 0 || terminal {
+		replay = terminal && response.Status != "in_progress"
 		return response, status, terminal
 	}
 	var persistedTerminal *tonightResponse
@@ -120,10 +153,19 @@ func (h *Handler) executeTonightAIRequest(ctx context.Context, r *http.Request, 
 			return fresh, nil
 		},
 		Select: func(callCtx context.Context, messages []model.Message) (string, error) {
-			return h.conversation.SelectTonight(callCtx, messages)
+			selectorCalls++
+			content, usage, selectErr := h.conversation.SelectTonightWithUsage(callCtx, messages)
+			if usage != nil {
+				usageKnown = true
+				inputTokens, outputTokens = usage.InputTokens, usage.OutputTokens
+			}
+			return content, selectErr
 		},
 		PersistImpression: func(callCtx context.Context, selected tonightResponse) (tonightResponse, error) {
 			persisted, persistErr := h.persistTonightAI(callCtx, r, req, input, userID, role, requestID, requestFP, evidenceFP, runToken, selected)
+			if persistErr == nil && persisted.Status == "success" {
+				impressionCommitted = true
+			}
 			if persistErr != nil && (persisted.Status == "stale_evidence" || persisted.Status == "disabled" || persisted.Status == "misconfigured") {
 				persistedTerminal = &persisted
 			}
@@ -196,6 +238,11 @@ func conversationTonightRequestID(chat conversationTurnRequest, userID int64) (u
 // capability and evidence. It never calls the model; revoked or changed inputs
 // make the cached card unavailable instead of replaying stale personal output.
 func (h *Handler) conversationTonightReplay(ctx context.Context, r *http.Request, chat conversationTurnRequest, userID int64, role string) (tonightResponse, string) {
+	started := time.Now()
+	status := "stale_evidence"
+	defer func() {
+		h.recommendationTelemetry.recordTonightAIRequest(status, time.Since(started), 0, false, 0, 0, false, true)
+	}()
 	pick, ok := chat.nextPickIntent()
 	if !ok || chat.NextPickMode != "ai" || (chat.UseLibraryEvidence && !chat.LibraryConsent) {
 		return tonightResponse{}, "stale_evidence"
@@ -253,6 +300,7 @@ func (h *Handler) conversationTonightReplay(ctx context.Context, r *http.Request
 	if err := json.Unmarshal(receipt.Response, &response); err != nil {
 		return tonightResponse{}, "stale_evidence"
 	}
+	status = response.Status
 	return response, response.Status
 }
 
@@ -327,20 +375,37 @@ type tonightAIReceipt struct {
 }
 
 func (h *Handler) tonightAI(w http.ResponseWriter, r *http.Request, req tonightRequest) {
+	started := time.Now()
+	telemetryStatus := "provider_unavailable"
+	enteredExecute := false
+	defer func() {
+		if enteredExecute {
+			return
+		}
+		if errors.Is(r.Context().Err(), context.Canceled) {
+			telemetryStatus = "canceled"
+		} else if errors.Is(r.Context().Err(), context.DeadlineExceeded) {
+			telemetryStatus = "timeout"
+		}
+		h.recommendationTelemetry.recordTonightAIRequest(telemetryStatus, time.Since(started), 0, false, 0, 0, false, false)
+	}()
 	requestCtx := r.Context()
 	ctx, cancel := context.WithTimeout(requestCtx, tonightAIRequestTimeout)
 	defer cancel()
 	r = r.WithContext(ctx)
 	gateTx, gateUserID, _, _, err := h.beginCachedLibrarySession(r)
 	if err != nil {
+		telemetryStatus = h.tonightConversationFailureStatus(err, ctx)
 		h.writeLibraryAuthError(w, err)
 		return
 	}
 	if err := gateTx.Commit(); err != nil {
+		telemetryStatus = "provider_unavailable"
 		writeTonightAI(w, http.StatusServiceUnavailable, tonightAIErrorResponse("provider_unavailable"))
 		return
 	}
 	if capability := h.TonightAICapability(); capability != TonightAIAvailable {
+		telemetryStatus = string(capability)
 		writeTonightAI(w, http.StatusServiceUnavailable, tonightAIErrorResponse(string(capability)))
 		return
 	}
@@ -348,6 +413,7 @@ func (h *Handler) tonightAI(w http.ResponseWriter, r *http.Request, req tonightR
 	req.RequestID = requestID.String()
 	fingerprint, err := tonightFingerprint(h.config.TokenEncryptKey, "request", req)
 	if err != nil {
+		telemetryStatus = "provider_unavailable"
 		writeTonightAI(w, http.StatusServiceUnavailable, tonightAIErrorResponse("provider_unavailable"))
 		return
 	}
@@ -358,25 +424,31 @@ func (h *Handler) tonightAI(w http.ResponseWriter, r *http.Request, req tonightR
 	input, userID, role, err := h.loadTonightAIInput(r, req)
 	if err != nil {
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			telemetryStatus = "timeout"
 			writeTonightAI(w, http.StatusGatewayTimeout, tonightAIErrorResponse("timeout"))
 			return
 		}
 		if errors.Is(ctx.Err(), context.Canceled) {
+			telemetryStatus = "canceled"
 			return
 		}
 		if errors.Is(err, errTasteMemoryDisabled) {
+			telemetryStatus = "taste_memory_disabled"
 			writeError(w, http.StatusForbidden, "taste_memory_disabled")
 			return
 		}
 		if errors.Is(err, errTonightRefinementMissing) {
+			telemetryStatus = "refinement_not_found"
 			writeError(w, http.StatusNotFound, "refinement_not_found")
 			return
 		}
 		if errors.Is(err, errTonightRefinementInvalid) {
+			telemetryStatus = "refinement_constraints_invalid"
 			writeError(w, http.StatusUnprocessableEntity, "refinement_constraints_invalid")
 			return
 		}
 		if errors.Is(err, errTonightRuntimeUnknown) {
+			telemetryStatus = "refinement_runtime_unknown"
 			writeError(w, http.StatusUnprocessableEntity, "refinement_runtime_unknown")
 			return
 		}
@@ -388,20 +460,24 @@ func (h *Handler) tonightAI(w http.ResponseWriter, r *http.Request, req tonightR
 		return
 	}
 	if userID != gateUserID {
+		telemetryStatus = "provider_unavailable"
 		h.writeLibraryAuthError(w, errSessionInvalid)
 		return
 	}
 	if capability := h.TonightAICapability(); capability != TonightAIAvailable {
+		telemetryStatus = string(capability)
 		status := string(capability)
 		writeTonightAI(w, http.StatusServiceUnavailable, tonightAIErrorResponse(status))
 		return
 	}
 	evidenceFingerprint, err := tonightFingerprint(h.config.TokenEncryptKey, "ai-evidence", tonightAIEvidence(input))
 	if err != nil {
+		telemetryStatus = "provider_unavailable"
 		writeTonightAI(w, http.StatusServiceUnavailable, tonightAIErrorResponse("provider_unavailable"))
 		return
 	}
-	response, runStatus, _ := h.executeTonightAIRequest(r.Context(), r, req, input, userID, role, requestID, fingerprint, evidenceFingerprint)
+	enteredExecute = true
+	response, runStatus, _ := h.executeTonightAIRequest(r.Context(), r, req, input, userID, role, requestID, fingerprint, evidenceFingerprint, started)
 	if runStatus != 0 {
 		writeTonightAI(w, runStatus, response)
 		return

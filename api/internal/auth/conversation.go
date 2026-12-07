@@ -215,6 +215,10 @@ func (h *Handler) ConversationTurn(w http.ResponseWriter, r *http.Request) {
 	}
 	route := conversationRoute(req, false)
 	_, isNextPick := req.nextPickIntent()
+	var tonightIntentStarted time.Time
+	if req.NextPickMode == "ai" && isNextPick && route.Intent == instructionRecommendation {
+		tonightIntentStarted = time.Now()
+	}
 	if req.NextPickMode == "ai" && isNextPick && req.NextPickRequestID == "" {
 		writeError(w, http.StatusBadRequest, "next_pick_request_id_required")
 		return
@@ -237,11 +241,18 @@ func (h *Handler) ConversationTurn(w http.ResponseWriter, r *http.Request) {
 	}
 	defer func() { _ = tx.Rollback() }()
 	if route.RequiresModel && !h.AIWorkflowsAvailable() {
-		writeConversationState(w, http.StatusServiceUnavailable, conversation.Response{State: conversationStateForCapability(h.AIWorkflowsCapability()), Recommendations: []conversation.Recommendation{}})
+		capability := h.AIWorkflowsCapability()
+		if req.NextPickMode == "ai" && isNextPick && route.Intent == instructionRecommendation {
+			h.recommendationTelemetry.recordTonightAIRequest(string(capability), time.Since(tonightIntentStarted), 0, false, 0, 0, false, false)
+		}
+		writeConversationState(w, http.StatusServiceUnavailable, conversation.Response{State: conversationStateForCapability(capability), Recommendations: []conversation.Recommendation{}})
 		return
 	}
 	if req.NextPickMode == "ai" && isNextPick {
 		if capability := h.TonightAICapability(); capability != TonightAIAvailable {
+			if route.Intent == instructionRecommendation {
+				h.recommendationTelemetry.recordTonightAIRequest(string(capability), time.Since(tonightIntentStarted), 0, false, 0, 0, false, false)
+			}
 			failed := conversationResponseFromTonightAI(conversation.Response{State: "completed", Recommendations: []conversation.Recommendation{}}, tonightAIErrorResponse(string(capability)), uuid.Nil)
 			writeConversationState(w, http.StatusServiceUnavailable, failed)
 			return

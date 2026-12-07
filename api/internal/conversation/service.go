@@ -136,25 +136,39 @@ func (s *Service) Enabled() bool { return s != nil && s.client != nil }
 // SelectTonight reuses the configured client with the recommendation-specific
 // request budget and does not include conversation history or account context.
 func (s *Service) SelectTonight(ctx context.Context, messages []model.Message) (string, error) {
+	content, _, err := s.SelectTonightWithUsage(ctx, messages)
+	return content, err
+}
+
+// SelectTonightWithUsage reports provider token counts when the configured
+// client supports them. Existing Client implementations need no changes.
+func (s *Service) SelectTonightWithUsage(ctx context.Context, messages []model.Message) (string, *model.TokenUsage, error) {
 	if s == nil || s.client == nil || len(messages) != 2 || messages[0].Role != "system" || messages[1].Role != "user" {
-		return "", ErrInvalidInput
+		return "", nil, ErrInvalidInput
 	}
 	total := 0
 	for _, message := range messages {
 		if strings.TrimSpace(message.Content) == "" {
-			return "", ErrInvalidInput
+			return "", nil, ErrInvalidInput
 		}
 		total += len(message.Content)
 	}
 	if total > 2000 {
-		return "", ErrInvalidInput
+		return "", nil, ErrInvalidInput
+	}
+	if usageClient, ok := s.client.(interface {
+		CompleteWithUsage(context.Context, []model.Message, int) (string, *model.TokenUsage, error)
+	}); ok {
+		return usageClient.CompleteWithUsage(ctx, messages, 200)
 	}
 	if bounded, ok := s.client.(interface {
 		CompleteWithMaxTokens(context.Context, []model.Message, int) (string, error)
 	}); ok {
-		return bounded.CompleteWithMaxTokens(ctx, messages, 200)
+		content, err := bounded.CompleteWithMaxTokens(ctx, messages, 200)
+		return content, nil, err
 	}
-	return s.client.Complete(ctx, messages)
+	content, err := s.client.Complete(ctx, messages)
+	return content, nil, err
 }
 
 func (s *Service) Run(ctx context.Context, accountID int64, req Request, candidates []Candidate, librarySignals map[string]int) (Response, error) {
