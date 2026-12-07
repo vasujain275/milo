@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"net/http"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
+	"github.com/vasujain275/milo/internal/conversation"
 )
 
 const tasteProposalLifetime = 2 * time.Minute
@@ -119,91 +121,135 @@ func scanTasteProposal(s tasteProposalScanner) (tasteProposalDTO, error) {
 	return item, err
 }
 
-func (h *Handler) completeTasteStatement(w http.ResponseWriter, r *http.Request, userID int64, role string, threadID, turnID, generation, runToken uuid.UUID, statement tasteStatement) {
+func (h *Handler) completeTasteStatement(w http.ResponseWriter, r *http.Request, userID int64, role string, threadID, turnID, generation, runToken uuid.UUID, text string) bool {
 	ctx := r.Context()
-	tx, err := h.db.BeginTx(ctx, nil)
-	if err != nil {
-		writeError(w, 503, "conversation_unavailable")
-		return
-	}
-	defer func() { _ = tx.Rollback() }()
-	var enabled bool
-	table := "simkl_members"
-	if role == "admin" {
-		table = "simkl_admin"
-	}
-	err = tx.QueryRowContext(ctx, `SELECT taste_memory_enabled FROM public.`+table+` WHERE simkl_user_id=$1 FOR UPDATE`, userID).Scan(&enabled)
-	if err != nil {
-		writeError(w, 503, "taste_preferences_unavailable")
-		return
-	}
-	reply := "Taste Memory is off. Turn it on in settings if you want me to remember preferences you confirm."
-	var proposal *tasteProposalDTO
-	state := "completed"
-	if enabled {
-		statement.previous = strings.TrimSpace(statement.previous)
-		if statement.kind == "temporary" {
-			reply = "Got it. I won’t save that as a preference."
-		} else if statement.kind == "clarification" {
-			reply = "I’m not sure which specific genre or style you mean. Could you name one?"
-		} else {
-			var preferenceID *string
-			if statement.kind == "correction" {
+	var tx *sql.Tx
+	var errorCode string
+	result, err := runTasteProposalFlow(ctx, text, tasteProposalFlowHooks{
+		detectProposalIntent: func(_ context.Context, text string) (tasteStatement, bool, error) {
+			statement, matched := parseTasteStatement(text)
+			return statement, matched, nil
+		},
+		extractAllowlistedCandidate: func(_ context.Context, statement tasteStatement) (tasteProposalCandidate, bool, error) {
+			candidate, ok := extractAllowlistedTasteCandidate(statement)
+			return candidate, ok, nil
+		},
+		validateSourceAndConsent: func(ctx context.Context, candidate tasteProposalCandidate) (tasteProposalValidation, error) {
+			var err error
+			tx, err = h.db.BeginTx(ctx, nil)
+			if err != nil {
+				errorCode = "taste_preferences_unavailable"
+				return tasteProposalValidation{}, err
+			}
+			table := "simkl_members"
+			if role == "admin" {
+				table = "simkl_admin"
+			}
+			validation := tasteProposalValidation{Candidate: candidate}
+			if err := tx.QueryRowContext(ctx, `SELECT taste_memory_enabled FROM public.`+table+` WHERE simkl_user_id=$1 FOR UPDATE`, userID).Scan(&validation.Enabled); err != nil {
+				errorCode = "taste_preferences_unavailable"
+				return tasteProposalValidation{}, err
+			}
+			if validation.Enabled && candidate.Statement.kind == "correction" {
 				var id string
-				lookupErr := tx.QueryRowContext(ctx, `SELECT id::text FROM public.simkl_taste_preferences WHERE simkl_user_id=$1 AND scope='all' AND preference_key='genre' AND value=$2 AND polarity='like'`, userID, statement.previous).Scan(&id)
-				if errors.Is(lookupErr, sql.ErrNoRows) {
-					statement.kind = "clarification"
-					reply = "I don’t see that active preference to update. Check Taste Memory or tell me what you want to save."
-				} else if lookupErr != nil {
-					writeError(w, 503, "taste_preferences_unavailable")
-					return
-				} else {
-					preferenceID = &id
+				err := tx.QueryRowContext(ctx, `SELECT id::text FROM public.simkl_taste_preferences WHERE simkl_user_id=$1 AND scope='all' AND preference_key='genre' AND value=$2 AND polarity='like' FOR UPDATE`, userID, candidate.Statement.previous).Scan(&id)
+				if errors.Is(err, sql.ErrNoRows) {
+					return validation, nil
 				}
-			}
-			if statement.kind != "clarification" {
-				id := uuid.New()
-				expires := h.now().Add(tasteProposalLifetime)
-				_, err = tx.ExecContext(ctx, `INSERT INTO public.simkl_taste_proposals(id,simkl_user_id,thread_id,turn_id,kind,scope,preference_key,value,polarity,previous_value,preference_id,state,expires_at) VALUES($1,$2,$3,$4,$5,'all','genre',$6,$7,NULLIF($8,''),$9,'pending',$10)`, id, userID, threadID, turnID, statement.kind, statement.value, statement.polarity, statement.previous, preferenceID, expires)
 				if err != nil {
-					writeError(w, 503, "conversation_unavailable")
-					return
+					errorCode = "taste_preferences_unavailable"
+					return tasteProposalValidation{}, err
 				}
-				proposal = &tasteProposalDTO{ID: id.String(), Kind: statement.kind, Scope: "all", Key: "genre", Value: statement.value, Polarity: statement.polarity, ExpiresAt: expires}
-				if statement.previous != "" {
-					previous := statement.previous
-					proposal.PreviousValue = &previous
-				}
+				validation.CorrectionSourceFound = true
+				validation.CorrectionPreference = &id
+			}
+			return validation, nil
+		},
+		presentProposal: func(ctx context.Context, validation tasteProposalValidation) error {
+			defer func() { _ = tx.Rollback() }()
+			statement := validation.Candidate.Statement
+			reply := "Taste Memory is off. Turn it on in settings if you want me to remember preferences you confirm."
+			var proposal *tasteProposalDTO
+			if validation.Enabled {
 				switch statement.kind {
-				case "inferred":
-					reply = "Would you like me to remember this preference? Confirm to save it."
+				case "temporary":
+					reply = "Got it. I won’t save that as a preference."
+				case "clarification":
+					reply = "I’m not sure which specific genre or style you mean. Could you name one?"
 				case "correction":
-					reply = "I can update that preference after you confirm."
+					if !validation.CorrectionSourceFound {
+						reply = "I don’t see that active preference to update. Check Taste Memory or tell me what you want to save."
+					} else {
+						proposal, reply, errorCode = createTasteProposal(ctx, tx, h.now(), userID, threadID, turnID, statement, validation.CorrectionPreference)
+					}
 				default:
-					reply = "I can remember that preference after you confirm."
+					proposal, reply, errorCode = createTasteProposal(ctx, tx, h.now(), userID, threadID, turnID, statement, nil)
 				}
 			}
-		}
-	}
-	result, err := tx.ExecContext(ctx, `UPDATE public.simkl_conversation_turns SET state='completed',reply=$1,recommendations='[]'::jsonb,lease_until=NULL,run_token=NULL,updated_at=now(),completed_at=now() WHERE simkl_user_id=$2 AND thread_id=$3 AND turn_id=$4 AND run_token=$5 AND state='pending' AND EXISTS(SELECT 1 FROM public.simkl_conversation_threads t WHERE t.simkl_user_id=$2 AND t.id=$3 AND t.generation=$6) AND EXISTS(SELECT 1 FROM public.milo_sessions s WHERE s.simkl_user_id=$2 AND s.revoked_at IS NULL AND s.expires_at>now() AND s.token_hash=$7)`, reply, userID, threadID, turnID, runToken, generation, sessionHashForRequest(r))
+			if errorCode != "" {
+				return errors.New("taste proposal persistence failed")
+			}
+			result, err := tx.ExecContext(ctx, `UPDATE public.simkl_conversation_turns SET state='completed',reply=$1,recommendations='[]'::jsonb,lease_until=NULL,run_token=NULL,updated_at=now(),completed_at=now() WHERE simkl_user_id=$2 AND thread_id=$3 AND turn_id=$4 AND run_token=$5 AND state='pending' AND EXISTS(SELECT 1 FROM public.simkl_conversation_threads t WHERE t.simkl_user_id=$2 AND t.id=$3 AND t.generation=$6) AND EXISTS(SELECT 1 FROM public.milo_sessions s WHERE s.simkl_user_id=$2 AND s.revoked_at IS NULL AND s.expires_at>now() AND s.token_hash=$7)`, reply, userID, threadID, turnID, runToken, generation, sessionHashForRequest(r))
+			if err != nil {
+				errorCode = "conversation_unavailable"
+				return err
+			}
+			changed, err := result.RowsAffected()
+			if err != nil {
+				errorCode = "conversation_unavailable"
+				return err
+			}
+			if changed != 1 {
+				errorCode = "conversation_turn_conflict"
+				return errors.New("conversation turn claim was lost")
+			}
+			if err := tx.Commit(); err != nil {
+				errorCode = "conversation_unavailable"
+				return err
+			}
+			responseBody := map[string]any{"turn_id": turnID.String(), "state": "completed", "reply": reply, "recommendations": []any{}}
+			if proposal != nil {
+				responseBody["taste_proposal"] = proposal
+			}
+			writeJSON(w, 200, responseBody)
+			return nil
+		},
+	})
 	if err != nil {
-		writeError(w, 503, "conversation_unavailable")
-		return
+		if tx != nil {
+			_ = tx.Rollback()
+		}
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			writeConversationState(w, http.StatusServiceUnavailable, conversation.Response{State: "canceled", Recommendations: []conversation.Recommendation{}})
+		} else if errorCode != "" {
+			writeError(w, http.StatusServiceUnavailable, errorCode)
+		} else {
+			writeError(w, http.StatusServiceUnavailable, "conversation_unavailable")
+		}
+		return true
 	}
-	changed, err := result.RowsAffected()
-	if err != nil || changed != 1 {
-		writeError(w, 409, "conversation_turn_conflict")
-		return
+	return result.Handled
+}
+
+func createTasteProposal(ctx context.Context, tx *sql.Tx, now time.Time, userID int64, threadID, turnID uuid.UUID, statement tasteStatement, preferenceID *string) (*tasteProposalDTO, string, string) {
+	id := uuid.New()
+	expires := now.Add(tasteProposalLifetime)
+	_, err := tx.ExecContext(ctx, `INSERT INTO public.simkl_taste_proposals(id,simkl_user_id,thread_id,turn_id,kind,scope,preference_key,value,polarity,previous_value,preference_id,state,expires_at) VALUES($1,$2,$3,$4,$5,'all','genre',$6,$7,NULLIF($8,''),$9,'pending',$10)`, id, userID, threadID, turnID, statement.kind, statement.value, statement.polarity, statement.previous, preferenceID, expires)
+	if err != nil {
+		return nil, "", "conversation_unavailable"
 	}
-	if err := tx.Commit(); err != nil {
-		writeError(w, 503, "conversation_unavailable")
-		return
+	proposal := &tasteProposalDTO{ID: id.String(), Kind: statement.kind, Scope: "all", Key: "genre", Value: statement.value, Polarity: statement.polarity, ExpiresAt: expires}
+	if statement.previous != "" {
+		previous := statement.previous
+		proposal.PreviousValue = &previous
 	}
-	responseBody := map[string]any{"turn_id": turnID.String(), "state": state, "reply": reply, "recommendations": []any{}}
-	if proposal != nil {
-		responseBody["taste_proposal"] = proposal
+	reply := "I can remember that preference after you confirm."
+	if statement.kind == "inferred" {
+		reply = "Would you like me to remember this preference? Confirm to save it."
+	} else if statement.kind == "correction" {
+		reply = "I can update that preference after you confirm."
 	}
-	writeJSON(w, 200, responseBody)
+	return proposal, reply, ""
 }
 
 func (h *Handler) ConfirmTasteProposal(w http.ResponseWriter, r *http.Request) {
