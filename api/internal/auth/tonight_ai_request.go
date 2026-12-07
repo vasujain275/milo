@@ -349,6 +349,18 @@ func conversationURLPointer(value string) *string {
 }
 
 func (h *Handler) tonightConversationFailureStatus(err error, ctx context.Context) string {
+	if errors.Is(err, errTonightRefinementUnsupported) {
+		return "refinement_not_supported"
+	}
+	if errors.Is(err, errTonightRefinementMissing) {
+		return "refinement_not_found"
+	}
+	if errors.Is(err, errTonightRefinementInvalid) {
+		return "refinement_constraints_invalid"
+	}
+	if errors.Is(err, errTonightRuntimeUnknown) {
+		return "refinement_runtime_unknown"
+	}
 	if errors.Is(err, errTasteMemoryDisabled) {
 		return "taste_memory_disabled"
 	}
@@ -442,6 +454,11 @@ func (h *Handler) tonightAI(w http.ResponseWriter, r *http.Request, req tonightR
 			writeError(w, http.StatusNotFound, "refinement_not_found")
 			return
 		}
+		if errors.Is(err, errTonightRefinementUnsupported) {
+			telemetryStatus = "refinement_not_supported"
+			writeError(w, http.StatusUnprocessableEntity, "refinement_not_supported")
+			return
+		}
 		if errors.Is(err, errTonightRefinementInvalid) {
 			telemetryStatus = "refinement_constraints_invalid"
 			writeError(w, http.StatusUnprocessableEntity, "refinement_constraints_invalid")
@@ -491,71 +508,59 @@ func (h *Handler) loadTonightAIInput(r *http.Request, req tonightRequest) (tonig
 		return tonightAIInput{}, 0, "", err
 	}
 	defer func() { _ = tx.Rollback() }()
-	kind, err := tonightRefinementKind(req)
-	if err != nil {
-		return tonightAIInput{}, 0, "", errTonightRefinementInvalid
-	}
-	var refinement *tonightRefinementSource
-	if req.RefineFrom != nil {
-		refinement, err = loadTonightRefinementSource(r.Context(), tx, userID, req.RefineFrom)
-		if errors.Is(err, sql.ErrNoRows) {
-			return tonightAIInput{}, 0, "", errTonightRefinementMissing
-		}
-		if err != nil {
-			return tonightAIInput{}, 0, "", err
-		}
-		if err := inheritTonightControls(&req, refinement.Controls); err != nil || validateEffectiveTonightControls(req) != nil {
-			return tonightAIInput{}, 0, "", errTonightRefinementInvalid
-		}
-	}
-	library, err := readLibrarySnapshot(r.Context(), tx, userID)
-	if err != nil {
-		return tonightAIInput{}, 0, "", err
-	}
-	together := req.Constraints.Together != nil && *req.Constraints.Together
+	var library librarySnapshot
 	var taste []tasteSignal
-	if req.UseTasteProfile && !together {
-		var enabled bool
-		taste, enabled, err = loadTasteSignals(r, tx, userID, role)
-		if err != nil {
-			return tonightAIInput{}, 0, "", err
-		}
-		if !enabled {
-			return tonightAIInput{}, 0, "", errTasteMemoryDisabled
-		}
-	}
 	var feedback []directFeedbackSignal
-	if !together {
-		feedback, err = loadDirectFeedbackSignals(r.Context(), tx, userID, h.now())
-		if err != nil {
-			return tonightAIInput{}, 0, "", err
-		}
-	}
-	if err := tx.Commit(); err != nil {
-		return tonightAIInput{}, 0, "", err
-	}
-	discovery, err := h.discoverySnapshot(r.Context())
+	refinement, err := runTonightRefinementFlow(r.Context(), req, tonightRefinementHooks{
+		LoadSource: func(ctx context.Context) (*tonightRefinementSource, error) {
+			if req.RefineFrom == nil {
+				return nil, nil
+			}
+			source, sourceErr := loadTonightRefinementSource(ctx, tx, userID, req.RefineFrom)
+			if errors.Is(sourceErr, sql.ErrNoRows) {
+				return nil, errTonightRefinementMissing
+			}
+			return source, sourceErr
+		},
+		ReadSnapshot: func(ctx context.Context, effective tonightRequest) error {
+			var readErr error
+			library, readErr = readLibrarySnapshot(ctx, tx, userID)
+			if readErr != nil {
+				return readErr
+			}
+			together := effective.Constraints.Together != nil && *effective.Constraints.Together
+			if effective.UseTasteProfile && !together {
+				var enabled bool
+				taste, enabled, readErr = loadTasteSignals(r.WithContext(ctx), tx, userID, role)
+				if readErr != nil {
+					return readErr
+				}
+				if !enabled {
+					return errTasteMemoryDisabled
+				}
+			}
+			if !together {
+				feedback, readErr = loadDirectFeedbackSignals(ctx, tx, userID, h.now())
+				if readErr != nil {
+					return readErr
+				}
+			}
+			return nil
+		},
+		Discovery: func(ctx context.Context) (discoveryResponse, error) {
+			if commitErr := tx.Commit(); commitErr != nil {
+				return discoveryResponse{}, commitErr
+			}
+			return h.discoverySnapshot(ctx)
+		},
+	})
 	if err != nil {
 		return tonightAIInput{}, 0, "", err
-	}
-	if kind == "shorter" {
-		target := findTonightDiscoveryItem(discovery, refinement.MediaType, strconv.FormatInt(refinement.ItemID, 10))
-		if target == nil || target.runtimeMinutes == nil || *target.runtimeMinutes < 2 {
-			return tonightAIInput{}, 0, "", errTonightRuntimeUnknown
-		}
-		limit := *target.runtimeMinutes - 1
-		if req.Constraints.AvailableMinutes == nil || limit < *req.Constraints.AvailableMinutes {
-			req.Constraints.AvailableMinutes = &limit
-		}
 	}
 	now := h.now().UTC()
 	updatedAt := library.LastSuccessAt
 	stale := updatedAt == nil || (library.LastAttemptAt != nil && library.LastAttemptAt.After(*updatedAt)) || (library.RetryAt != nil && library.RetryAt.After(now))
-	var target *discoveryItem
-	if refinement != nil {
-		target = findTonightDiscoveryItem(discovery, refinement.MediaType, strconv.FormatInt(refinement.ItemID, 10))
-	}
-	return tonightAIInput{Request: req, Discovery: discovery, Library: library.Items, LibraryUpdatedAt: updatedAt, LibraryStale: stale, Taste: taste, Feedback: feedback, Refinement: refinement, RefinementKind: kind, RefinementTarget: target}, userID, role, nil
+	return tonightAIInput{Request: refinement.Request, Discovery: refinement.Discovery, Library: library.Items, LibraryUpdatedAt: updatedAt, LibraryStale: stale, Taste: taste, Feedback: feedback, Refinement: refinement.Source, RefinementKind: refinement.Kind, RefinementTarget: refinement.Target}, userID, role, nil
 }
 
 func tonightAIEvidence(input tonightAIInput) any {
@@ -795,11 +800,12 @@ func (h *Handler) persistTonightAI(ctx context.Context, r *http.Request, req ton
 	if err != nil {
 		return tonightResponse{}, err
 	}
-	controls := tonightControls{MediaTypes: normalizedTonightMediaTypes(req.MediaTypes), AvailableMinutes: req.Constraints.AvailableMinutes, EpisodeCount: req.Constraints.EpisodeCount, ContentLimits: append([]string{}, req.Constraints.ContentLimits...), Together: req.Constraints.Together != nil && *req.Constraints.Together, ViewerCount: req.Constraints.ViewerCount}
+	effectiveReq := current.Request
+	controls := tonightControls{MediaTypes: normalizedTonightMediaTypes(effectiveReq.MediaTypes), AvailableMinutes: effectiveReq.Constraints.AvailableMinutes, EpisodeCount: effectiveReq.Constraints.EpisodeCount, ContentLimits: append([]string{}, effectiveReq.Constraints.ContentLimits...), Together: effectiveReq.Constraints.Together != nil && *effectiveReq.Constraints.Together, ViewerCount: effectiveReq.Constraints.ViewerCount}
 	controlsJSON, _ := json.Marshal(controls)
 	tasteFingerprint := []byte(nil)
 	if response.TasteProfileUsed {
-		tasteFingerprint, err = tonightFingerprint(h.config.TokenEncryptKey, "taste", allowedTonightAITaste(req, current.LibraryStale, controls.Together, current.Taste))
+		tasteFingerprint, err = tonightFingerprint(h.config.TokenEncryptKey, "taste", allowedTonightAITaste(effectiveReq, current.LibraryStale, controls.Together, current.Taste))
 		if err != nil {
 			return tonightResponse{}, err
 		}
@@ -822,40 +828,61 @@ func (h *Handler) persistTonightAI(ctx context.Context, r *http.Request, req ton
 		}
 		return stale, errors.New("Tonight AI capability changed")
 	}
-	latestLibrary, err := readLibrarySnapshot(ctx, tx, userID)
+	var latestLibrary librarySnapshot
+	var latestTaste []tasteSignal
+	var latestFeedback []directFeedbackSignal
+	refinement, err := runTonightRefinementFlow(ctx, req, tonightRefinementHooks{
+		LoadSource: func(loadCtx context.Context) (*tonightRefinementSource, error) {
+			if req.RefineFrom == nil {
+				return nil, nil
+			}
+			source, sourceErr := loadTonightRefinementSource(loadCtx, tx, userID, req.RefineFrom)
+			if errors.Is(sourceErr, sql.ErrNoRows) {
+				return nil, errTonightRefinementMissing
+			}
+			return source, sourceErr
+		},
+		ReadSnapshot: func(readCtx context.Context, effective tonightRequest) error {
+			var readErr error
+			latestLibrary, readErr = readLibrarySnapshot(readCtx, tx, userID)
+			if readErr != nil {
+				return readErr
+			}
+			together := effective.Constraints.Together != nil && *effective.Constraints.Together
+			if effective.UseTasteProfile && !together {
+				var enabled bool
+				latestTaste, enabled, readErr = loadTasteSignals(r.WithContext(readCtx), tx, userID, role)
+				if readErr != nil {
+					return readErr
+				}
+				if !enabled {
+					return errTasteMemoryDisabled
+				}
+			}
+			if !together {
+				latestFeedback, readErr = loadDirectFeedbackSignals(readCtx, tx, userID, h.now())
+				if readErr != nil {
+					return readErr
+				}
+			}
+			return nil
+		},
+		// Reuse the verified preflight snapshot; no remote retrieval runs under this lock.
+		Discovery: func(context.Context) (discoveryResponse, error) { return current.Discovery, nil },
+	})
 	if err != nil {
 		return tonightResponse{}, err
 	}
 	latest := current
+	latest.Request = refinement.Request
+	latest.Refinement = refinement.Source
+	latest.RefinementKind = refinement.Kind
+	latest.RefinementTarget = refinement.Target
 	latest.Library = latestLibrary.Items
 	latest.LibraryUpdatedAt = latestLibrary.LastSuccessAt
 	latest.LibraryStale = latestLibrary.LastSuccessAt == nil || (latestLibrary.LastAttemptAt != nil && latestLibrary.LastAttemptAt.After(*latestLibrary.LastSuccessAt)) || (latestLibrary.RetryAt != nil && latestLibrary.RetryAt.After(h.now().UTC()))
-	together := req.Constraints.Together != nil && *req.Constraints.Together
-	if req.UseTasteProfile && !together {
-		var enabled bool
-		latest.Taste, enabled, err = loadTasteSignals(r.WithContext(ctx), tx, userID, role)
-		if err != nil {
-			return tonightResponse{}, err
-		}
-		if !enabled {
-			return tonightResponse{}, errTasteMemoryDisabled
-		}
-	}
-	if !together {
-		latest.Feedback, err = loadDirectFeedbackSignals(ctx, tx, userID, h.now())
-		if err != nil {
-			return tonightResponse{}, err
-		}
-	}
-	if req.RefineFrom != nil {
-		latest.Refinement, err = loadTonightRefinementSource(ctx, tx, userID, req.RefineFrom)
-		if err != nil {
-			return tonightResponse{}, err
-		}
-		if err := inheritTonightControls(&latest.Request, latest.Refinement.Controls); err != nil || validateEffectiveTonightControls(latest.Request) != nil {
-			return tonightResponse{}, errors.New("Tonight refinement changed")
-		}
-	}
+	latest.Taste = latestTaste
+	latest.Feedback = latestFeedback
 	latestEvidenceFP, err := tonightFingerprint(h.config.TokenEncryptKey, "ai-evidence", tonightAIEvidence(latest))
 	if err != nil || !hmac.Equal(latestEvidenceFP, evidenceFP) {
 		stale := tonightAIErrorResponse("stale_evidence")
@@ -874,7 +901,11 @@ func (h *Handler) persistTonightAI(ctx context.Context, r *http.Request, req ton
 		memberID = userID
 	}
 	resultID, _ := uuid.Parse(response.ImpressionID)
-	if _, err := tx.ExecContext(ctx, `INSERT INTO public.simkl_tonight_impressions (id,simkl_user_id,admin_user_id,member_user_id,request_id,request_fingerprint,taste_fingerprint,controls,response,taste_profile_used,source) VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9::jsonb,$10,'tonight')`, resultID, userID, adminID, memberID, requestID, requestFP, nullableBytes(tasteFingerprint), controlsJSON, responseJSON, response.TasteProfileUsed); err != nil {
+	var parentImpressionID, selectedCandidateID any
+	if latest.Refinement != nil {
+		parentImpressionID, selectedCandidateID = latest.Refinement.ImpressionID, latest.Refinement.CandidateID
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO public.simkl_tonight_impressions (id,simkl_user_id,admin_user_id,member_user_id,request_id,request_fingerprint,taste_fingerprint,controls,response,taste_profile_used,source,refine_from_impression_id,refine_from_candidate_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9::jsonb,$10,'tonight',$11,$12)`, resultID, userID, adminID, memberID, requestID, requestFP, nullableBytes(tasteFingerprint), controlsJSON, responseJSON, response.TasteProfileUsed, parentImpressionID, selectedCandidateID); err != nil {
 		return tonightResponse{}, err
 	}
 	item := response.Items[0]

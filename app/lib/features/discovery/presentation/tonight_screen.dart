@@ -199,6 +199,12 @@ class _TonightScreenState extends ConsumerState<TonightScreen> {
     });
   }
 
+  void _submitAnother() {
+    _refinementText.clear();
+    _refinementKind = null;
+    _submitRefinement();
+  }
+
   bool _validateGroupPrompt() {
     final prompt = _groupPrompt.text.trim();
     if (!_together || prompt.isEmpty) {
@@ -485,7 +491,7 @@ class _TonightScreenState extends ConsumerState<TonightScreen> {
                         selectedItem: _selectedItem,
                         showAlternatives: _showAlternatives,
                         onTryAnother: response.status == TonightStatus.aiSuccess
-                            ? _submit
+                            ? _submitAnother
                             : response.items.length > 1
                             ? () => setState(() {
                                 _selectedItem =

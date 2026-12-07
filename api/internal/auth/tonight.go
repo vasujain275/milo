@@ -69,6 +69,8 @@ var tonightRefinementKinds = map[string]struct{}{
 	"shorter": {}, "less_scary": {}, "more_like_this": {},
 }
 
+var errTonightRefinementUnsupported = errors.New("unsupported refinement text")
+
 func decodeTonightRequest(w http.ResponseWriter, r *http.Request) (tonightRequest, error) {
 	var req tonightRequest
 	r.Body = http.MaxBytesReader(w, r.Body, tonightRequestLimit)
@@ -507,7 +509,7 @@ func tonightRefinementKind(req tonightRequest) (string, error) {
 		phrase := strings.ToLower(strings.Join(strings.Fields(*req.Constraints.Mood), " "))
 		mapped := map[string]string{"shorter": "shorter", "less scary": "less_scary", "more like this": "more_like_this"}[phrase]
 		if mapped == "" || (kind != "" && kind != mapped) {
-			return "", errors.New("unsupported refinement text")
+			return "", errTonightRefinementUnsupported
 		}
 		kind = mapped
 	}
@@ -586,7 +588,7 @@ func (h *Handler) Tonight(w http.ResponseWriter, r *http.Request) {
 		h.tonightAI(w, r, req)
 		return
 	}
-	kind, err := tonightRefinementKind(req)
+	_, err = tonightRefinementKind(req)
 	if err != nil {
 		code := "refinement_not_supported"
 		if req.RefineFrom == nil {
@@ -632,72 +634,68 @@ func (h *Handler) Tonight(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, response)
 		return
 	}
-	var source *tonightRefinementSource
-	if req.RefineFrom != nil {
-		source, err = loadTonightRefinementSource(r.Context(), tx, userID, req.RefineFrom)
-		if errors.Is(err, sql.ErrNoRows) {
-			writeError(w, http.StatusNotFound, "refinement_not_found")
-			return
-		}
-		if err != nil {
-			writeTonightUnavailable(w)
-			return
-		}
-		if err := inheritTonightControls(&req, source.Controls); err != nil || validateEffectiveTonightControls(req) != nil {
-			writeError(w, http.StatusUnprocessableEntity, "refinement_constraints_invalid")
-			return
-		}
-	}
-
-	library, err := readLibrarySnapshot(r.Context(), tx, userID)
-	if err != nil {
-		writeTonightUnavailable(w)
-		return
-	}
+	var library librarySnapshot
 	var taste []tasteSignal
 	var feedback []directFeedbackSignal
-	if req.Constraints.Together == nil || !*req.Constraints.Together {
-		feedback, err = loadDirectFeedbackSignals(r.Context(), tx, userID, h.now())
-		if err != nil {
-			writeTonightUnavailable(w)
-			return
-		}
-	}
-	if req.UseTasteProfile {
-		var enabled bool
-		taste, enabled, err = loadTasteSignals(r, tx, userID, role)
-		if err != nil {
-			writeTonightUnavailable(w)
-			return
-		}
-		if !enabled {
-			writeError(w, http.StatusForbidden, "taste_memory_disabled")
-			return
-		}
-	}
-	if err := tx.Commit(); err != nil {
-		writeTonightUnavailable(w)
-		return
-	}
-	discovery, err := h.discoverySnapshot(r.Context())
+	refinement, err := runTonightRefinementFlow(r.Context(), req, tonightRefinementHooks{
+		LoadSource: func(ctx context.Context) (*tonightRefinementSource, error) {
+			if req.RefineFrom == nil {
+				return nil, nil
+			}
+			source, sourceErr := loadTonightRefinementSource(ctx, tx, userID, req.RefineFrom)
+			if errors.Is(sourceErr, sql.ErrNoRows) {
+				return nil, errTonightRefinementMissing
+			}
+			return source, sourceErr
+		},
+		ReadSnapshot: func(ctx context.Context, effective tonightRequest) error {
+			var readErr error
+			library, readErr = readLibrarySnapshot(ctx, tx, userID)
+			if readErr != nil {
+				return readErr
+			}
+			if effective.Constraints.Together == nil || !*effective.Constraints.Together {
+				feedback, readErr = loadDirectFeedbackSignals(ctx, tx, userID, h.now())
+				if readErr != nil {
+					return readErr
+				}
+			}
+			if effective.UseTasteProfile {
+				var enabled bool
+				taste, enabled, readErr = loadTasteSignals(r.WithContext(ctx), tx, userID, role)
+				if readErr != nil {
+					return readErr
+				}
+				if !enabled {
+					return errTasteMemoryDisabled
+				}
+			}
+			return nil
+		},
+		Discovery: func(ctx context.Context) (discoveryResponse, error) {
+			if commitErr := tx.Commit(); commitErr != nil {
+				return discoveryResponse{}, commitErr
+			}
+			return h.discoverySnapshot(ctx)
+		},
+	})
 	if err != nil {
-		writeTonightUnavailable(w)
+		switch {
+		case errors.Is(err, errTonightRefinementMissing):
+			writeError(w, http.StatusNotFound, "refinement_not_found")
+		case errors.Is(err, errTonightRefinementInvalid):
+			writeError(w, http.StatusUnprocessableEntity, "refinement_constraints_invalid")
+		case errors.Is(err, errTonightRuntimeUnknown):
+			writeError(w, http.StatusUnprocessableEntity, "refinement_runtime_unknown")
+		case errors.Is(err, errTasteMemoryDisabled):
+			writeError(w, http.StatusForbidden, "taste_memory_disabled")
+		default:
+			writeTonightUnavailable(w)
+		}
 		return
 	}
-	var target *discoveryItem
-	if source != nil {
-		target = findTonightDiscoveryItem(discovery, source.MediaType, strconv.FormatInt(source.ItemID, 10))
-	}
-	if kind == "shorter" {
-		if target == nil || target.runtimeMinutes == nil || *target.runtimeMinutes < 2 {
-			writeError(w, http.StatusUnprocessableEntity, "refinement_runtime_unknown")
-			return
-		}
-		strictlyShorter := *target.runtimeMinutes - 1
-		if req.Constraints.AvailableMinutes == nil || strictlyShorter < *req.Constraints.AvailableMinutes {
-			req.Constraints.AvailableMinutes = &strictlyShorter
-		}
-	}
+	req, source, kind := refinement.Request, refinement.Source, refinement.Kind
+	discovery, target := refinement.Discovery, refinement.Target
 	now := h.now().UTC()
 	updatedAt := library.LastSuccessAt
 	libraryStale := updatedAt == nil ||

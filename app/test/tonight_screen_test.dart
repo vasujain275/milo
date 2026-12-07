@@ -143,6 +143,86 @@ void main() {
     router.go('/discover');
   });
 
+  testWidgets(
+    'AI show another refines the selected card with fresh request ID',
+    (tester) async {
+      final requests = <TonightRequest>[];
+      await _pump(tester, [
+        tonightProvider.overrideWith((ref, key) async {
+          requests.add(key.request);
+          return requests.length == 1
+              ? _response(
+                  mode: TonightMode.ai,
+                  source: 'ai',
+                  status: TonightStatus.aiSuccess,
+                  items: const [_movie],
+                )
+              : _response(
+                  mode: TonightMode.ai,
+                  source: 'ai',
+                  status: TonightStatus.aiSuccess,
+                  impressionId: '10000000-0000-4000-8000-000000000002',
+                  items: const [_show],
+                );
+        }),
+      ], tonightAI: AIWorkflowCapability.available);
+      final router = ProviderScope.containerOf(
+        tester.element(find.byType(_TestApp)),
+      ).read(routerProvider);
+      router.go('/discover/tonight');
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Movie'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('60 min'));
+      await tester.pumpAndSettle();
+      await _scrollTonightTo(
+        tester,
+        find.byKey(const ValueKey('tonight-mode-ai')),
+      );
+      await tester.tap(find.byKey(const ValueKey('tonight-mode-ai')));
+      await tester.pumpAndSettle();
+      await _scrollTonightTo(
+        tester,
+        find.byKey(const ValueKey('tonight-use-library-evidence')),
+      );
+      await tester.tap(
+        find.byKey(const ValueKey('tonight-use-library-evidence')),
+      );
+      await tester.pumpAndSettle();
+      await _tapTonightSubmit(tester);
+      expect(find.text(_movie.title), findsOneWidget);
+
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('tonight-ai-show-another')),
+      );
+      await tester.tap(find.byKey(const ValueKey('tonight-ai-show-another')));
+      await tester.pumpAndSettle();
+
+      expect(requests, hasLength(2));
+      expect(requests[1].requestId, isNot(requests[0].requestId));
+      expect(requests[1].mode, TonightMode.ai);
+      expect(requests[1].useLibraryEvidence, isTrue);
+      expect(requests.first.mediaTypes, contains(CatalogMedia.movie));
+      expect(requests.first.availableMinutes, 60);
+      expect(requests[1].mediaTypes, isNull);
+      expect(requests[1].availableMinutes, isNull);
+      expect(requests[1].refinementKind, isNull);
+      expect(requests[1].mood, isNull);
+      expect(
+        requests[1].refineFrom?.impressionId,
+        '10000000-0000-4000-8000-000000000001',
+      );
+      expect(
+        requests[1].refineFrom?.candidateImpressionId,
+        _movie.candidateImpressionId,
+      );
+      expect(find.text(_show.title), findsOneWidget);
+      expect(find.text(_movie.title), findsNothing);
+      expect(tester.takeException(), isNull);
+      router.go('/discover');
+    },
+  );
+
   testWidgets('AI is visibly unavailable while regular picks still work', (
     tester,
   ) async {
