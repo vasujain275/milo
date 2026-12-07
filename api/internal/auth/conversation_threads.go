@@ -772,7 +772,38 @@ func (h *Handler) ConversationThreadTurn(w http.ResponseWriter, r *http.Request)
 	ctx, cancel := context.WithCancel(r.Context())
 	h.registerConversationRun(key, cancel)
 	defer func() { cancel(); h.unregisterConversationRun(key) }()
-	response, status, code := h.runConversation(ctx, userID, accessToken, req, library, signals, taste, feedback, tasteEnabled, libraryFresh, true)
+	var graphPersisted bool
+	var graphPersistedResult conversationResult
+	var graphPersistedPayload any
+	persistHook := func(persistCtx context.Context, result conversationResult) (conversationResult, error) {
+		persisted, payload, err := h.persistCompletedConversationThreadTurn(persistCtx, r, userID, role, req, threadID, turnID, generation, runToken, result)
+		if err != nil {
+			return conversationResult{}, err
+		}
+		graphPersisted = true
+		graphPersistedResult = persisted
+		graphPersistedPayload = payload
+		return persisted, nil
+	}
+	flowResult, flowErr := h.runConversationWithPersistence(ctx, userID, accessToken, req, library, signals, taste, feedback, tasteEnabled, libraryFresh, true, persistHook)
+	if flowErr != nil {
+		if errors.Is(flowErr, context.Canceled) || errors.Is(flowErr, context.DeadlineExceeded) {
+			flowResult = conversationResult{Response: conversation.Response{State: "canceled", Recommendations: []conversation.Recommendation{}}, Status: http.StatusServiceUnavailable}
+		} else if errors.Is(flowErr, conversation.ErrInvalidInput) {
+			flowResult = conversationResult{Status: http.StatusBadRequest, Code: "invalid_conversation_request"}
+		} else {
+			flowResult = conversationResult{Response: conversation.Response{State: "unavailable", Recommendations: []conversation.Recommendation{}}, Status: http.StatusServiceUnavailable, Code: "conversation_unavailable"}
+		}
+	}
+	response, status, code := flowResult.Response, flowResult.Status, flowResult.Code
+	if graphPersisted {
+		if graphPersistedResult.Code != "" {
+			writeError(w, graphPersistedResult.Status, graphPersistedResult.Code)
+			return
+		}
+		writeJSON(w, graphPersistedResult.Status, graphPersistedPayload)
+		return
+	}
 	if parentContext.Err() == nil && req.NextPickMode == "ai" && isNextPick && errors.Is(r.Context().Err(), context.DeadlineExceeded) {
 		response = conversationResponseFromTonightAI(conversation.Response{State: "completed", Recommendations: []conversation.Recommendation{}}, tonightAIErrorResponse("timeout"), uuid.Nil)
 		status, code = http.StatusOK, ""
@@ -939,6 +970,126 @@ func (h *Handler) ConversationThreadTurn(w http.ResponseWriter, r *http.Request)
 	}
 	writeJSON(w, status, result)
 }
+
+// persistCompletedConversationThreadTurn is called by the ordinary-chat graph's
+// PersistTurn node after output validation. The reservation transaction has
+// already committed before model work, so this transaction is short and never
+// encloses a provider call.
+func (h *Handler) persistCompletedConversationThreadTurn(ctx context.Context, r *http.Request, userID int64, role string, req conversationTurnRequest, threadID, turnID, generation, runToken uuid.UUID, result conversationResult) (conversationResult, any, error) {
+	response := result.Response
+	if response.State != "completed" {
+		return conversationResult{}, nil, errors.New("saved conversation persistence requires a completed response")
+	}
+	finalCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	finalRequest := r.WithContext(finalCtx)
+	var persistedProposal *conversationProposalDTO
+	if response.Proposal != nil {
+		candidate, err := proposalFromAction(response.Proposal)
+		if err != nil {
+			response.Proposal = nil
+		} else {
+			persistedProposal = &candidate
+		}
+	}
+
+	tx, err := h.db.BeginTx(finalCtx, nil)
+	if err != nil {
+		return conversationResult{}, nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := recheckNextPickTaste(finalRequest, tx, userID, role, req, &response); err != nil {
+		return conversationResult{}, nil, err
+	}
+	recommendations, err := json.Marshal(response.Recommendations)
+	if err != nil {
+		return conversationResult{}, nil, err
+	}
+	fingerprint := sha256.Sum256([]byte(uuid.NewString()))
+	finalize, err := tx.ExecContext(finalCtx, `UPDATE public.simkl_conversation_turns SET state='completed',reply=$1,recommendations=$2,lease_until=NULL,run_token=NULL,updated_at=now(),completed_at=now() WHERE simkl_user_id=$3 AND thread_id=$4 AND turn_id=$5 AND run_token=$6 AND state='pending' AND EXISTS(SELECT 1 FROM public.simkl_conversation_threads t WHERE t.simkl_user_id=$3 AND t.id=$4 AND t.generation=$7) AND EXISTS(SELECT 1 FROM public.milo_sessions s WHERE s.simkl_user_id=$3 AND s.revoked_at IS NULL AND s.expires_at>now() AND s.token_hash=$8) AND (EXISTS(SELECT 1 FROM public.simkl_admin a WHERE a.simkl_user_id=$3) OR EXISTS(SELECT 1 FROM public.simkl_members m WHERE m.simkl_user_id=$3 AND m.status='active'))`, response.Reply, recommendations, userID, threadID, turnID, runToken, generation, sessionHashForRequest(finalRequest))
+	if err != nil {
+		return conversationResult{}, nil, err
+	}
+	finalized, err := finalize.RowsAffected()
+	if err != nil {
+		return conversationResult{}, nil, err
+	}
+	if finalized == 1 && response.NextPickSource != "ai" && len(response.Recommendations) > 0 {
+		if err := persistConversationImpression(finalCtx, tx, userID, role, fingerprint[:], response.Recommendations); err != nil {
+			return conversationResult{}, nil, err
+		}
+		recommendations, err = json.Marshal(response.Recommendations)
+		if err != nil {
+			return conversationResult{}, nil, err
+		}
+		if _, err := tx.ExecContext(finalCtx, `UPDATE public.simkl_conversation_turns SET recommendations=$1 WHERE simkl_user_id=$2 AND thread_id=$3 AND turn_id=$4 AND state='completed'`, recommendations, userID, threadID, turnID); err != nil {
+			return conversationResult{}, nil, err
+		}
+	}
+	if finalized == 1 && persistedProposal != nil {
+		target, _ := json.Marshal(persistedProposal.Target)
+		expiresAt := h.now().Add(conversationProposalLifetime)
+		if _, err = tx.ExecContext(finalCtx, `INSERT INTO public.simkl_conversation_proposals(simkl_user_id,thread_id,turn_id,id,session_hash,action,target,state,expires_at) VALUES($1,$2,$3,$4,$5,$6,$7,'pending',$8)`, userID, threadID, turnID, persistedProposal.ID, sessionHashForRequest(finalRequest), persistedProposal.Action, target, expiresAt); err != nil {
+			return conversationResult{}, nil, err
+		}
+		persistedProposal.ExpiresAt = expiresAt
+	}
+	if finalized == 0 {
+		var stored savedConversationTurn
+		var recommendationJSON []byte
+		stored.TurnID = turnID.String()
+		if err := tx.QueryRowContext(finalCtx, `SELECT c.state,COALESCE(c.reply,''),COALESCE(c.recommendations,'[]'::jsonb),c.created_at,c.completed_at FROM public.simkl_conversation_turns c JOIN public.simkl_conversation_threads t ON t.simkl_user_id=c.simkl_user_id AND t.id=c.thread_id AND t.generation=$4 AND t.expires_at>now() WHERE c.simkl_user_id=$1 AND c.thread_id=$2 AND c.turn_id=$3 AND EXISTS(SELECT 1 FROM public.milo_sessions s WHERE s.simkl_user_id=$1 AND s.revoked_at IS NULL AND s.expires_at>now() AND s.token_hash=$5) AND (EXISTS(SELECT 1 FROM public.simkl_admin a WHERE a.simkl_user_id=$1) OR EXISTS(SELECT 1 FROM public.simkl_members m WHERE m.simkl_user_id=$1 AND m.status='active'))`, userID, threadID, turnID, generation, sessionHashForRequest(finalRequest)).Scan(&stored.State, &stored.Reply, &recommendationJSON, &stored.CreatedAt, &stored.CompletedAt); errors.Is(err, sql.ErrNoRows) {
+			return conversationResult{Status: http.StatusNotFound, Code: "conversation_thread_not_found"}, nil, nil
+		} else if err != nil {
+			return conversationResult{}, nil, err
+		}
+		if err := json.Unmarshal(recommendationJSON, &stored.Recommendations); err != nil {
+			return conversationResult{}, nil, err
+		}
+		if stored.Recommendations == nil {
+			stored.Recommendations = []conversation.Recommendation{}
+		}
+		if stored.State == "completed" {
+			stored.Proposal, err = h.conversationProposalForTurn(finalRequest, tx, userID, threadID, turnID)
+			if err != nil {
+				return conversationResult{}, nil, err
+			}
+		}
+		if err := tx.Commit(); err != nil {
+			return conversationResult{}, nil, err
+		}
+		if stored.State != "completed" {
+			stored.Reply = ""
+			stored.Recommendations = []conversation.Recommendation{}
+		}
+		if stored.State == "pending" {
+			return conversationResult{Response: conversation.Response{State: stored.State}, Status: http.StatusAccepted}, map[string]any{"turn_id": turnID.String(), "state": "pending"}, nil
+		}
+		if _, isNextPick := req.nextPickIntent(); isNextPick && stored.State == "completed" {
+			stored.NextPickState = nextPickState(stored.Reply, stored.Recommendations)
+		}
+		return conversationResult{Response: conversation.Response{State: stored.State, Reply: stored.Reply, Recommendations: stored.Recommendations}, Status: http.StatusOK}, stored, nil
+	}
+	if err := tx.Commit(); err != nil {
+		return conversationResult{}, nil, err
+	}
+	response.State = "completed"
+	payload := map[string]any{"turn_id": turnID.String(), "state": response.State, "reply": response.Reply, "recommendations": response.Recommendations, "proposal": persistedProposal}
+	if response.NextPickSource != "" {
+		payload["next_pick_source"] = response.NextPickSource
+	}
+	if response.NextPickStatus != "" {
+		payload["next_pick_status"] = response.NextPickStatus
+	}
+	if response.NextPickRequestID != "" {
+		payload["next_pick_request_id"] = response.NextPickRequestID
+	}
+	if _, isNextPick := req.nextPickIntent(); isNextPick {
+		payload["next_pick_state"] = nextPickState(response.Reply, response.Recommendations)
+	}
+	return conversationResult{Response: response, Status: http.StatusOK}, payload, nil
+}
+
 func (h *Handler) redactRevokedTasteTurn(r *http.Request, tx *sql.Tx, userID int64, role string, item *savedConversationTurn, request conversationTurnRequest) error {
 	if item == nil || item.State != "completed" {
 		return nil

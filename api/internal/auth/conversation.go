@@ -563,6 +563,20 @@ func instructionRequestContext(parent context.Context, route instructionRoute) (
 }
 
 func (h *Handler) runConversation(ctx context.Context, userID int64, accessToken string, req conversationTurnRequest, library []libraryItem, signals map[string]int, taste []tasteSignal, feedback []directFeedbackSignal, tasteEnabled, libraryFresh, allowActionFallback bool) (conversation.Response, int, string) {
+	result, err := h.runConversationWithPersistence(ctx, userID, accessToken, req, library, signals, taste, feedback, tasteEnabled, libraryFresh, allowActionFallback, nil)
+	if err != nil {
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			return conversation.Response{State: "canceled", Recommendations: []conversation.Recommendation{}}, http.StatusServiceUnavailable, ""
+		}
+		if errors.Is(err, conversation.ErrInvalidInput) {
+			return conversation.Response{}, http.StatusBadRequest, "invalid_conversation_request"
+		}
+		return conversation.Response{State: "unavailable", Recommendations: []conversation.Recommendation{}}, http.StatusServiceUnavailable, "conversation_unavailable"
+	}
+	return result.Response, result.Status, result.Code
+}
+
+func (h *Handler) runConversationWithPersistence(ctx context.Context, userID int64, accessToken string, req conversationTurnRequest, library []libraryItem, signals map[string]int, taste []tasteSignal, feedback []directFeedbackSignal, tasteEnabled, libraryFresh, allowActionFallback bool, persist conversationPersistHook) (conversationResult, error) {
 	ctx = withInstructionReadBudget(ctx)
 	route := conversationRoute(req, allowActionFallback)
 	result, err := runInstructionRoute(ctx, route, h.AIWorkflowsAvailable(), func(ctx context.Context, intent instructionIntent) (instructionDispatchResult[conversationResult], error) {
@@ -582,6 +596,12 @@ func (h *Handler) runConversation(ctx context.Context, userID int64, accessToken
 			status = http.StatusOK
 		case instructionDiscussion:
 			response, status, code = h.runDiscussion(ctx, accessToken, req, library)
+		case instructionOrdinaryConversation:
+			result, err := h.runOrdinaryConversationFlow(ctx, userID, accessToken, req, library, signals, taste, feedback, tasteEnabled, libraryFresh, persist)
+			if err != nil {
+				return instructionDispatchResult[conversationResult]{}, err
+			}
+			return instructionDispatchResult[conversationResult]{Intent: intent, Value: result}, nil
 		case instructionClarify:
 			response, status = completedDiscussion(conversationClarification(req)), http.StatusOK
 		case instructionWatchlistProposal, instructionEpisodeWatchedProposal:
@@ -599,15 +619,15 @@ func (h *Handler) runConversation(ctx context.Context, userID int64, accessToken
 		return instructionDispatchResult[conversationResult]{Intent: intent, Value: conversationResult{Response: response, Status: status, Code: code}}, nil
 	})
 	if errors.Is(err, errInstructionDisabled) {
-		return conversation.Response{State: conversationStateForCapability(h.AIWorkflowsCapability()), Recommendations: []conversation.Recommendation{}}, http.StatusServiceUnavailable, ""
+		return conversationResult{Response: conversation.Response{State: conversationStateForCapability(h.AIWorkflowsCapability()), Recommendations: []conversation.Recommendation{}}, Status: http.StatusServiceUnavailable}, nil
 	}
 	if err != nil {
 		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-			return conversation.Response{State: "canceled", Recommendations: []conversation.Recommendation{}}, http.StatusServiceUnavailable, ""
+			return conversationResult{Response: conversation.Response{State: "canceled", Recommendations: []conversation.Recommendation{}}, Status: http.StatusServiceUnavailable}, nil
 		}
-		return conversation.Response{State: "unavailable", Recommendations: []conversation.Recommendation{}}, http.StatusServiceUnavailable, "conversation_unavailable"
+		return conversationResult{Response: conversation.Response{State: "unavailable", Recommendations: []conversation.Recommendation{}}, Status: http.StatusServiceUnavailable, Code: "conversation_unavailable"}, nil
 	}
-	return result.Response, result.Status, result.Code
+	return result, nil
 }
 
 func conversationStateForCapability(capability AIWorkflowsCapability) string {
@@ -621,6 +641,143 @@ type conversationResult struct {
 	Response conversation.Response
 	Status   int
 	Code     string
+}
+
+func (h *Handler) runOrdinaryConversationFlow(ctx context.Context, userID int64, accessToken string, req conversationTurnRequest, library []libraryItem, signals map[string]int, taste []tasteSignal, feedback []directFeedbackSignal, tasteEnabled, libraryFresh bool, persist conversationPersistHook) (conversationResult, error) {
+	return runOrdinaryConversationFlow(ctx, ordinaryConversationFlowHooks{
+		validateTurn: func(ctx context.Context) (func(), conversationResult, error) {
+			if h.conversation == nil || !h.conversationEnabled {
+				return nil, conversationResult{Response: conversation.Response{State: "disabled", Recommendations: []conversation.Recommendation{}}, Status: http.StatusServiceUnavailable}, nil
+			}
+			release, err := h.conversation.BeginTurn(userID)
+			switch {
+			case errors.Is(err, model.ErrDisabled):
+				return nil, conversationResult{Response: conversation.Response{State: "disabled", Recommendations: []conversation.Recommendation{}}, Status: http.StatusServiceUnavailable}, nil
+			case errors.Is(err, conversation.ErrBusy):
+				return nil, conversationResult{Status: http.StatusConflict, Code: "conversation_busy"}, nil
+			case errors.Is(err, conversation.ErrRateLimited):
+				return nil, conversationResult{Status: http.StatusTooManyRequests, Code: "conversation_rate_limited"}, nil
+			case err != nil:
+				return nil, conversationResult{Response: conversation.Response{State: "unavailable", Recommendations: []conversation.Recommendation{}}, Status: http.StatusServiceUnavailable, Code: "conversation_unavailable"}, nil
+			default:
+				return release, conversationResult{}, nil
+			}
+		},
+		assemble: func(_ context.Context) (conversation.Request, map[string]int, error) {
+			request := req.Request
+			request.Context = append([]model.Message(nil), req.Context...)
+			if !request.ContextConsent {
+				request.Context = nil
+			}
+			allowedSignals := map[string]int{}
+			if request.LibraryConsent {
+				for key, value := range signals {
+					allowedSignals[key] = value
+				}
+			}
+			return request, allowedSignals, nil
+		},
+		retrieve: func(ctx context.Context, request conversation.Request, allowedSignals map[string]int) ([]conversation.Candidate, conversationResult, error) {
+			return h.retrieveOrdinaryConversationCandidates(ctx, accessToken, req, request, library, allowedSignals, taste, feedback, tasteEnabled, libraryFresh)
+		},
+		prepare:      h.conversation.PrepareOrdinary,
+		selectOutput: h.conversation.SelectOrdinary,
+		validate:     h.conversation.ValidateOrdinaryOutput,
+		persist:      persist,
+	})
+}
+
+func (h *Handler) retrieveOrdinaryConversationCandidates(ctx context.Context, accessToken string, req conversationTurnRequest, request conversation.Request, library []libraryItem, signals map[string]int, taste []tasteSignal, feedback []directFeedbackSignal, tasteEnabled, libraryFresh bool) ([]conversation.Candidate, conversationResult, error) {
+	if err := takeInstructionRead(ctx, instructionReadDiscovery); err != nil {
+		if ctx.Err() != nil {
+			return nil, conversationResult{}, ctx.Err()
+		}
+		return nil, conversationResult{Response: conversation.Response{State: "unavailable", Recommendations: []conversation.Recommendation{}}, Status: http.StatusServiceUnavailable}, nil
+	}
+	discovery, discoveryErr := h.discoverySnapshot(ctx)
+	query := strings.TrimSpace(req.TitleQuery)
+	mediaType := req.TitleType
+	intent := parseConversationActionIntent(req.Text)
+	if query == "" && intent.title != "" {
+		query, mediaType = intent.title, intent.mediaType
+	}
+	if query != "" && mediaType == "" {
+		mediaType = "all"
+	}
+	candidates := make([]conversation.Candidate, 0, maxConversationCandidates)
+	seen := make(map[string]struct{}, maxConversationCandidates)
+	excludeQueriedWatched := request.LibraryConsent && requestsNewTitle(req.Text)
+	appendCandidate := func(candidate conversation.Candidate, excludeWatched bool) {
+		key := candidate.Type + ":" + candidate.ID
+		if _, exists := seen[key]; exists || len(candidates) >= maxConversationCandidates {
+			return
+		}
+		watched := request.LibraryConsent && libraryContainsWatched(library, candidate.Type, candidate.ID)
+		if excludeWatched && watched {
+			return
+		}
+		candidate.DiscussionOnly = watched
+		seen[key] = struct{}{}
+		candidates = append(candidates, candidate)
+	}
+	searchAvailable := false
+	if query != "" {
+		if err := takeInstructionRead(ctx, instructionReadTitleSearch); err != nil {
+			if ctx.Err() != nil {
+				return nil, conversationResult{}, ctx.Err()
+			}
+			return nil, conversationResult{Response: conversation.Response{State: "unavailable", Recommendations: []conversation.Recommendation{}}, Status: http.StatusServiceUnavailable}, nil
+		}
+		cacheKey := "conversation:" + mediaType + ":" + strings.ToLower(query)
+		results, _, cached := h.catalogCacheGet(cacheKey)
+		if !cached {
+			var err error
+			results, _, err = h.provider.searchTitles(ctx, accessToken, mediaType, query, 1, 5)
+			if err != nil {
+				if ctx.Err() != nil {
+					return nil, conversationResult{}, ctx.Err()
+				}
+				status := http.StatusServiceUnavailable
+				var providerErr providerHTTPError
+				if errors.As(err, &providerErr) && providerErr.status == http.StatusTooManyRequests {
+					status = http.StatusTooManyRequests
+				}
+				return nil, conversationResult{Response: conversation.Response{State: "unavailable", Recommendations: []conversation.Recommendation{}}, Status: status}, nil
+			}
+			h.catalogCachePut(cacheKey, results, false, 5*time.Minute)
+		}
+		searchAvailable = true
+		for _, item := range results {
+			appendCandidate(conversation.Candidate{ID: item.ID, Type: item.Type, Title: item.Title, Year: item.Year, Reason: "A SIMKL search result for your request.", Poster: safeConversationPoster(item.Poster), URL: safeConversationURL(item.URL), Requested: true}, excludeQueriedWatched)
+		}
+	}
+	if discoveryErr != nil && !searchAvailable {
+		if ctx.Err() != nil {
+			return nil, conversationResult{}, ctx.Err()
+		}
+		return nil, conversationResult{Response: conversation.Response{State: "unavailable", Recommendations: []conversation.Recommendation{}}, Status: http.StatusServiceUnavailable}, nil
+	}
+	var discovered []discoveryItem
+	for _, section := range discovery.Sections {
+		discovered = append(discovered, section.Items...)
+	}
+	rankingTaste := append([]tasteSignal(nil), taste...)
+	if h.config.RecommendationRankerEnabled && tasteEnabled && request.LibraryConsent && libraryFresh && discoveryErr == nil {
+		rankingTaste = append(rankingTaste, libraryRatingSignals(library, discovered)...)
+	}
+	var ranked []recommendationItem
+	if !h.config.RecommendationRankerEnabled {
+		ranked = rankRecommendations(discoveryPresentation(discovery), nil, nil, false).Items
+	} else {
+		ranked = rankRecommendationItems(discovery, nil, signals, rankingTaste, feedback)
+	}
+	for _, item := range ranked {
+		appendCandidate(conversation.Candidate{ID: item.ID, Type: item.Type, Title: item.Title, Year: item.Year, Reason: item.Reason, Poster: safeConversationPoster(item.Poster), URL: safeConversationURL(&item.URL)}, request.LibraryConsent)
+	}
+	if h.config.RecommendationRankerEnabled && discoveryErr == nil {
+		candidates = rankConversationCandidates(candidates, signals, rankingTaste, discoveryFacts(discovered), feedback)
+	}
+	return candidates, conversationResult{}, nil
 }
 
 func (h *Handler) runConversationLegacy(ctx context.Context, userID int64, accessToken string, req conversationTurnRequest, library []libraryItem, signals map[string]int, taste []tasteSignal, feedback []directFeedbackSignal, tasteEnabled, libraryFresh, allowActionFallback bool) (conversation.Response, int, string) {
